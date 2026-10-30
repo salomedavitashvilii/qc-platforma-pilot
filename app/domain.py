@@ -262,3 +262,44 @@ REPORT_ADJ_KINDS = {
     ADJ_DAY_OFF: "დეიოფი",
 }
 ADJ_STATUS_KINDS = (ADJ_VACATION, ADJ_SICK, ADJ_DUTY, ADJ_DAY_OFF)   # რიგი = უპირატესობა, თუ კვირაში რამდენიმეა
+
+# ── Distributor-ის Excel-ის იმპორტი (T-035) ──────────────────────────
+# Pilot-ის მონაწილეები: Setting[PILOT_IMPORT_SETTING] = {"operators": [user_id…], "managers": [user_id…]}
+PILOT_IMPORT_SETTING = "pilot_import_people"
+IMPORT_KIND_DISTRIBUTOR = "distributor_xlsx"          # ImportRun.kind
+IMPORT_SOURCE_DISTRIBUTOR = "napr_distributor_xlsx"   # QcEvent.data["source"]
+# ხაზის შედეგი → წარწერა (რიგი = ანგარიშის რიგი)
+IMPORT_OUTCOMES = {
+    "new": "ახალი — შემოვა",
+    "same": "უკვე არის — იგივე განაწილებით",
+    "conflict_operator": "კონფლიქტი — სხვა ოპერატორზეა",
+    "conflict_manager": "კონფლიქტი — სხვა მენეჯერზეა",
+    "locked": "უკვე სამუშაოშია — არ იცვლება",
+    "dup_in_file": "ფაილში მეორდება — ერთად ითვლება",
+    "dup_in_file_conflict": "ფაილში მეორდება სხვადასხვა განაწილებით",
+    "invalid_protocol": "ოქმის ნომერი არასწორია",
+    "invalid_cadcode": "საკადასტრო კოდი არასწორია",
+    "empty_operator": "ოპერატორი ცარიელია",
+    "unknown_operator": "ოპერატორი ვერ მოიძებნა",
+    "out_of_pilot_operator": "ოპერატორი Pilot-ში არ არის",
+    "empty_manager": "მენეჯერი ცარიელია",
+    "unknown_manager": "მენეჯერი ვერ მოიძებნა",
+    "out_of_pilot_manager": "მენეჯერი Pilot-ში არ არის",
+    "blank": "ცარიელი ხაზი",
+    "race_skipped": "ჩაწერისას უკვე არსებობდა",
+}
+# ჯგუფი ფერისთვის: ok — შემოვა, info — უცვლელი, warn — კონფლიქტი, bad — უარყოფილი
+IMPORT_OUTCOME_STYLE = {
+    "new": "ok", "same": "info", "locked": "info", "dup_in_file": "info", "blank": "info",
+    "race_skipped": "info", "conflict_operator": "warn", "conflict_manager": "warn",
+    "dup_in_file_conflict": "warn",
+    **{k: "bad" for k in ("invalid_protocol", "invalid_cadcode", "empty_operator", "unknown_operator",
+                          "out_of_pilot_operator", "empty_manager", "unknown_manager",
+                          "out_of_pilot_manager")},
+}
+IMPORT_MAX_MB = 10
+IMPORT_MAX_ROWS = 50_000
+IMPORT_SAMPLE_LIMIT = 50
+# დადასტურების ტექსტი — ჩეკბოქსის წარწერა და აუდიტის ჩანაწერი ერთი წყაროდან
+IMPORT_FINAL_CONFIRM_TEXT = ("ვადასტურებ, რომ ეს ფაილი Distributor-ში საბოლოოდ შესრულებულ (კონტროლის ცხრილში ჩაწერილ) "
+                             "განაწილებას შეესაბამება და არა მხოლოდ გადახედვას.")

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **შემსრულებელი** | backend + ui + qa |
-| **სტატუსი** | 📝 ბრიფი |
+| **სტატუსი** | ✍️ პრომპტი მზადაა |
 | **ბრენჩი** | `backend/T-035-distributor-import` · `ui/T-035-import-page` · `qa/T-035-import-tests` |
 | **შექმნა** | 2026-10-30, lead (დროებით — სალომეს ui Claude) |
 
@@ -178,7 +178,82 @@ ui იწყებს ამ ფორმის ყალბ dict-ზე და 
 
 ## 2. პრომპტი შემსრულებლისთვის — qa (Codex)
 
-…
+> ამ ამოცანაზე სამივე პრომპტი lead-მა მოამზადა (სალომეს დავალება, 2026-10-30), რომ სამივე პარალელურად დაიწყოს.
+> qa-ს შეუძლია დაამატოს „როგორ“, ბრიფს (ნაწილი 1) არ ცვლის.
+
+**საერთო ყველასთვის**
+- რეპო: მხოლოდ `salomedavitashvilii/qc-platforma-pilot` (`origin`). ლუკას რეპო, `apisaiti\*` საქაღალდეები და `qc-pilot\qc-platforma` (ძველი ისტორია) — **არა**.
+- Python: `C:\Users\SDAVITASHVILI\Desktop\qc-pilot\qc-platforma-pilot\.venv\Scripts\python.exe` (შემდეგში `$py`).
+- გარემო ყოველ ბრძანებამდე: `$env:QCP_AGENT = "1"`; `$env:QCP_DATA_DIR = "C:\Users\SDAVITASHVILI\Desktop\qc-pilot\qc-demo-data\<როლი>"`;
+  `$env:QCP_PORT` — backend `8301`, ui `8302`, qa `8303`. სერვერი: `& $py scripts\run_local.py --no-browser` (`--reload`-ის გარეშე).
+- 🔐 მხოლოდ გამოგონილი მონაცემი. რეალური Distributor Excel, `*.sqlite`, `config.json`, Google Sheets, Production — **არა**. რეალური მომხმარებელი არ იქმნება.
+- საერთო კონტრაქტი უკვე `main`-შია: `app/domain.py` → `PILOT_IMPORT_SETTING`, `IMPORT_KIND_DISTRIBUTOR`, `IMPORT_SOURCE_DISTRIBUTOR`,
+  `IMPORT_OUTCOMES` (17 კოდი), `IMPORT_OUTCOME_STYLE`, `IMPORT_MAX_MB`, `IMPORT_MAX_ROWS`, `IMPORT_SAMPLE_LIMIT`, `IMPORT_FINAL_CONFIRM_TEXT`.
+  რამე თუ აკლია — კითხვა lead-ს, `domain.py`-ს თავად არ ცვლი.
+- commit: `T-035: <რა>`; push მხოლოდ საკუთარ ბრენჩზე (`git push -u origin <ბრენჩი>`), `--force`/`--no-verify` — არა. `main`-ში — მხოლოდ lead.
+- დასრულებისას: `& $py -m pytest -q` მწვანე; საბოლოო პასუხში — HEAD, ტესტების შედეგი, „სხვა როლებისგან სჭირდება“.
+
+### 2.1 Backend Claude — `C:\Users\SDAVITASHVILI\Desktop\qc-pilot\qc-platforma-pilot-backend`, ბრენჩი `backend/T-035-distributor-import`
+
+ააწყვე ბრიფის 1.1–1.6 ზუსტად. ზონა: ახალი `app/services/distributor_import.py`, ახალი `app/routes/distributor_import.py`,
+`app/main.py` (router-ის ჩართვა), `app/routes/distribution.py` (მხოლოდ ჩანართის ერთი ხაზი). სხვა ფაილი — არა.
+
+1. `read_file(path) -> list[dict]` — openpyxl `read_only=True, data_only=True`; ფურცელი `განაწილება`; სათაურების ზუსტი შედარება
+   (ჰარეები ნორმალიზდება) — შეუსაბამობისას `ValueError` გასაგები ქართული ტექსტით (რა აკლია / რა ზედმეტია). ხაზი → ნორმალიზებული dict
+   (`row, drawing_at, cadcode, block_key, protocol, protocol_count, surveyor, manager, operator`), `> IMPORT_MAX_ROWS` — შეცდომა.
+2. `classify(db, rows, participants) -> dict` — **წყაროსგან დამოუკიდებელი ბირთვი** (S2b-სთვის): მხოლოდ `SELECT`, აბრუნებს
+   1.6-ის `counts / matrix / samples` და შიდა `items` (`new` ხაზები გადაწყვეტილი `operator_id`/`manager_id`/`creator_id`-ით).
+   სახელი → მომხმარებელი `services.seed.People.get` (`People.ensure` — **არასოდეს**). რიგი და შედეგები — 1.3.
+3. `prepare(db, path, filename, user) -> pv` — `read_file` + `classify` + SHA-256 + `duplicate_of_run` (წინა `ImportRun`, იგივე hash);
+   `_PREVIEWS` (30 წთ, `threading.Lock`, `pv["user_id"]`). `get_preview(token)`.
+4. `confirm(db, token, user, role, final_confirmed: bool, request=None) -> ImportRun` — `final_confirmed` არა → `ValueError`;
+   token სხვისია / ვადაგასულია → `ValueError`; უკვე დადასტურებული → იგივე `ImportRun`. შიგნით: ხელახლა `classify` მიმდინარე ბაზით →
+   მხოლოდ `new` → თითო ხაზი `db.begin_nested()`-ში → `QcItem` + `item_people` + `QcEvent("assigned", data=…)` (1.4);
+   `IntegrityError` → `race_skipped`. `ImportRun(kind=IMPORT_KIND_DISTRIBUTOR, source=…, report=…, item_count)` და
+   `audit(..., "distributor_import_confirmed", "import_run", run.id, detail=…)`. ერთი `commit`.
+5. route-ები 1.6-ის ცხრილით; გვერდები — `render(..., active="distribution", sub="import", subnav=distribution._subnav())`,
+   `_subnav()`-ში — `("/distribution/import", "იმპორტი", "import")`. ატვირთვა — როგორც `sporadic_preview`: `IMPORT_MAX_MB`-ის შემოწმება, `tempfile.mkstemp(dir=DATA_DIR/"tmp")`,
+   `finally: unlink`. არა-`.xlsx`/დაზიანებული ფაილი → `err` (500 — არა). მონაწილეები — `Setting(PILOT_IMPORT_SETTING)`,
+   მხოლოდ `D.ADMIN`; არჩევანი იფილტრება აქტიური `qc_operator` / `field_manager` როლით.
+6. შაბლონები ui-ს ზონაა: route-ები დაარენდერე 1.6-ის სახელებით. სანამ ui არ შევა, დროებით გამოიყენე მინიმალური შაბლონი **მხოლოდ შენს ბრენჩზე**
+   და commit-ში დაწერე „დროებითი, ui ჩაანაცვლებს“ — ან დაელოდე ui-ს ბრენჩს. merge-ისას ui-ს ვერსია რჩება.
+7. საკუთარი სწრაფი შემოწმება — სინთეტიკური xlsx `tmp`-ში (ტესტის ფაილები qa-ს ზონაა, `tests/`-ში არ წერ).
+
+### 2.2 UI Claude — `C:\Users\SDAVITASHVILI\Desktop\qc-pilot\qc-platforma-pilot-ui`, ბრენჩი `ui/T-035-import-page` (ცალკე სესია, `/role ui`)
+
+დიზაინი „იზოხაზი“ (`DESIGN.md`, სკილი `qc-design`); ახალი დიზაინის სისტემა, CDN, გარე ფონტი — არა. ზონა: ახალი
+`app/templates/distribution/import.html`, `_import_preview.html`, `import_run.html`; `app/static/css/app.css` (ცალკე სექცია „T-035“);
+`app/static/js/app.js` — მხოლოდ საჭიროებისას.
+
+1. **ატვირთვის გვერდი** (`import.html`, `sporadic.html`-ის სტრუქტურით: `page-head` + `{% include "distribution/_subnav.html" %}`;
+   ჩანართს „იმპორტი“ backend ამატებს, `sub="import"`): ფაილის ველი (`accept=".xlsx"`), ლიმიტები
+   (`D.IMPORT_MAX_MB`), HTMX `hx-post="/distribution/import/preview"` → `#import-preview`; ბოლო იმპორტების სია (`runs`: თარიღი, ვინ, ფაილი, შექმნილი);
+   ადმინს — მონაწილეების ფორმა (`candidates`, ორი სია: ოპერატორები / მენეჯერები, `POST /distribution/import/participants`).
+2. **⚠ გაფრთხილება** (ყოველთვის ჩანს, preview-ის თავში): „Distributor იგივე ფაილს გადახედვისთვისაც ქმნის. ფაილის არსებობა არ ამტკიცებს,
+   რომ განაწილება შესრულდა.“ `pv.duplicate_of_run` → ცალკე შენიშვნა ბმულით.
+3. **preview** (`_import_preview.html`): შეჯამება `counts` — `D.IMPORT_OUTCOMES` წარწერით, `D.IMPORT_OUTCOME_STYLE` ფერით, 0-იანები მკრთალად;
+   ოპერატორი × მენეჯერი ცხრილი (`matrix`, `new`/`same`); `samples` — ჩაკეცვადი სექციები (`<details>`) თითო შედეგზე, ხაზის ნომრით და `detail`-ით.
+   დადასტურების ფორმა: ჩეკბოქსი `final_confirmed` (`D.IMPORT_FINAL_CONFIRM_TEXT`), ღილაკი „იმპორტი (N ოქმი)“ — გამორთულია, სანამ ჩეკბოქსი
+   არ მოინიშნება; `counts.new == 0`-ზე ფორმის ნაცვლად — „შემოსატანი ახალი ოქმი არ არის“. ფარული ველი — `token`. `err` → გასაგები შეცდომის ბლოკი.
+4. **შედეგი** (`import_run.html`): იგივე შეჯამება `report`-იდან + `created`, `race_skipped`, ფაილის სახელი, SHA-256 (მოკლედ), ვინ/როდის, დადასტურების ტექსტი.
+5. სანამ backend შევა: შაბლონები შეამოწმე ყალბი `pv`/`report` dict-ით (1.6-ის ფორმა; გამოგონილი სახელები) — Jinja-ს რენდერი scratch სკრიპტით, რეპოში არ ინახება.
+6. ხელმისაწვდომობა: ცხრილს `caption`/`th scope`, ფერი მარტო არ ატარებს აზრს (ტექსტი + ფერი), ფოკუსი; 390px — ერთი სვეტი, ჰორიზონტალური გადაცდენა 0; მუქი თემა.
+
+### 2.3 Codex QA — `C:\Users\SDAVITASHVILI\Desktop\qc-pilot\qc-platforma-pilot-qa`, ბრენჩი `qa/T-035-import-tests`
+
+ზონა: ახალი `tests/distributor_fixtures.py`, `tests/test_distributor_import.py`, `scripts/smoke_distributor_import.py`; ამ ფაილის ნაწილი 3.
+
+1. `distributor_fixtures.py`: `make_xlsx(tmp_path, rows, sheet="განაწილება", header=HEADER) -> Path` (openpyxl) და F1–F13-ის მწარმოებლები
+   (ბრიფი 1.7). მხოლოდ გამოგონილი: „ოპერატორი ა/ბ/გ“, „მენეჯერი ა/ბ/გ“, `9000001…`, `999.01.01.01.001.001…`. xlsx რეპოში არ ინახება.
+2. მომხმარებლები `conftest`-ის სტილით (`db`, `people` fixture) + `Setting(D.PILOT_IMPORT_SETTING)`.
+3. ტესტები — დასრულების პირობა 1–11 (ნაწილი 1), თითო პირობას თავისი ტესტი; სერვისის დონეზეც (`prepare`/`confirm`) და HTTP-ზეც (`TestClient`).
+   - „გადახედვა არაფერს წერს“ — ყველა ცხრილის `COUNT(*)` წინ/შემდეგ; „ფაილი არ რჩება“ — `DATA_DIR/tmp` ცარიელია (შეცდომის შემთხვევაშიც).
+   - F11: არსებული ოქმის სრული ანაბეჭდი (ყველა სვეტი + `qc_events` + `item_people`) წინ/შემდეგ — ტოლი.
+   - ხილვადობა: „ოპერატორი ა“ `/qc` და `/api/...` — მხოლოდ თავისი; „ოპერატორი ბ“-ს ოქმი → 404.
+   - ერთი token-ით ორი დადასტურება (ორი thread) → ერთი `ImportRun`.
+4. სანამ backend-ის ბრენჩი არ შევა: ტესტები `pytest.importorskip("app.services.distributor_import")`-ით — არ ვარდება, გამოტოვდება.
+5. PostgreSQL: F1, F5, F6, F11 — თუ `QCP_TEST_DATABASE_URL` არის; არ არის → ოქმში „არ შემოწმდა“ (არ იგონებ შედეგს).
+6. ოქმი (ნაწილი 3): ბრენჩი/commit, pytest, smoke, თითო პირობა ✅/❌ მტკიცებულებით.
 
 ## 3. ტესტის ოქმი — qa (Codex)
 
