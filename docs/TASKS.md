@@ -5,6 +5,23 @@
 შაბლონი: `docs/tasks/_template.md`. ციკლი: `AGENTS.md` → „ამოცანის ციკლი“.
 უახლესი ვერსია ნებისმიერი ადგილიდან: `git fetch; git show origin/main:docs/TASKS.md`
 
+## Pilot — S1: დამოუკიდებელი რეპო (2026-10-30)
+
+წესები — `AGENTS.md` → „Pilot რეპო“. ⏳-ით მონიშნული ნაბიჯი სრულდება მხოლოდ სალომეს ცალკე თანხმობით.
+
+| ID | ნაბიჯი | ვინ | სტატუსი |
+|---|---|---|---|
+| S1-1 | სუფთა ისტორია `qc-pilot\qc-platforma-pilot`-ში: root commit `9bc90b6`-ის კოდით — `guide.pdf`-ისა და `docs/handoff/export/`-ის გარეშე, რეალური მაგალითი ამოღებულია | lead | ✅ |
+| S1-2 | `.gitignore`, `.gitattributes`, `pre-commit` და `pre-push` hook-ები | lead | ✅ ბრენჩი `lead/S1-repo-safety` |
+| S1-3 | `AGENTS.md` და `TASKS.md`: Pilot-ის წესები | lead | ✅ ბრენჩი `lead/S1-repo-safety` |
+| S1-4 | GitHub: Private რეპო `salomedavitashvilii/qc-platforma-pilot`, ცარიელი | სალომე | ✅ |
+| S1-5 | push ზუსტი refspec-ებით: `main`, `lead/S1-repo-safety`, `ui/T-012-lists`, `qa/T-017-T-012b-preparation` | lead | ⏳ თანხმობა |
+| S1-6 | `lead/S1-repo-safety` → `main` | lead | ⏳ თანხმობა |
+| S1-7 | სინთეტიკური დემო ბაზა `qc-pilot\qc-demo-data`-ში | lead | ⏳ |
+| S2 | Excel Import | — | ⏸ S1-5 და S1-6-ის შემდეგ |
+
+ქვემოთ — ლუკას რეპოს რიგი `9bc90b6`-ის მდგომარეობით. Pilot-ში მისი გაგრძელება ცალკე გადაწყდება.
+
 ## ეტაპი 2 — ლუკას ცვლილებები და აუდიტის გასწორებები (2026-10-27-დან)
 
 **ერთიანი სურათი — [docs/reports/STAGE-1-SUMMARY.md](reports/STAGE-1-SUMMARY.md)**: რა ვიპოვეთ, რა გადაწყდა, რომელი ამოცანა რას ხურავს, რიგი.
