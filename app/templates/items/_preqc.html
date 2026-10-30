@@ -1,0 +1,16 @@
+{% if preqc_history %}
+<section class="card" id="preqc-validation" aria-label="Pre-QC">
+  <h2>Pre-QC</h2>
+  {% for validation in preqc_history %}
+  {% set p = validation.payload %}
+  {% if not loop.first %}<details><summary>???? ????????? ? {{ p.checked_at }}</summary>{% endif %}
+  <div class="card-body">
+    {% if loop.first %}<h3>??????? ?????????</h3>{% endif %}
+    <p>{{ p.checked_at }} ? ???????: {{ p.result.status }} ? ????: {{ p.result.score }}/100</p>
+    <p>Blocking: {{ '??' if p.result.blocking else '???' }} ? GIS: {{ p.gis.status }} ? F2 ????????: {{ '??' if p.f2.present else '???' }}</p>
+    <ul>{% for f in p.findings %}<li>{{ f.code }} ? {{ f.severity }}{% if f.severity == 'unknown' %} (??? ????????; ??? ???????){% endif %}{% if f.official_title %} ? {{ f.official_title }}{% endif %}</li>{% endfor %}</ul>
+  </div>
+  {% if not loop.first %}</details>{% endif %}
+  {% endfor %}
+</section>
+{% endif %}

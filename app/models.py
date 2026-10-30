@@ -637,3 +637,23 @@ class FormToken(Base):
     token: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     used_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now, index=True)
+
+
+class PreqcApiToken(Base):
+    """Write-only machine credentials; raw bearer secrets are never stored."""
+    __tablename__ = "preqc_api_tokens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    label: Mapped[str] = mapped_column(String(64))
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    revoked: Mapped[bool] = mapped_column(default=False)
+
+
+class PreqcValidation(Base):
+    """Append-only received snapshots, with a conservative optional case link."""
+    __tablename__ = "preqc_validations"
+    validation_id: Mapped[str] = mapped_column(String(45), primary_key=True)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("qc_items.id"), index=True)
+    token_id: Mapped[int] = mapped_column(ForeignKey("preqc_api_tokens.id"))
+    checked_at: Mapped[dt.datetime] = mapped_column(DateTime, index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    payload_digest: Mapped[str] = mapped_column(String(64))

@@ -1,0 +1,73 @@
+{
+  "schema_version": "preqc.pilot.validation.v1",
+  "validation_id": "pqv1-4e26d932d1f091f386f0082ab69f73eef090a7cc",
+  "source": {
+    "system": "pre-qc-validator",
+    "component": "pilot-sync",
+    "ruleset_version": 6,
+    "source_id": "workpc-1"
+  },
+  "protocol": {
+    "protocol_number": "9990001",
+    "tag": "9TST001",
+    "municipality": "სინთეზური მუნიციპალიტეტი"
+  },
+  "checked_at": "2026-11-03T10:15:00+04:00",
+  "result": {
+    "status": "fail",
+    "score": 40,
+    "blocking": true,
+    "counts": {
+      "fail": 1,
+      "warn": 1,
+      "unknown": 1
+    }
+  },
+  "findings": [
+    {
+      "code": "DOC_001",
+      "severity": "fail",
+      "critical": true,
+      "advisory": false,
+      "official_code": "DOC-01",
+      "official_title": "საიდენტიფიკაციო დოკუმენტი"
+    },
+    {
+      "code": "GIS_OVERLAP",
+      "severity": "warn",
+      "critical": false,
+      "advisory": true,
+      "official_code": "GEO-02",
+      "official_title": "ზედდება"
+    },
+    {
+      "code": "GIS_GAP",
+      "severity": "unknown",
+      "critical": false,
+      "advisory": true,
+      "official_code": null,
+      "official_title": null
+    },
+    {
+      "code": "SLR_001",
+      "severity": "pass",
+      "critical": true,
+      "advisory": false,
+      "official_code": null,
+      "official_title": null
+    }
+  ],
+  "f2": {
+    "present": true
+  },
+  "gis": {
+    "status": "partial",
+    "fail_codes": [],
+    "warn_codes": [
+      "GIS_OVERLAP"
+    ],
+    "unknown_codes": [
+      "GIS_GAP"
+    ]
+  }
+}

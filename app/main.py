@@ -21,6 +21,8 @@ from .config import APP_DIR, API_DOCS
 from .db import Base, engine
 from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, items, pages,
                      preqc, qc, stats)
+from .routes import preqc_ingest
+from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
 from .security import UNSAFE_METHODS, LoginRequired, same_origin
 from .templating import templates
 
@@ -39,6 +41,7 @@ Base.metadata.create_all(engine)
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
 for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api):
     app.include_router(r.router)
+app.include_router(preqc_ingest.router)
 
 
 @app.middleware("http")
@@ -46,7 +49,10 @@ async def csrf_guard(request: Request, call_next):
     """CSRF — ყველა მდგომარეობის შემცვლელ მოთხოვნაზე, მაშინაც, თუ route-მა same_origin() დაივიწყა."""
     if request.method in UNSAFE_METHODS:
         try:
-            same_origin(request)
+            if request.method == "POST" and request.url.path == PREQC_ENDPOINT:
+                preqc_authenticate(request)
+            else:
+                same_origin(request)
         except HTTPException as exc:
             return await _http_error(request, exc)
     return await call_next(request)

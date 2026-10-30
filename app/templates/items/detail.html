@@ -3,6 +3,7 @@
 {% from "_icons.html" import icon %}
 {% block title %}{{ item.protocol_number }} · {{ item.cadcode }}{% endblock %}
 {% block content %}
+{% include "items/_preqc.html" %}
 {%- set qc_side = ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) -%}
 {%- set field_side = ctx.role in (D.FIELD_MANAGER, D.SURVEYOR) -%}
 <div class="page-head">

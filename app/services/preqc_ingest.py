@@ -1,0 +1,84 @@
+"""Pre-QC receiver: strict schema, write-only tokens and append-only snapshots."""
+import datetime as dt
+import hashlib
+import json
+import secrets
+from pathlib import Path
+
+from fastapi import HTTPException
+from jsonschema import Draft202012Validator, FormatChecker
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from ..config import SESSION_COOKIE
+from ..db import SessionLocal
+from ..models import PreqcApiToken, PreqcValidation, QcItem
+
+SCHEMA = json.loads((Path(__file__).parents[1] / "schemas/preqc_pilot_validation_v1.schema.json").read_text(encoding="utf-8"))
+VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
+ENDPOINT = "/api/v1/preqc/validations"
+
+
+def issue_token(db, label):
+    if not label or len(label) > 64:
+        raise ValueError("Machine label must contain 1-64 characters")
+    raw = secrets.token_urlsafe(32)
+    row = PreqcApiToken(label=label, digest=hashlib.sha256(raw.encode()).hexdigest())
+    db.add(row)
+    db.commit()
+    return row.id, raw
+
+
+def authenticate(request):
+    # Machine-only route: session cookies are never an alternative credential.
+    if SESSION_COOKIE in request.cookies:
+        raise HTTPException(403, "Machine requests must not use session cookies")
+    headers = request.headers.getlist("authorization")
+    if len(headers) != 1:
+        raise HTTPException(401, "Bearer token required")
+    parts = headers[0].split()
+    if len(parts) != 2 or parts[0].lower() != "bearer" or len(parts[1]) > 512:
+        raise HTTPException(401, "Bearer token required")
+    digest = hashlib.sha256(parts[1].encode()).hexdigest()
+    with SessionLocal() as db:
+        token = db.scalar(select(PreqcApiToken).where(PreqcApiToken.digest == digest, PreqcApiToken.revoked.is_(False)))
+        if token is None:
+            raise HTTPException(401, "Invalid or revoked token")
+        return token.id
+
+
+def receive(db, payload, key, token_id):
+    # Error messages intentionally contain neither supplied values nor full payloads.
+    if not VALIDATOR.is_valid(payload):
+        raise HTTPException(422, "Payload does not match preqc.pilot.validation.v1")
+    if key != payload["validation_id"]:
+        raise HTTPException(422, "Idempotency-Key must equal validation_id")
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode()).hexdigest()
+    previous = db.get(PreqcValidation, key)
+    if previous:
+        if previous.payload_digest != digest:
+            raise HTTPException(409, "validation_id already contains different data")
+        return True
+    matches = db.scalars(select(QcItem.id).where(QcItem.protocol_number == payload["protocol"]["protocol_number"]).limit(2)).all()
+    try:
+        checked = dt.datetime.fromisoformat(payload["checked_at"].upper().replace("Z", "+00:00")).astimezone(dt.timezone.utc).replace(tzinfo=None)
+    except (ValueError, OverflowError):
+        raise HTTPException(422, "checked_at is outside the supported timestamp range")
+    db.add(PreqcValidation(validation_id=key, item_id=matches[0] if len(matches) == 1 else None,
+                           token_id=token_id, checked_at=checked, payload=payload, payload_digest=digest))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        previous = db.get(PreqcValidation, key)
+        if previous is None:
+            raise
+        if previous.payload_digest != digest:
+            raise HTTPException(409, "validation_id already contains different data")
+        return True
+    return False
+
+
+def history(db, item_id):
+    return db.scalars(select(PreqcValidation).where(PreqcValidation.item_id == item_id)
+                      .order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "preqc.pilot.validation.v1",
+  "title": "Pre-QC Validator → QC Platforma Pilot: one validation result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "validation_id", "source", "protocol", "checked_at", "result", "findings", "f2", "gis"],
+  "properties": {
+    "schema_version": {"const": "preqc.pilot.validation.v1"},
+    "validation_id": {"type": "string", "pattern": "^pqv1-[0-9a-f]{40}$",
+      "description": "Stable unique id of ONE validation run; equals the Idempotency-Key header."},
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["system", "component", "ruleset_version", "source_id"],
+      "properties": {
+        "system": {"const": "pre-qc-validator"},
+        "component": {"const": "pilot-sync"},
+        "ruleset_version": {"type": ["integer", "null"], "minimum": 1},
+        "source_id": {"type": ["string", "null"], "maxLength": 64, "description": "Optional machine label (no personal data)."}
+      }
+    },
+    "protocol": {
+      "type": "object", "additionalProperties": false,
+      "required": ["protocol_number", "tag", "municipality"],
+      "properties": {
+        "protocol_number": {"type": "string", "pattern": "^[0-9]{5,10}$"},
+        "tag": {"type": ["string", "null"], "pattern": "^[0-9A-Za-z]{2,12}$"},
+        "municipality": {"type": ["string", "null"], "maxLength": 100}
+      }
+    },
+    "checked_at": {"type": "string", "format": "date-time", "description": "ISO-8601 with timezone offset."},
+    "result": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "score", "blocking", "counts"],
+      "properties": {
+        "status": {"enum": ["pass", "warn", "review", "fail"]},
+        "score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "blocking": {"type": "boolean", "description": "true = at least one critical, non-advisory FAIL (stops the protocol)."},
+        "counts": {
+          "type": "object", "additionalProperties": false, "required": ["fail", "warn", "unknown"],
+          "properties": {"fail": {"type": "integer", "minimum": 0}, "warn": {"type": "integer", "minimum": 0},
+                         "unknown": {"type": "integer", "minimum": 0}}
+        }
+      }
+    },
+    "findings": {
+      "type": "array", "maxItems": 500,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["code", "severity", "critical", "advisory", "official_code", "official_title"],
+        "properties": {
+          "code": {"type": "string", "pattern": "^[A-Z0-9_]{2,64}$", "description": "Internal Pre-QC rule code."},
+          "severity": {"enum": ["pass", "warn", "fail", "unknown"], "description": "unknown = could not be checked automatically (NOT a defect)."},
+          "critical": {"type": ["boolean", "null"], "description": "crit AND NOT advisory; null = not known."},
+          "advisory": {"type": ["boolean", "null"]},
+          "official_code": {"type": ["string", "null"], "pattern": "^[A-Z]{2,4}-[0-9]{2}$"},
+          "official_title": {"type": ["string", "null"], "maxLength": 200, "description": "Static catalogue title (no case data)."}
+        }
+      }
+    },
+    "f2": {
+      "type": "object", "additionalProperties": false, "required": ["present"],
+      "properties": {"present": {"type": "boolean", "description": "F2 service note exists locally. The TEXT is never sent."}}
+    },
+    "gis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "fail_codes", "warn_codes", "unknown_codes"],
+      "properties": {
+        "status": {"enum": ["checked", "partial", "unavailable", "not_run"]},
+        "fail_codes": {"type": "array", "items": {"type": "string"}},
+        "warn_codes": {"type": "array", "items": {"type": "string"}},
+        "unknown_codes": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
