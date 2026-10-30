@@ -178,5 +178,40 @@ def test_preqc_georgian_source_and_placement(db,people,item,setup):
     for text in ("უახლესი შემოწმება","ბლოკირება (blocking)","შემოწმების შედეგები","F2 არსებობს","არა ხარვეზი","ნაწილობრივ შემოწმებული"):
         assert text in html
     assert "????" not in html
-    assert html.index("ოქმის ინფორმაცია") < html.index('id="preqc-validation"') < html.index("<h2>QC შეფასება")
-    assert 'class="tag preqc-status preqc-fail"' in html
+    assert html.index("ოქმის ინფორმაცია") < html.index('id="preqc-validation"')
+    assert html.index('<h2>QC ') < html.index('id="preqc-validation"')
+    assert 'class="tag tag-bad"' in html
+
+def test_shared_defect_ui_without_official_mutation(db,people,item,setup):
+    from app.models import QcItemCode
+    p,t=setup
+    assert send(p,t).status_code==201
+    with TestClient(app) as c:
+        c.post("/login/demo",data={"user_id":people["op"].id},headers={"origin":"http://testserver"})
+        html=c.get(f"/items/{item.id}").text
+    for outcome in ("fail","warn","unknown","pass"):
+        assert f'data-preqc-outcome="{outcome}"' in html
+    assert html.count("Pre-QC · ავტომატური შემოწმება")>=5
+    unknown=html.split('data-preqc-outcome="unknown"',1)[1].split("</details>",1)[0]
+    assert "არა ხარვეზი" in unknown and "sev-Critical" not in unknown and "tag-bad" not in unknown
+    assert 'class="card preqc-panel"' not in html
+    assert db.scalar(select(func.count()).select_from(QcItemCode))==0
+    template=(Path(__file__).parents[1]/"app/templates/items/detail.html").read_text(encoding="utf-8")
+    assert "defect_card(c.code" in template
+    preqc=(Path(__file__).parents[1]/"app/templates/items/_preqc.html").read_text(encoding="utf-8")
+    assert "defect_card(f.official_code" in preqc
+
+def test_official_defect_component_preserved(db,people,item):
+    from app.models import DefectCode,QcItemCode
+    from app import domain as D
+    db.add(DefectCode(code="DOC-01",name="Synthetic official defect",group="synthetic",severity="Critical"))
+    item.codes.append(QcItemCode(code="DOC-01",source="manual"))
+    item.state=D.AWAITING_FIELD
+    db.commit()
+    with TestClient(app) as c:
+        c.post("/login/demo",data={"user_id":people["qcm"].id,"role":D.QC_MANAGER},headers={"origin":"http://testserver"})
+        html=c.get(f"/items/{item.id}").text
+    assert 'class="defect sev-Critical"' in html
+    assert 'class="code sev-Critical" title="Synthetic official defect">DOC-01' in html
+    assert "Synthetic official defect" in html
+    assert 'data-preqc-outcome=' not in html

@@ -1,0 +1,23 @@
+{% macro defect_card(code, title, severity_label='', severity_class='', source_label='', outcome='', internal_code='', critical=none, advisory=none) -%}
+<div class="defect{% if severity_class %} sev-{{ severity_class }}{% endif %}"{% if outcome %} data-preqc-outcome="{{ outcome }}"{% endif %}>
+  <span class="code{% if severity_class %} sev-{{ severity_class }}{% endif %}" title="{{ title }}">{{ code }}</span>
+  <span class="d-name">{{ title }}</span>
+  {% if severity_label or source_label %}
+  <div class="d-sev">
+    {% if source_label %}<span class="small muted">{{ source_label }}</span><br>{% endif %}
+    <span{% if outcome %} class="tag{% if outcome == 'fail' %} tag-bad{% elif outcome == 'warn' %} tag-warn{% endif %}"{% endif %}>{{ severity_label }}</span>
+    {% if outcome == 'unknown' %} — ვერ შემოწმდა; არა ხარვეზი{% endif %}
+    {% if internal_code %}<br><span class="small muted">შიდა შემოწმება: {{ internal_code }}</span>{% endif %}
+    {% if outcome %}
+    <details class="edit-box">
+      <summary>შემოწმების მონაცემები</summary>
+      <dl class="kv">
+        <dt>კრიტიკული (critical)</dt><dd>{{ 'უცნობია' if critical is none else ('კი' if critical else 'არა') }}</dd>
+        <dt>სარეკომენდაციო (advisory)</dt><dd>{{ 'უცნობია' if advisory is none else ('კი' if advisory else 'არა') }}</dd>
+      </dl>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{%- endmacro %}

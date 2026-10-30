@@ -3,6 +3,7 @@
 {% from "_icons.html" import icon %}
 {% block title %}{{ item.protocol_number }} · {{ item.cadcode }}{% endblock %}
 {% block content %}
+{% from "items/_defect.html" import defect_card %}
 {%- set qc_side = ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) -%}
 {%- set field_side = ctx.role in (D.FIELD_MANAGER, D.SURVEYOR) -%}
 <div class="page-head">
@@ -91,11 +92,11 @@
   </div>
 
   {# ── QC შეფასება ───────────────────────────────────────────── #}
-  {% include "items/_preqc.html" %}
 
   <div class="card">
     <div class="card-head"><h2>QC შეფასება</h2>{% if item.corrected_confirmed %}<span class="chip c-green">M — გასწორება დადასტურებულია</span>{% endif %}</div>
     <div class="card-body">
+    {% include "items/_preqc.html" %}
     {% if 'save_review' in acts %}
       <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data" id="review-form">
         <input type="hidden" name="version" value="{{ item.version }}">
@@ -125,7 +126,7 @@
     {% else %}
       <dl class="kv">
         <dt>ვერდიქტი</dt><dd>{{ verdict(item.verdict) }}{% if item.original_verdict and item.original_verdict != item.verdict %} <span class="muted small">(თავდაპირველად: {{ VERDICT_LABELS[item.original_verdict] }})</span>{% endif %}</dd>
-        <dt>კოდები</dt><dd>{% if item.codes %}<div class="defects">{% for c in item.codes %}{% set dc = catalog_map.get(c.code) %}<div class="defect sev-{{ dc.severity if dc else '' }}"><span class="code sev-{{ dc.severity if dc else '' }}" title="{{ dc.name if dc else '' }}">{{ c.code }}</span><span class="d-name">{{ dc.name if dc else '' }}</span>{% if dc %}<span class="d-sev">{{ SEVERITY_LABELS.get(dc.severity, '') }}</span>{% endif %}</div>{% endfor %}</div>{% else %}—{% endif %}</dd>
+        <dt>კოდები</dt><dd>{% if item.codes %}<div class="defects">{% for c in item.codes %}{% set dc = catalog_map.get(c.code) %}{{ defect_card(c.code, dc.name if dc else '', SEVERITY_LABELS.get(dc.severity, '') if dc else '', dc.severity if dc else '') }}{% endfor %}</div>{% else %}—{% endif %}</dd>
       </dl>
       {% if item.qc_comment %}<div class="quote" style="margin-top:10px">{{ item.qc_comment }}</div>{% endif %}
 

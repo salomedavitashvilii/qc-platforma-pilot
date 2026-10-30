@@ -99,3 +99,35 @@ Validation: 48 targeted tests PASS; fresh synthetic Edge checks 4 PASS (1366/390
 light/dark, no panel overflow), JavaScript errors 0, all-role HTTP smoke errors 0.
 The full-suite result above belongs to the previous backend integration; it was
 not repeated for this localized template/CSS change.
+
+## Shared QC component integration
+
+Pre-QC no longer has a separate card/design: automatic snapshots appear inside the
+existing QC assessment card, using the same shared `items/_defect.html` macro as
+official QC findings (`defect`, `code`, `d-name`, `d-sev`). Every automatic
+finding states “Pre-QC · ავტომატური შემოწმება”. FAIL/UNKNOWN/WARN/PASS remain
+distinct; UNKNOWN explicitly means unverified, not a confirmed defect.
+Critical/advisory are shown only as received, with null shown as unknown. No mapping
+from FAIL or critical=true to the official Critical/Major catalogue classification
+is invented. No official code, decision or workflow record is created.
+
+Read-only source comparison: local Validator UI files
+`C:\Users\SDAVITASHVILI\Desktop\PreQC\PreQCValidator\_internal\static\issue-cards.js`
+and `index.html`; Pilot `items/_codes_field.html`, `items/detail.html`,
+`static/css/app.css`. No Validator runtime data/logs were opened or changed.
+
+Fields available now: internal code, outcome, critical/advisory, official code/title,
+overall status/score/blocking, timestamp, GIS status/code lists and F2 existence.
+Validator has richer detail, which is NOT present in the Sync contract:
+
+| Missing information | Potential safe source, requiring separate approval |
+|---|---|
+| Finding-specific explanation/message and remediation/recommendation | Sender-side explicitly reviewed privacy-safe allowlist, or authorized local Validator view; no raw text forwarding |
+| Evidence and affected objects/measurements | Authorized Validator view; object/owner/ID/geometry data must not be copied automatically |
+| Confidence and explanation of why a check was inconclusive | Validator rule output via a separately approved minimal contract |
+| Official Critical/Major severity and static description | Pilot's versioned DefectCode catalogue matched by verified official_code, or a versioned static catalogue; not inferred from FAIL/critical |
+| F2 text and GIS geometry/map | Intentionally excluded; separate authorized access/integration, not this MVP |
+
+No Sync expansion, Hosted Sync access, sender changes or invented detail.
+
+Verification for shared-component change: 114 targeted tests PASS (50 Pre-QC plus workflow/field-label regressions); synthetic Edge 4 PASS at 1366/390 px in light/dark themes, all four outcomes and existing-QC-card containment verified; JavaScript errors 0; all-role page smoke errors 0. Synthetic mobile screenshot inspected locally. Initial official-catalog regression fixture omitted its required group field; fixture corrected without changing product behavior or loosening assertions.

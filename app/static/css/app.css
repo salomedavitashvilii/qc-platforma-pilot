@@ -1213,28 +1213,10 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
   body { background: #fff; }
 }
 
-/* Pre-QC case panel: reuse the existing card, metadata and findings styles. */
-.preqc-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: start; }
-.preqc-score { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text); }
-.preqc-meta { grid-template-columns: minmax(110px, 140px) minmax(0, 1fr); }
-.preqc-findings-title { margin: 18px 0 10px; font-size: 13.5px; }
-.preqc-findings { list-style: none; padding: 0; margin: 0; }
-.preqc-findings .code, .preqc-findings .d-name { overflow-wrap: anywhere; min-width: 0; }
-.preqc-findings .defect { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-.preqc-panel .preqc-fail { color: var(--crit-ink); }
-.preqc-panel .preqc-warn, .preqc-panel .preqc-review { color: var(--warn-ink); }
-.preqc-panel .preqc-pass { color: var(--good-ink); }
-.preqc-panel .preqc-unknown { color: var(--text-2); }
-.preqc-status { white-space: normal; }
-.preqc-status.preqc-fail { background: var(--crit-soft); }
-.preqc-status.preqc-warn, .preqc-status.preqc-review { background: var(--warn-soft); }
-.preqc-status.preqc-pass { background: var(--good-soft); }
-.preqc-history { margin-top: 18px; border-top: 1px solid var(--hairline); padding-top: 10px; }
-.preqc-panel summary { min-height: 44px; display: list-item; padding: 10px 4px; cursor: pointer; overflow-wrap: anywhere; }
-.preqc-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.preqc-previous { border-top: 1px solid var(--hairline); margin-top: 8px; }
-@media (max-width: 600px) {
-  .preqc-summary { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .preqc-meta { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .preqc-meta dd { margin-bottom: 8px; }
-}
+/* Automatic findings reuse the official QC defect component. */
+.preqc-results .defect { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.preqc-results .code, .preqc-results .d-name { min-width: 0; overflow-wrap: anywhere; }
+.preqc-results .code { white-space: normal; }
+#preqc-validation .tag { white-space: normal; }
+#preqc-validation summary { min-height: 44px; padding: 10px 4px; }
+#preqc-validation { border-bottom: 1px solid var(--hairline); padding-bottom: 18px; }

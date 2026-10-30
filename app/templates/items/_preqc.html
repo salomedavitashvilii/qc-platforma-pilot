@@ -1,47 +1,49 @@
 {% if preqc_history %}
-{% set status_labels = {'pass': 'წარმატებული', 'warn': 'გაფრთხილება', 'review': 'გადასახედი', 'fail': 'ხარვეზი', 'unknown': 'ვერ შემოწმდა'} %}
+{% from "items/_defect.html" import defect_card %}
+{% set status_labels = {'pass': 'წესრიგშია', 'warn': 'შენიშვნა', 'review': 'გადასახედი', 'fail': 'საჭიროა გასწორება', 'unknown': 'ვერ შემოწმდა'} %}
 {% set gis_labels = {'checked': 'შემოწმებული', 'partial': 'ნაწილობრივ შემოწმებული', 'unavailable': 'მიუწვდომელი', 'not_run': 'არ შესრულებულა'} %}
 {% macro snapshot(p) %}
-<div class="preqc-summary">
-  <div><span class="small muted">ქულა</span><div class="preqc-score">{{ p.result.score }}/100</div></div>
-  <dl class="kv preqc-meta">
-    <dt>შემოწმების დრო</dt><dd><time datetime="{{ p.checked_at }}">{{ p.checked_at }}</time></dd>
-    <dt>ბლოკირება (blocking)</dt><dd><span class="tag {% if p.result.blocking %}tag-bad{% endif %}">{{ 'კი' if p.result.blocking else 'არა' }}</span></dd>
-    <dt>GIS</dt><dd>{{ gis_labels[p.gis.status] }} <span class="small muted">({{ p.gis.status }})</span></dd>
-    <dt>F2 არსებობს</dt><dd>{{ 'კი' if p.f2.present else 'არა' }}</dd>
-  </dl>
+<dl class="kv">
+  <dt>შემოწმების დრო</dt><dd><time datetime="{{ p.checked_at }}">{{ p.checked_at }}</time></dd>
+  <dt>სტატუსი</dt><dd><span class="tag{% if p.result.status == 'fail' %} tag-bad{% elif p.result.status in ('warn', 'review') %} tag-warn{% endif %}">{{ status_labels[p.result.status] }} ({{ p.result.status|upper }})</span></dd>
+  <dt>ქულა</dt><dd><strong>{{ p.result.score }}/100</strong></dd>
+  <dt>ბლოკირება (blocking)</dt><dd>{{ 'კი' if p.result.blocking else 'არა' }}</dd>
+  <dt>GIS</dt><dd>{{ gis_labels[p.gis.status] }} <span class="small muted">({{ p.gis.status }})</span></dd>
+  <dt>F2 არსებობს</dt><dd>{{ 'კი' if p.f2.present else 'არა' }}</dd>
+</dl>
+<p class="small muted">Pre-QC · ავტომატური შემოწმება — ოფიციალურ QC შეფასებას არ ცვლის.</p>
+<h4 class="label">შემოწმების შედეგები</h4>
+{% for outcome in ['fail', 'unknown', 'warn', 'pass'] %}
+{% set findings = p.findings|selectattr('severity', 'equalto', outcome)|list %}
+{% if findings %}
+<p class="small"><strong>{{ outcome|upper }} · {{ status_labels[outcome] }}</strong>{% if outcome == 'unknown' %} — არა ხარვეზი{% endif %}</p>
+<div class="defects preqc-results">
+{% for f in findings %}
+{{ defect_card(f.official_code or f.code, f.official_title or f.official_code or f.code,
+               outcome|upper ~ ' · ' ~ status_labels[outcome],
+               source_label='Pre-QC · ავტომატური შემოწმება', outcome=outcome,
+               internal_code=f.code, critical=f.critical, advisory=f.advisory) }}
+{% endfor %}
 </div>
-<h3 class="preqc-findings-title">შემოწმების შედეგები</h3>
-<ul class="defects preqc-findings">
-  {% for f in p.findings %}
-  <li class="defect">
-    <span class="code mono">{{ f.code }}</span>
-    <span class="d-name">{{ f.official_title or f.official_code or f.code }}</span>
-    <span class="d-sev preqc-severity preqc-{{ f.severity }}">{{ status_labels[f.severity] }} <span class="small">({{ f.severity }})</span>{% if f.severity == 'unknown' %} — არა ხარვეზი{% endif %}</span>
-  </li>
-  {% else %}<li class="muted">შედეგების ჩამონათვალი ცარიელია.</li>{% endfor %}
-</ul>
+{% endif %}
+{% endfor %}
+{% if not p.findings %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
 {% endmacro %}
-<section class="card preqc-panel" id="preqc-validation" aria-labelledby="preqc-title">
-  {% set latest = preqc_history[0].payload %}
-  <div class="card-head">
-    <h2 id="preqc-title">Pre-QC <span class="small muted">უახლესი შემოწმება</span></h2>
-    <span class="tag preqc-status preqc-{{ latest.result.status }}">{{ status_labels[latest.result.status] }} ({{ latest.result.status }})</span>
-  </div>
-  <div class="card-body">
-    {{ snapshot(latest) }}
-    {% if preqc_history|length > 1 %}
-    <details class="preqc-history">
-      <summary>წინა შემოწმებები ({{ preqc_history|length - 1 }})</summary>
-      {% for validation in preqc_history[1:] %}
-      {% set p = validation.payload %}
-      <details class="preqc-previous">
-        <summary><time datetime="{{ p.checked_at }}">{{ p.checked_at }}</time> · {{ status_labels[p.result.status] }} ({{ p.result.status }})</summary>
-        {{ snapshot(p) }}
-      </details>
-      {% endfor %}
+<section class="form-row" id="preqc-validation" aria-labelledby="preqc-title">
+  <h3 class="label" id="preqc-title">Pre-QC · ავტომატური შემოწმება</h3>
+  <p class="small muted">უახლესი შემოწმება</p>
+  {{ snapshot(preqc_history[0].payload) }}
+  {% if preqc_history|length > 1 %}
+  <details class="edit-box">
+    <summary>წინა შემოწმებები ({{ preqc_history|length - 1 }})</summary>
+    {% for validation in preqc_history[1:] %}
+    {% set p = validation.payload %}
+    <details class="edit-box">
+      <summary><time datetime="{{ p.checked_at }}">{{ p.checked_at }}</time> · {{ status_labels[p.result.status] }}</summary>
+      {{ snapshot(p) }}
     </details>
-    {% endif %}
-  </div>
+    {% endfor %}
+  </details>
+  {% endif %}
 </section>
 {% endif %}
