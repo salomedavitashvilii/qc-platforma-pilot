@@ -257,7 +257,84 @@ ui იწყებს ამ ფორმის ყალბ dict-ზე და 
 
 ## 3. ტესტის ოქმი — qa (Codex)
 
-…
+### დამოუკიდებელი QA — ტესტების მომზადება Backend-ის ინტეგრაციამდე (2026-10-30)
+
+**დასკვნა: T-035 — BLOCKED / UNVERIFIED, არა PASS.** კონტრაქტის ავტომატური ტესტები დაწერილია;
+QA worktree-ში `app/services/distributor_import.py` და ახალი route-ები ჯერ არ არის. არსებული Pilot-ის კრიტიკული რეგრესია ტესტირებულ მოცულობაში PASS.
+საფუძველი: Pilot-ის სუფთა ისტორიის HEAD `6797b6c4db4c475e37f4ef34753c79dfd90f1edd`, ბრენჩი `qa/T-035-import-tests`.
+მხოლოდ `origin=salomedavitashvilii/qc-platforma-pilot`; ძველი რეპოს ისტორია/მონაცემები არ შემოტანილა.
+
+#### ფაილები და რეალური გაშვებები
+
+- `tests/distributor_fixtures.py`: F1–F13-ის სინთეტიკური მწარმოებლები, `make_xlsx`, ცალკე ნორმალიზებული ჩანაწერი S2b-თან საერთო ბირთვის შესამოწმებლად.
+- `tests/test_distributor_import.py`: **136 collected** — 101 Import/PG დამოკიდებული შემთხვევა, 13 fixture self-check და 22 დამოუკიდებელი Pilot კრიტიკული შემთხვევა.
+- `scripts/smoke_distributor_import.py`: ყველა როლის არსებული smoke + იმპორტის როლური HTTP/preview/checkbox/repeat-confirm შემოწმებები;
+  მხოლოდ `demo_dataset`-ით მონიშნული სინთეტიკური ბაზა, explicit `QCP_AGENT=1`/`QCP_DATA_DIR`; confirm-ისთვის დამატებით `--confirm`.
+
+| გაშვება | შედეგი |
+|---|---|
+| ახალი მიზნობრივი ნაკრები, საბოლოო ვერსია | **35 PASS / 0 FAIL / 101 SKIP**, 136 collected, 3.63 წმ |
+| სრული pytest | **408 PASS / 0 FAIL / 101 SKIP**, 47.24 წმ; dependency deprecation warning 1 |
+| ყველა როლის/გვერდის არსებული `smoke_pages.py` ახალ სინთეტიკურ დემოზე | **ERRORS: 0** |
+| ახალი import smoke | **UNVERIFIED**, process exit **2**: Backend not integrated; baseline smoke PASS |
+| PostgreSQL F1/F5/F6/F11 | **არ შემოწმდა** — `QCP_TEST_DATABASE_URL` არ არის, ლოკალური PostgreSQL ინსტრუმენტი არ აღმოჩნდა |
+
+Backend დამოკიდებულებას თითო შემთხვევის `svc` fixture აღნიშნავს `pytest.importorskip`-ით, ნაწილი 2.3-ის შესაბამისად.
+თუ სერვისი უკვე არსებობს და მას import/dependency შეცდომა აქვს, ეს ERROR-ია და აღარ გამოტოვდება.
+არც `xfail`, არც გაყალბებული Backend, არც წარმოების ფუნქციის შემცვლელი იმპლემენტაცია არ დამატებულა.
+PG fixture მხოლოდ localhost-ის აშკარად სატესტო `qcp_test*` ბაზას მიიღებს და უნიკალურ დროებით schema-ს იყენებს;
+public/pre-existing schema-ზე ცხრილების წაშლა არ ხდება. ამ fixture-ის არსებობა PostgreSQL PASS-ს არ ნიშნავს.
+
+#### დასრულების 11 პირობა — დაფარვა და მიმდინარე მტკიცებულება
+
+| # | ავტომატური მტკიცება | მიმდინარე შედეგი |
+|---|---|---|
+| 1 | `test_import_http_forbidden_roles` — 5 როლი × 4 route; `test_participants_admin_only`, inactive/wrong-role არჩევანი | Backend-ზე დამოკიდებული, SKIP |
+| 2 | F1 20 new/matrix 4; F2 normalize/limits; F3–F6; F7/F8 header; F9 blank; F10 invalid; F11 locked; F12 10k <10s; F13 format/size | fixture self-check 13 PASS; იმპორტის შედეგები SKIP |
+| 3 | `test_preview_classify_are_select_only_all_tables`, SQL write verb capture, ყველა ცხრილის count/content snapshot; HTTP tmp cleanup success/6 error cases | SKIP |
+| 4 | service False/None და HTTP checkbox არყოფნა, სრული DB snapshot უცვლელია | SKIP |
+| 5 | იდენტური ფაილის SHA/reimport same; ერთი token-ის sequential/service concurrent/HTTP concurrent confirm; ორი token-ის uniqueness | SKIP |
+| 6 | F11 ყველა სვეტის/JSON/თარიღის canonical byte snapshot, events/people/reviews წინ/შემდეგ; locked უპირატესობა conflict-ზე | SKIP |
+| 7 | იმპორტირებული ოპერატორის `/qc`, API list/detail და სხვისი ბარათის 404 | SKIP; არსებული Pilot-ის ანალოგიური read/write იზოლაცია PASS |
+| 8 | ImportRun.source, final_confirmed, SHA-256, ტექსტი/actor; assigned event-ის row/count/source; audit action/hash | SKIP |
+| 9 | უცნობი/ცარიელი ამზომველი, alias, `People.ensure` გამოძახების აკრძალვა; users count უცვლელია; cad_protocol_counts არ იცვლება | SKIP |
+| 10 | სრული რეგრესია და PG F1/F5/F6/F11 | არსებული/დამოუკიდებელი შემთხვევები PASS; Import-ის SKIP-ები რჩება; PG არ შემოწმდა |
+| 11 | ყველა როლის სინთეტიკური smoke და ახალი import smoke | baseline 0 შეცდომა; Import UNVERIFIED |
+
+დამატებით დაწერილია: validate-before-duplicate პრიორიტეტი; ორივე conflicting duplicate-ის უარყოფა;
+მიმდინარე ბაზით confirm reclassification; unique-race-ის stale SELECT ინექცია რეალური constraint/savepoint-ით (რეალური კონკურენციის ტესტებისგან ცალკე);
+token owner-ის კონტროლი დადასტურების შემდეგაც; samples-ის 50-იანი ზღვარი; cross-origin import POST-ების უარყოფა.
+Backend-ის მოსვლამდე ამ მტკიცებების სისწორე შესრულებით არ დადასტურებულა; ინტეგრაციისას უნდა გაიშვას უშუალოდ რეალურ სერვისზე.
+
+#### დამატებითი Pilot კრიტიკული QA — 22 PASS
+
+შესვლის გარეშე დაცული გვერდების/API-ის უარი; 6 არაადმინისტრატორის admin წვდომის უარი;
+მოთხოვნილი, მაგრამ არმინიჭებული admin როლით პრივილეგიის ვერ გაზრდა; არააქტიური მომხმარებლის login-ის უარი;
+გაუქმებული/ვადაგასული/არააქტიური მომხმარებლის არსებული სესიების შეზღუდვა;
+ოპერატორის HTML/API/list/detail და სხვის ოქმზე რეალური POST `/items/{id}/action` იზოლაცია;
+მენეჯერის წვდომა მხოლოდ თავის ველზე გაგზავნილ ოქმზე; QC შეფასების რეალური HTTP შენახვა;
+არსებული ისტორიის byte snapshot და stale version-ზე უარი; cross-origin POST უარი;
+კოორდინატორის read-only ქცევა; ველის API ისტორიაში QC ვინაობის/როლის არგამჟღავნება და QC მხარის დადებითი კონტროლი.
+
+#### სიმძიმე, ბლოკერები და შეზღუდვები
+
+- **[ინტეგრაციის ბლოკერი]** Import Backend/route/UI ინტეგრაცია QA საფუძველში არ არის; 101 გამოტოვებული შემთხვევა მიღების მტკიცებულებას არ იძლევა.
+  **სხვა როლებისგან სჭირდება:** Backend-ის შეთანხმებული სრული HEAD, შემდეგ UI-ის ხელმისაწვდომი HEAD და lead-ის ინტეგრაციის რიგი.
+- **[საბოლოო თავსებადობა — UNVERIFIED]** PostgreSQL არ შემოწმდა. მის გარეშე SQLite PASS-ს PostgreSQL PASS არ ეწოდება.
+- **[კრიტიკული დადასტურებული არსებული Pilot ხარვეზი]** ამ რაუნდში არ გამოვლენილა; ეს მხოლოდ ზემოთ აღწერილ მოცულობას ეხება.
+- **[QA განვითარების ისტორია]** პირველ გაშვებაზე 2 QA შეცდომა დაფიქსირდა: openpyxl-ის ცარიელი header padding და არასწორი action URL.
+  გასწორდა fixture-ის ზუსტი მტკიცება და ტესტი რეალურ `/items/{id}/action` route-ზე გადავიდა; ამის გამო უსაფრთხოების მტკიცება გაძლიერდა.
+  ჩავარდნები აპლიკაციის ხარვეზებად არ გასაღებულა; ტესტების skip-ად გადაქცევა ან assertion-ების გაუქმება არ მომხდარა.
+- ახალი UI-ის ვიზუალი/390px/dark, 30-წუთიანი TTL-ის რეალური საათობრივი expiry და PostgreSQL ჯერ არ დადასტურებულა.
+  invalid token/ownership უკვე ტესტებადაა, TTL-ის clock injection უნდა შეესაბამებოდეს შემოსული Backend-ის რეალურ clock-ს.
+
+ყველა გაშვება `QCP_AGENT=1`-ით, conftest-ის ახალ Temp ბაზაზე ან ცალკე გენერირებულ 400-ოქმიან სინთეტიკურ დემოზე.
+რეალური Excel/ბაზა, Google Sheets და Production არ წაკითხულა. საკუთარი localhost სერვერი დასრულებისას გაჩერდა.
+XLSX/DB/log ფაილები git-ში არ დამატებულა. Backend/UI კოდი არ შეცვლილა; push/merge არ შესრულებულა.
+
+**ინტეგრაციის რეკომენდაცია:** QA ტესტები მზადაა Backend-თან შესაერთებლად მხოლოდ სალომეს თანხმობით;
+T-035-ის ფუნქციურ მიღებას ჯერ არ ვურჩევ. Backend-ის დამატების შემდეგ 101 SKIP უნდა გადაიქცეს რეალურ შესრულებად (PG-ის ხელმიუწვდომლობა ცალკე აღირიცხება),
+შემდეგ UI ინტეგრაცია და სინთეტიკური import smoke `--confirm`; აღმოჩენილი failure-ები ზუსტი მიზეზით გადაეცეს პასუხისმგებელ როლს.
 
 ## 4. ჩაბარება — lead
 
