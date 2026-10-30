@@ -3,7 +3,7 @@
 import datetime as dt
 import io
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from .. import domain as D
 from .. import scope
+from ..config import DEV_PAGES
 from ..db import get_db
 from ..models import DefectCode, Mission
 from ..security import current
@@ -74,6 +75,8 @@ def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db)):
 @router.get("/stats/tabler-preview")
 def stats_tabler_preview(request: Request, ctx=Depends(current)):
     """საცდელი დიზაინი (Tabler). ძველ /stats გვერდს არ ცვლის; იგივე /api/stats მონაცემი."""
+    if not DEV_PAGES:                       # დეველოპერული გვერდი — საწარმოოში არ არსებობს
+        raise HTTPException(404, "ვერ მოიძებნა")
     return render(request, ctx, "stats/tabler_preview.html")
 
 

@@ -8,6 +8,8 @@ from pathlib import Path
 _TMP = tempfile.mkdtemp(prefix="qcp-test-")
 os.environ["QCP_DATA_DIR"] = _TMP
 os.environ["QCP_DATABASE_URL"] = f"sqlite:///{Path(_TMP, 'test.db').as_posix()}"
+os.environ["QCP_DEMO_LOGIN"] = "1"          # ტესტები დემო შესვლით შედიან (საწარმოოში ნაგულისხმევად გამორთულია)
+os.environ["QCP_API_DOCS"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest  # noqa: E402

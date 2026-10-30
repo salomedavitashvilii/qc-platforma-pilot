@@ -45,7 +45,7 @@ def login_page(request: Request, next: str = "/", db=Depends(get_db)):
     s, u = read_session(request)
     if u is not None:
         return RedirectResponse(next or "/", status_code=303)
-    if DEMO_LOGIN and not _pin_ok(request):
+    if not DEMO_LOGIN or not _pin_ok(request):      # დემო გამორთულია → მომხმარებლების სია არ იკითხება
         return templates.TemplateResponse(request, "login.html", {
             "groups": {}, "next": next, "demo": DEMO_LOGIN, "google": google_enabled(),
             "show": SHOW_PER_ROLE, "pin_required": True, "err": request.query_params.get("err")})

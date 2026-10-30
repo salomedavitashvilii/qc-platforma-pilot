@@ -40,6 +40,7 @@ def main():
     pin = os.environ.get("QCP_DEMO_PIN") or f"{secrets.randbelow(900000) + 100000}"
     os.environ["QCP_DEMO_PIN"] = pin
     os.environ.setdefault("QCP_DEMO_LOGIN", "1")
+    os.environ.setdefault("QCP_API_DOCS", os.environ.get("QCP_DEV_PAGES", "1"))
     print()
     print("  NAPR QC — ქსელში ჩვენება")
     print("  ─────────────────────────────────────────────")

@@ -52,6 +52,10 @@ $env:QCP_DATA_DIR = $demo
 $env:QCP_DISTRIBUTOR_DB = Join-Path $demo 'distributor.sqlite'
 $env:QCP_QC_WORKBOOK = Join-Path $demo 'no-workbook.xlsx'
 $env:QCP_DEMO_LOGIN = '1'
+# Local demo docs; explicit primary flag wins over the compatibility alias.
+if (-not (Test-Path Env:QCP_API_DOCS)) {
+    $env:QCP_API_DOCS = if (Test-Path Env:QCP_DEV_PAGES) { $env:QCP_DEV_PAGES } else { '1' }
+}
 # app\config.py: agent mode - any non-demo data path is replaced by the demo (Codex has no CLAUDECODE=1)
 $env:QCP_AGENT = '1'
 # Inherited settings must not lead outside the demo: database URL, mail, Google login

@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
 os.environ.setdefault("QCP_DEMO_LOGIN", "1")
+os.environ.setdefault("QCP_API_DOCS", os.environ.get("QCP_DEV_PAGES", "1"))
 for key in ("QCP_SMTP_HOST", "QCP_GOOGLE_CLIENT_ID", "QCP_GOOGLE_CLIENT_SECRET", "QCP_BASE_URL"):
     os.environ[key] = ""
 

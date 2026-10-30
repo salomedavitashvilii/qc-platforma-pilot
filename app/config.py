@@ -76,8 +76,14 @@ SESSION_COOKIE = "qcp_session"
 SESSION_HOURS = 12
 
 # 🔒 დემო რეჟიმი: შესვლა მომხმარებლის არჩევით (Google-ის გარეშე).
-# საწარმოოში — Google OIDC, მხოლოდ რეგისტრირებული ელფოსტებით.
-DEMO_LOGIN = os.environ.get("QCP_DEMO_LOGIN", "1") == "1"
+# საწარმოოში — Google OIDC, მხოლოდ რეგისტრირებული ელფოსტებით. ნაგულისხმევად გამორთულია (T-023 S-01);
+# ლოკალური გამშვებები (run_local.py, serve_lan.py, agent.ps1, portable) მას ცალსახად რთავენ.
+DEMO_LOGIN = os.environ.get("QCP_DEMO_LOGIN", "0") == "1"
+# დეველოპერული გვერდები: /docs, /redoc, /openapi.json, საცდელი დიზაინი (T-023 S-08).
+# ძირითადი flag — QCP_API_DOCS (T-023). ძველი QCP_DEV_PAGES მხოლოდ fallback-ია;
+# ორივეს არსებობისას QCP_API_DOCS იმარჯვებს, ამიტომ runtime მნიშვნელობა ერთია.
+API_DOCS = os.environ.get("QCP_API_DOCS", os.environ.get("QCP_DEV_PAGES", "0")) == "1"
+DEV_PAGES = API_DOCS
 # ქსელში (LAN) ჩვენებისას — დემო შესვლა მხოლოდ ამ კოდით (run_lan.bat ყოველ გაშვებაზე ქმნის)
 DEMO_PIN = os.environ.get("QCP_DEMO_PIN", "").strip()
 GOOGLE_CLIENT_ID = os.environ.get("QCP_GOOGLE_CLIENT_ID", "")

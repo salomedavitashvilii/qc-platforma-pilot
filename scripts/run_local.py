@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 PORT = int(os.environ.get("QCP_PORT", "8200"))
+# ლოკალური გაშვება (127.0.0.1) — დემო შესვლა და /docs ჩართულია; საწარმოოში ორივე ნაგულისხმევად გამორთულია
+os.environ.setdefault("QCP_DEMO_LOGIN", "1")
+os.environ.setdefault("QCP_API_DOCS", os.environ.get("QCP_DEV_PAGES", "1"))
 
 
 def main():

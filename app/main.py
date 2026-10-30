@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .config import APP_DIR
+from .config import APP_DIR, API_DOCS
 from .db import Base, engine
 from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, items, pages,
                      preqc, qc, stats)
@@ -29,6 +29,10 @@ app = FastAPI(
     version=__version__,
     description="განაწილება · QC შემოწმება · ველის პასუხები · Pre-QC · სტატისტიკა. "
                 "ყველა მოთხოვნა როლითა და საკუთრებით იფილტრება სერვერზე.",
+    # 🔒 საწარმოოში API-ს აღწერა საჯაროდ არ ჩანს (QCP_API_DOCS, config.py)
+    docs_url="/docs" if API_DOCS else None,
+    redoc_url="/redoc" if API_DOCS else None,
+    openapi_url="/openapi.json" if API_DOCS else None,
 )
 Base.metadata.create_all(engine)
 
