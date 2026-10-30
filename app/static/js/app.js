@@ -39,6 +39,95 @@
   }
   initFilterToggles();
 
+  // ── სიების ფილტრი (T-012 ბ): მენეჯერი / ამზომველი, სექტორი, თარიღები ──
+  // ველში სახელი ჩანს, სერვერს კი ფარული ველით მიდის: სიიდან არჩეული — id, ხელით ჩაწერილი — ტექსტი
+  // (ციფრებს სერვერი id-ად კითხულობს, T-011). JS-ის გარეშე ველი თავად იგზავნება სახელით.
+  function initListFilters() {
+    const f = document.querySelector('form.filters-lines');
+    if (!f) return;
+    function picker(key) {
+      const vis = f.querySelector('#f-' + key), list = document.getElementById('dl-' + key);
+      if (!vis || !list) return null;
+      const hid = document.createElement('input');
+      hid.type = 'hidden'; hid.name = key; hid.value = vis.dataset.pick || '';
+      vis.removeAttribute('name');
+      vis.after(hid);
+      const p = { vis: vis, list: list, hid: hid, initial: list.innerHTML };
+      p.resolve = function () {
+        const t = vis.value.trim();
+        const hits = Array.prototype.filter.call(list.options, function (o) { return o.value === t; });
+        hid.value = hits.length === 1 ? hits[0].dataset.id : t;   // ერთნაირი სახელი ორჯერ → ტექსტით
+      };
+      vis.addEventListener('input', function () { p.resolve(); vis.dispatchEvent(new Event('pick')); });
+      return p;
+    }
+    const mgr = picker('manager'), surv = picker('surveyor');
+    if (mgr && surv) {
+      // URL-იდან აღდგენილი მნიშვნელობა (სიაში არ არის) ველში რჩება როგორც არის — აქ არაფერი ეხება (ლუკა, F).
+      // მენეჯერის შეცვლისას არჩეული ამზომველი (id) ახალ სიაში თუ არ არის — სუფთავდება ორივე ველი (ლუკა, E).
+      let seq = 0, last = mgr.hid.value, pending = null, release = null;
+      mgr.vis.addEventListener('pick', function () {
+        const id = mgr.hid.value;
+        if (id === last) return;
+        last = id;
+        const n = ++seq;
+        if (!pending) pending = new Promise(function (r) { release = r; });
+        function fill(html) {
+          if (n !== seq) return;
+          surv.list.innerHTML = html;
+          const sel = surv.hid.value;
+          if (/^\d+$/.test(sel)) {
+            const kept = Array.prototype.some.call(surv.list.options, function (o) { return o.dataset.id === sel; });
+            if (!kept) { surv.vis.value = ''; surv.hid.value = ''; }
+          } else {
+            surv.resolve();                                        // ხელით ჩაწერილი ტექსტი — ძებნაა, რჩება
+          }
+          pending = null; release();
+        }
+        if (!/^\d+$/.test(id)) { fill(surv.initial); return; }
+        fetch('/api/filters/surveyors?manager=' + encodeURIComponent(id), { headers: { Accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : []; })
+          .then(function (rows) {
+            if (!rows.length) { fill(surv.initial); return; }   // სხვისი გუნდი / უცნობი — სერვერის სია რჩება
+            const box = document.createElement('datalist');
+            rows.forEach(function (s) {
+              const o = document.createElement('option');
+              o.value = s.name; o.dataset.id = s.id;
+              box.appendChild(o);
+            });
+            fill(box.innerHTML);
+          })
+          .catch(function () { fill(surv.initial); });
+      });
+      // სია ჯერ არ განახლებულა → ყოველი გაგზავნა ელოდება, რომ ძველი ამზომველი არ წავიდეს:
+      // submit-იც და HTMX-ის ნებისმიერი trigger-იც (`change from:select`). სიის შემდეგ — ერთხელ, ახალი მნიშვნელობებით.
+      function hold(e) {
+        if (!pending) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (f.dataset.queued) return;
+        f.dataset.queued = '1';
+        pending.then(function () { delete f.dataset.queued; f.requestSubmit(); });
+      }
+      f.addEventListener('submit', hold, true);
+      f.addEventListener('htmx:beforeRequest', hold);
+    }
+    const zone = f.querySelector('#f-zone'), sector = f.querySelector('#f-sector');
+    if (zone && sector) {
+      zone.addEventListener('input', function () {
+        const on = !!zone.value.trim();
+        sector.disabled = !on;
+        sector.placeholder = on ? 'მაგ. 39' : 'ჯერ — ზონა';
+      });
+    }
+    const from = f.querySelector('#f-df'), to = f.querySelector('#f-dt'), warn = f.querySelector('#f-range');
+    if (from && to && warn) {
+      const check = function () { warn.hidden = !(from.value && to.value && from.value >= to.value); };
+      from.addEventListener('change', check);
+      to.addEventListener('change', check);
+    }
+  }
+  initListFilters();
+
   // ── ხარვეზის კოდები: ავტომატური შეთავაზება კომენტარიდან ─────────
   function initCodes() {
     const box = document.getElementById('codebox');
