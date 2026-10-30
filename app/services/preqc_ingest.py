@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from jsonschema import Draft202012Validator, FormatChecker
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from .. import scope
 from ..config import SESSION_COOKIE
 from ..db import SessionLocal
 from ..models import PreqcApiToken, PreqcValidation, QcItem
@@ -79,6 +80,13 @@ def receive(db, payload, key, token_id):
     return False
 
 
-def history(db, item_id):
-    return db.scalars(select(PreqcValidation).where(PreqcValidation.item_id == item_id)
+def visible_validations(ctx):
+    """No role or case-ownership bypass through internal read helpers."""
+    return select(PreqcValidation).join(QcItem, QcItem.id == PreqcValidation.item_id).where(
+        QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)),
+        PreqcValidation.payload["protocol"]["protocol_number"].as_string() == QcItem.protocol_number)
+
+
+def history(db, item_id, ctx):
+    return db.scalars(visible_validations(ctx).where(PreqcValidation.item_id == item_id)
                       .order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()

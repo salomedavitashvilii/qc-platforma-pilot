@@ -8,14 +8,14 @@ import datetime as dt
 from collections import Counter, defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, false
 from sqlalchemy.orm import selectinload
 
 from .. import domain as D
 from .. import scope
 from ..db import get_db
 from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
-from ..services.preqc_ingest import history as validation_history
+from ..services.preqc_ingest import history as validation_history, visible_validations
 from ..security import current
 from ..services.preqc_demo import mission_day, schedule_for
 from .common import paginate, qs, render
@@ -36,7 +36,7 @@ def _scope(stmt, ctx):
         return stmt.where(PreqcCheck.surveyor_id == ctx.user.id)
     if ctx.role == D.FIELD_MANAGER:
         return stmt.where(PreqcCheck.field_manager_id == ctx.user.id)
-    return stmt
+    return stmt.where(false())
 
 
 @router.get("/preqc")
@@ -95,13 +95,13 @@ def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depen
 
 def _validator_context(db, ctx, p):
     # Latest per linked, authorized case; never load inaccessible/unlinked payloads.
-    ranked = select(
+    ranked = visible_validations(ctx).with_only_columns(
         PreqcValidation.validation_id,
         func.row_number().over(
             partition_by=PreqcValidation.item_id,
             order_by=(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
         ).label("position")
-    ).where(PreqcValidation.item_id.in_(scope.items_query(ctx).with_only_columns(QcItem.id))).subquery()
+    ).subquery()
     rows = db.scalars(select(PreqcValidation).where(
         PreqcValidation.validation_id.in_(select(ranked.c.validation_id).where(ranked.c.position == 1))
     ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
@@ -136,10 +136,10 @@ def _validator_context(db, ctx, p):
 @router.get("/preqc/validator/{item_id}")
 def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
     _guard(ctx)
-    item = db.scalar(scope.items_query(ctx).where(QcItem.id == item_id))
+    item = db.scalar(scope.preqc_items_query(ctx).where(QcItem.id == item_id))
     if item is None:
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
-    snapshots = validation_history(db, item.id)
+    snapshots = validation_history(db, item.id, ctx)
     if not snapshots:
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",

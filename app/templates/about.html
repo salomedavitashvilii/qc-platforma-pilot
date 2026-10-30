@@ -31,7 +31,9 @@
       <dt>შემთხვევა (ოქმი + კოდი)</dt><dd class="right">{{ counts.items|num }}</dd>
       <dt>ისტორიის ჩანაწერი</dt><dd class="right">{{ counts.events|num }}</dd>
       <dt>მომხმარებელი</dt><dd class="right">{{ counts.users|num }}</dd>
+      {% if counts.preqc is defined %}
       <dt>Pre-QC შემოწმება (დემო)</dt><dd class="right">{{ counts.preqc|num }}</dd>
+      {% endif %}
     </dl></div></div>
 </div>
 

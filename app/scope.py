@@ -12,7 +12,7 @@ API ამ ფუნქციებს გადის; სხვისი ჩ�
   სამსახურის უფროსი — მხოლოდ ხარვეზების სტატისტიკა (ოქმის ბარათი — არა)
   Pre-QC            — მხოლოდ საველე მენეჯერი და ამზომველი (მომხმარებლის წესი, 2026-10-20)
 """
-from sqlalchemy import and_, exists, false, or_, true
+from sqlalchemy import and_, exists, false, or_, true, select
 from sqlalchemy.orm import aliased
 
 from . import domain as D
@@ -98,6 +98,16 @@ def can_open_items(ctx) -> bool:
 def can_see_preqc(ctx) -> bool:
     """Pre-QC მხოლოდ საველე მენეჯერს და ამზომველს — სხვას არავის."""
     return ctx.role in D.FIELD_ROLES
+
+
+def preqc_items_query(ctx):
+    """Fail closed: active field role, existing case scope, unique protocol identity."""
+    if not can_see_preqc(ctx):
+        return select(QcItem).where(false())
+    other = aliased(QcItem)
+    ambiguous = exists().where(other.protocol_number == QcItem.protocol_number,
+                               other.id != QcItem.id).correlate(QcItem)
+    return items_query(ctx).where(~ambiguous)
 
 
 def can_see_restricted_stats(ctx) -> bool:

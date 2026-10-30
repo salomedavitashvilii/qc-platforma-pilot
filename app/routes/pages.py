@@ -86,7 +86,9 @@ def about(request: Request, ctx=Depends(current), db=Depends(get_db)):
         "legacy": db.scalar(select(func.count(QcItem.id)).where(QcItem.is_legacy.is_(True))),
         "users": db.scalar(select(func.count(User.id))),
         "events": db.scalar(select(func.count(QcEvent.id))),
-        "preqc": db.scalar(select(func.count(PreqcCheck.id))),
     }
+    if scope.can_see_preqc(ctx):
+        owner = PreqcCheck.surveyor_id if ctx.role == D.SURVEYOR else PreqcCheck.field_manager_id
+        counts["preqc"] = db.scalar(select(func.count(PreqcCheck.id)).where(owner == ctx.user.id))
     return render(request, ctx, "about.html", active="about", imp=imp, counts=counts,
                   source=source.source_info())

@@ -137,7 +137,10 @@ def test_no_qc_mutations(db,setup,item,people):
     assert db.scalar(select(func.count()).select_from(QcEvent))==1
 
 
-def test_timezone_order_not_arrival(db,setup,item):
+def test_timezone_order_not_arrival(db,setup,item,people):
+    from app.security import Ctx
+    from app import domain as D
+    sent_case(db,item)
     from app.services.preqc_ingest import history
     p,t=setup
     assert send(p,t).status_code==201
@@ -145,7 +148,7 @@ def test_timezone_order_not_arrival(db,setup,item):
     # Later clock display but earlier UTC instant than 10:15 +04:00.
     q["checked_at"]="2026-11-03T11:00:00+06:00"
     assert send(q,t).status_code==201
-    assert history(db,item.id)[0].validation_id==p["validation_id"]
+    assert history(db,item.id,Ctx(people["mgr"],D.FIELD_MANAGER))[0].validation_id==p["validation_id"]
 
 
 @pytest.mark.parametrize("role,key",[("surveyor","sv"),("field_manager","mgr")])

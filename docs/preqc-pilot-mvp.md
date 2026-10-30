@@ -179,3 +179,51 @@ ingest then refresh PASS, history via native Enter PASS, JavaScript errors 0.
 All-role HTTP smoke: **0 errors**. A test-harness native Enter sequence needed its
 character data and a completed-document wait; no product keyboard workaround added.
 No push, main merge, deploy, real data or other worktree changes.
+
+
+## Pre-QC access hardening (supersedes earlier broad case-read helpers)
+
+Backend enforcement is centralized in scope.preqc_items_query and
+preqc_ingest.visible_validations/history; history now requires a viewer context.
+The route guard is retained; no new result-read API is created.
+
+| Active role/credential | Result read access |
+|---|---|
+| Surveyor | Own participant/creator cases, existing field visibility, unique verified protocol link |
+| Field manager | Assigned/authorized manager cases (including existing case-manager membership), same visibility/link checks |
+| QC operator / QC manager | Denied, even for their assigned QC cases |
+| Admin / coordinator / head | Denied |
+| Anonymous | Denied |
+| Machine Bearer only | No reads; valid token can POST ingestion only |
+
+Existing authorized role switching remains: a user holding multiple roles must
+explicitly switch to an authorized field role and still own the case; the active
+QC role never reads the results. Session role cannot be overridden by query params.
+
+Unsafe identity now fails closed at READ time as well as initial linking: no link,
+later protocol duplication/ambiguity, changed protocol number, removed ownership,
+name-only association, unsent/positive-hidden case -> no result. No inference from
+names, tag, municipality, token label or a shared team is used. Snapshots remain in
+the database unchanged; hiding is not deletion or relinking.
+
+No new Pre-QC block remains on /items. QC item HTML, JSON events/history, dashboard
+and stats do not query the Pre-QC result tables. A legacy aggregate was still visible
+to QC roles on /about: that count is now omitted at the backend and template; field
+roles receive only their own legacy count. This does not expose Validator results
+outside /preqc or combine their statistics with the legacy source.
+
+Adversarial role-switch testing found /preqc lacked no-store response policy;
+/preqc and all nested result/history pages now send Cache-Control: no-store,
+including denied responses. No CSRF exemption or Sync contract changes were made.
+
+Verification: 36 new adversarial access tests; complete suite **759 PASS / 0 FAIL /
+4 SKIP** (78.66s). Existing PostgreSQL-only skips remain unverified; no live database
+or sender connection was used. Matrix tests cover all roles, direct URLs/API probes,
+private internal helpers, menu visibility, payload/history/statistics isolation,
+write-only token, revocation of case access, ambiguous/missing links, active role
+switch and disabled user sessions. SQL tracing proves QC/other forbidden-role
+item/API/dashboard/stats/about requests do not read any Pre-QC result tables.
+Real Edge: 8 layout checks PASS; live synthetic HTTP ingest+refresh PASS; native
+history Enter PASS; JavaScript errors 0; all-role page smoke errors 0.
+
+Only this branch changed; no push, main merge, deploy, real data or Hosted Sync.
