@@ -83,3 +83,19 @@ Remaining scope: no real sender end-to-end connection, HTTPS deployment, Postgre
 verification, linked-case reconciliation, GIS map or F2 text integration. Database
 storage/retention monitoring and machine credential deployment remain operational
 work before exposing the endpoint externally. No push/merge/deploy was performed.
+
+
+## UI follow-up: UTF-8 and case-panel layout
+
+The initial template contained literal question marks where Georgian source text
+had been lost in a Windows shell pipeline. The template was rewritten as UTF-8
+using ASCII-safe escaped Unicode transfer; a regression asserts actual Georgian
+source/rendered labels and rejects question-mark runs and replacement characters.
+Only the panel templates, scoped CSS and tests changed; API, models and auth unchanged.
+The panel now follows the case information card, before QC assessment, and reuses
+existing card, tag, metadata and findings styles. Previous snapshots remain in
+native keyboard-operable details controls. Status is conveyed by text and color.
+Validation: 48 targeted tests PASS; fresh synthetic Edge checks 4 PASS (1366/390 px,
+light/dark, no panel overflow), JavaScript errors 0, all-role HTTP smoke errors 0.
+The full-suite result above belongs to the previous backend integration; it was
+not repeated for this localized template/CSS change.

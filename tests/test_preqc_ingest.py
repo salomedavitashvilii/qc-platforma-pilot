@@ -166,3 +166,17 @@ def test_timestamp_overflow_is_validation_error(db,setup):
     p,t=setup; p["checked_at"]="9999-12-31T23:59:59-04:00"
     assert send(p,t).status_code==422
     assert db.scalar(select(func.count()).select_from(PreqcValidation))==0
+
+def test_preqc_georgian_source_and_placement(db,people,item,setup):
+    p,t=setup
+    assert send(p,t).status_code==201
+    source=(Path(__file__).parents[1]/"app/templates/items/_preqc.html").read_text(encoding="utf-8")
+    assert "უახლესი შემოწმება" in source and "????" not in source and "\ufffd" not in source
+    with TestClient(app) as c:
+        c.post("/login/demo",data={"user_id":people["op"].id},headers={"origin":"http://testserver"})
+        html=c.get(f"/items/{item.id}").text
+    for text in ("უახლესი შემოწმება","ბლოკირება (blocking)","შემოწმების შედეგები","F2 არსებობს","არა ხარვეზი","ნაწილობრივ შემოწმებული"):
+        assert text in html
+    assert "????" not in html
+    assert html.index("ოქმის ინფორმაცია") < html.index('id="preqc-validation"') < html.index("<h2>QC შეფასება")
+    assert 'class="tag preqc-status preqc-fail"' in html
