@@ -16,7 +16,7 @@ from ..config import APP_DIR, UPLOAD_DIR
 from ..db import get_db
 from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcReview,
                       User, UserRole)
-from ..security import current, same_origin
+from ..security import current, safe_path, same_origin
 from ..services import anon, notify
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
@@ -94,9 +94,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
             if ev is not None:
                 emails[ev.id].append(m)
     qc_role = ctx.role in (D.QC_OPERATOR, D.QC_MANAGER)
-    back = request.query_params.get("back") or ""
-    if not back.startswith("/"):
-        back = "/qc" if qc_role else "/field"
+    back = safe_path(request.query_params.get("back"), "/qc" if qc_role else "/field")
     # ხედი (ფერები, მენიუ) — საიდანაც მოვიდა: QC სიიდან თუ ველის სიიდან
     view = "qc" if (qc_role or back.startswith("/qc")) else "field"
     if ctx.role in D.FIELD_ROLES:
@@ -161,7 +159,7 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     data["marks"] = form.getlist("marks")
     files = [f for f in form.getlist("files") if getattr(f, "filename", "")]
     act = data.get("action", "")
-    back = data.get("back") or f"/items/{item_id}"
+    back = safe_path(data.get("back"), f"/items/{item_id}")
     msg, wanted = None, False
     try:
         ev = apply(db, item, ctx.user, ctx.role, act, data, files)

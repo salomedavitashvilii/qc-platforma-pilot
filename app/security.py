@@ -134,6 +134,14 @@ def require(*roles):
     return dep
 
 
+def safe_path(url, default: str = "/") -> str:
+    """გადამისამართება მხოლოდ იმავე საიტის გზაზე (T-023 S-02): `/…` — არა `//host`, `\\`, სქემა ან საკონტროლო სიმბოლო."""
+    u = str(url or "")
+    if not u.startswith("/") or u.startswith("//") or any(ch == "\\" or ord(ch) < 32 for ch in u):
+        return default
+    return u
+
+
 def same_origin(request: Request):
     """CSRF: მდგომარეობის შემცვლელი მოთხოვნა მხოლოდ იმავე საიტიდან."""
     origin = request.headers.get("origin") or request.headers.get("referer")
