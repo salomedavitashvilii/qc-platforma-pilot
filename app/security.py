@@ -134,10 +134,24 @@ def require(*roles):
     return dep
 
 
+UNSAFE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
+
 def same_origin(request: Request):
-    """CSRF: მდგომარეობის შემცვლელი მოთხოვნა მხოლოდ იმავე საიტიდან."""
+    """
+    CSRF: მდგომარეობის შემცვლელი მოთხოვნა მხოლოდ იმავე საიტიდან (S4).
+
+    ბრაუზერი POST/PUT/PATCH/DELETE-ზე ყოველთვის აგზავნის `Origin`-ს (Fetch-ის სტანდარტი, sendBeacon-იც).
+    შესულ მომხმარებელზე (სესიის cookie) `Origin`/`Referer` სავალდებულოა და Host-ს უნდა ემთხვეოდეს;
+    `Origin: null` და `Sec-Fetch-Site: cross-site` — უარი. cookie-ს გარეშე (შესვლამდე) — ძველი წესი:
+    თავსართი თუ არის, უნდა ემთხვეოდეს. middleware ამას ყველა მოთხოვნაზე ამოწმებს (main.py).
+    """
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "მოთხოვნა სხვა საიტიდან მოვიდა.")
     origin = request.headers.get("origin") or request.headers.get("referer")
     if not origin:
+        if request.cookies.get(SESSION_COOKIE):
+            raise HTTPException(403, "მოთხოვნის წყარო ვერ დადასტურდა — განაახლეთ გვერდი და სცადეთ ხელახლა.")
         return
     host = request.headers.get("host", "")
     if urlparse(origin).netloc != host:
