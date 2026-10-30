@@ -2,6 +2,7 @@
 """შესვლა/გასვლა. პროტოტიპში — მომხმარებლის არჩევით (დემო); საწარმოოში — Google OIDC."""
 import hmac
 import time
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
@@ -14,7 +15,7 @@ from ..config import (DEMO_LOGIN, DEMO_PIN, GOOGLE_CLIENT_ID, SESSION_COOKIE, SE
                       SESSION_SECRET)
 from ..db import get_db
 from ..models import User, UserRole
-from ..security import create_session, read_session, revoke, same_origin, switch_role
+from ..security import create_session, read_session, revoke, safe_path, same_origin, switch_role
 from ..templating import templates
 from .google_auth import enabled as google_enabled
 
@@ -44,8 +45,8 @@ def _pin_ok(request: Request) -> bool:
 def login_page(request: Request, next: str = "/", db=Depends(get_db)):
     s, u = read_session(request)
     if u is not None:
-        return RedirectResponse(next or "/", status_code=303)
-    if not DEMO_LOGIN or not _pin_ok(request):      # დემო გამორთულია → მომხმარებლების სია არ იკითხება
+        return RedirectResponse(safe_path(next), status_code=303)
+    if not DEMO_LOGIN or not _pin_ok(request):
         return templates.TemplateResponse(request, "login.html", {
             "groups": {}, "next": next, "demo": DEMO_LOGIN, "google": google_enabled(),
             "show": SHOW_PER_ROLE, "pin_required": True, "err": request.query_params.get("err")})
@@ -77,7 +78,7 @@ def login_demo(request: Request, user_id: int = Form(...), role: str = Form(""),
     if u is None or not u.active:
         return RedirectResponse("/login?err=user", status_code=303)
     token = create_session(db, u, request, role or None)
-    resp = RedirectResponse(next if next.startswith("/") else "/", status_code=303)
+    resp = RedirectResponse(safe_path(next), status_code=303)
     resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax",
                     max_age=SESSION_HOURS * 3600)
     return resp
@@ -89,8 +90,7 @@ def login_pin(request: Request, pin: str = Form(""), next: str = Form("/")):
     if not DEMO_PIN or not hmac.compare_digest(pin.strip(), DEMO_PIN):
         time.sleep(1)                                   # შერჩევით გამოცნობის შენელება
         return RedirectResponse("/login?err=pin", status_code=303)
-    resp = RedirectResponse("/login?next=" + (next if next.startswith("/") else "/"),
-                            status_code=303)
+    resp = RedirectResponse("/login?next=" + quote(safe_path(next), safe="/"), status_code=303)
     resp.set_cookie(PIN_COOKIE, _pin_signer.dumps("ok"), httponly=True, samesite="lax",
                     max_age=SESSION_HOURS * 3600)
     return resp

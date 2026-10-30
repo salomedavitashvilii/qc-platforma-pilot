@@ -14,13 +14,13 @@
 """
 import datetime as dt
 import secrets
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 from itsdangerous import BadSignature, URLSafeSerializer
 
 from . import domain as D
-from .config import SESSION_COOKIE, SESSION_HOURS, SESSION_SECRET
+from .config import BASE_URL, SESSION_COOKIE, SESSION_HOURS, SESSION_SECRET
 from .db import SessionLocal
 from .models import AuditLog, Session, User
 
@@ -137,25 +137,59 @@ def require(*roles):
 UNSAFE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 
-def same_origin(request: Request):
-    """
-    CSRF: მდგომარეობის შემცვლელი მოთხოვნა მხოლოდ იმავე საიტიდან (S4).
+def safe_path(url, default: str = "/") -> str:
+    """გადამისამართება მხოლოდ იმავე საიტის გზაზე (T-023 S-02): `/…` — არა `//host`, `\\`, სქემა ან საკონტროლო სიმბოლო."""
+    u = str(url or "")
+    if not u.startswith("/") or u.startswith("//") or any(ch == "\\" or ord(ch) < 32 or ord(ch) == 127 for ch in u):
+        return default
+    return u
 
-    ბრაუზერი POST/PUT/PATCH/DELETE-ზე ყოველთვის აგზავნის `Origin`-ს (Fetch-ის სტანდარტი, sendBeacon-იც).
-    შესულ მომხმარებელზე (სესიის cookie) `Origin`/`Referer` სავალდებულოა და Host-ს უნდა ემთხვეოდეს;
-    `Origin: null` და `Sec-Fetch-Site: cross-site` — უარი. cookie-ს გარეშე (შესვლამდე) — ძველი წესი:
-    თავსართი თუ არის, უნდა ემთხვეოდეს. middleware ამას ყველა მოთხოვნაზე ამოწმებს (main.py).
+
+def _origin(value: str, *, allow_path=False):
+    """Strict HTTP(S) origin tuple; do not let urlsplit silently strip controls."""
+    if not value or any(ord(ch) <= 32 or ord(ch) == 127 for ch in value):
+        return None
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return None
+        if parsed.username is not None or parsed.password is not None:
+            return None
+        if not allow_path and (parsed.path or parsed.query or parsed.fragment):
+            return None
+        port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
+        return parsed.scheme, parsed.hostname.lower(), port
+    except ValueError:
+        return None
+
+
+def same_origin(request: Request):
+    """Central Fetch-Metadata + strict Origin/Referer policy (no body parsing).
+
+    Cookie-bearing unsafe requests require source proof. QCP_BASE_URL is the
+    authoritative public origin when configured; raw forwarded headers are not
+    trusted here. Cookie-less CLI/demo login retains its existing compatibility;
+    supplied source headers and browser Fetch Metadata are always checked.
     """
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(403, "მოთხოვნა სხვა საიტიდან მოვიდა.")
-    origin = request.headers.get("origin") or request.headers.get("referer")
-    if not origin:
-        if request.cookies.get(SESSION_COOKIE):
-            raise HTTPException(403, "მოთხოვნის წყარო ვერ დადასტურდა — განაახლეთ გვერდი და სცადეთ ხელახლა.")
+    message = "მოთხოვნის წყარო ვერ დადასტურდა — განაახლეთ გვერდი და სცადეთ ხელახლა."
+    for name in ("origin", "referer", "host", "sec-fetch-site"):
+        if len(request.headers.getlist(name)) > 1:
+            raise HTTPException(403, message)
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None and fetch_site not in ("same-origin", "none"):
+        raise HTTPException(403, message)
+    # Presence matters: an empty/opaque Origin must never fall back to Referer.
+    if "origin" in request.headers:
+        source = _origin(request.headers["origin"])
+    elif "referer" in request.headers:
+        source = _origin(request.headers["referer"], allow_path=True)
+    else:
+        if SESSION_COOKIE in request.cookies:
+            raise HTTPException(403, message)
         return
-    host = request.headers.get("host", "")
-    if urlparse(origin).netloc != host:
-        raise HTTPException(403, "მოთხოვნა სხვა საიტიდან მოვიდა.")
+    expected = _origin(BASE_URL or str(request.url), allow_path=True)
+    if source is None or expected is None or source != expected:
+        raise HTTPException(403, message)
 
 
 def audit(db, user, action, entity=None, entity_id=None, detail=None, request=None):

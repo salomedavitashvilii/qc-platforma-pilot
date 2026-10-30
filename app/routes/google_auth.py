@@ -27,7 +27,7 @@ from ..config import (BASE_URL, GOOGLE_ALLOWED_DOMAIN, GOOGLE_CLIENT_ID, GOOGLE_
                       SESSION_COOKIE, SESSION_HOURS, SESSION_SECRET)
 from ..db import get_db
 from ..models import User
-from ..security import audit, create_session
+from ..security import audit, create_session, safe_path
 
 router = APIRouter()
 
@@ -79,7 +79,7 @@ def google_start(request: Request, next: str = "/"):
         params["hd"] = GOOGLE_ALLOWED_DOMAIN
     resp = RedirectResponse(AUTH_URL + "?" + urlencode(params), status_code=303)
     resp.set_cookie(OIDC_COOKIE, _signer.dumps({"s": state, "n": nonce, "v": verifier,
-                                                 "next": next if next.startswith("/") else "/"}),
+                                                 "next": safe_path(next)}),
                     httponly=True, samesite="lax", max_age=600)
     return resp
 
@@ -117,7 +117,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
         db.commit()
         return _fail("not_registered")
     token = create_session(db, user, request)
-    resp = RedirectResponse(saved.get("next") or "/", status_code=303)
+    resp = RedirectResponse(safe_path(saved.get("next")), status_code=303)
     resp.delete_cookie(OIDC_COOKIE)
     resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax",
                     secure=request.url.scheme == "https", max_age=SESSION_HOURS * 3600)

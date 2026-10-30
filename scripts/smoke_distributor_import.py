@@ -67,6 +67,7 @@ def main():
         user_ids = {role: user.id for role, user in users.items()}
     def login(role):
         s = requests.Session()
+        s.headers.update({"Origin": base})
         r = s.post(base+"/login/demo", data={"user_id": user_ids[role], "role": role}, timeout=15, allow_redirects=False)
         assert r.status_code == 303 and "err=" not in r.headers["location"]
         return s

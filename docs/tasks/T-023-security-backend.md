@@ -53,7 +53,26 @@
 
 ## 3. ტესტის ოქმი — qa (Codex)
 
-…
+### Pilot Stage 4 integration QA (2026-10-30)
+
+Scope: isolated `codex/S4-integration-qa`; synthetic data only, `QCP_AGENT=1`.
+Sources: security `8b3e1ef9353e5854f63973d9dd439988021e6990`, CSRF
+`438b50c469a8580cce97c27988251c1a71f88098`, safe redirects
+`486483bda07125a87055f68c63e3692f473d51f6`; main remains
+`63faa86b9468fc652c028c6368ecf2c1f1b42ff3`.
+
+- Both merge conflicts resolved preserving `safe_path`, `UNSAFE_METHODS`, and demo-disabled user-list hiding.
+- Independently reproduced a CSRF origin-scheme bypass before fixing it. Origin validation now compares scheme/host/port, respects configured `QCP_BASE_URL`, rejects malformed/duplicate source headers and cross-site/same-site Fetch Metadata. Empty Origin cannot fall back to Referer. Redirect validation additionally rejects DEL.
+- Added 54 adversarial tests covering form/JSON, cookies, absent headers, malformed origins, port zero, duplicates, forwarded-header spoofing, canonical origin and redirect inputs.
+- Full pytest: **652 PASS / 0 FAIL / 4 SKIP** (71.04s). PostgreSQL-only tests remain SKIP: no isolated PostgreSQL available; no production databases contacted.
+- Real Edge synthetic browser checks: **20 PASS**, including cross-origin same-site POST denial, retained session, redirect containment, import upload/preview/confirmation, duplicate/error screens and responsive/theme checks; no JavaScript console errors.
+- Import HTTP smoke: **26 PASS**. All-role page smoke: **0 errors**.
+- Main/source branches unchanged. All 10 original uncommitted UI files match their recorded SHA-256 hashes.
+
+Result: **PASS for this Pilot integration scope**, not full T-023 acceptance or deployment approval.
+No token/session architecture change was made. Existing cookie-less, source-header-less CLI/demo compatibility remains; cookie-bearing unsafe requests without Origin/Referer are denied. Browser protection uses Fetch Metadata plus strict Origin/Referer validation. Production requires correct canonical HTTPS/proxy configuration and demo disabled. Other T-023 requirements (including PIN throttling and remaining upload/export/API hardening) are outside this integration and remain for the next stage. PostgreSQL concurrency behavior is unverified.
+
+No push, main merge, deployment, real data, external integrations or Hosted Sync changes.
 
 ## 4. ჩაბარება — lead
 
