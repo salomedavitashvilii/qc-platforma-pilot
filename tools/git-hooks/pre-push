@@ -1,0 +1,62 @@
+#!/bin/sh
+# QC Platforma - pre-push guard (Stage 1, 2026-10-30).
+# Blocks: any push to Luka's repository, non-branch refs (refs/codex, refs/remotes, tags),
+# branch deletion, force / non-fast-forward pushes, push to main without
+# QCP_ALLOW_MAIN_PUSH=1 (lead only), and commits that add real data or secrets.
+# Source: tools/git-hooks/pre-push. ASCII only. Do not bypass with --no-verify.
+# The secret scan skips tools/git-hooks/ (these files contain the patterns themselves).
+
+remote="$1"
+url="$2"
+ZERO=0000000000000000000000000000000000000000
+
+PATH_RE='(^|/)(data|data-[^/]*|data_[^/]*)/|(^|/)\.session_secret$|(^|/)\.env($|\.)|\.(db|db-wal|db-shm|db-journal|sqlite|sqlite3|jsonl|bundle|pem|key|p12|pfx|xlsx|xls|xlsm|log)$|(^|/)(raw|uploads|exports|output|QC-REAL-DATA)/|(^|/)sheet_config\.json$|(^|/)client_secret[^/]*\.json$|(^|/)credentials[^/]*\.json$|(^|/)service-account[^/]*\.json$|napr_data|(^|/)\.qa-[^/]*/'
+ALLOW_RE='^tools/ui-ux-pro-max/data/|(^|/)\.env\.example$'
+SEC_RE='GOCSPX-|AIza[0-9A-Za-z_-]{30}|-----BEGIN [A-Z ]*PRIVATE KEY|script\.google\.com/macros/s/[A-Za-z0-9_-]{20,}|pqcv_[A-Za-z0-9]{6,}_|postgres(ql)?(\+[a-z0-9]+)?://[^ :/<]+:[^@ /<&]+@|"token" *: *"[A-Za-z0-9_-]{16,}"|xox[bpas]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{30,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{30,}'
+
+case "$url" in
+  *lnukradze*|*PUSH-DISABLED*)
+    echo "pre-push: BLOCKED - pushing to Luka's repository is not allowed ($remote)."
+    exit 1 ;;
+esac
+
+fail=0
+while read -r lref lsha rref rsha; do
+  [ -z "$lref" ] && continue
+  case "$rref" in
+    refs/heads/*) ;;
+    *) echo "pre-push: BLOCKED - only branches may be pushed, not: $rref"; fail=1; continue ;;
+  esac
+  case "$lref" in
+    refs/codex/*|refs/remotes/*|refs/restored/*|refs/stash*)
+      echo "pre-push: BLOCKED - internal/temporary ref: $lref"; fail=1; continue ;;
+  esac
+  if [ "$lsha" = "$ZERO" ]; then
+    echo "pre-push: BLOCKED - deleting remote branch $rref is not allowed."; fail=1; continue
+  fi
+  if [ "$rref" = "refs/heads/main" ] && [ "$QCP_ALLOW_MAIN_PUSH" != "1" ]; then
+    echo "pre-push: BLOCKED - push to main is lead-only (set QCP_ALLOW_MAIN_PUSH=1 for that one command)."
+    fail=1; continue
+  fi
+  if [ "$rsha" != "$ZERO" ]; then
+    if ! git cat-file -e "$rsha^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$rsha" "$lsha"; then
+      echo "pre-push: BLOCKED - non-fast-forward (force) push to $rref."; fail=1; continue
+    fi
+    range="$rsha..$lsha"
+  else
+    range="$lsha --not --remotes=$remote"
+  fi
+  # shellcheck disable=SC2086
+  bad=$(git -c core.quotepath=off log --format= --name-only --diff-filter=ACMR $range | sort -u \
+        | grep -E "$PATH_RE" | grep -vE "$ALLOW_RE")
+  if [ -n "$bad" ]; then
+    echo "pre-push: BLOCKED - commits for $rref add real data / database / secret / log paths:"
+    printf '%s\n' "$bad" | sed 's/^/  /'
+    fail=1
+  fi
+  # shellcheck disable=SC2086
+  if git log -p --no-color --format= $range -- . ':(exclude)tools/git-hooks/' | grep -E '^\+' | grep -vE '^\+\+\+ ' | grep -qE "$SEC_RE"; then
+    echo "pre-push: BLOCKED - commits for $rref contain a secret-like value."; fail=1
+  fi
+done
+exit $fail

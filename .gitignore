@@ -21,3 +21,37 @@ dist/
 # AI აგენტები — თითოეულის პირადი პარამეტრები
 .claude/settings.local.json
 CLAUDE.local.md
+# 🔐 Stage 1 (2026-10-30): გაფართოებული დაცვა — რეალური მონაცემი, საიდუმლოებები, ლოგები, ექსპორტები, დროებითი ფაილები
+/data-*/
+/data_*/
+/QC-REAL-DATA/
+**/uploads/
+**/raw/
+/exports/
+/output/
+.qa-*/
+.session_secret
+.env.*
+!.env.example
+sheet_config.json
+client_secret*.json
+credentials*.json
+service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite3
+*.db-journal
+*.jsonl
+napr_data*
+*.xls
+*.xlsm
+/*.csv
+*.bundle
+*.log
+logs/
+*.bak
+*.tmp
+*.orig
+/h origin main
