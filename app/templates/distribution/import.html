@@ -52,13 +52,13 @@
         <fieldset>
           <legend class="label">QC ოპერატორები</legend>
           {% for u in candidates.operators %}
-          <label class="check"><input type="checkbox" name="operators" value="{{ u.id }}" {% if u.id in p.operators|map('first') %}checked{% endif %}> {{ u.full_name }}</label>
+          <label class="check"><input type="checkbox" name="operators[]" value="{{ u.id }}" {% if u.id in p.operators|map('first') %}checked{% endif %}> {{ u.full_name }}</label>
           {% else %}<p class="hint">აქტიური QC ოპერატორი არ არის.</p>{% endfor %}
         </fieldset>
         <fieldset>
           <legend class="label">საველე მენეჯერები</legend>
           {% for u in candidates.managers %}
-          <label class="check"><input type="checkbox" name="managers" value="{{ u.id }}" {% if u.id in p.managers|map('first') %}checked{% endif %}> {{ u.full_name }}</label>
+          <label class="check"><input type="checkbox" name="managers[]" value="{{ u.id }}" {% if u.id in p.managers|map('first') %}checked{% endif %}> {{ u.full_name }}</label>
           {% else %}<p class="hint">აქტიური საველე მენეჯერი არ არის.</p>{% endfor %}
         </fieldset>
         <div class="form-actions"><button class="btn btn-secondary" type="submit">მონაწილეების შენახვა</button></div>

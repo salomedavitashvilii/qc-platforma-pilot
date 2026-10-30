@@ -17,6 +17,7 @@ import threading
 import time
 import uuid
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import openpyxl
 from sqlalchemy import select
@@ -56,7 +57,7 @@ def norm_protocol(v) -> str | None:
     if v is None or isinstance(v, bool):
         return None
     try:
-        s = str(int(round(float(str(v).strip().replace(",", ".")))))
+        s = str(int(round(float(str(v).strip()))))
     except (TypeError, ValueError, OverflowError):
         return None
     return s if PROTOCOL_RE.match(s) else None
@@ -106,13 +107,22 @@ def check_header(cells) -> None:
 def read_file(path) -> list[dict]:
     """xlsx → [{row, drawing_at, cadcode, block_key, protocol, protocol_raw, protocol_count, surveyor,
     manager, operator, blank}]. ფაილის დონის შეცდომა → ValueError."""
+    # Own the outer stream: openpyxl can fail before returning a Workbook and
+    # otherwise leave its archive handle open, preventing unlink on Windows.
+    with Path(path).open("rb") as stream:
+        return _read_workbook(stream)
+
+
+def _read_workbook(stream):
     try:
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        wb = openpyxl.load_workbook(stream, read_only=True, data_only=True)
     except Exception as e:  # noqa: BLE001 — დაზიანებული / არა-xlsx ფაილი: openpyxl სხვადასხვა შეცდომას აგდებს
         raise ValueError("ფაილი Excel-ის (.xlsx) ფორმატში არ არის ან დაზიანებულია.") from e
     try:
         if SHEET not in wb.sheetnames:
             raise ValueError(f"ფაილში ფურცელი „{SHEET}“ არ არის — ეს Distributor-ის განაწილების ფაილი არ ჩანს.")
+        if wb[SHEET].max_column != len(HEADER):
+            raise ValueError("ფაილში ზუსტად 8 სვეტი უნდა იყოს — ზედმეტი ან აკლებული სვეტი დაუშვებელია.")
         rows = wb[SHEET].iter_rows(values_only=True)
         check_header(next(rows, ()))
         out, data_rows = [], 0
@@ -139,6 +149,10 @@ def read_file(path) -> list[dict]:
                 "operator": clean_name(v["operator"]),
             })
         return out
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("ფაილის მონაცემები დაზიანებულია — ატვირთეთ სწორი .xlsx ფაილი.") from exc
     finally:
         wb.close()
 
@@ -202,7 +216,16 @@ def classify(db, rows, parts=None) -> dict:
     ხაზები → {counts, matrix, samples, participants, new_rows}. **მხოლოდ კითხვა.**
     `new_rows` — შიდა: ჩასაწერი ხაზები გადაწყვეტილი `operator_id` / `manager_id` / `creator_id`-ით.
     """
-    parts = parts if parts is not None else participants(db)
+    if parts is None:
+        parts = participants(db)
+    else:
+        # The classify contract accepts participant IDs, while the UI receives
+        # (id, name) pairs. Resolve both through current active role membership.
+        normalized = {}
+        for key, role in (("operators", D.QC_OPERATOR), ("managers", D.FIELD_MANAGER)):
+            ids = {int(v[0] if isinstance(v, (list, tuple)) else v) for v in parts.get(key, [])}
+            normalized[key] = [(u.id, u.full_name) for u in _role_users(db, role) if u.id in ids]
+        parts = normalized
     allowed = {"operator": {i for i, _ in parts["operators"]}, "manager": {i for i, _ in parts["managers"]}}
     ppl = People(db)
     users = {}
@@ -225,7 +248,7 @@ def classify(db, rows, parts=None) -> dict:
             note("blank", r)
             continue
         if not r["protocol"]:
-            note("invalid_protocol", r, f"ჩაწერილია: „{r['protocol_raw'] or '(ცარიელი)'}“")
+            note("invalid_protocol", r, f"ჩაწერილია: „{r.get('protocol_raw') or '(ცარიელი)'}“")
             continue
         if not r["cadcode"] or len(r["cadcode"]) > 64:
             note("invalid_cadcode", r, "ცარიელია" if not r["cadcode"] else "64 სიმბოლოზე გრძელია")
@@ -316,8 +339,14 @@ def _previous_run(db, sha256):
     return None
 
 
-def prepare(db, path, filename, content: bytes, user) -> dict:
+def prepare(db, path, filename, user, *, content: bytes | None = None) -> dict:
     """გადახედვა: ფაილი → შედეგები. ბაზაში არაფერი იწერება (მხოლოდ SELECT)."""
+    if content is None:
+        content = Path(path).read_bytes()
+    if not filename.lower().endswith(".xlsx"):
+        raise ValueError("მხოლოდ .xlsx ფაილი მიიღება.")
+    if len(content) > D.IMPORT_MAX_MB * 1024 * 1024:
+        raise ValueError(f"ფაილი {D.IMPORT_MAX_MB} MB-ზე დიდია.")
     rows = read_file(path)
     if not any(not r.get("blank") for r in rows):
         raise ValueError("ფაილში მონაცემი არ არის — მხოლოდ სათაურია.")
@@ -375,6 +404,10 @@ def confirm(db, token, user, role, final_confirmed: bool, request=None) -> Impor
     „საბოლოო განაწილების" დადასტურებით: ხელახლა კლასიფიკაცია მიმდინარე ბაზით → მხოლოდ `new`.
     იგივე token-ით მეორე გამოძახება აბრუნებს იმავე იმპორტს.
     """
+    if role not in (D.ADMIN, D.QC_MANAGER) or role not in user.role_set or not user.active:
+        raise ValueError("იმპორტის დადასტურების უფლება არ გაქვთ.")
+    if final_confirmed is not True:
+        raise ValueError("მონიშნეთ, რომ ფაილი საბოლოოდ შესრულებულ განაწილებას შეესაბამება.")
     pv = get_preview(token)
     if pv is None:
         raise ValueError("გადახედვის ვადა ამოიწურა ან ის ვერ მოიძებნა — ატვირთეთ ფაილი ხელახლა.")
@@ -407,6 +440,15 @@ def confirm(db, token, user, role, final_confirmed: bool, request=None) -> Impor
                 race += 1
                 counts["new"] -= 1
                 counts["race_skipped"] += 1
+                for cell in res["matrix"]:
+                    if (cell["operator_id"], cell["manager_id"]) == (r["operator_id"], r["manager_id"]):
+                        cell["new"] -= 1
+                res["samples"]["new"] = [s for s in res["samples"].get("new", []) if s["row"] != r["row"]]
+                skipped = res["samples"].setdefault("race_skipped", [])
+                if len(skipped) < D.IMPORT_SAMPLE_LIMIT:
+                    skipped.append({"row": r["row"], "protocol": r["protocol"], "cadcode": r["cadcode"],
+                                    "operator": r["operator"], "manager": r["manager"],
+                                    "detail": "ჩაწერისას ოქმი უკვე არსებობდა — არ შეცვლილა."})
         run.item_count = created
         run.report = {"filename": pv["filename"], "size": pv["size"], "sha256": pv["sha256"], "sheet": pv["sheet"],
                       "rows_total": pv["rows_total"], "duplicate_of_run": pv["duplicate_of_run"],

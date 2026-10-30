@@ -193,7 +193,7 @@ async def settings_save(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)
 
 @router.get("/admin/import")
 def import_page(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
-    runs = db.scalars(select(ImportRun).order_by(ImportRun.id.desc()).limit(5)).all()
+    runs = db.scalars(select(ImportRun).where(ImportRun.kind == "legacy_control").order_by(ImportRun.id.desc()).limit(5)).all()
     return render(request, ctx, "admin/import.html", active="admin", runs=runs)
 
 

@@ -48,8 +48,11 @@ def _preview_err(request, ctx, msg):
 @router.post(BASE + "/preview")
 async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
     same_origin(request)
-    form = await request.form()
-    up = form.get("file")
+    async with request.form() as form:
+        return await _read_preview(request, ctx, db, form.get("file"))
+
+
+async def _read_preview(request, ctx, db, up):
     if up is None or not getattr(up, "filename", ""):
         return _preview_err(request, ctx, "აირჩიეთ Distributor-ის ფაილი (.xlsx).")
     if not up.filename.lower().endswith(".xlsx"):
@@ -66,7 +69,7 @@ async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
     try:
         with open(fd, "wb") as f:
             f.write(content)
-        pv = imp.prepare(db, tmp, up.filename, content, ctx.user)
+        pv = imp.prepare(db, tmp, up.filename, ctx.user, content=content)
     except ValueError as e:
         return _preview_err(request, ctx, str(e))
     finally:
@@ -100,7 +103,8 @@ def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=D
 async def save_participants(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db)):
     same_origin(request)
     form = await request.form()
-    value = imp.save_participants(db, form.getlist("operators"), form.getlist("managers"))
+    value = imp.save_participants(db, form.getlist("operators[]") or form.getlist("operators"),
+                                  form.getlist("managers[]") or form.getlist("managers"))
     audit(db, ctx.user, "pilot_import_people_set", "setting", None, value, request)
     db.commit()
     return redirect(BASE, ok=f"მონაწილეები შენახულია: {len(value['operators'])} ოპერატორი, "

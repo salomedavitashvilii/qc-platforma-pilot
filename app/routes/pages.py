@@ -68,7 +68,7 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db)):
         data["users"] = db.scalar(select(func.count(User.id)).where(User.active.is_(True)))
         data["no_email"] = db.scalar(select(func.count(User.id)).where(User.active.is_(True),
                                                                       User.email.is_(None)))
-        data["import"] = db.scalar(select(ImportRun).order_by(ImportRun.id.desc()))
+        data["import"] = db.scalar(select(ImportRun).where(ImportRun.kind == "legacy_control").order_by(ImportRun.id.desc()))
         data["source"] = source.source_info()
     recent = db.execute(select(QcEvent).join(QcItem).where(scope.item_filter(ctx),
                                                           scope.event_filter(ctx),
@@ -80,7 +80,7 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db)):
 
 @router.get("/about")
 def about(request: Request, ctx=Depends(current), db=Depends(get_db)):
-    imp = db.scalar(select(ImportRun).order_by(ImportRun.id.desc()))
+    imp = db.scalar(select(ImportRun).where(ImportRun.kind == "legacy_control").order_by(ImportRun.id.desc()))
     counts = {
         "items": db.scalar(select(func.count(QcItem.id))),
         "legacy": db.scalar(select(func.count(QcItem.id)).where(QcItem.is_legacy.is_(True))),
