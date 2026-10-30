@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Distributor-ის იმპორტი — განაწილება{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Distributor-ის იმპორტი</h1>
+    <div class="sub">უკვე გაკეთებული განაწილება (NAPR_Distributor-ის Excel) შემოდის ზუსტად ისე, როგორც არის — ხელახალი განაწილების გარეშე.</div>
+  </div>
+</div>
+{% include "distribution/_subnav.html" %}
+
+<div class="notice warn" role="note"><b>მხოლოდ შესრულებული განაწილება.</b> Distributor იგივე ფორმის ფაილს გადახედვისთვისაც ქმნის.
+  ატვირთეთ ის ფაილი, რომლის განაწილებაც კონტროლის ცხრილში უკვე ჩაიწერა — დადასტურებისას ამას ცალკე მონიშნავთ და ის აუდიტში ჩაიწერება.</div>
+
+{% set p = participants %}
+{% if not (p.operators and p.managers) %}
+<div class="notice err" role="note"><b>Pilot-ის მონაწილეები არჩეული არ არის.</b> სანამ ისინი არ აირჩევა, ფაილის ყველა ხაზი „Pilot-ის გარეთ“ ითვლება.
+  {% if can_edit_participants %}აირჩიეთ ქვემოთ.{% else %}მიმართეთ ადმინისტრატორს.{% endif %}</div>
+{% endif %}
+
+<div class="grid-2 imp-grid">
+  <section class="card" aria-labelledby="imp-up-h">
+    <div class="card-head"><h2 id="imp-up-h">ფაილი</h2></div>
+    <form class="card-body" method="post" action="/distribution/import/preview" enctype="multipart/form-data"
+          hx-post="/distribution/import/preview" hx-encoding="multipart/form-data" hx-target="#import-preview" hx-indicator="#imp-spin">
+      <div class="form-row">
+        <label class="label" for="imp-file">Distributor-ის ფაილი (განაწილება_…xlsx)</label>
+        <input id="imp-file" type="file" name="file" accept=".xlsx" required aria-describedby="imp-req">
+      </div>
+      <div id="imp-req" class="imp-req">
+        <p class="hint">ფაილი უნდა იყოს ზუსტად Distributor-ის ფორმატის — სხვაგვარი ფაილი მთლიანად უარყოფილია:</p>
+        <ul class="hint">
+          <li>ფურცელი <span class="mono">განაწილება</span>, პირველი ხაზი — სათაურები;</li>
+          <li>8 სვეტი ამ რიგით: ნახაზის შეტანის დრო · საკადასტრო · ბლოკი · <b>პირველი ოქმის N</b> · ოქმების რაოდენობა · ამზომველი · <b>მენეჯერი</b> · <b>კონტროლის სპეციალისტი</b>;</li>
+          <li>.xlsx, ≤ {{ D.IMPORT_MAX_MB }} MB, ≤ {{ D.IMPORT_MAX_ROWS|num }} ხაზი.</li>
+        </ul>
+        <p class="hint">ოქმი იცნობა „პირველი ოქმის N“ + „საკადასტრო“ წყვილით. ოპერატორი და მენეჯერი იწერება ფაილიდან, უცვლელად.
+          არსებული ოქმი, მისი შეფასება და ისტორია არ იცვლება. ფაილი სერვერზე არ ინახება.</p>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-secondary" type="submit">გადახედვა (ჩაწერის გარეშე)</button>
+        <span id="imp-spin" class="htmx-indicator muted small" role="status">ფაილი მოწმდება…</span>
+      </div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="imp-pp-h">
+    <div class="card-head"><h2 id="imp-pp-h">Pilot-ის მონაწილეები</h2><span class="muted small">მხოლოდ მათი ხაზები შემოვა</span></div>
+    <div class="card-body">
+    {% if can_edit_participants %}
+      <form method="post" action="/distribution/import/participants" class="imp-people">
+        <fieldset>
+          <legend class="label">QC ოპერატორები</legend>
+          {% for u in candidates.operators %}
+          <label class="check"><input type="checkbox" name="operators" value="{{ u.id }}" {% if u.id in p.operators|map('first') %}checked{% endif %}> {{ u.full_name }}</label>
+          {% else %}<p class="hint">აქტიური QC ოპერატორი არ არის.</p>{% endfor %}
+        </fieldset>
+        <fieldset>
+          <legend class="label">საველე მენეჯერები</legend>
+          {% for u in candidates.managers %}
+          <label class="check"><input type="checkbox" name="managers" value="{{ u.id }}" {% if u.id in p.managers|map('first') %}checked{% endif %}> {{ u.full_name }}</label>
+          {% else %}<p class="hint">აქტიური საველე მენეჯერი არ არის.</p>{% endfor %}
+        </fieldset>
+        <div class="form-actions"><button class="btn btn-secondary" type="submit">მონაწილეების შენახვა</button></div>
+      </form>
+    {% else %}
+      <dl class="kv">
+        <dt>QC ოპერატორები</dt><dd>{% for i, n in p.operators %}{{ n }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</dd>
+        <dt>საველე მენეჯერები</dt><dd>{% for i, n in p.managers %}{{ n }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</dd>
+      </dl>
+      <p class="hint">სიას ცვლის ადმინისტრატორი.</p>
+    {% endif %}
+    </div>
+  </section>
+</div>
+
+<div id="import-preview" aria-live="polite"></div>
+
+<section class="card" aria-labelledby="imp-runs-h">
+  <div class="card-head"><h2 id="imp-runs-h">ბოლო იმპორტები</h2></div>
+  <div class="card-body flush table-wrap">
+  {% if runs %}
+    <table class="data compact">
+      <thead><tr><th scope="col">#</th><th scope="col">როდის</th><th scope="col">ვინ</th><th scope="col">ფაილი</th><th scope="col" class="num">შემოვიდა</th><th scope="col" class="num">კონფლიქტი</th><th scope="col" class="num">უარყოფილი</th></tr></thead>
+      <tbody>
+      {% for r in runs %}{% set cc = (r.report or {}).get('counts') or {} %}
+        {% set ns = namespace(conf=0, bad=0) %}{% for k, st in D.IMPORT_OUTCOME_STYLE.items() %}{% if st == 'warn' %}{% set ns.conf = ns.conf + (cc.get(k) or 0) %}{% elif st == 'bad' %}{% set ns.bad = ns.bad + (cc.get(k) or 0) %}{% endif %}{% endfor %}
+        <tr data-href="/distribution/import/runs/{{ r.id }}"><td><a href="/distribution/import/runs/{{ r.id }}">{{ r.id }}</a></td><td class="nowrap">{{ r.at|dt }}</td>
+          <td>{{ (r.source or {}).get('uploaded_by_name') or '—' }}</td><td class="small imp-fname">{{ (r.source or {}).get('filename') or '—' }}</td>
+          <td class="num"><b>{{ r.item_count|num }}</b></td><td class="num">{{ ns.conf|num }}</td><td class="num">{{ ns.bad|num }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="empty">Distributor-ის ფაილი ჯერ არ შემოტანილა.</div>
+  {% endif %}
+  </div>
+</section>
+{% endblock %}

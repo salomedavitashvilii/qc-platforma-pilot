@@ -1,0 +1,77 @@
+{#- Distributor-ის იმპორტის ანგარიშის ნაწილები (T-035) — გადახედვა (`pv`) და შედეგი (`report`) ერთი ფორმისაა.
+    წარწერები და ფერის ჯგუფი — მხოლოდ D.IMPORT_OUTCOMES / D.IMPORT_OUTCOME_STYLE-იდან. -#}
+
+{%- set GROUPS = [
+  ('ok', 'შემოვა', 'accent-pos', 'ახალი ოქმები, ზუსტად ფაილის განაწილებით'),
+  ('info', 'უცვლელი', 'accent-info', 'უკვე არის, სამუშაოშია ან ფაილში მეორდება'),
+  ('warn', 'კონფლიქტი', 'accent-warn', 'ბაზაში სხვა განაწილებითაა — არ გადაიწერება'),
+  ('bad', 'უარყოფილი', 'accent-neg', 'ცარიელი, არასწორი ან Pilot-ის გარეთ'),
+] -%}
+
+{% macro summary(counts) -%}
+<div class="kpis imp-kpis">
+  {%- for g, label, accent, hint in GROUPS %}
+  {%- set ns = namespace(n=0) %}{% for k, st in D.IMPORT_OUTCOME_STYLE.items() if st == g and k != 'blank' %}{% set ns.n = ns.n + (counts.get(k) or 0) %}{% endfor %}
+  <div class="kpi {{ accent }}"><div class="k">{{ label }}</div><div class="v">{{ ns.n|num }}</div><div class="s">{{ hint }}</div></div>
+  {%- endfor %}
+</div>
+<div class="table-wrap">
+<table class="data compact imp-outcomes">
+  <caption class="sr-only">ხაზების შედეგები</caption>
+  <thead><tr><th scope="col">შედეგი</th><th scope="col" class="num">ხაზი</th></tr></thead>
+  <tbody>
+  {%- for k, label in D.IMPORT_OUTCOMES.items() %}{% set n = counts.get(k) or 0 %}
+    <tr class="{{ 'imp-zero' if not n }}"><td><span class="imp-dot imp-{{ D.IMPORT_OUTCOME_STYLE[k] }}" aria-hidden="true"></span>{{ label }}</td><td class="num">{{ n|num }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+{%- endmacro %}
+
+{% macro matrix(rows) -%}
+{%- if rows %}
+{%- set managers = rows|map(attribute='manager')|unique|sort|list %}
+{%- set operators = rows|map(attribute='operator')|unique|sort|list %}
+<div class="table-wrap">
+<table class="data compact imp-matrix">
+  <caption class="sr-only">ოპერატორი × მენეჯერი: ახალი ოქმები (და უკვე არსებული)</caption>
+  <thead><tr><th scope="col">ოპერატორი \ მენეჯერი</th>{% for m in managers %}<th scope="col" class="num">{{ m }}</th>{% endfor %}<th scope="col" class="num">სულ ახალი</th></tr></thead>
+  <tbody>
+  {%- for o in operators %}{% set ns = namespace(t=0) %}
+    <tr><th scope="row">{{ o }}</th>
+    {%- for m in managers %}{% set cell = rows|selectattr('operator', 'equalto', o)|selectattr('manager', 'equalto', m)|first %}
+      <td class="num">{% if cell %}<b>{{ cell.new|num }}</b>{% if cell.same %} <span class="muted small">+{{ cell.same|num }} არის</span>{% endif %}{% set ns.t = ns.t + cell.new %}{% else %}<span class="muted">—</span>{% endif %}</td>
+    {%- endfor %}
+      <td class="num"><b>{{ ns.t|num }}</b></td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+<p class="hint">რიცხვი — ახალი ოქმი; „+N არის“ — უკვე იმავე განაწილებით არსებული.</p>
+{%- else %}
+<div class="empty">ვალიდური ხაზი, რომელიც Pilot-ის მონაწილეებზე მოდის, არ არის.</div>
+{%- endif %}
+{%- endmacro %}
+
+{% macro samples(samples, counts) -%}
+{%- set ns = namespace(any=false) %}
+{%- for k, label in D.IMPORT_OUTCOMES.items() if k not in ('new', 'blank') and samples.get(k) %}{% set ns.any = true %}
+{%- set rows = samples[k] %}
+<details class="imp-detail imp-{{ D.IMPORT_OUTCOME_STYLE[k] }}"{% if D.IMPORT_OUTCOME_STYLE[k] in ('warn', 'bad') and loop.first %} open{% endif %}>
+  <summary><span class="imp-dot imp-{{ D.IMPORT_OUTCOME_STYLE[k] }}" aria-hidden="true"></span>{{ label }} <span class="muted">· {{ (counts.get(k) or 0)|num }}</span></summary>
+  {%- if (counts.get(k) or 0) > rows|length %}<p class="hint">ნაჩვენებია პირველი {{ rows|length }}.</p>{% endif %}
+  <div class="table-wrap">
+  <table class="data compact">
+    <thead><tr><th scope="col" class="num">ხაზი</th><th scope="col">ოქმი</th><th scope="col">საკადასტრო</th><th scope="col">ოპერატორი</th><th scope="col">მენეჯერი</th><th scope="col">განმარტება</th></tr></thead>
+    <tbody>
+    {%- for r in rows %}
+      <tr><td class="num">{{ r.row }}</td><td class="mono">{{ r.protocol or '—' }}</td><td class="cad">{{ r.cadcode or '—' }}</td>
+        <td>{{ r.operator or '—' }}</td><td>{{ r.manager or '—' }}</td><td class="small">{{ r.detail or '' }}</td></tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{%- endfor %}
+{%- if not ns.any %}<p class="hint">გამოტოვებული ან უარყოფილი ხაზი არ არის.</p>{% endif %}
+{%- endmacro %}

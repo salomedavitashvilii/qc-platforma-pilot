@@ -19,7 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import APP_DIR
 from .db import Base, engine
-from .routes import admin, api, auth, distribution, field, google_auth, items, pages, preqc, qc, stats
+from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, items, pages,
+                     preqc, qc, stats)
 from .security import LoginRequired
 from .templating import templates
 
@@ -32,7 +33,7 @@ app = FastAPI(
 Base.metadata.create_all(engine)
 
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
-for r in (auth, google_auth, pages, qc, field, items, distribution, stats, preqc, admin, api):
+for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api):
     app.include_router(r.router)
 
 

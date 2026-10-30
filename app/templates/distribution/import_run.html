@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}იმპორტი #{{ run.id }} — განაწილება{% endblock %}
+{% block content %}
+{%- import "distribution/_import_report.html" as rep with context -%}
+{%- set s = run.source or {} %}{% set c = report.get('counts') or {} %}
+<div class="page-head">
+  <div>
+    <h1>იმპორტი #{{ run.id }}</h1>
+    <div class="sub">{{ s.get('filename') or '—' }} · {{ run.at|dt }}</div>
+  </div>
+  <a class="btn btn-secondary" href="/distribution/import">ახალი ფაილი</a>
+</div>
+{% include "distribution/_subnav.html" %}
+
+<div class="grid-2 imp-grid">
+  <section class="card" aria-labelledby="imp-r-h">
+    <div class="card-head"><h2 id="imp-r-h">შედეგი</h2></div>
+    <div class="card-body">
+      <dl class="kv">
+        <dt>შემოვიდა</dt><dd><b>{{ (report.get('created', run.item_count))|num }}</b> ახალი ოქმი</dd>
+        {% if report.get('race_skipped') %}<dt>ჩაწერისას უკვე არსებობდა</dt><dd>{{ report.race_skipped|num }}</dd>{% endif %}
+        <dt>ფაილი</dt><dd class="imp-fname">{{ s.get('filename') or '—' }}{% if s.get('size') %} <span class="muted small">· {{ (s.size / 1024)|round(1) }} KB</span>{% endif %}</dd>
+        <dt>ხაზი ფაილში</dt><dd>{{ (report.get('rows_total') or 0)|num }}</dd>
+        <dt>SHA-256</dt><dd class="mono imp-sha" title="{{ s.get('sha256') or '' }}">{{ (s.get('sha256') or '—')[:16] }}{% if s.get('sha256') %}…{% endif %}</dd>
+        <dt>ვინ</dt><dd>{{ s.get('uploaded_by_name') or '—' }}{% if s.get('role') %} <span class="muted small">· {{ ROLE_LABELS.get(s.role, s.role) }}</span>{% endif %}</dd>
+        <dt>როდის</dt><dd>{{ run.at|dt }}</dd>
+      </dl>
+    </div>
+  </section>
+  <section class="card" aria-labelledby="imp-c-h">
+    <div class="card-head"><h2 id="imp-c-h">დადასტურება</h2></div>
+    <div class="card-body">
+      {% if s.get('final_confirmed') %}
+      <p><span class="tag imp-tag-ok">დადასტურებულია</span> <span class="muted small">{{ s.get('confirmed_at', '')|replace('T', ' ') }}</span></p>
+      <blockquote class="imp-quote">{{ s.get('confirmed_text') or '' }}</blockquote>
+      {% else %}
+      <p><span class="tag tag-bad">დადასტურება აღრიცხული არ არის</span></p>
+      {% endif %}
+      {% if report.get('duplicate_of_run') %}<p class="hint">იგივე ფაილი ადრეც შემოტანილა — <a href="/distribution/import/runs/{{ report.duplicate_of_run }}">#{{ report.duplicate_of_run }}</a>.</p>{% endif %}
+    </div>
+  </section>
+</div>
+
+<section class="card" aria-labelledby="imp-s-h">
+  <div class="card-head"><h2 id="imp-s-h">ხაზების შედეგები</h2></div>
+  <div class="card-body">{{ rep.summary(c) }}</div>
+</section>
+
+<div class="grid-2 imp-grid">
+  <section class="card" aria-labelledby="imp-mx2-h">
+    <div class="card-head"><h2 id="imp-mx2-h">ოპერატორი × მენეჯერი</h2></div>
+    <div class="card-body">{{ rep.matrix(report.get('matrix') or []) }}</div>
+  </section>
+  <section class="card" aria-labelledby="imp-sm2-h">
+    <div class="card-head"><h2 id="imp-sm2-h">რა არ შემოვიდა და რატომ</h2></div>
+    <div class="card-body">{{ rep.samples(report.get('samples') or {}, c) }}</div>
+  </section>
+</div>
+{% endblock %}

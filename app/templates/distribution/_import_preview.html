@@ -1,0 +1,61 @@
+{#- Distributor-ის იმპორტი — გადახედვა (T-035). `pv` ან `err`. ბაზაში ჯერ არაფერი ჩაწერილა. -#}
+{%- import "distribution/_import_report.html" as rep with context -%}
+{% if err %}
+<div class="notice err" role="alert"><b>ფაილი ვერ მიიღება.</b> {{ err }}</div>
+{% elif pv %}
+{%- set c = pv.counts %}
+<section class="card card-tint imp-preview" aria-labelledby="imp-pv-h">
+  <div class="card-head">
+    <h2 id="imp-pv-h">გადახედვა — ჯერ არაფერი ჩაწერილა</h2>
+    <span class="muted small">ვადა: {{ pv.expires_at|dt }}</span>
+  </div>
+  <div class="card-body">
+    <dl class="kv imp-file">
+      <dt>ფაილი</dt><dd class="imp-fname">{{ pv.filename }}</dd>
+      <dt>ფურცელი</dt><dd>{{ pv.sheet }} · {{ pv.rows_total|num }} ხაზი · {{ (pv.size / 1024)|round(1) }} KB</dd>
+      <dt>SHA-256</dt><dd class="mono imp-sha" title="{{ pv.sha256 }}">{{ pv.sha256[:16] }}…</dd>
+    </dl>
+    <div class="notice warn" role="note"><b>ფაილი შეიძლება მხოლოდ გადახედვა იყოს.</b> Distributor იგივე ფაილს განაწილების
+      ჩაწერამდეც ქმნის. ფაილის არსებობა არ ამტკიცებს, რომ განაწილება შესრულდა — დაადასტურეთ მხოლოდ ის, რაც კონტროლის ცხრილში ჩაიწერა.</div>
+    {% if pv.duplicate_of_run %}
+    <div class="notice info" role="note">ეს ფაილი (იგივე SHA-256) უკვე შემოტანილია —
+      <a href="/distribution/import/runs/{{ pv.duplicate_of_run }}">იმპორტი #{{ pv.duplicate_of_run }}</a>. ხელახლა დადასტურება დუბლს არ შექმნის.</div>
+    {% endif %}
+    {% if pv.no_participants %}
+    <div class="notice err" role="note"><b>Pilot-ის მონაწილეები არჩეული არ არის</b> — ამიტომ ხაზები „Pilot-ის გარეთ“ ითვლება.
+      {% if ctx.role == D.ADMIN %}აირჩიეთ ისინი ქვემოთ, ბლოკში „Pilot-ის მონაწილეები“.{% else %}მიმართეთ ადმინისტრატორს.{% endif %}</div>
+    {% endif %}
+    {{ rep.summary(c) }}
+  </div>
+</section>
+
+<div class="grid-2 imp-grid">
+  <section class="card" aria-labelledby="imp-mx-h">
+    <div class="card-head"><h2 id="imp-mx-h">ოპერატორი × მენეჯერი</h2></div>
+    <div class="card-body">{{ rep.matrix(pv.matrix) }}</div>
+  </section>
+  <section class="card" aria-labelledby="imp-sm-h">
+    <div class="card-head"><h2 id="imp-sm-h">რა არ შემოვა და რატომ</h2></div>
+    <div class="card-body">{{ rep.samples(pv.samples, c) }}</div>
+  </section>
+</div>
+
+<section class="card imp-confirm" aria-labelledby="imp-cf-h">
+  <div class="card-head"><h2 id="imp-cf-h">დადასტურება</h2></div>
+  <div class="card-body">
+  {% if c.new %}
+    <form method="post" action="/distribution/import/confirm">
+      <input type="hidden" name="token" value="{{ pv.token }}">
+      <label class="check imp-final"><input type="checkbox" name="final_confirmed" value="1" required data-arms="imp-go"> {{ D.IMPORT_FINAL_CONFIRM_TEXT }}</label>
+      <div class="form-actions imp-actions">
+        <button id="imp-go" class="btn btn-primary" type="submit" disabled
+                data-confirm="შემოვიდეს {{ c.new }} ახალი ოქმი? არსებული ოქმები არ შეიცვლება.">იმპორტი ({{ c.new|num }} ოქმი)</button>
+        <span class="hint">შემოვა მხოლოდ „შემოვა“ ჯგუფი. კონფლიქტები და უარყოფილი ხაზები ბაზაში არ ჩაიწერება.</span>
+      </div>
+    </form>
+  {% else %}
+    <div class="empty">შემოსატანი ახალი ოქმი არ არის — ბაზა არ შეიცვლება.</div>
+  {% endif %}
+  </div>
+</section>
+{% endif %}

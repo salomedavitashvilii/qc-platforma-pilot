@@ -92,7 +92,7 @@ def _params_from_form(form) -> dict:
 
 def _subnav():
     return [("/distribution", "სისტემური", "system"), ("/distribution/sporadic", "სპორადული", "sporadic"),
-            ("/distribution/unsorted", "დაუჯგუფებელი", "unsorted")]
+            ("/distribution/unsorted", "დაუჯგუფებელი", "unsorted"), ("/distribution/import", "იმპორტი", "import")]
 
 
 @router.get("/distribution")

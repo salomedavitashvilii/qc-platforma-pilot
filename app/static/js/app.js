@@ -17,6 +17,13 @@
     if (b && !window.confirm(b.dataset.confirm)) { e.preventDefault(); }
   });
 
+  // ── ჩეკბოქსი რთავს ღილაკს (data-arms="<ღილაკის id>"; HTMX-ით ჩატვირთულზეც) ──
+  document.addEventListener('change', function (e) {
+    const c = e.target.closest('input[type=checkbox][data-arms]');
+    const b = c && document.getElementById(c.dataset.arms);
+    if (b) b.disabled = !c.checked;
+  });
+
   // ── ფილტრები ტელეფონზე ჩაკეცილია (ღილაკი CSS-ით მხოლოდ ვიწრო ეკრანზე ჩანს) ──
   function initFilterToggles() {
     document.querySelectorAll('form.filters').forEach(function (f) {
