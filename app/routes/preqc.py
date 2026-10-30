@@ -14,7 +14,8 @@ from sqlalchemy.orm import selectinload
 from .. import domain as D
 from .. import scope
 from ..db import get_db
-from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User
+from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
+from ..services.preqc_ingest import history as validation_history
 from ..security import current
 from ..services.preqc_demo import mission_day, schedule_for
 from .common import paginate, qs, render
@@ -80,7 +81,7 @@ def preqc(request: Request, page: int = 1, ctx=Depends(current), db=Depends(get_
                   n=len(all_checks), labels=STATUS_LABELS, current=cur, cur_day=cur_day, lag=lag,
                   sched_cur=schedule_for(cur, lag, today) if cur else [],
                   sched_demo=schedule_for(demo_mission, lag, today) if demo_mission else [],
-                  demo_mission=demo_mission, by_day=by_day)
+                  demo_mission=demo_mission, by_day=by_day, **_validator_context(db, ctx, p))
 
 
 @router.get("/preqc/{check_id}")
@@ -91,3 +92,55 @@ def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depen
     if c is None:
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/detail.html", active="preqc", c=c, labels=STATUS_LABELS)
+
+def _validator_context(db, ctx, p):
+    # Latest per linked, authorized case; never load inaccessible/unlinked payloads.
+    ranked = select(
+        PreqcValidation.validation_id,
+        func.row_number().over(
+            partition_by=PreqcValidation.item_id,
+            order_by=(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
+        ).label("position")
+    ).where(PreqcValidation.item_id.in_(scope.items_query(ctx).with_only_columns(QcItem.id))).subquery()
+    rows = db.scalars(select(PreqcValidation).where(
+        PreqcValidation.validation_id.in_(select(ranked.c.validation_id).where(ranked.c.position == 1))
+    ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
+    counts = Counter(row.payload["result"]["status"] for row in rows)
+    average = round(sum(row.payload["result"]["score"] for row in rows)/len(rows)) if rows else None
+    blocking = sum(row.payload["result"]["blocking"] for row in rows)
+    filtered = rows
+    if p.get("v_status") in STATUS_LABELS:
+        filtered = [r for r in filtered if r.payload["result"]["status"] == p["v_status"]]
+    if p.get("v_protocol"):
+        filtered = [r for r in filtered if p["v_protocol"] in r.payload["protocol"]["protocol_number"]]
+    if p.get("v_code"):
+        filtered = [r for r in filtered if any(p["v_code"] in (f["code"], f["official_code"]) for f in r.payload["findings"])]
+    if p.get("v_day"):
+        try:
+            day = dt.date.fromisoformat(p["v_day"])
+            filtered = [r for r in filtered if r.checked_at.date() == day]
+        except ValueError:
+            pass
+    total = len(filtered)
+    pages = max(1, (total+29)//30)
+    try:
+        page = min(pages, max(1, int(p.get("v_page", 1))))
+    except ValueError:
+        page = 1
+    return dict(validator_rows=filtered[(page-1)*30:page*30], validator_total=total,
+                validator_page=page, validator_pages=pages, validator_n=len(rows),
+                validator_counts=counts, validator_avg=average, validator_blocking=blocking,
+                validator_qs=lambda **o: qs(p, **{"v_page" if k=="page" else k:v for k,v in o.items()}))
+
+
+@router.get("/preqc/validator/{item_id}")
+def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
+    _guard(ctx)
+    item = db.scalar(scope.items_query(ctx).where(QcItem.id == item_id))
+    if item is None:
+        raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
+    snapshots = validation_history(db, item.id)
+    if not snapshots:
+        raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
+    return render(request, ctx, "preqc/validator_detail.html", active="preqc",
+                  item=item, preqc_history=snapshots)

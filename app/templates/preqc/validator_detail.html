@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Pre-QC Validator · {{ item.protocol_number }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="small"><a href="/preqc#validator-results">← Pre-QC ხარვეზები</a></div>
+  <h1 class="mono">ოქმი {{ item.protocol_number }}</h1>
+  <div class="sub">წყარო: Pre-QC Validator · ავტომატური შემოწმება</div></div>
+</div>
+<div class="card">
+  <div class="card-head"><h2>ავტომატური შემოწმების შედეგები და ისტორია</h2></div>
+  <div class="card-body">{% include "preqc/_validation.html" %}</div>
+</div>
+{% endblock %}

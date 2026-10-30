@@ -11,6 +11,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser=argparse.ArgumentParser()
     parser.add_argument("--serve",action="store_true")
     parser.add_argument("--port",type=int,default=8235)
@@ -24,13 +26,15 @@ def main():
     from sqlalchemy import select
     from app.main import app
     from app.db import SessionLocal
-    from app.models import QcItem,PreqcApiToken
+    from app.models import QcItem,PreqcApiToken,User
+    from app.scope import field_visible
     from app.services.preqc_ingest import issue_token,ENDPOINT
     payload=json.loads((ROOT/"tests/preqc-example.json").read_text(encoding="utf-8"))
     with SessionLocal() as db:
-        item=db.scalar(select(QcItem).order_by(QcItem.id))
+        item=db.scalar(select(QcItem).where(field_visible(), QcItem.field_manager_id.is_not(None)).order_by(QcItem.id))
         payload["protocol"]["protocol_number"]=item.protocol_number
         item_id=item.id
+        manager_name=db.get(User,item.field_manager_id).full_name
         token_id,secret=issue_token(db,"synthetic-local-demo")
     with TestClient(app) as client:
         headers={"Authorization":"Bearer "+secret,"Idempotency-Key":payload["validation_id"]}
@@ -41,7 +45,8 @@ def main():
         db.get(PreqcApiToken,token_id).revoked=True; db.commit()
     print("Pre-QC synthetic API smoke: 2 PASS; temporary machine token revoked")
     print(f"Demo data: {demo}")
-    print(f"Login as admin, then open http://127.0.0.1:{args.port}/items/{item_id}")
+    print(f"Login as field manager: {manager_name}")
+    print(f"Open http://127.0.0.1:{args.port}/preqc then /preqc/validator/{item_id}")
     if args.serve:
         import uvicorn
         uvicorn.run(app,host="127.0.0.1",port=args.port,access_log=False)

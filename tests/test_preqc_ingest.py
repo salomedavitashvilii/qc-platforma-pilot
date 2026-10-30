@@ -77,7 +77,7 @@ def test_unlinked(db,people,setup,ambiguous):
     assert send(p,t).status_code==201
     assert db.get(PreqcValidation,p["validation_id"]).item_id is None
 
-@pytest.mark.parametrize("role,key,allowed",[("qc_operator","op",True),("qc_operator","op2",False),("surveyor","sv",True),("surveyor","other",False),("field_manager","mgr",True),("field_manager","mgr2",False),("qc_manager","qcm",True),("admin","admin",True)])
+@pytest.mark.parametrize("role,key,allowed",[("qc_operator","op",False),("qc_operator","op2",False),("surveyor","sv",True),("surveyor","other",False),("field_manager","mgr",True),("field_manager","mgr2",False),("qc_manager","qcm",False),("admin","admin",False)])
 def test_ui_access_history(db,people,item,setup,role,key,allowed):
     import datetime as dt
     item.first_sent_at=dt.datetime.now(); db.commit()
@@ -87,7 +87,7 @@ def test_ui_access_history(db,people,item,setup,role,key,allowed):
     assert send(p2,t).status_code==201
     with TestClient(app) as c:
         assert c.post("/login/demo",data={"user_id":people[key].id,"role":role},headers={"origin":"http://testserver"}).status_code==200
-        r=c.get(f"/items/{item.id}")
+        r=c.get(f"/preqc/validator/{item.id}")
     if allowed:
         assert r.status_code==200 and 'id="preqc-validation"' in r.text
         assert "99/100" in r.text and "40/100" in r.text
@@ -153,7 +153,7 @@ def test_unsent_case_stays_hidden(db,people,item,setup,role,key):
     p,t=setup; assert send(p,t).status_code==201
     with TestClient(app) as c:
         c.post("/login/demo",data={"user_id":people[key].id,"role":role},headers={"origin":"http://testserver"})
-        r=c.get(f"/items/{item.id}")
+        r=c.get(f"/preqc/validator/{item.id}")
         assert r.status_code==404 and 'id="preqc-validation"' not in r.text
 
 
@@ -166,40 +166,6 @@ def test_timestamp_overflow_is_validation_error(db,setup):
     p,t=setup; p["checked_at"]="9999-12-31T23:59:59-04:00"
     assert send(p,t).status_code==422
     assert db.scalar(select(func.count()).select_from(PreqcValidation))==0
-
-def test_preqc_georgian_source_and_placement(db,people,item,setup):
-    p,t=setup
-    assert send(p,t).status_code==201
-    source=(Path(__file__).parents[1]/"app/templates/items/_preqc.html").read_text(encoding="utf-8")
-    assert "უახლესი შემოწმება" in source and "????" not in source and "\ufffd" not in source
-    with TestClient(app) as c:
-        c.post("/login/demo",data={"user_id":people["op"].id},headers={"origin":"http://testserver"})
-        html=c.get(f"/items/{item.id}").text
-    for text in ("უახლესი შემოწმება","ბლოკირება (blocking)","შემოწმების შედეგები","F2 არსებობს","არა ხარვეზი","ნაწილობრივ შემოწმებული"):
-        assert text in html
-    assert "????" not in html
-    assert html.index("ოქმის ინფორმაცია") < html.index('id="preqc-validation"')
-    assert html.index('<h2>QC ') < html.index('id="preqc-validation"')
-    assert 'class="tag tag-bad"' in html
-
-def test_shared_defect_ui_without_official_mutation(db,people,item,setup):
-    from app.models import QcItemCode
-    p,t=setup
-    assert send(p,t).status_code==201
-    with TestClient(app) as c:
-        c.post("/login/demo",data={"user_id":people["op"].id},headers={"origin":"http://testserver"})
-        html=c.get(f"/items/{item.id}").text
-    for outcome in ("fail","warn","unknown","pass"):
-        assert f'data-preqc-outcome="{outcome}"' in html
-    assert html.count("Pre-QC · ავტომატური შემოწმება")>=5
-    unknown=html.split('data-preqc-outcome="unknown"',1)[1].split("</details>",1)[0]
-    assert "არა ხარვეზი" in unknown and "sev-Critical" not in unknown and "tag-bad" not in unknown
-    assert 'class="card preqc-panel"' not in html
-    assert db.scalar(select(func.count()).select_from(QcItemCode))==0
-    template=(Path(__file__).parents[1]/"app/templates/items/detail.html").read_text(encoding="utf-8")
-    assert "defect_card(c.code" in template
-    preqc=(Path(__file__).parents[1]/"app/templates/items/_preqc.html").read_text(encoding="utf-8")
-    assert "defect_card(f.official_code" in preqc
 
 def test_official_defect_component_preserved(db,people,item):
     from app.models import DefectCode,QcItemCode
@@ -215,3 +181,142 @@ def test_official_defect_component_preserved(db,people,item):
     assert 'class="code sev-Critical" title="Synthetic official defect">DOC-01' in html
     assert "Synthetic official defect" in html
     assert 'data-preqc-outcome=' not in html
+
+def field_client(people, key="mgr"):
+    c=TestClient(app)
+    assert c.post("/login/demo",data={"user_id":people[key].id},headers={"origin":"http://testserver"}).status_code==200
+    return c
+
+
+def sent_case(db,item):
+    import datetime as dt
+    item.first_sent_at=dt.datetime.now(); db.commit()
+
+
+def test_preqc_georgian_source_and_placement(db,people,item,setup):
+    sent_case(db,item)
+    p,t=setup; assert send(p,t).status_code==201
+    source=(Path(__file__).parents[1]/"app/templates/preqc/_validation.html").read_text(encoding="utf-8")
+    assert "უახლესი შემოწმება" in source and "????" not in source and "\ufffd" not in source
+    with field_client(people) as c:
+        html=c.get(f"/preqc/validator/{item.id}").text
+        item_html=c.get(f"/items/{item.id}").text
+    for text in ("უახლესი შემოწმება","ბლოკირება (blocking)","შემოწმების შედეგები","F2 არსებობს","არა ხარვეზი","ნაწილობრივ შემოწმებული"):
+        assert text in html
+    assert "????" not in html
+    assert 'id="preqc-validation"' not in item_html
+    assert 'class="tag tag-bad"' in html
+
+
+def test_shared_defect_ui_without_official_mutation(db,people,item,setup):
+    from app.models import QcItemCode
+    sent_case(db,item)
+    p,t=setup; assert send(p,t).status_code==201
+    with field_client(people) as c:
+        html=c.get(f"/preqc/validator/{item.id}").text
+    for outcome in ("fail","warn","unknown","pass"):
+        assert f'data-preqc-outcome="{outcome}"' in html
+    assert html.count("Pre-QC · ავტომატური შემოწმება")>=5
+    unknown=html.split('data-preqc-outcome="unknown"',1)[1].split("</details>",1)[0]
+    assert "არა ხარვეზი" in unknown and "sev-Critical" not in unknown and "tag-bad" not in unknown
+    assert db.scalar(select(func.count()).select_from(QcItemCode))==0
+    template=(Path(__file__).parents[1]/"app/templates/items/detail.html").read_text(encoding="utf-8")
+    assert "defect_card(c.code" in template
+    preqc=(Path(__file__).parents[1]/"app/templates/preqc/_validation.html").read_text(encoding="utf-8")
+    assert "defect_card(f.official_code" in preqc
+
+
+def test_validator_refresh_latest_and_legacy_preserved(db,people,item,setup):
+    import datetime as dt
+    from app.models import PreqcCheck
+    sent_case(db,item)
+    legacy=PreqcCheck(protocol_number="8888888",surveyor_id=people["sv"].id,
+                      field_manager_id=people["mgr"].id,score=77,status="warn",
+                      checked_on=dt.date(2026,11,3),protocol_date=dt.date(2026,11,1))
+    db.add(legacy); db.commit()
+    with field_client(people) as c:
+        assert f"/preqc/validator/{item.id}" not in c.get("/preqc").text
+        p,t=setup; assert send(p,t).status_code==201
+        html=c.get("/preqc").text
+        assert f"/preqc/validator/{item.id}" in html and f'/preqc/{legacy.id}' in html
+        assert "8888888" in html
+        newer=copy.deepcopy(p); newer["validation_id"]="pqv1-"+"c"*40
+        newer["checked_at"]="2026-11-04T00:00:00Z"
+        newer["result"].update(status="pass",score=100,blocking=False)
+        assert send(newer,t).status_code==201
+        html=c.get("/preqc").text.split('<section id="validator-results"',1)[1].split("</section>",1)[0]
+        assert "100/100" in html and "40/100" not in html
+        assert '<strong data-validator-count>1</strong>' in html
+        assert "FAIL: 0" in html and "PASS: 1" in html
+        assert "100/100" in c.get(f"/preqc/validator/{item.id}").text
+        assert "40/100" in c.get(f"/preqc/validator/{item.id}").text
+    db.refresh(legacy)
+    assert legacy.score==77 and legacy.status=="warn"
+    assert db.scalar(select(func.count()).select_from(PreqcCheck))==1
+
+
+@pytest.mark.parametrize("query,present",[
+    ("v_status=fail",True),("v_status=pass",False),
+    ("v_code=DOC-01",True),("v_code=GIS_GAP",True),("v_code=missing",False),
+    ("v_day=2026-11-03",True),("v_day=2026-11-04",False),("v_day=bad",True),
+    ("v_protocol=6100001",True),("v_protocol=88888",False),
+])
+def test_validator_filters(db,people,item,setup,query,present):
+    sent_case(db,item)
+    p,t=setup; assert send(p,t).status_code==201
+    with field_client(people) as c:
+        html=c.get("/preqc?"+query).text
+    assert (f"/preqc/validator/{item.id}" in html)==present
+
+
+@pytest.mark.parametrize("key",["mgr2","other"])
+def test_validator_list_does_not_leak_other_case(db,people,item,setup,key):
+    sent_case(db,item)
+    p,t=setup; assert send(p,t).status_code==201
+    with field_client(people,key) as c:
+        html=c.get("/preqc").text
+        assert p["protocol"]["protocol_number"] not in html
+        assert f"/preqc/validator/{item.id}" not in html
+        assert c.get(f"/preqc/validator/{item.id}").status_code==404
+
+
+@pytest.mark.parametrize("key",["op","op2","qcm","admin","coord","head"])
+def test_existing_preqc_role_guard_retained(db,people,item,setup,key):
+    p,t=setup; assert send(p,t).status_code==201
+    with field_client(people,key) as c:
+        assert c.get("/preqc").status_code==403
+        assert c.get(f"/preqc/validator/{item.id}").status_code==403
+
+
+def test_unlinked_validator_is_not_public(db,people,item,setup):
+    sent_case(db,item)
+    p,t=setup; p["protocol"]["protocol_number"]="9999999999"
+    assert send(p,t).status_code==201
+    with field_client(people) as c:
+        assert "9999999999" not in c.get("/preqc").text
+        assert c.get(f"/preqc/validator/{item.id}").status_code==404
+
+
+def test_validator_pagination_keeps_filters(db,people,item,setup):
+    import datetime as dt
+    from app.services.preqc_ingest import receive
+    sent_case(db,item)
+    p,t=setup
+    token_id=db.scalar(select(PreqcApiToken.id))
+    for n in range(31):
+        case=QcItem(protocol_number=str(7000000+n),cadcode="synthetic-"+str(n),
+                    kind="systematic",operator_id=people["op"].id,
+                    field_manager_id=people["mgr"].id,first_sent_at=dt.datetime.now(),state="pending")
+        db.add(case); db.commit()
+        payload=copy.deepcopy(p)
+        payload["protocol"]["protocol_number"]=case.protocol_number
+        payload["validation_id"]="pqv1-"+format(n,"040x")
+        assert receive(db,payload,payload["validation_id"],token_id) is False
+    with field_client(people) as c:
+        page1=c.get("/preqc?v_status=fail&page=3").text
+        assert "v_page=2" in page1 and "v_status=fail" in page1 and "page=3" in page1
+        page2=c.get("/preqc?v_status=fail&v_page=2&page=3").text
+    first=page1.split('<section id="validator-results"',1)[1].split('</section>',1)[0]
+    second=page2.split('<section id="validator-results"',1)[1].split('</section>',1)[0]
+    assert first.count('data-href="/preqc/validator/')==30
+    assert second.count('data-href="/preqc/validator/')==1

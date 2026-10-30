@@ -1,5 +1,9 @@
 # Pre-QC receiver ? local Pilot MVP
 
+> Current UI: /preqc (field manager/surveyor only); earlier case-panel notes are historical.
+
+> Current UI: /preqc (field manager/surveyor only); see the final section below. Earlier case-panel notes are historical.
+
 Branch: `codex/preqc-pilot-mvp`, based on security integration `5f8c554`.
 The supplied handoff/schema/example originals were read only; the schema is vendored unchanged under `app/schemas/`.
 No sender, Hosted Sync, production, external service or main-branch changes.
@@ -13,8 +17,8 @@ $env:QCP_AGENT='1'
 & .venv\Scripts\python.exe scripts\preqc_demo.py --serve --port 8235
 ```
 
-Open http://127.0.0.1:8235/login, choose an admin account, then open
-http://127.0.0.1:8235/items/1. The Pre-QC panel contains the synthetic failure,
+Open http://127.0.0.1:8235/login, choose the field manager printed by the command,
+then open http://127.0.0.1:8235/preqc and follow the Validator result link. The Pre-QC panel contains the synthetic failure,
 40/100 score, blocking flag, findings, GIS partial status and F2 existence flag.
 Ctrl+C stops the loopback server. Each invocation creates a fresh temporary demo;
 it never overwrites an existing database. Its temporary machine token is revoked
@@ -131,3 +135,47 @@ Validator has richer detail, which is NOT present in the Sync contract:
 No Sync expansion, Hosted Sync access, sender changes or invented detail.
 
 Verification for shared-component change: 114 targeted tests PASS (50 Pre-QC plus workflow/field-label regressions); synthetic Edge 4 PASS at 1366/390 px in light/dark themes, all four outcomes and existing-QC-card containment verified; JavaScript errors 0; all-role page smoke errors 0. Synthetic mobile screenshot inspected locally. Initial official-catalog regression fixture omitted its required group field; fixture corrected without changing product behavior or loosening assertions.
+
+## Current entry point: /preqc
+
+The Validator UI now lives on `/preqc`, not `/items`. Earlier UI notes in this
+document describe previous commits. The API, Sync schema, models, credentials and
+CSRF policy are unchanged.
+
+- Existing `PreqcCheck/PreqcFinding` demo data, schedule, status/code/surveyor/day
+  filters, counters and `/preqc/{check_id}` details remain independent.
+- A clearly labeled Validator/API section is added above that existing source.
+  Its counters/average/blocking summarize only the latest snapshot per authorized
+  linked case; reruns do not inflate the case count. Status/score are received values,
+  not recalculated using legacy demo scoring thresholds.
+- New detail: `/preqc/validator/{item_id}`, including all previous snapshots and
+  the shared QC findings component. Refresh reads newly committed API data.
+- Validator filters: `v_protocol`, `v_status`, `v_code` (internal or official),
+  `v_day` (checked UTC date, NOT protocol date), independent `v_page` (30 rows).
+  Existing-source statistics remain unchanged and do not absorb these rows.
+- Existing field-only `can_see_preqc` guard remains; QC/admin/coordinator/head roles
+  still receive 403. Linked-case access is additionally scoped through existing
+  `items_query`. No guessing of surveyor identity from protocol/tag/source labels.
+- Unlinked, ambiguous, other-user, unsent or otherwise hidden cases are not exposed.
+  This is an intentional preservation of current case permissions. Viewing automatic
+  results before a case becomes visible would require a separately approved ownership
+  contract; the sender currently provides no participant identity.
+- Removed only the added case-page Pre-QC include and history load. Official case
+  assessment/forms/history and the shared official defect renderer remain intact.
+
+Run the same `scripts/preqc_demo.py --serve --port 8235` command. It creates a fresh
+synthetic dataset, chooses a field-visible case, prints the appropriate synthetic
+field-manager name and the detail URL, then revokes its temporary write token.
+Open http://127.0.0.1:8235/preqc after selecting that field manager at /login.
+The admin account intentionally cannot open /preqc. The demo command now explicitly
+writes UTF-8 output so the Georgian account name also works with redirected stdout.
+
+Verification: **71 Pre-QC tests PASS; full suite 723 PASS / 0 FAIL / 4 SKIP**.
+The inherited four PostgreSQL-only skips remain unverified. New checks cover refresh,
+latest-per-case totals, retained snapshots, source preservation, separate filters,
+30-row pagination and unchanged role/ownership restrictions.
+Real Edge: **8 layout checks PASS** (list/detail at 1366/390 px, light/dark), API HTTP
+ingest then refresh PASS, history via native Enter PASS, JavaScript errors 0.
+All-role HTTP smoke: **0 errors**. A test-harness native Enter sequence needed its
+character data and a completed-document wait; no product keyboard workaround added.
+No push, main merge, deploy, real data or other worktree changes.

@@ -12,7 +12,6 @@ from sqlalchemy.orm import selectinload
 
 from .. import domain as D
 from .. import scope
-from ..services.preqc_ingest import history as preqc_history
 from ..config import APP_DIR, UPLOAD_DIR
 from ..db import get_db
 from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcReview,
@@ -111,7 +110,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
     active = "disputes" if back.startswith("/qc/disagreements") else \
         "requests" if back.startswith("/qc/requests") else view
     return render(request, ctx, "items/detail.html", active=active, view=view,
-        item=item, preqc_history=preqc_history(db, item.id), events=events, atts=atts, acts=acts, emails=emails,
+        item=item, events=events, atts=atts, acts=acts, emails=emails,
         responses=allowed_responses(db, item.verdict) if item.verdict else [],
         manager_responses=allowed_responses(db, item.verdict) if item.verdict else [],
         responder=db.get(User, item.field_responder_id) if item.field_responder_id else None,
