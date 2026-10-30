@@ -96,7 +96,7 @@ env.globals.update(
 def nav_items(role):
     """მთავარი მენიუ — როლის მიხედვით (სერვერი მაინც ამოწმებს ყოველ გვერდზე)."""
     items = [("/", "მთავარი", "home")]
-    if role in (D.SURVEYOR, D.FIELD_MANAGER):              # Pre-QC — მხოლოდ ველს
+    if role in (D.SURVEYOR, D.FIELD_MANAGER, D.ADMIN):              # Pre-QC: Admin and field roles.
         items.append(("/preqc", "Pre-QC ხარვეზები", "preqc"))
     if role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN):
         items.append(("/qc", "ხარისხის კონტროლი", "qc"))

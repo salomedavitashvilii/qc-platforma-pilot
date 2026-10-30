@@ -68,7 +68,7 @@ WHO = {D.ADMIN: admin, D.QC_OPERATOR: operator, D.QC_MANAGER: qcm, D.COORDINATOR
        D.HEAD_OF_SERVICE: head, D.FIELD_MANAGER: fm, D.SURVEYOR: sv}
 
 DENIED = {
-    D.ADMIN: {"/preqc": 403},
+    D.ADMIN: {},
     D.QC_OPERATOR: {"/preqc": 403, "/field": 403, "/admin": 403},
     D.QC_MANAGER: {"/preqc": 403},
     D.COORDINATOR: {"/preqc": 403, "/qc": 403},

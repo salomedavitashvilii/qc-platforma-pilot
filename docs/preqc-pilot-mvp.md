@@ -1,8 +1,8 @@
 # Pre-QC receiver ? local Pilot MVP
 
-> Current UI: /preqc (field manager/surveyor only); earlier case-panel notes are historical.
+> Current UI: /preqc (Admin and scoped field roles); earlier case-panel notes are historical.
 
-> Current UI: /preqc (field manager/surveyor only); see the final section below. Earlier case-panel notes are historical.
+> Current UI: /preqc (Admin and scoped field roles); see the final section below. Earlier case-panel notes are historical.
 
 Branch: `codex/preqc-pilot-mvp`, based on security integration `5f8c554`.
 The supplied handoff/schema/example originals were read only; the schema is vendored unchanged under `app/schemas/`.
@@ -227,3 +227,55 @@ Real Edge: 8 layout checks PASS; live synthetic HTTP ingest+refresh PASS; native
 history Enter PASS; JavaScript errors 0; all-role page smoke errors 0.
 
 Only this branch changed; no push, main merge, deploy, real data or Hosted Sync.
+
+
+## FINAL corrected access policy: Admin unrestricted
+
+This user-approved correction supersedes every earlier Admin-denied statement.
+Actual project roles are D.ADMIN, D.SURVEYOR, D.FIELD_MANAGER, D.QC_OPERATOR,
+D.QC_MANAGER; coordinator/head retain their prior denials.
+
+| Active role | Pre-QC access |
+|---|---|
+| Admin | Every Validator and legacy result, every protocol and history; no ownership, case visibility or unique-link restriction |
+| Surveyor | Own creator/participant cases under existing safe field visibility/link checks |
+| Field Manager | Existing authorized/assigned case-manager scope, including current case-manager membership; no guessed team-wide ownership |
+| QC Operator / QC Manager | Denied |
+| Coordinator / Head / anonymous | Denied |
+| Machine Bearer | Ingest writes only; never a viewer/session credential |
+
+Admin is included in backend role guards, service queries, navigation, legacy data
+scope and summary statistics. Admin can inspect unlinked, ambiguous, renumbered,
+unsent and positive-hidden received records without changing any QC-case link.
+/preqc lists Admin's latest snapshot per supplied protocol number and a separate
+count of ALL received snapshots. This prevents null/unlinked case IDs from collapsing
+unrelated protocols into a single history or hiding them from Admin.
+
+Admin detail URL: /preqc/received/{validation_id}; history groups the supplied
+protocol number, not an invented case match. Existing /preqc/validator/{item_id}
+also allows Admin to inspect all stored snapshots linked to that explicit case.
+The new administrative URL rejects every non-Admin, including otherwise authorized
+field users; field users retain their own scoped detail/history route.
+
+The Sync POST contract and write-only Bearer are unchanged. No result-read API was
+introduced; GET on the ingestion endpoint remains 405 for everyone, and existing
+QC item/statistics APIs are unchanged. A Bearer alone cannot enter the Admin HTML
+view; session-current authorization is required. Private Pre-QC responses remain
+no-store. Active role spoofing through ?role=admin fails.
+
+UI source labels now include Admin. Existing role/matrix/page/smoke expectations
+were updated to assert Admin success explicitly, retaining QC-denied assertions.
+14 Admin cases cover unrestricted/other-owner/unlinked/ambiguous/hidden access,
+complete protocol history and total statistics, all legacy owners and denial of
+non-Admins on the all-record view. Two obsolete Admin-forbidden parameter cases
+were removed, not hidden as skips. An additional old page test expecting 403 was
+corrected to assert 200 after the first full run correctly exposed that stale policy.
+
+Final QA: **126 targeted PASS; full suite 771 PASS / 0 FAIL / 4 SKIP** (79.70s).
+Extra Bearer-read and URL Admin-spoof checks PASS. PostgreSQL remains unverified
+(the four inherited skips); no real sender/production database was contacted.
+Edge layout checks 8 PASS; real HTTP ingest/refresh and history keyboard PASS;
+Admin browser viewing of an unlinked snapshot PASS; QC Manager denial PASS;
+all-role page smoke errors 0; JavaScript errors 0.
+
+Same branch, local commit only; no push, main merge, deploy or other worktree changes.

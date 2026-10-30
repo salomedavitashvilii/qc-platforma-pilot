@@ -10,7 +10,7 @@ API ამ ფუნქციებს გადის; სხვისი ჩ�
   ამზომველი         — სადაც ის ოქმის ამზომველია ან შემდგენია
   კოორდინატორი      — კონტროლის გავლილი ოქმები, მხოლოდ ნახვით + სტატისტიკა
   სამსახურის უფროსი — მხოლოდ ხარვეზების სტატისტიკა (ოქმის ბარათი — არა)
-  Pre-QC            — მხოლოდ საველე მენეჯერი და ამზომველი (მომხმარებლის წესი, 2026-10-20)
+  Pre-QC            - Admin all; field roles scoped; QC roles denied.
 """
 from sqlalchemy import and_, exists, false, or_, true, select
 from sqlalchemy.orm import aliased
@@ -96,12 +96,14 @@ def can_open_items(ctx) -> bool:
 
 
 def can_see_preqc(ctx) -> bool:
-    """Pre-QC მხოლოდ საველე მენეჯერს და ამზომველს — სხვას არავის."""
-    return ctx.role in D.FIELD_ROLES
+    """Admin has full access; active field roles have scoped access; QC is denied."""
+    return ctx.role == D.ADMIN or ctx.role in D.FIELD_ROLES
 
 
 def preqc_items_query(ctx):
-    """Fail closed: active field role, existing case scope, unique protocol identity."""
+    """Admin sees all cases; field readers require existing scope and unique identity."""
+    if ctx.role == D.ADMIN:
+        return select(QcItem)
     if not can_see_preqc(ctx):
         return select(QcItem).where(false())
     other = aliased(QcItem)

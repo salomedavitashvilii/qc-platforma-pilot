@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from .. import scope
+from .. import domain as D
 from ..config import SESSION_COOKIE
 from ..db import SessionLocal
 from ..models import PreqcApiToken, PreqcValidation, QcItem
@@ -82,6 +83,8 @@ def receive(db, payload, key, token_id):
 
 def visible_validations(ctx):
     """No role or case-ownership bypass through internal read helpers."""
+    if ctx.role == D.ADMIN:
+        return select(PreqcValidation)
     return select(PreqcValidation).join(QcItem, QcItem.id == PreqcValidation.item_id).where(
         QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)),
         PreqcValidation.payload["protocol"]["protocol_number"].as_string() == QcItem.protocol_number)

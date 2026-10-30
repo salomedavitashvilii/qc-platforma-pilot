@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Pre-QC ხარვეზები — ამ ეტაპზე ფიქსირებული სადემონსტრაციო მონაცემით.
+"""Pre-QC: preserved demo source and received Validator results.
 
-Pre-QC მხოლოდ საველე მენეჯერს და ამზომველს უჩანს — სხვას არავის (მომხმარებლის წესი,
-2026-10-20); კონტროლის შეფასება დამოუკიდებელი რჩება.
+Admin sees every result; field roles use scoped ownership; QC roles are denied.
 """
 import datetime as dt
 from collections import Counter, defaultdict
@@ -27,11 +26,12 @@ STATUS_LABELS = {"pass": "მზადაა", "warn": "გასასწორ
 
 def _guard(ctx):
     if not scope.can_see_preqc(ctx):
-        raise HTTPException(403, "Pre-QC ხარვეზები მხოლოდ საველე მენეჯერს და ამზომველს უჩანს "
-                                 "(კონტროლის შეფასება დამოუკიდებელი რჩება).")
+        raise HTTPException(403, "Pre-QC \u10ee\u10d4\u10da\u10db\u10d8\u10e1\u10d0\u10ec\u10d5\u10d3\u10dd\u10db\u10d8\u10d0 \u10d0\u10d3\u10db\u10d8\u10dc\u10d8\u10e1\u10e2\u10e0\u10d0\u10e2\u10dd\u10e0\u10d8\u10e1\u10d7\u10d5\u10d8\u10e1, \u10d0\u10db\u10d6\u10dd\u10db\u10d5\u10d4\u10da\u10d8\u10e1\u10d0 \u10d3\u10d0 \u10e1\u10d0\u10d5\u10d4\u10da\u10d4 \u10db\u10d4\u10dc\u10d4\u10ef\u10d4\u10e0\u10d8\u10e1\u10d7\u10d5\u10d8\u10e1.")
 
 
 def _scope(stmt, ctx):
+    if ctx.role == D.ADMIN:
+        return stmt
     if ctx.role == D.SURVEYOR:
         return stmt.where(PreqcCheck.surveyor_id == ctx.user.id)
     if ctx.role == D.FIELD_MANAGER:
@@ -95,10 +95,11 @@ def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depen
 
 def _validator_context(db, ctx, p):
     # Latest per linked, authorized case; never load inaccessible/unlinked payloads.
+    partition = PreqcValidation.payload["protocol"]["protocol_number"].as_string() if ctx.role == D.ADMIN else PreqcValidation.item_id
     ranked = visible_validations(ctx).with_only_columns(
         PreqcValidation.validation_id,
         func.row_number().over(
-            partition_by=PreqcValidation.item_id,
+            partition_by=partition,
             order_by=(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
         ).label("position")
     ).subquery()
@@ -130,6 +131,7 @@ def _validator_context(db, ctx, p):
     return dict(validator_rows=filtered[(page-1)*30:page*30], validator_total=total,
                 validator_page=page, validator_pages=pages, validator_n=len(rows),
                 validator_counts=counts, validator_avg=average, validator_blocking=blocking,
+                validator_received_n=db.scalar(select(func.count()).select_from(visible_validations(ctx).subquery())) if ctx.role == D.ADMIN else None,
                 validator_qs=lambda **o: qs(p, **{"v_page" if k=="page" else k:v for k,v in o.items()}))
 
 
@@ -143,4 +145,22 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
     if not snapshots:
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
-                  item=item, preqc_history=snapshots)
+                  item=item, protocol_number=item.protocol_number, preqc_history=snapshots)
+
+
+
+@router.get("/preqc/received/{validation_id}")
+def received_detail(validation_id: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
+    # Admin can inspect every received snapshot, including unlinked/ambiguous ones.
+    # Group history by the supplied protocol number without inventing a QC-case link.
+    if ctx.role != D.ADMIN:
+        raise HTTPException(403, "Administrator access required")
+    received = db.get(PreqcValidation, validation_id)
+    if received is None:
+        raise HTTPException(404, "Validation not found")
+    protocol = received.payload["protocol"]["protocol_number"]
+    snapshots = db.scalars(visible_validations(ctx).where(
+        PreqcValidation.payload["protocol"]["protocol_number"].as_string() == protocol
+    ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
+    return render(request, ctx, "preqc/validator_detail.html", active="preqc",
+                  protocol_number=protocol, preqc_history=snapshots, received=received)

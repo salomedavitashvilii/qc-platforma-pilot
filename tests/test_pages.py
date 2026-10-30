@@ -37,13 +37,13 @@ PAGES = {
     D.SURVEYOR: ("sv", ["/", "/field", "/items/{b}", "/stats", "/preqc"]),
     D.COORDINATOR: ("coord", ["/", "/checked", "/items/{b}", "/stats", "/api/stats"]),
     D.HEAD_OF_SERVICE: ("head", ["/", "/stats", "/api/stats"]),
-    D.ADMIN: ("admin", ["/", "/qc", "/items/{a}", "/items/{b}", "/admin", "/admin/settings",
+    D.ADMIN: ("admin", ["/", "/preqc", "/qc", "/items/{a}", "/items/{b}", "/admin", "/admin/settings",
                         "/admin/emails", "/admin/teams", "/about"]),
 }
 FORBIDDEN = {
     D.QC_OPERATOR: ["/preqc", "/field", "/distribution", "/qc/disagreements"],
     D.QC_MANAGER: ["/preqc"],
-    D.ADMIN: ["/preqc"],
+    D.ADMIN: [],
     D.COORDINATOR: ["/preqc", "/qc", "/distribution"],
     D.HEAD_OF_SERVICE: ["/preqc", "/qc", "/checked", "/items/{b}"],
     D.SURVEYOR: ["/qc", "/items/{a}"],

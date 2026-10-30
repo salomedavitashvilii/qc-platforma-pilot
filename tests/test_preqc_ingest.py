@@ -77,7 +77,7 @@ def test_unlinked(db,people,setup,ambiguous):
     assert send(p,t).status_code==201
     assert db.get(PreqcValidation,p["validation_id"]).item_id is None
 
-@pytest.mark.parametrize("role,key,allowed",[("qc_operator","op",False),("qc_operator","op2",False),("surveyor","sv",True),("surveyor","other",False),("field_manager","mgr",True),("field_manager","mgr2",False),("qc_manager","qcm",False),("admin","admin",False)])
+@pytest.mark.parametrize("role,key,allowed",[("qc_operator","op",False),("qc_operator","op2",False),("surveyor","sv",True),("surveyor","other",False),("field_manager","mgr",True),("field_manager","mgr2",False),("qc_manager","qcm",False),("admin","admin",True)])
 def test_ui_access_history(db,people,item,setup,role,key,allowed):
     import datetime as dt
     item.first_sent_at=dt.datetime.now(); db.commit()
@@ -283,7 +283,7 @@ def test_validator_list_does_not_leak_other_case(db,people,item,setup,key):
         assert c.get(f"/preqc/validator/{item.id}").status_code==404
 
 
-@pytest.mark.parametrize("key",["op","op2","qcm","admin","coord","head"])
+@pytest.mark.parametrize("key",["op","op2","qcm","coord","head"])
 def test_existing_preqc_role_guard_retained(db,people,item,setup,key):
     p,t=setup; assert send(p,t).status_code==201
     with field_client(people,key) as c:

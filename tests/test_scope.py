@@ -55,10 +55,11 @@ def test_coordinator_reads_checked_items_head_sees_stats_only(db, people, item):
         assert scope.can_see_operator_stats(ctx(people["admin"], role)) == (role in D.QC_ROLES)
 
 
-def test_preqc_only_for_field_roles(db, people):
+def test_preqc_for_field_roles_and_admin(db, people):
     assert scope.can_see_preqc(ctx(people["sv"], D.SURVEYOR))
     assert scope.can_see_preqc(ctx(people["mgr"], D.FIELD_MANAGER))
-    for who, role in (("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER), ("admin", D.ADMIN),
+    assert scope.can_see_preqc(ctx(people["admin"], D.ADMIN))
+    for who, role in (("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER),
                       ("coord", D.COORDINATOR), ("head", D.HEAD_OF_SERVICE)):
         assert not scope.can_see_preqc(ctx(people[who], role))
 

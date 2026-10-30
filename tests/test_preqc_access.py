@@ -44,7 +44,7 @@ def private_result(db,people,item):
     ("sv",D.SURVEYOR,True),("sv2",D.SURVEYOR,True),("other",D.SURVEYOR,False),
     ("mgr",D.FIELD_MANAGER,True),("mgr2",D.FIELD_MANAGER,False),
     ("op",D.QC_OPERATOR,False),("op2",D.QC_OPERATOR,False),
-    ("qcm",D.QC_MANAGER,False),("admin",D.ADMIN,False),
+    ("qcm",D.QC_MANAGER,False),("admin",D.ADMIN,True),
     ("coord",D.COORDINATOR,False),("head",D.HEAD_OF_SERVICE,False),
 ])
 def test_role_owner_matrix_and_backend_helpers(db,people,item,private_result,key,role,allowed):
@@ -56,10 +56,10 @@ def test_role_owner_matrix_and_backend_helpers(db,people,item,private_result,key
         page=c.get("/preqc")
         detail=c.get(f"/preqc/validator/{item.id}")
         home=c.get("/").text
-    if role in D.FIELD_ROLES:
+    if scope.can_see_preqc(context):
         assert page.status_code==200
         assert ('href="/preqc"' in home)
-        assert (f'/preqc/validator/{item.id}' in page.text)==allowed
+        assert ((f'/preqc/validator/{item.id}' in page.text) or (f'/preqc/received/{private_result[0]["validation_id"]}' in page.text))==allowed
         assert detail.status_code==(200 if allowed else 404)
     else:
         assert page.status_code==403 and detail.status_code==403
@@ -67,7 +67,7 @@ def test_role_owner_matrix_and_backend_helpers(db,people,item,private_result,key
     assert (MARKER in detail.text)==allowed
 
 
-@pytest.mark.parametrize("key",["op","qcm","admin","coord","head"])
+@pytest.mark.parametrize("key",["op","qcm","coord","head"])
 def test_no_indirect_result_or_statistics_reads(db,people,item,private_result,key):
     statements=[]
     def capture(conn,cursor,statement,parameters,context,executemany):
@@ -105,7 +105,7 @@ def test_machine_token_never_authenticates_a_reader(db,people,item,private_resul
     payload,token=private_result
     h={"Authorization":"Bearer "+token}
     with TestClient(app) as c:
-        for path in ("/preqc",f"/preqc/validator/{item.id}","/api/items",f"/api/items/{item.id}","/api/stats"):
+        for path in ("/preqc",f"/preqc/validator/{item.id}",f'/preqc/received/{payload["validation_id"]}',"/api/items",f"/api/items/{item.id}","/api/stats"):
             response=c.get(path,headers=h,follow_redirects=False)
             assert response.status_code in (303,401,403)
             assert MARKER not in response.text
@@ -146,6 +146,8 @@ def test_role_query_cannot_override_session(db,people,item,private_result):
     with login(people["op"],D.QC_OPERATOR) as c:
         assert c.get("/preqc?role=field_manager&user_id="+str(people["mgr"].id)).status_code==403
         assert c.get(f"/preqc/validator/{item.id}?role=surveyor").status_code==403
+        assert c.get("/preqc?role=admin&user_id="+str(people["admin"].id)).status_code==403
+        assert c.get("/preqc/received/"+private_result[0]["validation_id"]+"?role=admin").status_code==403
 
 
 def test_active_role_switch_does_not_cache_private_view(db,people,item,private_result):
@@ -174,3 +176,76 @@ def test_deactivated_user_cannot_reuse_session(db,people,item,private_result):
         response=c.get(f"/preqc/validator/{item.id}",follow_redirects=False)
         assert response.status_code in (303,401,403)
         assert MARKER not in response.text
+
+
+@pytest.mark.parametrize("condition",["unlinked","ambiguous","renumbered","unsent","positive","other-owner"])
+def test_admin_all_received_records_without_case_restrictions(db,people,item,private_result,condition):
+    payload,token=private_result
+    if condition=="unlinked": db.get(PreqcValidation,payload["validation_id"]).item_id=None
+    elif condition=="ambiguous": make_item(db,people,protocol=item.protocol_number,cad="synthetic-admin-duplicate")
+    elif condition=="renumbered": item.protocol_number="7777777"
+    elif condition=="unsent": item.first_sent_at=None
+    elif condition=="positive": item.close_reason=D.CR_POSITIVE
+    elif condition=="other-owner":
+        item.field_manager_id=people["mgr2"].id
+        item.people=[person for person in item.people if person.kind!=D.P_MANAGER]
+    db.commit()
+    admin=Ctx(people["admin"],D.ADMIN)
+    assert len(db.scalars(visible_validations(admin)).all())==1
+    with login(people["admin"],D.ADMIN) as c:
+        page=c.get("/preqc")
+        assert page.status_code==200
+        assert f'/preqc/received/{payload["validation_id"]}' in page.text
+        detail=c.get(f'/preqc/received/{payload["validation_id"]}')
+        assert detail.status_code==200 and MARKER in detail.text
+        assert detail.headers["cache-control"]=="no-store"
+        if condition!="unlinked": assert c.get(f"/preqc/validator/{item.id}").status_code==200
+    with login(people["op"],D.QC_OPERATOR) as c:
+        assert c.get(f'/preqc/received/{payload["validation_id"]}').status_code==403
+
+
+@pytest.mark.parametrize("key",["op","qcm","mgr","sv","coord","head"])
+def test_admin_all_record_route_not_an_ownership_bypass(db,people,private_result,key):
+    payload,_=private_result
+    with login(people[key]) as c:
+        response=c.get(f'/preqc/received/{payload["validation_id"]}')
+        assert response.status_code==403 and MARKER not in response.text
+
+
+def test_admin_unlinked_statistics_and_protocol_history(db,people,item,private_result):
+    payload,token=private_result
+    db.get(PreqcValidation,payload["validation_id"]).item_id=None; db.commit()
+    other=copy.deepcopy(payload); other["protocol"]["protocol_number"]="9999999999"
+    other["validation_id"]="pqv1-"+"d"*40
+    newer=copy.deepcopy(other); newer["validation_id"]="pqv1-"+"e"*40
+    newer["checked_at"]="2026-11-05T10:00:00Z"; newer["result"]["score"]=80
+    with TestClient(app) as machine:
+        for p in (other,newer):
+            assert machine.post(ENDPOINT,json=p,headers={"Authorization":"Bearer "+token,
+                                "Idempotency-Key":p["validation_id"]}).status_code==201
+    with login(people["admin"],D.ADMIN) as c:
+        page=c.get("/preqc").text
+        assert '<strong data-validator-count>2</strong>' in page
+        assert '<strong data-validator-records>3</strong>' in page
+        for p in (payload,other,newer):
+            detail=c.get('/preqc/received/'+p["validation_id"])
+            assert detail.status_code==200
+        html=c.get('/preqc/received/'+other["validation_id"]).text
+        assert "80/100" in html and "40/100" in html
+    with login(people["mgr"]) as c:
+        assert "9999999999" not in c.get("/preqc").text
+
+
+def test_admin_all_legacy_owners(db,people):
+    checks=[]
+    for n,key in enumerate(("mgr","mgr2")):
+        c=PreqcCheck(protocol_number=str(8333300+n),field_manager_id=people[key].id,score=40,status="fail")
+        db.add(c); checks.append(c)
+    db.commit()
+    with login(people["admin"],D.ADMIN) as c:
+        page=c.get("/preqc").text
+        for row in checks:
+            assert row.protocol_number in page
+            assert c.get(f"/preqc/{row.id}").status_code==200
+    from app.routes.preqc import _scope
+    assert len(db.scalars(_scope(select(PreqcCheck),Ctx(people["admin"],D.ADMIN))).all())==2

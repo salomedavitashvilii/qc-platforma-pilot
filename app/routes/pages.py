@@ -89,6 +89,6 @@ def about(request: Request, ctx=Depends(current), db=Depends(get_db)):
     }
     if scope.can_see_preqc(ctx):
         owner = PreqcCheck.surveyor_id if ctx.role == D.SURVEYOR else PreqcCheck.field_manager_id
-        counts["preqc"] = db.scalar(select(func.count(PreqcCheck.id)).where(owner == ctx.user.id))
+        counts["preqc"] = db.scalar(select(func.count(PreqcCheck.id)).where(True if ctx.role == D.ADMIN else owner == ctx.user.id))
     return render(request, ctx, "about.html", active="about", imp=imp, counts=counts,
                   source=source.source_info())

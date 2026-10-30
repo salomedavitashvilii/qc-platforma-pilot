@@ -4,6 +4,7 @@
   <div class="card-body">
     <p class="small muted">თითოეული ოქმის უახლესი ავტომატური შემოწმება. ისტორია ჩანს დეტალებში. მონაცემები არ ერევა ქვემოთ მოცემულ სადემონსტრაციო წყაროს და ოფიციალურ QC შეფასებას არ ცვლის.</p>
     <p>ოქმები: <strong data-validator-count>{{ validator_n }}</strong> · საშუალო ქულა: <strong>{{ validator_avg if validator_avg is not none else '—' }}</strong> · ბლოკირება: <strong>{{ validator_blocking }}</strong></p>
+    {% if validator_received_n is not none %}<p class="small">მიღებული ვალიდაციები: <strong data-validator-records>{{ validator_received_n }}</strong> (ყველა მიღებული შემოწმება, მათ შორის დაუკავშირებელი)</p>{% endif %}
     <div class="counters">
       {% for key in ['fail','warn','review','pass'] %}<span class="tag {% if key == 'fail' %}tag-bad{% elif key in ('warn','review') %}tag-warn{% endif %}">{{ key|upper }}: {{ validator_counts.get(key, 0) }}</span>{% endfor %}
     </div>
@@ -22,8 +23,9 @@
       <thead><tr><th>ოქმი</th><th>შემოწმდა</th><th>ქულა</th><th>სტატუსი</th><th>ბლოკირება</th><th>წყარო</th></tr></thead>
       <tbody>
         {% for row in validator_rows %}{% set payload = row.payload %}
-        <tr class="clickable" data-href="/preqc/validator/{{ row.item_id }}">
-          <td data-label="ოქმი" class="mono"><a href="/preqc/validator/{{ row.item_id }}">{{ payload.protocol.protocol_number }}</a></td>
+        {% set result_url = "/preqc/received/" ~ row.validation_id if ctx.role == D.ADMIN else "/preqc/validator/" ~ row.item_id %}
+        <tr class="clickable" data-href="{{ result_url }}">
+          <td data-label="ოქმი" class="mono"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a></td>
           <td data-label="შემოწმდა">{{ payload.checked_at }}</td>
           <td data-label="ქულა">{{ payload.result.score }}/100</td>
           <td data-label="სტატუსი"><span class="tag {% if payload.result.status == 'fail' %}tag-bad{% elif payload.result.status in ('warn','review') %}tag-warn{% endif %}">{{ payload.result.status|upper }}</span></td>
