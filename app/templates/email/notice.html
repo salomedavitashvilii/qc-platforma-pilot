@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ka">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }}</title></head>
+<body style="margin:0;padding:0;background:#f3f1ea;">
+{#- „იზოხაზი“: მელნის თავი, კობალტის ღილაკი. მხოლოდ inline სტილი და ცხრილები — მეილის კლიენტებისთვის. -#}
+{%- set vcol = {'positive': '#0a8f5f', 'negative': '#d92d20', 'recommendation': '#c07400', 'clarification': '#6250d6'} -%}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f1ea;padding:24px 12px;">
+  <tr><td align="center">
+    <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden;font-family:'Noto Sans Georgian','Sylfaen',Arial,sans-serif;color:#14181f;border:1px solid #e2ded3;">
+      <tr><td style="background:#121822;background-color:#121822;padding:18px 24px;">
+        <span style="display:inline-block;background:#2a55d9;color:#ffffff;font-weight:700;border-radius:9px;padding:5px 9px;font-size:13px;">QC</span>
+        <span style="color:#f4f2ec;font-weight:700;font-size:17px;margin-left:10px;font-family:'Noto Serif Georgian',Georgia,serif;">ხარისხი</span>
+        <span style="color:#868c99;font-size:12px;margin-left:6px;">NAPR · ხარისხის კონტროლი</span>
+      </td></tr>
+      <tr><td style="height:3px;background:#2a55d9;line-height:3px;font-size:0;">&nbsp;</td></tr>
+      <tr><td style="padding:24px 24px 6px;">
+        <div style="font-size:20px;font-weight:700;line-height:1.35;font-family:'Noto Serif Georgian',Georgia,serif;">{{ title }}</div>
+        <div style="font-size:14px;color:#4b505c;margin-top:6px;">{{ to.full_name }}, თქვენი გუნდის ოქმზე ახალი ინფორმაციაა.</div>
+      </td></tr>
+      <tr><td style="padding:12px 24px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2ded3;border-radius:12px;background:#fcfbf8;">
+          <tr><td style="padding:14px 16px;font-size:14px;line-height:1.6;">
+            <div style="font-size:16px;font-weight:700;font-family:'JetBrains Mono',Consolas,monospace;">ოქმი {{ item.protocol_number }} · {{ item.cadcode }}</div>
+            <div style="color:#6f737d;">{{ D.KIND_LABELS.get(item.kind, '') }}{% if item.zone %} · ზონა {{ item.zone }}{% endif %}{% if item.surveyor_names %} · {{ item.surveyor_names|join(', ') }}{% endif %}</div>
+            {% if item.verdict %}<div style="margin-top:8px;"><span style="display:inline-block;border:1px solid {{ vcol.get(item.verdict, '#6f737d') }};color:{{ vcol.get(item.verdict, '#6f737d') }};border-radius:12px;padding:1px 10px;font-weight:600;font-size:13px;">{{ D.VERDICT_LABELS[item.verdict] }}</span>
+              {% for c in item.code_list %}<span style="display:inline-block;background:#efece4;border:1px solid #e2ded3;border-radius:6px;padding:1px 7px;margin-left:4px;font-size:12px;font-weight:600;font-family:Consolas,monospace;">{{ c }}</span>{% endfor %}</div>{% endif %}
+            {% if item.qc_comment %}<div style="margin-top:10px;background:#f7f5ef;border-left:3px solid #d3cec1;padding:8px 10px;">{{ item.qc_comment }}</div>{% endif %}
+          </td></tr>
+        </table>
+      </td></tr>
+      {% if event and event.comment %}
+      <tr><td style="padding:4px 24px 8px;">
+        <div style="font-size:13px;font-weight:700;color:#4b505c;">{{ EVENT_LABELS.get(event.action, 'შენიშვნა') }} — {{ sender_name }}</div>
+        <div style="margin-top:6px;background:#fdf0d2;border-left:3px solid #e08600;padding:10px 12px;font-size:14px;line-height:1.55;">{{ event.comment }}</div>
+      </td></tr>
+      {% endif %}
+      <tr><td style="padding:14px 24px 24px;">
+        <a href="{{ link }}" style="display:inline-block;background:#2a55d9;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;font-size:14px;">ოქმის გახსნა →</a>
+      </td></tr>
+      <tr><td style="background:#f7f5ef;padding:12px 24px;font-size:12px;color:#6f737d;line-height:1.5;border-top:1px solid #e2ded3;">
+        გამომგზავნი: {{ sender_name }}. ეს შეტყობინება ავტომატურად შეიქმნა NAPR-ის ხარისხის კონტროლის პლატფორმაზე — პასუხი გაეცით სისტემაში, ოქმის ბარათზე.
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>

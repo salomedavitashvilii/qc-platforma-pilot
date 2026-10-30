@@ -1,0 +1,23 @@
+# 🔐 მონაცემი (სახელები, ოქმები, ფოტოები) — არასოდეს ვერსიირდება
+/data/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+*.db
+*.db-wal
+*.db-shm
+# 🔐 შემთხვევით რომ არ მოხვდეს: ცხრილები, ბაზები და არქივები data\-ს გარეთ
+*.xlsx
+*.sqlite
+*.zip
+*.7z
+*.rar
+# პორტატული პაკეტი (scripts\build_portable.py) — შეიძლება რეალურ ბაზას შეიცავდეს
+dist/
+# Hallmark-ის აუდიტის დროებითი ფაილები (tools\hallmark)
+.hallmark/
+# AI აგენტები — თითოეულის პირადი პარამეტრები
+.claude/settings.local.json
+CLAUDE.local.md

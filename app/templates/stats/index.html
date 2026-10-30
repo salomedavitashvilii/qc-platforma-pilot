@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}სტატისტიკა{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>ხარვეზების სტატისტიკა</h1>
+    <div class="sub">{{ ROLE_LABELS[ctx.role] }} — {% if ctx.role in (D.COORDINATOR, D.ADMIN, D.QC_MANAGER) %}მთელი სისტემა{% elif ctx.role == D.FIELD_MANAGER %}თქვენი გუნდი{% else %}თქვენი ოქმები{% endif %} · ყველა რიცხვი ერთი და იმავე წესით ითვლება</div>
+  </div>
+  <div class="form-actions"><a class="btn btn-secondary" id="xlsx" href="/stats/export.xlsx">Excel-ად ჩამოტვირთვა</a></div>
+</div>
+
+<div class="card filterbar">
+  <div class="card-body">
+    <form id="stats-filters" class="filters">
+      <div class="field"><label for="s-range">პერიოდი (D — შემოწმების თარიღი)</label>
+        <select id="s-range" name="range" data-nocount>
+          <option value="all">მთელი პერიოდი</option>
+          <option value="7">ბოლო 7 დღე</option><option value="30">ბოლო 30 დღე</option><option value="90">ბოლო 90 დღე</option>
+          <option value="year">მიმდინარე წელი</option>
+          {% for m in missions %}{% if m.start <= today %}<option value="m{{ m.n }}" data-from="{{ m.start }}" data-to="{{ m.end }}">მივლინება {{ m.n }} ({{ m.start|date }}–{{ m.end|date }})</option>{% endif %}{% endfor %}
+          <option value="custom">სხვა დიაპაზონი…</option>
+        </select></div>
+      <div class="field"><label for="s-from">დან</label><input id="s-from" type="date" name="date_from"></div>
+      <div class="field"><label for="s-to">მდე</label><input id="s-to" type="date" name="date_to"></div>
+      <div class="field"><label for="s-kind">სახეობა</label><select id="s-kind" name="kind"><option value="">სისტემური + სპორადული</option><option value="systematic">სისტემური</option><option value="sporadic">სპორადული</option></select></div>
+      {% if opts.operators|length > 1 %}
+      <div class="field"><label for="s-op">QC ოპერატორი</label><select id="s-op" name="operator"><option value="">— ყველა —</option>{% for o in opts.operators %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
+      {% endif %}
+      {% if opts.managers|length > 1 %}
+      <div class="field"><label for="s-mgr">საველე მენეჯერი</label><select id="s-mgr" name="manager"><option value="">— ყველა —</option>{% for o in opts.managers %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
+      {% endif %}
+      {% if surveyors %}
+      <div class="field"><label for="s-sv">ამზომველი</label><select id="s-sv" name="surveyor"><option value="">— ყველა —</option>{% for i, n in surveyors %}<option value="{{ i }}">{{ n }}</option>{% endfor %}</select></div>
+      {% endif %}
+      <div class="field"><label for="s-zone">ზონა</label><select id="s-zone" name="zone"><option value="">— ყველა —</option>{% for z in opts.zones %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="s-v">QC სტატუსი</label><select id="s-v" name="verdict"><option value="">— ყველა —</option><option value="positive">დადებითი (+დაზუსტება)</option><option value="negative">უარყოფითი</option><option value="recommendation">რეკომენდაცია</option></select></div>
+      <div class="field"><label for="s-code">ხარვეზის კოდი</label><select id="s-code" name="code"><option value="">— ყველა —</option>{% for c in codes %}<option value="{{ c.code }}">{{ c.code }} — {{ c.name[:48] }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="s-grp">კოდის ჯგუფი</label><select id="s-grp" name="group"><option value="">— ყველა —</option>{% for g in groups %}<option value="{{ g }}">{{ g }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="s-sev">სიმძიმე</label><select id="s-sev" name="severity"><option value="">— ყველა —</option><option value="Critical">კრიტიკული</option><option value="Major">მნიშვნელოვანი</option></select></div>
+      <div class="field"><label for="s-cad">საკ. კოდი (იწყება)</label><input id="s-cad" type="text" name="cad" placeholder="202.51.12"></div>
+      <div class="field"><label for="s-proto">ოქმის#</label><input id="s-proto" type="text" name="protocol" inputmode="numeric"></div>
+      <div class="filters-actions"><button class="btn btn-ghost" type="reset">გასუფთავება</button><button class="btn btn-primary" type="submit">განახლება</button></div>
+    </form>
+    <p class="hint" id="stats-scope" style="margin-top:12px" aria-live="polite"></p>
+  </div>
+</div>
+
+<div id="stats-root" aria-live="polite">
+  <div id="kpis" data-qcm-state="{{ D.labels(ctx.role).STATE_LABELS[D.AWAITING_QCM] }}"></div>
+
+  <section class="sec" data-sec="trend">
+    <div class="sec-head">
+      <h2><span class="sec-num">დიაგრამა 1</span> შემოწმების შედეგები კვირების მიხედვით
+        <span class="sec-tools"><span class="seg" id="trend-mode" role="group" aria-label="ჩვენების ერთეული"><button type="button" data-mode="pct" aria-pressed="true">პროცენტი</button><button type="button" data-mode="cnt" aria-pressed="false">რაოდენობა</button></span></span></h2>
+      <p>ყოველ კვირაში — დადებითი, რეკომენდაცია და უარყოფითი ოქმების წილი. პროცენტულ ხედში კვირა &lt;30 შემოწმებით არ ისახება — მცირე შერჩევა მასშტაბს ამახინჯებს.</p>
+    </div>
+    <div class="grid-2">
+      <div class="card chart-card"><div class="chart" id="ch-trend" role="img" aria-label="შემოწმებული ოქმები კვირების მიხედვით"></div></div>
+      <div class="card chart-card"><div class="card-head" style="padding:4px 4px 10px;border:0"><h2>ხარვეზის % კვირების მიხედვით</h2><span class="muted small">უარყოფითი ÷ შემოწმებული · წყვეტილი ხაზი — საშუალო</span></div><div class="chart" id="ch-rate" role="img" aria-label="ხარვეზის პროცენტი კვირების მიხედვით"></div></div>
+    </div>
+  </section>
+
+  <section class="sec" data-sec="managers">
+    <div class="sec-head">
+      <h2><span class="sec-num">დიაგრამა 2</span> ხარვეზის მაჩვენებელი საველე მენეჯერების მიხედვით</h2>
+      <p>უარყოფითი ოქმების წილი მენეჯერის გუნდის შემოწმებულ ოქმებში. წყვეტილი ხაზი — საერთო საშუალო; საშუალოზე მაღალი წითლად ჩანს. პასუხის დრო — გაგზავნიდან ველის პასუხამდე (მედიანა, დღე).</p>
+    </div>
+    <div class="card chart-card"><div class="chart" id="ch-managers" role="img" aria-label="ხარვეზის პროცენტი მენეჯერების მიხედვით"></div></div>
+    <div class="card"><div class="card-body flush table-wrap" id="t-managers"></div></div>
+  </section>
+
+  {% if ctx.role not in D.FIELD_ROLES %}{# ველს ეს სექცია არ აქვს — QC-ის როლი HTML-შიც არ ჩანს (T-031) #}
+  <section class="sec" data-sec="operators">
+    <div class="sec-head">
+      <h2><span class="sec-num">ცხრილი 3</span> QC ოპერატორები</h2>
+      <p>გავლილი = გაგზავნილი (დაზუსტების კითხვის ჩათვლით) · დღიური საშუალო = შემოწმებული ÷ აქტიური დღე. სათაურზე დაწკაპუნება ალაგებს.</p>
+    </div>
+    <div class="card"><div class="card-body flush table-wrap" id="t-operators"></div></div>
+  </section>
+  {% endif %}
+
+  <section class="sec" data-sec="surveyors">
+    <div class="sec-head">
+      <h2><span class="sec-num">ცხრილი 4</span> ამზომველები
+        <span class="sec-tools"><input type="search" id="surv-q" placeholder="ამზომველის ძებნა…" aria-label="ამზომველის ძებნა" style="width:220px"></span></h2>
+      <p>ოქმის ყველა ამზომველი იღებს შემთხვევას; მენეჯერები სიაში არ შედიან.</p>
+    </div>
+    <div class="card"><div class="card-body flush table-wrap" id="t-surveyors" style="max-height:520px;overflow:auto"></div></div>
+  </section>
+
+  <section class="sec" data-sec="codes">
+    <div class="sec-head">
+      <h2><span class="sec-num">დიაგრამა 5</span> ხარვეზების განაწილება კოდების მიხედვით</h2>
+      <p>წილი = კოდის რაოდენობა უარყოფით ოქმებში ÷ ყველა კოდის ჯამი. წითელი — კრიტიკული, ნარინჯისფერი — მნიშვნელოვანი. ერთი კოდი ერთ ოქმზე ერთხელ ითვლება.</p>
+    </div>
+    <div class="split-codes">
+      <div class="card chart-card"><div class="chart" id="ch-codes" role="img" aria-label="ხარვეზის კოდების სიხშირე"></div></div>
+      <div class="card"><div class="card-body flush table-wrap" id="t-codes" style="max-height:560px;overflow:auto"></div></div>
+    </div>
+  </section>
+
+  <section class="sec" data-sec="zones">
+    <div class="sec-head">
+      <h2><span class="sec-num">დიაგრამა 6</span> ხარვეზების რუკა — ზონები</h2>
+      <p>ფერი ასახავს ხარვეზიანი ოქმების წილს (ყვითელი → წითელი). ზონა &lt;10 შემოწმებით ფერს არ იღებს. რეიტინგში ზონაზე დაწკაპუნება რუკაზე ანათებს მას; რუკის მასშტაბი — ბორბლით.</p>
+    </div>
+    <div class="mapgrid">
+      <div class="card chart-card"><div class="chart tall" id="ch-map" role="img" aria-label="ზონების რუკა ხარვეზის პროცენტით"></div></div>
+      <aside class="card mappanel" id="zone-rank" aria-label="ზონების რეიტინგი"></aside>
+    </div>
+    <details class="card edit-box" style="padding:0 22px 4px;margin-top:0">
+      <summary style="padding:14px 0">ზონები — სრული ცხრილი</summary>
+      <div class="table-wrap" id="t-zones" style="max-height:420px;overflow:auto;margin:0 -22px"></div>
+    </details>
+  </section>
+
+  {% if restricted or false_fix %}
+  <section class="sec" data-sec="restricted">
+    <div class="sec-head">
+      <h2><span class="sec-num">შეზღუდული</span> შეზღუდული სტატისტიკა</h2>
+      <p>საერთო სტატისტიკაში არ შედის · ხედავს: {% if restricted %}QC მენეჯერი, ადმინისტრატორი{% elif ctx.role in D.FIELD_ROLES %}საველე მენეჯერი (საკუთარი გუნდი), {{ D.QC_ANON_LABEL }}, ადმინისტრატორი{% else %}საველე მენეჯერი (საკუთარი გუნდი), QC მენეჯერი, ადმინისტრატორი{% endif %}</p>
+    </div>
+    <div class="card card-tint card-restricted">
+      <div class="card-body">
+        <div class="grid-2">
+          {% if restricted %}<div style="grid-column:1/-1"><h3 style="font-size:14px;margin-bottom:8px">ოპერატორის შეცდომები — „ველი მართალია“ + QC მენეჯერის შეფასებები</h3><div class="table-wrap" id="t-qcerr"></div><p class="hint" id="legacy-flags"></p></div>{% endif %}
+          <div><h3 style="font-size:14px;margin-bottom:8px">„შესწორდა“ — მაგრამ QC-მ გაუსწორებელი ნახა</h3><div class="table-wrap" id="t-falsefix"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="sec">
+    <div class="sec-head">
+      <h2>შეჯამება და დასკვნები</h2>
+      <p>გამოთვლილია ზემოთ არჩეული ჭრილისთვის — იგივე მონაცემიდან, რასაც დიაგრამები აჩვენებს.</p>
+    </div>
+    <div class="insights" id="insights"></div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/echarts/echarts.min.js"></script>
+<script src="/static/js/stats.js?v={{ ASSET_V }}"></script>
+{% endblock %}

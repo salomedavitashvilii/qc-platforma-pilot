@@ -1,0 +1,3 @@
+<nav class="wtabs" aria-label="განაწილების ნაწილები">
+  {% for href, label, key in subnav %}<a class="wtab {% if sub == key %}active{% endif %}"{% if sub == key %} aria-current="page"{% endif %} href="{{ href }}">{{ label }}</a>{% endfor %}
+</nav>
