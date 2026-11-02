@@ -4,6 +4,7 @@ S4 — საწარმოოს რეჟიმი (T-023 S-01, S-08): ცვ
 (/docs, /redoc, /openapi.json, საცდელი დიზაინი) გამორთულია; ლოკალური run_local.py ორივეს რთავს.
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -125,6 +126,7 @@ ns['main']()
         assert _run(code, env) == want
 
 
+@pytest.mark.skipif(shutil.which("powershell") is None, reason="Windows PowerShell is not available (Linux CI)")
 @pytest.mark.parametrize("flags,want", [({}, "1 1"),
     ({"QCP_API_DOCS": "0", "QCP_DEV_PAGES": "1"}, "1 0"),
     ({"QCP_DEV_PAGES": "0"}, "1 0")])

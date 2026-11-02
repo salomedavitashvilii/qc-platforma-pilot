@@ -217,6 +217,7 @@ def test_http_valid_recipient_still_gets_email(db, people, u):
 
 
 # ── 3. check_field_managers.py — მხოლოდ კითხვა, სახელების გარეშე ─────────
+@pytest.mark.skipif(not DATABASE_URL.startswith("sqlite"), reason="checks the SQLite file's mtime (local diagnostic)")
 def test_check_script_read_only_no_names(db, people, u, capsys):
     bad = _sent(db, people, "6300101")
     _set_managers(db, bad, u["qc_only"], people["mgr2"])

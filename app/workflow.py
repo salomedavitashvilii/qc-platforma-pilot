@@ -264,10 +264,13 @@ def _use_token(db, user, once):
     once = str(once or "").strip()
     if not once or len(once) > 64:
         raise WorkflowError(REFRESH_MSG)
-    n = db.execute(_insert(db, FormToken).values(token=once, user_id=user.id,
-                                                 used_at=dt.datetime.now())
-                   .on_conflict_do_nothing(index_elements=["token"])).rowcount
-    if n != 1:
+    # RETURNING და არა rowcount: PostgreSQL-ზე (psycopg 3) ON CONFLICT DO NOTHING-ის rowcount
+    # ახალ ჩანაწერზეც 1 არ იყო — ყველა კომენტარი ჩუმად „დუბლიკატად“ ითვლებოდა
+    inserted = db.execute(_insert(db, FormToken).values(token=once, user_id=user.id,
+                                                        used_at=dt.datetime.now())
+                          .on_conflict_do_nothing(index_elements=["token"])
+                          .returning(FormToken.token)).first()
+    if inserted is None:
         raise DuplicateError(DUPLICATE_MSG)
 
 
