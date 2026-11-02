@@ -25,9 +25,39 @@
     <div class="notice err" role="note"><b>Pilot-ის მონაწილეები არჩეული არ არის</b> — ამიტომ ხაზები „Pilot-ის გარეთ“ ითვლება.
       {% if ctx.role == D.ADMIN %}აირჩიეთ ისინი ქვემოთ, ბლოკში „Pilot-ის მონაწილეები“.{% else %}მიმართეთ ადმინისტრატორს.{% endif %}</div>
     {% endif %}
+    {%- set person_bad = (c.get('empty_operator') or 0) + (c.get('unknown_operator') or 0) + (c.get('out_of_pilot_operator') or 0)
+                       + (c.get('empty_manager') or 0) + (c.get('unknown_manager') or 0) + (c.get('out_of_pilot_manager') or 0) %}
+    {% if person_bad %}
+    <div class="notice err" role="alert" data-person-issues="{{ person_bad }}"><b>{{ person_bad|num }} ხაზი არ შემოვა:</b>
+      QC ოპერატორი ან მენეჯერი რეგისტრირებულ მომხმარებელს ვერ დაუკავშირდა (ცარიელია, ვერ მოიძებნა, ერთნაირი სახელი ან Pilot-ის გარეთაა).
+      მიზეზები — ქვემოთ, „რა არ შემოვა და რატომ“.</div>
+    {% endif %}
     {{ rep.summary(c) }}
   </div>
 </section>
+
+{%- set si = pv.surveyor_issues or {} %}
+{% if si.total %}
+<section class="card" aria-labelledby="imp-sv-h" data-surveyor-issues="{{ si.total }}">
+  <div class="card-head"><h2 id="imp-sv-h">ამზომველი ვერ დაუკავშირდა · {{ si.total|num }}</h2></div>
+  <div class="card-body">
+    <div class="notice warn" role="alert"><b>ეს ოქმები შემოვა, მაგრამ ამზომველი მათ ვერ დაინახავს</b>, სანამ QC ოპერატორი
+      ოქმის ბარათიდან ამზომველს ხელით არ მიაბამს. ორაზროვან ან უცნობ სახელს სისტემა ავტომატურად არავის მიაბამს.</div>
+    <div class="table-wrap">
+    <table class="data compact">
+      <thead><tr><th scope="col" class="num">ხაზი</th><th scope="col">ოქმი</th><th scope="col">საკადასტრო</th><th scope="col">ამზომველი (F)</th><th scope="col">მიზეზი</th></tr></thead>
+      <tbody>
+      {%- for r in si.samples %}
+        <tr><td class="num">{{ r.row }}</td><td class="mono">{{ r.protocol }}</td><td class="cad">{{ r.cadcode }}</td>
+          <td>{{ r.surveyor or '—' }}</td><td class="small">{{ r.detail }}</td></tr>
+      {%- endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if si.total > si.samples|length %}<p class="hint">ნაჩვენებია პირველი {{ si.samples|length }}.</p>{% endif %}
+  </div>
+</section>
+{% endif %}
 
 <div class="grid-2 imp-grid">
   <section class="card" aria-labelledby="imp-mx-h">

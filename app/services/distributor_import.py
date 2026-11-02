@@ -286,9 +286,9 @@ def classify(db, rows, parts=None) -> dict:
         if failed:
             note(failed[0], r, failed[1])
             continue
-        creator = ppl.get(r["surveyor"]) if r["surveyor"] else None
+        creator, sv_issue = _surveyor(ppl, ambiguous, r["surveyor"])
         valid.append(dict(r, operator_id=resolved["operator"], manager_id=resolved["manager"],
-                          creator_id=creator.id if creator else None))
+                          creator_id=creator.id if creator else None, surveyor_issue=sv_issue))
 
     # 2. ფაილის შიდა დუბლიკატი
     groups = defaultdict(list)
@@ -335,7 +335,41 @@ def classify(db, rows, parts=None) -> dict:
                   "manager": users[m].full_name, **v} for (o, m), v in matrix.items()),
                 key=lambda x: (x["operator"], x["manager"]))
     return {"counts": dict(counts), "matrix": mx, "samples": dict(samples),
-            "participants": {k: [list(p) for p in v] for k, v in parts.items()}, "new_rows": new_rows}
+            "participants": {k: [list(p) for p in v] for k, v in parts.items()}, "new_rows": new_rows,
+            "surveyor_issues": _surveyor_issues(new_rows)}
+
+
+# ── ამზომველი (F) — ხაზს არ ბლოკავს, მაგრამ ორაზროვანს/უცნობს არასოდეს მიაბამს ─────────────
+SURVEYOR_ISSUES = {
+    "ambiguous": "სახელი რამდენიმე მომხმარებელს ემთხვევა — არ მიება",
+    "unknown": "ამზომველი რეგისტრირებულ მომხმარებლებში ვერ მოიძებნა",
+    "not_surveyor": "მომხმარებელი აქტიური ამზომველი არ არის — არ მიება",
+    "empty": "ამზომველი არ არის მითითებული",
+}
+
+
+def _surveyor(ppl, ambiguous, name):
+    """(User | None, პრობლემის კოდი | None). მიება მხოლოდ ერთადერთ აქტიურ ამზომველს."""
+    if not name:
+        return None, "empty"
+    if name_key(name) in ambiguous:
+        return None, "ambiguous"
+    u = ppl.get(name)
+    if u is None:
+        return None, "unknown"
+    if not u.active or not u.has_role(D.SURVEYOR):
+        return None, "not_surveyor"
+    return u, None
+
+
+def _surveyor_issues(rows) -> dict:
+    """მხოლოდ შემოსატან ხაზებზე: {counts, samples}. ასეთ ოქმს ამზომველი ვერ ხედავს, სანამ
+    QC ოპერატორი ბარათიდან ხელით არ მიაბამს."""
+    counts = Counter(r["surveyor_issue"] for r in rows if r.get("surveyor_issue"))
+    samples = [{"row": r["row"], "protocol": r["protocol"], "cadcode": r["cadcode"],
+                "surveyor": r["surveyor"] or "", "detail": SURVEYOR_ISSUES[r["surveyor_issue"]]}
+               for r in rows if r.get("surveyor_issue")][:D.IMPORT_SAMPLE_LIMIT]
+    return {"counts": dict(counts), "total": sum(counts.values()), "samples": samples}
 
 
 # ── გადახედვა ──────────────────────────────────────────────────────────
@@ -373,7 +407,7 @@ def prepare(db, path, filename, user, *, content: bytes | None = None) -> dict:
         "duplicate_of_run": _previous_run(db, sha),
         "expires_at": dt.datetime.now() + dt.timedelta(seconds=PREVIEW_TTL),
         "counts": res["counts"], "matrix": res["matrix"], "samples": res["samples"],
-        "participants": res["participants"],
+        "participants": res["participants"], "surveyor_issues": res["surveyor_issues"],
         "no_participants": not (res["participants"]["operators"] and res["participants"]["managers"]),
         "user_id": user.id, "confirmed_run": None,
         "_rows": rows,                                  # ნორმალიზებული ხაზები — თავად ფაილი არ ინახება
@@ -467,7 +501,8 @@ def confirm(db, token, user, role, final_confirmed: bool, request=None) -> Impor
         run.report = {"filename": pv["filename"], "size": pv["size"], "sha256": pv["sha256"], "sheet": pv["sheet"],
                       "rows_total": pv["rows_total"], "duplicate_of_run": pv["duplicate_of_run"],
                       "counts": counts, "matrix": res["matrix"], "samples": res["samples"],
-                      "participants": res["participants"], "created": created, "race_skipped": race}
+                      "participants": res["participants"], "surveyor_issues": res["surveyor_issues"],
+                      "created": created, "race_skipped": race}
         audit(db, user, "distributor_import_confirmed", "import_run", run.id,
               {"sha256": pv["sha256"], "filename": pv["filename"], "counts": counts, "created": created,
                "final_confirmed": True}, request)

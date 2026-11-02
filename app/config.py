@@ -40,10 +40,38 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 _default_db = f"sqlite:///{(DATA_DIR / 'platform.db').as_posix()}"
-DATABASE_URL = os.environ.get("QCP_DATABASE_URL", _default_db)
+
+
+def _normalize_db_url(url: str) -> str:
+    """Render გასცემს `postgres://` / `postgresql://`-ს; ჩვენი დრაივერი psycopg v3-ია."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+DATABASE_URL = _normalize_db_url(os.environ.get("QCP_DATABASE_URL", _default_db))
+# PostgreSQL-ზე სავალდებულო: ბაზის სახელი, რომელშიც ცხრილების შექმნა დაშვებულია (მაგ. qcp_pilot)
+DATABASE_EXPECT = os.environ.get("QCP_DATABASE_EXPECT", "").strip()
 if AGENT and DATABASE_URL.startswith("sqlite:///") and \
         _agent_safe(Path(DATABASE_URL[len("sqlite:///"):]), DEMO_DIR) == DEMO_DIR:
     DATABASE_URL = _default_db
+
+
+def _agent_safe_server_db(url: str) -> bool:
+    """🔐 აგენტს სერვერული ბაზა მხოლოდ ლოკალური PostgreSQL-ია და მხოლოდ `qcp_test*` სახელით."""
+    from sqlalchemy.engine import make_url
+    try:
+        u = make_url(url)
+    except Exception:  # noqa: BLE001 — გაუგებარი მისამართი = დაუშვებელი
+        return False
+    return (u.get_backend_name() == "postgresql" and u.host in ("localhost", "127.0.0.1", "::1")
+            and (u.database or "").startswith("qcp_test"))
+
+
+if AGENT and not DATABASE_URL.startswith("sqlite:") and not _agent_safe_server_db(DATABASE_URL):
+    DATABASE_URL = _default_db
+SERVER_DB = not DATABASE_URL.startswith("sqlite:")
 
 # განაწილების წყარო — არსებული პროგრამის ლოკალური ბაზა (მხოლოდ კითხვა).
 # საწარმოოში ეს იქნება ღამის იმპორტი GDB-დან ან სააგენტოს ბაზიდან.
@@ -62,7 +90,11 @@ def _secret():
     """სესიის გასაღები — ერთხელ იქმნება და data/-ში ინახება."""
     env = os.environ.get("QCP_SESSION_SECRET")
     if env:
+        if SERVER_DB and len(env) < 32:
+            raise RuntimeError("QCP_SESSION_SECRET must be at least 32 characters")
         return env
+    if SERVER_DB:                                   # Render: დისკი დროებითია — გასაღები მხოლოდ გარემოდან
+        raise RuntimeError("QCP_SESSION_SECRET is required with a server database")
     f = DATA_DIR / ".session_secret"
     if f.exists():
         return f.read_text(encoding="utf-8").strip()
@@ -93,6 +125,10 @@ GOOGLE_ALLOWED_DOMAIN = os.environ.get("QCP_GOOGLE_ALLOWED_DOMAIN", "").strip().
 
 # საიტის საჯარო მისამართი (მეილის ბმულები, Google-ის redirect). ცარიელი — მოთხოვნიდან.
 BASE_URL = os.environ.get("QCP_BASE_URL", "").rstrip("/")
+# 🔐 ქუქები მხოლოდ HTTPS-ით: ჩართულია https მისამართზე ან სერვერულ ბაზაზე (Render);
+#    ლოკალური http ტესტისთვის — QCP_COOKIE_SECURE=0 ცალსახად
+COOKIE_SECURE = os.environ.get(
+    "QCP_COOKIE_SECURE", "1" if BASE_URL.startswith("https://") or SERVER_DB else "0") == "1"
 
 # 📧 მეილი — SMTP (IT-ის საფოსტო სერვერი). ცარიელი → მეილი მხოლოდ ინახება („preview")
 SMTP_HOST = os.environ.get("QCP_SMTP_HOST", "")

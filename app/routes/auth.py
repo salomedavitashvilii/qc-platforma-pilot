@@ -11,8 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from .. import domain as D
-from ..config import (DEMO_LOGIN, DEMO_PIN, GOOGLE_CLIENT_ID, SESSION_COOKIE, SESSION_HOURS,
-                      SESSION_SECRET)
+from ..config import (COOKIE_SECURE, DEMO_LOGIN, DEMO_PIN, GOOGLE_CLIENT_ID, SESSION_COOKIE,
+                      SESSION_HOURS, SESSION_SECRET)
 from ..db import get_db
 from ..models import User, UserRole
 from ..security import create_session, read_session, revoke, safe_path, same_origin, switch_role
@@ -80,7 +80,7 @@ def login_demo(request: Request, user_id: int = Form(...), role: str = Form(""),
     token = create_session(db, u, request, role or None)
     resp = RedirectResponse(safe_path(next), status_code=303)
     resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax",
-                    max_age=SESSION_HOURS * 3600)
+                    secure=COOKIE_SECURE or request.url.scheme == "https", max_age=SESSION_HOURS * 3600)
     return resp
 
 
@@ -92,7 +92,7 @@ def login_pin(request: Request, pin: str = Form(""), next: str = Form("/")):
         return RedirectResponse("/login?err=pin", status_code=303)
     resp = RedirectResponse("/login?next=" + quote(safe_path(next), safe="/"), status_code=303)
     resp.set_cookie(PIN_COOKIE, _pin_signer.dumps("ok"), httponly=True, samesite="lax",
-                    max_age=SESSION_HOURS * 3600)
+                    secure=COOKIE_SECURE or request.url.scheme == "https", max_age=SESSION_HOURS * 3600)
     return resp
 
 

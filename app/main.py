@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .config import APP_DIR, API_DOCS
-from .db import Base, engine
+from .db import Base, engine, verify_database
 from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, items, pages,
                      preqc, qc, stats)
 from .routes import preqc_ingest
@@ -36,6 +36,7 @@ app = FastAPI(
     redoc_url="/redoc" if API_DOCS else None,
     openapi_url="/openapi.json" if API_DOCS else None,
 )
+verify_database()                       # PostgreSQL: მხოლოდ QCP_DATABASE_EXPECT ბაზაში
 Base.metadata.create_all(engine)
 
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")

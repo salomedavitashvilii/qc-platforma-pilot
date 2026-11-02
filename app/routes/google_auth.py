@@ -23,8 +23,8 @@ from fastapi.responses import RedirectResponse
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import func, select
 
-from ..config import (BASE_URL, GOOGLE_ALLOWED_DOMAIN, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-                      SESSION_COOKIE, SESSION_HOURS, SESSION_SECRET)
+from ..config import (BASE_URL, COOKIE_SECURE, GOOGLE_ALLOWED_DOMAIN, GOOGLE_CLIENT_ID,
+                      GOOGLE_CLIENT_SECRET, SESSION_COOKIE, SESSION_HOURS, SESSION_SECRET)
 from ..db import get_db
 from ..models import User
 from ..security import audit, create_session, safe_path
@@ -80,7 +80,8 @@ def google_start(request: Request, next: str = "/"):
     resp = RedirectResponse(AUTH_URL + "?" + urlencode(params), status_code=303)
     resp.set_cookie(OIDC_COOKIE, _signer.dumps({"s": state, "n": nonce, "v": verifier,
                                                  "next": safe_path(next)}),
-                    httponly=True, samesite="lax", max_age=600)
+                    httponly=True, samesite="lax", max_age=600,
+                    secure=COOKIE_SECURE or request.url.scheme == "https")
     return resp
 
 
@@ -120,5 +121,5 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     resp = RedirectResponse(safe_path(saved.get("next")), status_code=303)
     resp.delete_cookie(OIDC_COOKIE)
     resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax",
-                    secure=request.url.scheme == "https", max_age=SESSION_HOURS * 3600)
+                    secure=COOKIE_SECURE or request.url.scheme == "https", max_age=SESSION_HOURS * 3600)
     return resp

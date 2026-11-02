@@ -183,6 +183,12 @@ def _set_surveyors(db, item, ids):
     ids = list(dict.fromkeys(ids))
     if not ids and item.surveyors:
         raise WorkflowError("ოქმს მინიმუმ ერთი ამზომველი უნდა ჰყავდეს.")
+    # იგივე წესი, რაც ბარათის სიაში: მხოლოდ აქტიური ამზომველი ან საველე მენეჯერი
+    current = {p.user_id for p in item.surveyors if p.user_id}
+    for uid in set(ids) - current:
+        u = db.get(User, uid)
+        if u is None or not u.active or not (u.has_role(D.SURVEYOR) or u.has_role(D.FIELD_MANAGER)):
+            raise WorkflowError("არჩეული მომხმარებელი აქტიური ამზომველი არ არის.")
     keep = {p.user_id: p for p in item.surveyors if p.user_id in ids}
     for p in list(item.surveyors):
         if p.user_id not in keep:

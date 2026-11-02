@@ -7,7 +7,30 @@ from pathlib import Path
 
 _TMP = tempfile.mkdtemp(prefix="qcp-test-")
 os.environ["QCP_DATA_DIR"] = _TMP
-os.environ["QCP_DATABASE_URL"] = f"sqlite:///{Path(_TMP, 'test.db').as_posix()}"
+
+
+def _local_test_pg(raw: str) -> str | None:
+    """🔐 PostgreSQL-ზე ტესტები მხოლოდ ლოკალურ, `qcp_test*` სახელის მქონე ბაზაზე (CI-ის service container)."""
+    from sqlalchemy.engine import make_url
+    u = make_url(raw)
+    if u.get_backend_name() == "postgresql" and u.host in ("localhost", "127.0.0.1", "::1") \
+            and (u.database or "").startswith("qcp_test"):
+        return u.database
+    return None
+
+
+# QCP_TEST_FULL_PG=1 + QCP_TEST_DATABASE_URL → მთელი კომპლექტი PostgreSQL-ზე; სხვა შემთხვევაში — დროებითი SQLite
+_PG_DB = _local_test_pg(os.environ.get("QCP_TEST_DATABASE_URL", "")) \
+    if os.environ.get("QCP_TEST_FULL_PG") == "1" else None
+if os.environ.get("QCP_TEST_FULL_PG") == "1" and not _PG_DB:
+    raise RuntimeError("QCP_TEST_FULL_PG=1 requires a local qcp_test* QCP_TEST_DATABASE_URL")
+if _PG_DB:
+    os.environ["QCP_DATABASE_URL"] = os.environ["QCP_TEST_DATABASE_URL"]
+    os.environ["QCP_DATABASE_EXPECT"] = _PG_DB
+    os.environ.setdefault("QCP_SESSION_SECRET", "ci-only-session-secret-" + "0" * 32)
+    os.environ["QCP_COOKIE_SECURE"] = "0"   # TestClient — http://testserver
+else:
+    os.environ["QCP_DATABASE_URL"] = f"sqlite:///{Path(_TMP, 'test.db').as_posix()}"
 os.environ["QCP_DEMO_LOGIN"] = "1"          # ტესტები დემო შესვლით შედიან (საწარმოოში ნაგულისხმევად გამორთულია)
 os.environ["QCP_API_DOCS"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -23,6 +46,13 @@ from app.services.people import name_key  # noqa: E402
 
 @pytest.fixture()
 def db():
+    # 🔐 drop_all მხოლოდ დროებით SQLite-ზე ან ლოკალურ qcp_test* PostgreSQL-ზე — Render-ზე არასოდეს
+    if _PG_DB:
+        assert _local_test_pg(engine.url.render_as_string(hide_password=False)) == _PG_DB, \
+            "tests run only on a local qcp_test* PostgreSQL database"
+    else:
+        assert engine.url.get_backend_name() == "sqlite" and Path(engine.url.database).parent == Path(_TMP), \
+            "tests run only on a temporary SQLite database"
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     s = SessionLocal()
