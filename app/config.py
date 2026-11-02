@@ -130,6 +130,10 @@ BASE_URL = os.environ.get("QCP_BASE_URL", "").rstrip("/")
 COOKIE_SECURE = os.environ.get(
     "QCP_COOKIE_SECURE", "1" if BASE_URL.startswith("https://") or SERVER_DB else "0") == "1"
 
+# 🔐 Pre-QC Validator-ის მიღებული შედეგები ველის როლებს (ამზომველი, მენეჯერი): ნაგულისხმევად — არა,
+#    მხოლოდ Admin. ოქმის ნომრით მიბმა ნამდვილ მფლობელს არ ამტკიცებს (payload-ში cadcode არ არის).
+PREQC_FIELD_VISIBLE = os.environ.get("QCP_PREQC_FIELD_VISIBLE", "0") == "1"
+
 # 📧 მეილი — SMTP (IT-ის საფოსტო სერვერი). ცარიელი → მეილი მხოლოდ ინახება („preview")
 SMTP_HOST = os.environ.get("QCP_SMTP_HOST", "")
 SMTP_PORT = int(os.environ.get("QCP_SMTP_PORT", "587"))

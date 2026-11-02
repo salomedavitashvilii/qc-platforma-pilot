@@ -7,11 +7,11 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from jsonschema import Draft202012Validator, FormatChecker
-from sqlalchemy import or_, select
+from sqlalchemy import false, or_, select
 from sqlalchemy.exc import IntegrityError
 from .. import scope
 from .. import domain as D
-from ..config import SESSION_COOKIE
+from ..config import PREQC_FIELD_VISIBLE, SESSION_COOKIE
 from ..db import SessionLocal
 from ..models import PreqcApiToken, PreqcValidation, QcItem
 
@@ -91,11 +91,14 @@ def visible_validations(ctx):
     Field roles: the case is matched at read time by exact protocol number; the stored item_id is
     not trusted. preqc_items_query already drops protocols shared by several cases, so an
     ambiguous number stays hidden even if it was unique when the snapshot arrived.
-    ⚠️ A unique number is not proof of the real owner (payload has no cadcode) — synthetic Pilot only."""
+    ⚠️ A unique number is not proof of the real owner (payload has no cadcode) — synthetic Pilot only.
+    🔐 Real data: field roles see nothing unless QCP_PREQC_FIELD_VISIBLE=1 (default off, Admin-only)."""
     if ctx.role == D.ADMIN:
         return select(PreqcValidation)
-    return select(PreqcValidation).join(QcItem, QcItem.protocol_number == payload_protocol()).where(
-        QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)))
+    matched = select(PreqcValidation).join(QcItem, QcItem.protocol_number == payload_protocol())
+    if not PREQC_FIELD_VISIBLE:
+        return matched.where(false())
+    return matched.where(QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)))
 
 
 def history(db, item_id, ctx):

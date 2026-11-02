@@ -33,6 +33,9 @@ else:
     os.environ["QCP_DATABASE_URL"] = f"sqlite:///{Path(_TMP, 'test.db').as_posix()}"
 os.environ["QCP_DEMO_LOGIN"] = "1"          # ტესტები დემო შესვლით შედიან (საწარმოოში ნაგულისხმევად გამორთულია)
 os.environ["QCP_API_DOCS"] = "1"
+# Pre-QC ველის როლებისთვის — ძველი ტესტები ჩართულ რეჟიმს ამოწმებს; ნაგულისხმევი (გამორთული) რეჟიმი —
+# tests/test_preqc_admin_only.py
+os.environ["QCP_PREQC_FIELD_VISIBLE"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest  # noqa: E402
