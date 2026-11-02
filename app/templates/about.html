@@ -20,7 +20,7 @@
     </ul></div></div>
   <div class="card"><div class="card-head"><h2>რა არის სადემონსტრაციო</h2></div><div class="card-body small">
     <ul style="margin:0;padding-left:18px;line-height:1.8">
-      <li>Pre-QC შედეგები — ფიქსირებული, გამოგონილი გუნდი</li>
+      <li>Pre-QC-ის ცალკე სადემონსტრაციო წყარო — ფიქსირებული, გამოგონილი გუნდი (Validator API-ის შედეგებთან არ ერთიანდება)</li>
       <li>შესვლა მომხმარებლის არჩევით (Google-ის ნაცვლად)</li>
       <li>„QC მენეჯერი“ და „კოორდინატორი“ — დემო ანგარიშები</li>
       <li>ბაზა — SQLite ლოკალურად (საწარმოოში PostgreSQL)</li>
@@ -28,7 +28,7 @@
     </ul></div></div>
   <div class="card"><div class="card-head"><h2>ციფრებში</h2></div><div class="card-body">
     <dl class="kv" style="grid-template-columns:1fr auto">
-      <dt>შემთხვევა (ოქმი + კოდი)</dt><dd class="right">{{ counts.items|num }}</dd>
+      <dt>შემთხვევა (ოქმი + კოდი)</dt><dd class="right">{{ counts['items']|num }}</dd>
       <dt>ისტორიის ჩანაწერი</dt><dd class="right">{{ counts.events|num }}</dd>
       <dt>მომხმარებელი</dt><dd class="right">{{ counts.users|num }}</dd>
       {% if counts.preqc is defined %}
@@ -99,7 +99,7 @@
     <tr><td>3</td><td>სტატისტიკა როლების მიხედვით</td><td>ერთიანი მეტრიკები, ფილტრები, ექსპორტი</td><td><span class="chip c-yellow">პროტოტიპი</span></td></tr>
     <tr><td>4</td><td>განაწილება ვებში</td><td>ალგორითმი + ისტორია + წესები</td><td><span class="chip c-yellow">პროტოტიპი</span></td></tr>
     <tr><td>5–6</td><td>QC სამუშაო სივრცე · ველის პროცესი · დავები</td><td>A/B/C სცენარები, დაზუსტება, ოპერატორის შეცდომა</td><td><span class="chip c-yellow">პროტოტიპი</span></td></tr>
-    <tr><td>7</td><td>Pre-QC ინტეგრაცია</td><td>IT-ის რესურსების შემდეგ</td><td><span class="chip c-gray">ვიზუალი</span></td></tr>
+    <tr><td>7</td><td>Pre-QC ინტეგრაცია</td><td>Validator API-ის მიღება და შედეგების გვერდი</td><td><span class="chip c-yellow">საპილოტე ტესტირება</span></td></tr>
     <tr><td>8</td><td>პილოტი, ტრენინგი, გადართვა</td><td>Google ცხრილები → არქივი</td><td><span class="chip c-gray">დაგეგმილი</span></td></tr>
   </tbody></table></div></div>
 {% endblock %}

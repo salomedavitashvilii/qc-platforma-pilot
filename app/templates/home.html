@@ -82,14 +82,16 @@
       <div class="muted small">პროგრამის მიერ ავტომატურად შემოწმებული ოქმები (გაგზავნამდე)</div>
       {% if r in (D.SURVEYOR, D.FIELD_MANAGER) and data.preqc %}
         <div class="rows">
-          <div class="row"><span>შემოწმებული ოქმი</span><b>{{ data.preqc[0]|num }}</b></div>
-          <div class="row"><span>გასასწორებელი (კრიტიკული)</span><b class="v-negative">{{ (data.preqc[1] or 0)|num }}</b></div>
+          <div class="row"><span>შემოწმებული ოქმი <span class="tag demo">დემო წყარო</span></span><b>{{ data.preqc[0]|num }}</b></div>
+          <div class="row"><span>{{ PREQC_STATUS.fail }} <span class="tag demo">დემო წყარო</span></span><b class="v-negative">{{ (data.preqc[1] or 0)|num }}</b></div>
         </div>
         <a class="btn btn-secondary btn-sm" href="/preqc">Pre-QC ხარვეზები →</a>
       {% elif r in (D.QC_OPERATOR, D.QC_MANAGER) %}
         <p class="disabled">ეს განყოფილება კონტროლს განზრახ არ უჩანს — QC-ის შეფასება დამოუკიდებელი უნდა დარჩეს.</p>
+      {% elif r == D.ADMIN %}
+        <a class="btn btn-secondary btn-sm" href="/preqc">Pre-QC ხარვეზები →</a>
       {% else %}
-        <p class="disabled">Pre-QC მხოლოდ საველე მენეჯერს და ამზომველებს უჩანს. საჩვენებლად შედით „საველე მენეჯერი (დემო)“-თი.</p>
+        <p class="disabled">Pre-QC ადმინისტრატორს, საველე მენეჯერს და ამზომველებს უჩანს.</p>
       {% endif %}
     </section>
 
@@ -158,7 +160,7 @@
           <dt>კონტროლის ცხრილი</dt><dd>{% if data.import %}{{ data.import.item_count|num }} ჩანაწერი · წამოღებულია {{ data.import.report.fetched_at|dt }}{% endif %}</dd>
           <dt>განაწილების წყარო</dt><dd>{% if data.source.ok %}{{ data.source.gdb_name }} · {{ data.source.rows|num }} ჩანაწერი{% else %}<span class="v-negative">{{ data.source.error }}</span>{% endif %}</dd>
           <dt>მომხმარებლები</dt><dd>{{ data.users|num }} აქტიური · <a href="/admin?email=missing">{{ data.no_email|num }} — ელფოსტის გარეშე</a></dd>
-          <dt>Pre-QC</dt><dd><span class="tag demo">ფიქსირებული სადემონსტრაციო მონაცემი</span></dd>
+          <dt>Pre-QC</dt><dd>Validator API · <span class="tag demo">ცალკე სადემონსტრაციო წყარო</span></dd>
         </dl>
       </div>
     </div>

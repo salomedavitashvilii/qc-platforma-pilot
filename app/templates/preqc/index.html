@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import pager with context %}
+{% from "preqc/_status.html" import status_tag %}
 {% block title %}Pre-QC ხარვეზები{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -29,10 +30,10 @@
 
 <div class="kpis">
   <div class="kpi accent-info"><div class="k">შემოწმებული ოქმი</div><div class="v">{{ n|num }}</div><div class="s">საშუალო ქულა {{ avg or '—' }}</div></div>
-  <div class="kpi accent-pos"><div class="k">მზადაა</div><div class="v">{{ status.get('pass', 0)|num }}</div><div class="s">ქულა ≥ 90, კრიტიკულის გარეშე</div></div>
-  <div class="kpi accent-rec"><div class="k">რეკომენდაციით</div><div class="v">{{ status.get('warn', 0)|num }}</div><div class="s">ქულა 70–89</div></div>
-  <div class="kpi accent-warn"><div class="k">ხელით გადასამოწმებელი</div><div class="v">{{ status.get('review', 0)|num }}</div><div class="s">მონაცემი ვერ დადასტურდა</div></div>
-  <div class="kpi accent-neg"><div class="k">გასასწორებელი</div><div class="v">{{ status.get('fail', 0)|num }}</div><div class="s">კრიტიკული ხარვეზი</div></div>
+  <div class="kpi accent-pos"><div class="k">{{ PREQC_STATUS.pass }}</div><div class="v">{{ status.get('pass', 0)|num }}</div><div class="s">ქულა ≥ 90, კრიტიკულის გარეშე</div></div>
+  <div class="kpi accent-rec"><div class="k">{{ PREQC_STATUS.warn }}</div><div class="v">{{ status.get('warn', 0)|num }}</div><div class="s">ქულა 70–89</div></div>
+  <div class="kpi accent-warn"><div class="k">{{ PREQC_STATUS.review }}</div><div class="v">{{ status.get('review', 0)|num }}</div><div class="s">მონაცემი ვერ დადასტურდა</div></div>
+  <div class="kpi accent-neg"><div class="k">{{ PREQC_STATUS.fail }}</div><div class="v">{{ status.get('fail', 0)|num }}</div><div class="s">კრიტიკული ხარვეზი</div></div>
 </div>
 
 <div class="grid-2">
@@ -49,7 +50,7 @@
   <div class="card">
     <div class="card-head"><h2>ამზომველების მიხედვით</h2></div>
     <div class="card-body flush table-wrap">
-      <table class="data compact"><thead><tr><th>ამზომველი</th><th class="num">მზადაა</th><th class="num">რეკომ.</th><th class="num">გადასამოწ.</th><th class="num">გასასწორ.</th></tr></thead><tbody>
+      <table class="data compact"><thead><tr><th>ამზომველი</th>{% for key in ['pass','warn','review','fail'] %}<th class="num" title="{{ PREQC_STATUS[key] }}">{{ key|upper }}</th>{% endfor %}</tr></thead><tbody>
       {% for sid, c in per_surv.items() %}<tr class="clickable" data-href="/preqc?surveyor={{ sid }}"><td>{{ names.get(sid, '—') }}</td><td class="num">{{ c.get('pass', 0) }}</td><td class="num">{{ c.get('warn', 0) }}</td><td class="num">{{ c.get('review', 0) }}</td><td class="num"><b class="v-negative">{{ c.get('fail', 0) }}</b></td></tr>{% endfor %}
       </tbody></table>
     </div>
@@ -60,7 +61,7 @@
 <div class="card">
   <div class="card-head"><h2>შემოწმებული ოქმები</h2>
     <form method="get" action="/preqc" style="display:flex;gap:8px;align-items:center">
-      <select name="status" onchange="this.form.submit()" aria-label="სტატუსი"><option value="">ყველა სტატუსი</option>{% for k, l in labels.items() %}<option value="{{ k }}" {% if p.status == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <select name="status" onchange="this.form.submit()" aria-label="სტატუსი"><option value="">ყველა სტატუსი</option>{% for k in ['fail','warn','review','pass'] %}<option value="{{ k }}" {% if p.status == k %}selected{% endif %}>{{ PREQC_STATUS[k] }} ({{ k|upper }})</option>{% endfor %}</select>
       {% if p.code or p.surveyor or p.day %}<a class="btn btn-ghost btn-sm" href="/preqc">ფილტრის მოხსნა</a>{% endif %}
     </form>
   </div>
@@ -75,7 +76,7 @@
         <td data-label="ოქმის დღე">{{ c.protocol_date|date }}</td>
         <td data-label="შემოწმდა">{{ c.checked_on|date }}</td>
         <td data-label="ქულა" class="num"><b class="st-{{ c.status }}">{{ c.score }}</b></td>
-        <td data-label="სტატუსი"><span class="st-{{ c.status }}" style="font-weight:600">{{ labels[c.status] }}</span></td>
+        <td data-label="სტატუსი">{{ status_tag(c.status) }}</td>
         <td data-label="ხარვეზები">{% for f in c.findings %}<span class="code" title="{{ f.message }}">{{ f.official_code }}</span>{% else %}<span class="muted">—</span>{% endfor %}</td>
       </tr>
       {% else %}<tr><td colspan="7" class="empty">{% if ctx.role in (D.FIELD_MANAGER, D.SURVEYOR) %}თქვენთვის Pre-QC მონაცემი ჯერ არ არის. სადემონსტრაციოდ შედით „საველე მენეჯერი (დემო)“-ს ან „ამზომველი ა (დემო)“-ს სახელით.{% else %}ჩანაწერი არ არის.{% endif %}</td></tr>{% endfor %}

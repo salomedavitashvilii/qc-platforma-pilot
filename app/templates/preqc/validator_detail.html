@@ -6,6 +6,9 @@
   <h1 class="mono">ოქმი {{ protocol_number }}</h1>
   <div class="sub">წყარო: Pre-QC Validator · ავტომატური შემოწმება</div></div>
 </div>
+{% if ctx.role == D.ADMIN and preqc_history|selectattr('item_id', 'none')|list %}
+<div class="notice warn"><b>დაუკავშირებელი ოქმი.</b> ამ ნომრით პლატფორმაში შემთხვევა ვერ მოიძებნა ან ერთზე მეტია. ასეთი შედეგი მხოლოდ ადმინისტრატორს უჩანს; ამზომველი და საველე მენეჯერი მას ვერ ხედავენ.</div>
+{% endif %}
 <div class="card">
   <div class="card-head"><h2>ავტომატური შემოწმების შედეგები და ისტორია</h2></div>
   <div class="card-body">{% include "preqc/_validation.html" %}</div>

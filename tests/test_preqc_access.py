@@ -115,7 +115,8 @@ def test_machine_token_never_authenticates_a_reader(db,people,item,private_resul
             assert MARKER not in response.text
 
 
-@pytest.mark.parametrize("change",["later-ambiguous","protocol-changed","unlinked","manager-revoked","surveyor-revoked","name-only","unsent","positive"])
+# "unlinked" removed: a NULL stored link is matched at read time (tests/test_preqc_link.py), synthetic Pilot only.
+@pytest.mark.parametrize("change",["later-ambiguous","protocol-changed","manager-revoked","surveyor-revoked","name-only","unsent","positive"])
 def test_unsafe_or_revoked_link_fails_closed(db,people,item,private_result,change):
     role=D.FIELD_MANAGER; key="mgr"
     if change=="later-ambiguous":

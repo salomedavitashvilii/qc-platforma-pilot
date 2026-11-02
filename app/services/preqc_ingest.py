@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from jsonschema import Draft202012Validator, FormatChecker
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from .. import scope
 from .. import domain as D
@@ -81,15 +81,27 @@ def receive(db, payload, key, token_id):
     return False
 
 
+def payload_protocol():
+    return PreqcValidation.payload["protocol"]["protocol_number"].as_string()
+
+
 def visible_validations(ctx):
-    """No role or case-ownership bypass through internal read helpers."""
+    """No role or case-ownership bypass through internal read helpers.
+
+    Field roles: the case is matched at read time by exact protocol number; the stored item_id is
+    not trusted. preqc_items_query already drops protocols shared by several cases, so an
+    ambiguous number stays hidden even if it was unique when the snapshot arrived.
+    ⚠️ A unique number is not proof of the real owner (payload has no cadcode) — synthetic Pilot only."""
     if ctx.role == D.ADMIN:
         return select(PreqcValidation)
-    return select(PreqcValidation).join(QcItem, QcItem.id == PreqcValidation.item_id).where(
-        QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)),
-        PreqcValidation.payload["protocol"]["protocol_number"].as_string() == QcItem.protocol_number)
+    return select(PreqcValidation).join(QcItem, QcItem.protocol_number == payload_protocol()).where(
+        QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)))
 
 
 def history(db, item_id, ctx):
-    return db.scalars(visible_validations(ctx).where(PreqcValidation.item_id == item_id)
+    number = select(QcItem.protocol_number).where(QcItem.id == item_id).scalar_subquery()
+    match = payload_protocol() == number
+    if ctx.role == D.ADMIN:                                 # Admin also keeps the link stored at receipt
+        match = or_(match, PreqcValidation.item_id == item_id)
+    return db.scalars(visible_validations(ctx).where(match)
                       .order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()

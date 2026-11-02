@@ -1,0 +1,18 @@
+{# Pre-QC: სტატუსის, ბლოკირებისა და კავშირის ერთიანი ნიშნები. ფერი მარტო არ მუშაობს — ყველგან წარწერა და ფორმაა. #}
+{% set blocking_text = 'წინასწარი შემოწმების ბლოკირება — ოფიციალურ QC პროცესს ავტომატურად არ აჩერებს' %}
+{% set unlinked_text = 'ეს ნომერი პლატფორმის ერთ შემთხვევას ვერ დაუკავშირდა' %}
+{% macro status_tag(key, count=none) -%}
+<span class="tag pq-status pq-{{ key }}">{{ PREQC_STATUS[key] }} · {{ key|upper }}{% if count is not none %}: {{ count|num }}{% endif %}</span>
+{%- endmacro %}
+{% macro count_tag(key, count) -%}
+<span class="tag{% if count %} pq-status pq-{{ key }}{% endif %}" title="{{ PREQC_STATUS[key] }}">{{ key|upper }} {{ count|num }}</span>
+{%- endmacro %}
+{% macro blocking_tag() -%}
+<span class="tag pq-block" title="{{ blocking_text }}">ბლოკირება</span>
+{%- endmacro %}
+{% macro blocking_note() -%}
+<p class="small pq-note">{{ blocking_text }}</p>
+{%- endmacro %}
+{% macro unlinked_tag() -%}
+<span class="tag pq-unlinked" title="{{ unlinked_text }}">დაუკავშირებელი</span>
+{%- endmacro %}

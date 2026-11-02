@@ -14,7 +14,7 @@ from .. import domain as D
 from .. import scope
 from ..db import get_db
 from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
-from ..services.preqc_ingest import history as validation_history, visible_validations
+from ..services.preqc_ingest import history as validation_history, payload_protocol, visible_validations
 from ..security import current
 from ..services.preqc_demo import mission_day, schedule_for
 from .common import paginate, qs, render
@@ -93,19 +93,28 @@ def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depen
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/detail.html", active="preqc", c=c, labels=STATUS_LABELS)
 
+class _Matched:
+    """Read-only view: a received snapshot with the case matched at read time (not the stored item_id)."""
+    def __init__(self, row, item_id):
+        self._row, self.item_id = row, item_id
+
+    def __getattr__(self, name):
+        return getattr(self._row, name)
+
+
 def _validator_context(db, ctx, p):
-    # Latest per linked, authorized case; never load inaccessible/unlinked payloads.
-    partition = PreqcValidation.payload["protocol"]["protocol_number"].as_string() if ctx.role == D.ADMIN else PreqcValidation.item_id
+    # Latest per protocol; field roles only see protocols that match exactly one authorized case at read time.
+    order = (PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
     ranked = visible_validations(ctx).with_only_columns(
         PreqcValidation.validation_id,
-        func.row_number().over(
-            partition_by=partition,
-            order_by=(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
-        ).label("position")
+        func.row_number().over(partition_by=payload_protocol(), order_by=order).label("position")
     ).subquery()
-    rows = db.scalars(select(PreqcValidation).where(
-        PreqcValidation.validation_id.in_(select(ranked.c.validation_id).where(ranked.c.position == 1))
-    ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
+    latest = PreqcValidation.validation_id.in_(select(ranked.c.validation_id).where(ranked.c.position == 1))
+    if ctx.role == D.ADMIN:
+        rows = db.scalars(select(PreqcValidation).where(latest).order_by(*order)).all()
+    else:
+        rows = [_Matched(row, item_id) for row, item_id in
+                db.execute(visible_validations(ctx).add_columns(QcItem.id).where(latest).order_by(*order)).all()]
     counts = Counter(row.payload["result"]["status"] for row in rows)
     average = round(sum(row.payload["result"]["score"] for row in rows)/len(rows)) if rows else None
     blocking = sum(row.payload["result"]["blocking"] for row in rows)

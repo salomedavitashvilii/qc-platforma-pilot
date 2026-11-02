@@ -90,6 +90,8 @@ env.globals.update(
     RESPONSE_STYLE=D.RESPONSE_STYLE, RESPONSE_ICONS=D.RESPONSE_ICONS,
     EMAIL_STATUS={"preview": "მომზადებული (SMTP არ არის)", "sent": "გაგზავნილი",
                   "failed": "ვერ გაიგზავნა", "no_address": "ელფოსტა არ აქვს"},
+    PREQC_STATUS={"fail": "საჭიროა გასწორება", "warn": "გაფრთხილება", "review": "ხელით გადასამოწმებელი",
+                  "pass": "წესრიგშია", "unknown": "ვერ შემოწმდა"},
 )
 
 

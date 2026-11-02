@@ -1220,3 +1220,23 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 #preqc-validation .tag { white-space: normal; }
 #preqc-validation summary { min-height: 44px; padding: 10px 4px; }
 #preqc-validation { border-bottom: 1px solid var(--hairline); padding-bottom: 18px; }
+
+/* Pre-QC status: colour plus a distinct shape, so meaning survives without colour. */
+.pq-status, [data-preqc-outcome] .d-sev > .tag { gap: 6px; white-space: normal; }
+.pq-status::before, [data-preqc-outcome] .d-sev > .tag::before { content: ""; flex: none; box-sizing: border-box; width: 9px; height: 9px; background: currentColor; }
+.pq-fail, [data-preqc-outcome="fail"] .d-sev > .tag { background: var(--crit-soft); color: var(--crit-ink); }
+.pq-warn, [data-preqc-outcome="warn"] .d-sev > .tag { background: var(--warn-soft); color: var(--warn-ink); }
+.pq-warn::before, [data-preqc-outcome="warn"] .d-sev > .tag::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.pq-review { background: var(--cla-soft); color: var(--cla-ink); }
+.pq-review::before { border: 2px solid currentColor; border-radius: 50%; background: transparent; }
+.pq-pass, [data-preqc-outcome="pass"] .d-sev > .tag { background: var(--good-soft); color: var(--good-ink); }
+.pq-pass::before, [data-preqc-outcome="pass"] .d-sev > .tag::before { border-radius: 50%; }
+.pq-unknown::before, [data-preqc-outcome="unknown"] .d-sev > .tag::before { height: 2px; width: 10px; }
+.defect[data-preqc-outcome="fail"] { box-shadow: inset 3px 0 0 var(--crit), inset 0 0 0 1px var(--hairline); }
+.defect[data-preqc-outcome="warn"] { box-shadow: inset 3px 0 0 var(--major), inset 0 0 0 1px var(--hairline); }
+.pq-block { background: var(--crit-ink); color: var(--card); font-weight: 650; white-space: normal; }
+.pq-note { margin: 6px 0 0; color: var(--crit-ink); }
+.pq-unlinked { background: var(--warn-soft); color: var(--warn-ink); border: 1px dashed currentColor; white-space: normal; }
+.filter-form { margin-top: 16px; }
+.filter-form .filters-actions { grid-column: 1 / -1; }
+.filter-form .filters-actions .btn { flex: 0 1 auto; }
