@@ -43,13 +43,15 @@ CHECKS = {
 LIST_KEYS = ("other_dbs", "member_of", "members")
 
 _USER_NS = "n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'"
+# PostgreSQL WHERE-ის პირობებს რიგით არ ამოწმებს — has_*_privilege() მხოლოდ CASE-ში, შესაბამის ტიპზე
 PROBE = {
     "tables": "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-              f"WHERE {_USER_NS} AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND ("
+              f"WHERE {_USER_NS} AND CASE WHEN c.relkind IN ('r', 'p', 'v', 'm', 'f') THEN "
               "has_table_privilege(c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') "
-              "OR has_any_column_privilege(c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))",
+              "OR has_any_column_privilege(c.oid, 'SELECT,INSERT,UPDATE,REFERENCES') ELSE false END",
     "sequences": "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                 f"WHERE {_USER_NS} AND c.relkind = 'S' AND has_sequence_privilege(c.oid, 'USAGE,SELECT,UPDATE')",
+                 f"WHERE {_USER_NS} AND CASE WHEN c.relkind = 'S' THEN "
+                 "has_sequence_privilege(c.oid, 'USAGE,SELECT,UPDATE') ELSE false END",
     "schema_create": "SELECT count(*) FROM pg_namespace n "
                      f"WHERE {_USER_NS} AND has_schema_privilege(n.oid, 'CREATE')",
     "db_create": "SELECT has_database_privilege(current_database(), 'CREATE')",
@@ -161,4 +163,8 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # noqa: BLE001 — შეცდომა PASS-ად არ უნდა ჩაითვალოს (exit 1 = გაფრთხილება)
+        print(f"  FAIL — შემოწმება ვერ დასრულდა: {type(e).__name__}: {e}")
+        sys.exit(2)

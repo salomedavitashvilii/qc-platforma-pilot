@@ -196,3 +196,15 @@ def test_other_database_data_access_is_fail(kw, text):
 def test_other_database_temp_is_warning_only():
     errors, warnings = check.evaluate_other("preqc", probe(temp=True))
     assert errors == [] and any("TEMP" in w for w in warnings)
+
+
+@pytest.mark.skipif(__import__("os").environ.get("QCP_TEST_FULL_PG") != "1",
+                    reason="runs the catalog probes on the PostgreSQL CI database")
+def test_isolation_probes_run_on_postgres(db):
+    """PROBE / CHECKS must execute on real PostgreSQL (tables and sequences present)."""
+    from sqlalchemy import text
+    from app.db import engine
+    with engine.connect() as conn:
+        r = {key: conn.execute(text(sql)).first() for key, sql in {**check.PROBE, **check.CHECKS}.items()}
+    assert r["tables"][0] > 0 and r["sequences"][0] > 0          # the owner sees its own objects
+    assert r["who"][0].startswith("qcp_test")
