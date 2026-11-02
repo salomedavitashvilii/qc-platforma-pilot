@@ -1,5 +1,6 @@
 # PostgreSQL 16: the full test suite on a throw-away service container (synthetic data only).
-# Never points at Render: conftest accepts only a local qcp_test* database.
+# Never points at Render: conftest accepts only a local qcp_test* database. The application runs as a
+# non-superuser role, as in production (app.db.verify_database refuses superusers).
 name: PostgreSQL 16 tests
 
 on:
@@ -18,16 +19,16 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: qcp
-          POSTGRES_PASSWORD: ci-only-not-secret
-          POSTGRES_DB: qcp_test_ci
+          POSTGRES_USER: qcp_ci_admin
+          POSTGRES_PASSWORD: ci-admin-not-secret
+          POSTGRES_DB: postgres
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U qcp -d qcp_test_ci"
+          --health-cmd "pg_isready -U qcp_ci_admin -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      PGPASSWORD: ci-only-not-secret
-      QCP_TEST_DATABASE_URL: postgresql+psycopg://qcp@localhost:5432/qcp_test_ci
+      PGPASSWORD: ci-app-not-secret
+      QCP_TEST_DATABASE_URL: postgresql+psycopg://qcp_app@localhost:5432/qcp_test_app
       QCP_TEST_FULL_PG: "1"
       PYTHONIOENCODING: utf-8
     steps:
@@ -37,7 +38,18 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: python -m pip install -r requirements.txt
-      - name: Server version
-        run: python -c "import psycopg; c = psycopg.connect('host=localhost dbname=qcp_test_ci user=qcp'); print(c.execute('select version()').fetchone()[0])"
+      - name: Non-superuser application role and database
+        run: |
+          python - <<'PY'
+          import psycopg
+          admin = "host=localhost dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret"
+          with psycopg.connect(admin, autocommit=True) as c:
+              c.execute("CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' "
+                        "NOSUPERUSER NOCREATEDB NOCREATEROLE")
+              c.execute("CREATE DATABASE qcp_test_app OWNER qcp_app")
+          with psycopg.connect("host=localhost dbname=qcp_test_app user=qcp_app") as c:
+              print(c.execute("SELECT version()").fetchone()[0])
+              print("superuser:", c.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetchone()[0])
+          PY
       - name: Tests (PostgreSQL 16)
         run: python -m pytest -q -rs -p no:cacheprovider
