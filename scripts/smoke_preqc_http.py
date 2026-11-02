@@ -144,8 +144,12 @@ def retry_checks(root, sender_env, record, report):
             report.check(mode + ' real HTTP failure classified RETRY', code == 0 and
                          result['retry'] == 1 and len(outcomes) == 1 and outcomes[0].kind == client.RETRY and
                          (outcomes[0].status is None if mode == 'timeout' else outcomes[0].status == int(mode)))
+            # G2: a network timeout never reached the server, so it does not consume an attempt
+            item = checkpoint['outbox'][0] if checkpoint['outbox'] else {}
+            spent = (item.get('attempts') == 0 and item.get('net_failures') == 1) if mode == 'timeout' \
+                else item.get('attempts') == 1
             report.check(mode + ' queue persisted without delivery', len(checkpoint['outbox']) == 1 and
-                         checkpoint['outbox'][0]['attempts'] == 1 and not checkpoint['dead'] and
+                         spent and not checkpoint['dead'] and
                          checkpoint['sent_total'] == 0 and not fixture['accepted'])
             due = dt.datetime.fromisoformat(checkpoint['outbox'][0]['next_at'])
             report.check(mode + ' backoff / Retry-After deadline',
