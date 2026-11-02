@@ -27,7 +27,7 @@
   // ── ფილტრები ტელეფონზე ჩაკეცილია (ღილაკი CSS-ით მხოლოდ ვიწრო ეკრანზე ჩანს) ──
   function initFilterToggles() {
     document.querySelectorAll('form.filters').forEach(function (f) {
-      if (f.dataset.toggle) return;
+      if (f.dataset.toggle || f.classList.contains('always-open')) return;
       f.dataset.toggle = '1';
       const active = Array.prototype.filter.call(
         f.querySelectorAll('input:not([type=hidden]):not([type=checkbox]), select:not([data-nocount])'),
@@ -41,10 +41,47 @@
         const open = f.classList.toggle('open');
         b.setAttribute('aria-expanded', open ? 'true' : 'false');
       });
+      f.addEventListener('submit', function () {
+        if (getComputedStyle(b).display === 'none') return;
+        f.classList.remove('open');
+        b.setAttribute('aria-expanded', 'false');
+      });
       f.parentNode.insertBefore(b, f);
     });
   }
   initFilterToggles();
+
+  // ── სენსორულ ეკრანზე ცხრილის ჩეკბოქსი მთელი უჯრიდან ინიშნება ──────
+  const coarse = window.matchMedia('(pointer: coarse)');
+  document.addEventListener('click', function (e) {
+    if (!coarse.matches || e.target.closest('a, button, input, select, label, textarea')) return;
+    const td = e.target.closest('td');
+    if (!td || td.closest('tr[data-href]') || td.children.length !== 1) return;
+    const c = td.firstElementChild;
+    if (c.matches('input[type=checkbox]:not(:disabled)')) c.click();
+  });
+
+  // ── ცხრილს გაგრძელება აქვს — მარჯვენა კიდე მინიშნებას აჩვენებს ─────
+  function markScroll(w) {
+    w.classList.toggle('more-right', w.scrollWidth - w.clientWidth - w.scrollLeft > 2);
+  }
+  function initTableScroll() {
+    document.querySelectorAll('.table-wrap').forEach(function (w) {
+      markScroll(w);
+      if (w.dataset.scrollHint) return;
+      w.dataset.scrollHint = '1';
+      w.addEventListener('scroll', function () { markScroll(w); }, { passive: true });
+    });
+  }
+  initTableScroll();
+  window.addEventListener('resize', initTableScroll);
+  document.addEventListener('htmx:afterSettle', initTableScroll);
+
+  // ── გადახედვის შედეგი ფორმიდან შორსაა — ტელეფონზე თავად გამოჩნდეს ───
+  document.addEventListener('htmx:afterSettle', function (e) {
+    const t = e.target;
+    if (t && t.matches && t.matches('#import-preview, #sp-preview, #preview') && t.firstElementChild) t.scrollIntoView({ block: 'start' });
+  });
 
   // ── ხარვეზის კოდები: ავტომატური შეთავაზება კომენტარიდან ─────────
   function initCodes() {
@@ -136,7 +173,7 @@
   const scrim = document.getElementById('rail-scrim');
   const rail = document.getElementById('rail');
   const mainCol = document.querySelector('.app > .main');
-  const mobile = window.matchMedia('(max-width: 760px)');
+  const mobile = window.matchMedia('(max-width: 1100px), (pointer: coarse) and (max-width: 1280px)');
   // ტელეფონზე დახურული მენიუ ეკრანს მიღმაა — inert, რომ Tab უხილავ ბმულებზე არ გადავიდეს;
   // გახსნილისას კი პირიქით — ფონი მიუწვდომელია, ფოკუსი მენიუში რჩება (U-17)
   function syncRail() {

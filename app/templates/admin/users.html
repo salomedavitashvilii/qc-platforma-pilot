@@ -42,7 +42,7 @@
 <div class="card">
   <div class="card-head"><h2>ახალი მომხმარებელი</h2></div>
   <div class="card-body">
-    <form class="filters" method="post" action="/admin/users">
+    <form class="filters always-open" method="post" action="/admin/users">
       <div class="field"><label for="n-name">სახელი, გვარი</label><input id="n-name" type="text" name="full_name" required></div>
       <div class="field"><label for="n-email">ელფოსტა (Gmail)</label><input id="n-email" type="email" name="email"></div>
       <div class="field"><label for="n-role">როლი</label><select id="n-role" name="role">{% for r in D.ROLES %}<option value="{{ r }}">{{ ROLE_LABELS[r] }}</option>{% endfor %}</select></div>

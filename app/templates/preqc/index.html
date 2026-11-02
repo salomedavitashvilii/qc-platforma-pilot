@@ -10,7 +10,8 @@
   </div>
 </div>
 {% include "preqc/_validator_list.html" %}
-<h2 class="label">არსებული სადემონსტრაციო წყარო</h2>
+<details class="edit-box preqc-demo"{% if p.status or p.code or p.surveyor or p.day or p.page %} open{% endif %}>
+<summary>არსებული სადემონსტრაციო წყარო · {{ n|num }} ოქმი</summary>
 <div class="notice demo"><b>სადემონსტრაციო წყარო.</b> ქვემოთ მოცემული გრაფიკი, სტატისტიკა და ოქმები არსებული გამოგონილი მონაცემებია. ისინი არ ერთიანდება ზემოთ მოცემულ Validator API-ის შედეგებთან. წვდომა აქვთ ადმინისტრატორს, ამზომველსა და საველე მენეჯერს შესაბამისი უფლებებით.</div>
 
 <div class="card">
@@ -79,10 +80,11 @@
         <td data-label="სტატუსი">{{ status_tag(c.status) }}</td>
         <td data-label="ხარვეზები">{% for f in c.findings %}<span class="code" title="{{ f.message }}">{{ f.official_code }}</span>{% else %}<span class="muted">—</span>{% endfor %}</td>
       </tr>
-      {% else %}<tr><td colspan="7" class="empty">{% if ctx.role in (D.FIELD_MANAGER, D.SURVEYOR) %}თქვენთვის Pre-QC მონაცემი ჯერ არ არის. სადემონსტრაციოდ შედით „საველე მენეჯერი (დემო)“-ს ან „ამზომველი ა (დემო)“-ს სახელით.{% else %}ჩანაწერი არ არის.{% endif %}</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="7" class="empty">{% if p.status or p.code or p.surveyor or p.day %}ამ ფილტრით ჩანაწერები ვერ მოიძებნა{% elif ctx.role in (D.FIELD_MANAGER, D.SURVEYOR) %}თქვენთვის Pre-QC მონაცემი ჯერ არ არის. სადემონსტრაციოდ შედით „საველე მენეჯერი (დემო)“-ს ან „ამზომველი ა (დემო)“-ს სახელით.{% else %}ჩანაწერი არ არის.{% endif %}</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
   {{ pager(page, pages, total, qs) }}
 </div>
+</details>
 {% endblock %}

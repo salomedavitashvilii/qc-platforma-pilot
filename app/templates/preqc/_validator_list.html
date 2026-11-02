@@ -36,7 +36,7 @@
           <td data-label="ბლოკირება">{% if payload.result.blocking %}{{ blocking_tag() }}{% else %}<span class="muted">არა</span>{% endif %}</td>
           <td data-label="FAIL / WARN / UNKNOWN">{% set counts = payload.result.counts %}{% if counts %}<div class="counters">{{ count_tag('fail', counts.fail) }}{{ count_tag('warn', counts.warn) }}{{ count_tag('unknown', counts.unknown) }}</div>{% else %}<span class="muted">—</span>{% endif %}</td>
         </tr>
-        {% else %}<tr><td colspan="6" class="empty">თქვენთვის ხელმისაწვდომი დაკავშირებული Validator შედეგი ჯერ არ არის.</td></tr>{% endfor %}
+        {% else %}<tr><td colspan="6" class="empty">{% if p.get('v_protocol') or p.get('v_status') or p.get('v_code') or p.get('v_day') %}ამ ფილტრით ჩანაწერები ვერ მოიძებნა{% else %}თქვენთვის ხელმისაწვდომი დაკავშირებული Validator შედეგი ჯერ არ არის.{% endif %}</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
