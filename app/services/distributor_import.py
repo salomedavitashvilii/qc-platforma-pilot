@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .. import domain as D
-from ..models import ImportRun, ItemPerson, QcEvent, QcItem, Setting, User, UserRole
+from ..models import ImportRun, ItemPerson, PersonAlias, QcEvent, QcItem, Setting, User, UserRole
 from ..security import audit
 from .distribution import algo
 from .people import clean_name, name_key
@@ -199,6 +199,16 @@ def _locked(item: QcItem) -> bool:
     return item.state != D.PENDING or item.verdict is not None or item.draft_saved_at is not None
 
 
+def _ambiguous_names(db) -> set:
+    """name_key-ები, რომლებიც (სახელით ან ალიასით) ერთზე მეტ მომხმარებელს ემთხვევა — ავტომატურად არ ნაწილდება."""
+    owners = defaultdict(set)
+    for uid, key in db.execute(select(User.id, User.name_key)):
+        owners[key].add(uid)
+    for uid, key in db.execute(select(PersonAlias.user_id, PersonAlias.alias_key)):
+        owners[key].add(uid)
+    return {k for k, ids in owners.items() if k and len(ids) > 1}
+
+
 def _existing(db, keys) -> dict:
     """{(protocol, cadcode): QcItem} — ოქმის ნომრებით ნაწილ-ნაწილ (IN ≤ 900)."""
     protos = sorted({p for p, _ in keys})
@@ -228,6 +238,7 @@ def classify(db, rows, parts=None) -> dict:
         parts = normalized
     allowed = {"operator": {i for i, _ in parts["operators"]}, "manager": {i for i, _ in parts["managers"]}}
     ppl = People(db)
+    ambiguous = _ambiguous_names(db)
     users = {}
     counts = Counter({k: 0 for k in D.IMPORT_OUTCOMES})
     samples = defaultdict(list)
@@ -259,6 +270,9 @@ def classify(db, rows, parts=None) -> dict:
             name = r[who]
             if not name:
                 failed = (empty, "")
+                break
+            if name_key(name) in ambiguous:
+                failed = (unknown, f"„{name}“ რამდენიმე მომხმარებელს ემთხვევა — ავტომატურად არ ნაწილდება")
                 break
             u = ppl.get(name)
             if u is None:
