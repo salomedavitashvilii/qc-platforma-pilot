@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""ადმინისტრირება: მომხმარებლები და როლები, გუნდები, კოდები, პარამეტრები, იმპორტი, აუდიტი."""
+"""ადმინისტრირება: მომხმარებლები და როლები, გუნდები, კოდები, პარამეტრები, იმპორტი, აუდიტი, Pre-QC ტოკენები."""
+import re
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
@@ -9,10 +12,12 @@ from ..db import get_db
 from fastapi.responses import HTMLResponse
 
 from ..config import SMTP_HOST
-from ..models import (AuditLog, DefectCode, EmailMessage, ImportRun, Setting, Team, TeamMember, User,
-                      UserRole)
+from ..models import (AuditLog, DefectCode, EmailMessage, ImportRun, PreqcApiToken, Setting, Team, TeamMember,
+                      User, UserRole)
 from ..security import audit, require, same_origin
 from ..services.people import name_key
+from ..services.preqc_ingest import issue_token
+from ..workflow import DuplicateError, WorkflowError, _use_token
 from .common import paginate, qs, redirect, render
 
 router = APIRouter()
@@ -223,3 +228,63 @@ def email_view(eid: int, ctx=Depends(require(D.ADMIN, D.QC_MANAGER, D.QC_OPERATO
     if m is None or (ctx.role == D.QC_OPERATOR and m.created_by_id != ctx.user.id):
         raise HTTPException(404, "მეილი ვერ მოიძებნა.")
     return HTMLResponse(m.html, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:"})
+
+
+# ── Pre-QC მანქანის ტოკენები (Pilot Sync) ──────────────────────────────
+# 🔐 ბაზაში მხოლოდ SHA-256; საიდუმლო ჩანს ერთხელ — შექმნის POST-ის პასუხში (არა URL-ში, ლოგში,
+#    ქუქიში ან სესიაში); გვერდი no-store; განმეორებითი POST (განახლება) ახალ ტოკენს არ ქმნის.
+PREQC_TOKENS = "/admin/preqc-tokens"
+_TOKEN_LABEL_RE = re.compile(r"^[\w .:-]{1,64}$")
+
+
+def _preqc_tokens_page(request, ctx, db, issued=None, err=None, status_code=200):
+    tokens = db.scalars(select(PreqcApiToken).order_by(PreqcApiToken.revoked, PreqcApiToken.id.desc())).all()
+    issued_log = {a.entity_id: a for a in db.scalars(
+        select(AuditLog).options(selectinload(AuditLog.actor))
+        .where(AuditLog.entity == "preqc_token", AuditLog.action == "preqc_token_issued"))}
+    resp = render(request, ctx, "admin/preqc_tokens.html", status_code=status_code, active="admin",
+                  tokens=tokens, issued_log=issued_log, issued=issued, err=err, once=secrets.token_urlsafe(18))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.get(PREQC_TOKENS)
+def preqc_tokens(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    return _preqc_tokens_page(request, ctx, db)
+
+
+@router.post(PREQC_TOKENS)
+async def preqc_token_issue(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    same_origin(request)
+    form = await request.form()
+    label = " ".join(str(form.get("label") or "").split())
+    if not _TOKEN_LABEL_RE.match(label):
+        return _preqc_tokens_page(request, ctx, db, status_code=422,
+                                  err="სახელი: 1–64 სიმბოლო (ასოები, ციფრები, ჰარი, . : - _).")
+    try:
+        _use_token(db, ctx.user, form.get("once"))           # ერთი ფორმა — ერთი ტოკენი
+        ident, raw = issue_token(db, label, commit=False)
+        audit(db, ctx.user, "preqc_token_issued", "preqc_token", ident, {"label": label}, request)
+        db.commit()
+    except DuplicateError:
+        db.rollback()
+        return _preqc_tokens_page(request, ctx, db, status_code=409,
+                                  err="ეს ფორმა უკვე გაიგზავნა — ტოკენი ხელმეორედ არ ჩანს. საჭიროების შემთხვევაში "
+                                      "გააუქმეთ და შექმენით ახალი.")
+    except WorkflowError:
+        db.rollback()
+        return _preqc_tokens_page(request, ctx, db, status_code=422, err="გვერდი განაახლეთ და სცადეთ ხელახლა.")
+    return _preqc_tokens_page(request, ctx, db, issued={"id": ident, "label": label, "secret": raw})
+
+
+@router.post(PREQC_TOKENS + "/{token_id}/revoke")
+def preqc_token_revoke(token_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    same_origin(request)
+    token = db.get(PreqcApiToken, token_id)
+    if token is None:
+        raise HTTPException(404, "ტოკენი ვერ მოიძებნა.")
+    if not token.revoked:
+        token.revoked = True
+        audit(db, ctx.user, "preqc_token_revoked", "preqc_token", token.id, {"label": token.label}, request)
+        db.commit()
+    return redirect(PREQC_TOKENS, ok=f"ტოკენი #{token.id} გაუქმებულია — ამ ტოკენით გაგზავნა აღარ მიიღება.")

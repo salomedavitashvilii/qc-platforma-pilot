@@ -20,13 +20,18 @@ VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
 ENDPOINT = "/api/v1/preqc/validations"
 
 
-def issue_token(db, label):
+def issue_token(db, label, commit=True):
+    """Only the SHA-256 digest is stored; the raw secret is returned once and never persisted.
+    commit=False lets the caller add its audit record to the same transaction."""
     if not label or len(label) > 64:
         raise ValueError("Machine label must contain 1-64 characters")
     raw = secrets.token_urlsafe(32)
     row = PreqcApiToken(label=label, digest=hashlib.sha256(raw.encode()).hexdigest())
     db.add(row)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return row.id, raw
 
 

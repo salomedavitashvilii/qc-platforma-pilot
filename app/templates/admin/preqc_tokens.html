@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Pre-QC ტოკენები{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Pre-QC ტოკენები</h1><div class="sub">Pre-QC Validator-ის კომპიუტერის (Pilot Sync) ავტორიზაცია QC Platforma-ს API-ზე</div></div></div>
+{% include "admin/_nav.html" %}
+
+{% if err %}<div class="notice err" role="alert">{{ err }}</div>{% endif %}
+
+{% if issued %}
+<section class="card" aria-labelledby="tok-new-h">
+  <div class="card-head"><h2 id="tok-new-h">ახალი ტოკენი #{{ issued.id }} · {{ issued.label }}</h2></div>
+  <div class="card-body">
+    <div class="notice warn" role="alert"><b>ტოკენი ჩანს მხოლოდ ახლა.</b> დააკოპირეთ და შეინახეთ პაროლების მენეჯერში.
+      გვერდიდან გასვლის ან განახლების შემდეგ მისი ნახვა შეუძლებელია — სისტემაში მხოლოდ მისი ანაბეჭდი (hash) ინახება.
+      არ ჩასვათ ჩატში, ელფოსტაში, Git-ში ან ეკრანის ანაბეჭდში.</div>
+    <div class="form-row"><label class="label" for="tok-secret">ტოკენი (PQCV_PILOT_TOKEN)</label>
+      <input id="tok-secret" type="text" class="mono" value="{{ issued.secret }}" readonly autocomplete="off"
+             spellcheck="false" autocapitalize="off" data-lpignore="true" style="width:100%"></div>
+  </div>
+</section>
+{% endif %}
+
+<section class="card" aria-labelledby="tok-add-h">
+  <div class="card-head"><h2 id="tok-add-h">ახალი ტოკენის შექმნა</h2></div>
+  <div class="card-body">
+    <form method="post" action="/admin/preqc-tokens" autocomplete="off">
+      <input type="hidden" name="once" value="{{ once }}">
+      <div class="form-row"><label class="label" for="tok-label">კომპიუტერის სახელი</label>
+        <input id="tok-label" name="label" required maxlength="64" placeholder="მაგ. workpc-1" style="max-width:320px"></div>
+      <p class="hint">სახელი მხოლოდ ამოსაცნობადაა — პირადი მონაცემი არ ჩაწეროთ. ერთი კომპიუტერი — ერთი ტოკენი.</p>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">შექმნა</button></div>
+    </form>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="tok-list-h">
+  <div class="card-head"><h2 id="tok-list-h">ტოკენები</h2></div>
+  <div class="card-body flush table-wrap">
+    <table class="data cards">
+      <thead><tr><th scope="col" class="num">ID</th><th scope="col">სახელი</th><th scope="col">შექმნა</th><th scope="col">სტატუსი</th><th scope="col"></th></tr></thead>
+      <tbody>
+      {% for t in tokens %}{% set log = issued_log.get(t.id) %}
+        <tr>
+          <td data-label="ID" class="num">{{ t.id }}</td>
+          <td data-label="სახელი">{{ t.label }}</td>
+          <td data-label="შექმნა">{% if log %}{{ log.at|dt }}{% if log.actor %} · {{ log.actor.full_name }}{% endif %}{% else %}<span class="muted">სკრიპტით</span>{% endif %}</td>
+          <td data-label="სტატუსი">{% if t.revoked %}<span class="tag">გაუქმებულია</span>{% else %}<span class="tag">აქტიური</span>{% endif %}</td>
+          <td data-label="">{% if not t.revoked %}
+            <form method="post" action="/admin/preqc-tokens/{{ t.id }}/revoke">
+              <button class="btn btn-ghost btn-sm" type="submit" data-confirm="გაუქმდეს ტოკენი #{{ t.id }} ({{ t.label }})? ამ კომპიუტერიდან გაგზავნა მაშინვე შეწყდება.">გაუქმება</button>
+            </form>{% endif %}</td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="empty">ტოკენი ჯერ არ შექმნილა.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
