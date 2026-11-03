@@ -127,6 +127,7 @@ def nav_items(role):
     items.append(("/stats", "სტატისტიკა", "stats"))
     if role == D.ADMIN:
         items.append(("/admin", "ადმინისტრირება", "admin"))
+    items.append(("/help", "დახმარება", "help"))                  # ყველა როლს — შინაარსი აქტიური როლით
     items.append(("/about", "სისტემის შესახებ", "about"))
     return items
 

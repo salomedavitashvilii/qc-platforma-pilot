@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "help/_guide.html" import toc, sections_list %}
+{% block title %}გზამკვლევი — {{ role_label }}{% endblock %}
+{% block content %}
+<div class="guide-print">
+  <div class="page-head guide-print-head">
+    <div>
+      <h1>დახმარება და გზამკვლევი</h1>
+      <div class="sub">როლი: <b>{{ role_label }}</b> · NAPR — ხარისხის კონტროლის ერთიანი პლატფორმა · {{ now().strftime('%d.%m.%Y') }}</div>
+    </div>
+    <div class="guide-print-actions no-print">
+      <a class="btn btn-secondary" href="/help">← დახმარებაზე დაბრუნება</a>
+      <button class="btn btn-primary" type="button" onclick="window.print()">PDF-ად შენახვა / ბეჭდვა</button>
+    </div>
+  </div>
+  <div class="notice info no-print">ბეჭდვის ფანჯარაში დანიშნულებად აირჩიეთ „Save as PDF“ / „PDF-ად შენახვა“. იგივე ფანჯარა იხსნება Ctrl+P-ით.</div>
+  {{ toc(sections) }}
+  {{ sections_list(sections) }}
+</div>
+{% endblock %}

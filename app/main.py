@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import APP_DIR, API_DOCS
 from .db import Base, engine, verify_database
-from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, items, pages,
+from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, help, items, pages,
                      preqc, qc, stats)
 from .routes import preqc_ingest
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
@@ -40,7 +40,7 @@ verify_database()                       # PostgreSQL: მხოლოდ QCP_DAT
 Base.metadata.create_all(engine)
 
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
-for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api):
+for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api, help):
     app.include_router(r.router)
 app.include_router(preqc_ingest.router)
 
