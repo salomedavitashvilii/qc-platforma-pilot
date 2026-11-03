@@ -17,12 +17,14 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from . import config
 from .config import APP_DIR, API_DOCS
 from .db import Base, engine, verify_database
 from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, items, pages,
                      preqc, qc, stats)
 from .routes import preqc_ingest
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
+from .services.preqc_map import PATH_RE as PREQC_MAP_PATH
 from .security import UNSAFE_METHODS, LoginRequired, same_origin
 from .templating import templates
 
@@ -51,6 +53,11 @@ async def csrf_guard(request: Request, call_next):
     if request.method in UNSAFE_METHODS:
         try:
             if request.method == "POST" and request.url.path == PREQC_ENDPOINT:
+                preqc_authenticate(request)
+            elif request.method == "PUT" and PREQC_MAP_PATH.match(request.url.path):
+                # 🗺 machine-only (Bearer, no session cookie); switched off → as if the route did not exist
+                if not config.PREQC_MAP:
+                    raise HTTPException(404, "Not Found")
                 preqc_authenticate(request)
             else:
                 same_origin(request)

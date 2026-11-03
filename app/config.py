@@ -133,6 +133,24 @@ COOKIE_SECURE = os.environ.get(
 # 🔐 Pre-QC Validator-ის მიღებული შედეგები ველის როლებს (ამზომველი, მენეჯერი): ნაგულისხმევად — არა,
 #    მხოლოდ Admin. ოქმის ნომრით მიბმა ნამდვილ მფლობელს არ ამტკიცებს (payload-ში cadcode არ არის).
 PREQC_FIELD_VISIBLE = os.environ.get("QCP_PREQC_FIELD_VISIBLE", "0") == "1"
+# 🗺 Pre-QC რუკა (map v1): მიღება და Admin-ის წაკითხვა. ნაგულისხმევად გამორთულია → ორივე endpoint 404.
+#    QCP_PREQC_MAP_SINCE — ISO დრო ზონით; რუკა მიიღება მხოლოდ ამ დროის შემდეგ შემოწმებულ ვალიდაციაზე
+#    (ისტორიული backfill არ ხდება). ცარიელი/არასწორი → არცერთი რუკა არ მიიღება.
+PREQC_MAP = os.environ.get("QCP_PREQC_MAP", "0") == "1"
+
+
+def _utc_naive(value):
+    import datetime as _dt
+    try:
+        t = _dt.datetime.fromisoformat(value.strip().upper().replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    if t.tzinfo is None:
+        return None
+    return t.astimezone(_dt.timezone.utc).replace(tzinfo=None)
+
+
+PREQC_MAP_SINCE = _utc_naive(os.environ.get("QCP_PREQC_MAP_SINCE", ""))
 
 # 📧 მეილი — SMTP (IT-ის საფოსტო სერვერი). ცარიელი → მეილი მხოლოდ ინახება („preview")
 SMTP_HOST = os.environ.get("QCP_SMTP_HOST", "")

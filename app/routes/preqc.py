@@ -7,11 +7,14 @@ import datetime as dt
 from collections import Counter, defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, false
 from sqlalchemy.orm import selectinload
 
+from .. import config
 from .. import domain as D
 from .. import scope
+from ..services import preqc_map
 from ..db import get_db
 from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
 from ..services.preqc_ingest import (history as validation_history, link_status, link_statuses, payload_protocol,
@@ -187,3 +190,16 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   protocol_number=protocol, preqc_history=snapshots, received=received,
                   preqc_link=link_status(db, protocol))
+
+
+@router.get("/preqc/received/{validation_id}/map.json")
+def received_map(validation_id: str, ctx=Depends(current), db=Depends(get_db)):
+    # 🗺 Admin-only, read-only; switched off → 404 as if the route did not exist.
+    if not config.PREQC_MAP:
+        raise HTTPException(404, "Not Found")
+    if ctx.role != D.ADMIN:
+        raise HTTPException(403, "Administrator access required")
+    doc = preqc_map.read(db, validation_id)
+    if doc is None:
+        raise HTTPException(404, "Map not found")
+    return JSONResponse(doc, headers={"Cache-Control": "no-store"})

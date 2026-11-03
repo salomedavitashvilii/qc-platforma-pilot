@@ -657,3 +657,23 @@ class PreqcValidation(Base):
     checked_at: Mapped[dt.datetime] = mapped_column(DateTime, index=True)
     payload: Mapped[dict] = mapped_column(JSON)
     payload_digest: Mapped[str] = mapped_column(String(64))
+
+
+PREQC_MAP_STATUSES = ("complete", "core", "unavailable")
+
+
+class PreqcMap(Base):
+    """Pre-QC რუკის snapshot (`preqc.pilot.map.v1`) — ერთი ვალიდაციისთვის ერთი, append-only.
+    პირველი ჩანაწერი არასოდეს იცვლება (სხვა შიგთავსი → 409). ახალი ცხრილია — `create_all` ქმნის."""
+    __tablename__ = "preqc_maps"
+    __table_args__ = (CheckConstraint(_in("status", PREQC_MAP_STATUSES), name="ck_preqc_map_status"),)
+    validation_id: Mapped[str] = mapped_column(ForeignKey("preqc_validations.validation_id"), primary_key=True)
+    token_id: Mapped[int] = mapped_column(ForeignKey("preqc_api_tokens.id"))
+    status: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(String(32))
+    captured_at: Mapped[dt.datetime | None] = mapped_column(DateTime)       # UTC; Sender-ის აღების დრო
+    received_at: Mapped[dt.datetime] = mapped_column(DateTime)                # UTC
+    feature_count: Mapped[int] = mapped_column(Integer)
+    byte_size: Mapped[int] = mapped_column(Integer)
+    body: Mapped[dict] = mapped_column(JSON)
+    body_digest: Mapped[str] = mapped_column(String(64))
