@@ -140,14 +140,16 @@ PREQC_MAP = os.environ.get("QCP_PREQC_MAP", "0") == "1"
 
 
 def _utc_naive(value):
+    """ISO დრო ზონით → naive UTC. ნებისმიერი უვარგისი მნიშვნელობა (ზონის გარეშე, არა-ISO, UTC-ში გადაყვანისას
+    datetime-ის დიაპაზონს გარეთ, მაგ. 0001-01-01T00:00:00+04:00) → None, ანუ fail-closed: აპი ირთვება, რუკა არ მიიღება."""
     import datetime as _dt
     try:
         t = _dt.datetime.fromisoformat(value.strip().upper().replace("Z", "+00:00"))
-    except (AttributeError, ValueError):
+        if t.tzinfo is None:
+            return None
+        return t.astimezone(_dt.timezone.utc).replace(tzinfo=None)
+    except (AttributeError, ValueError, OverflowError):
         return None
-    if t.tzinfo is None:
-        return None
-    return t.astimezone(_dt.timezone.utc).replace(tzinfo=None)
 
 
 PREQC_MAP_SINCE = _utc_naive(os.environ.get("QCP_PREQC_MAP_SINCE", ""))

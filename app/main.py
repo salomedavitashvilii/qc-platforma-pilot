@@ -54,7 +54,7 @@ async def csrf_guard(request: Request, call_next):
         try:
             if request.method == "POST" and request.url.path == PREQC_ENDPOINT:
                 preqc_authenticate(request)
-            elif request.method == "PUT" and PREQC_MAP_PATH.match(request.url.path):
+            elif request.method == "PUT" and PREQC_MAP_PATH.fullmatch(request.url.path):
                 # 🗺 machine-only (Bearer, no session cookie); switched off → as if the route did not exist
                 if not config.PREQC_MAP:
                     raise HTTPException(404, "Not Found")

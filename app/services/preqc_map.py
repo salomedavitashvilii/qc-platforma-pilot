@@ -31,6 +31,23 @@ def canonical(doc) -> str:
     return json.dumps(doc, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
 
 
+# Whole-string checks (always with fullmatch): the schema's `$` also matches before a final "\n" in Python's re.
+CADCODE_RE = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){1,7}")         # = schema $defs.cadcode
+VALIDATION_ID_RE = re.compile(r"pqv1-[0-9a-f]{40}")
+
+
+def captured_utc(value):
+    """captured_at → naive UTC, in one guarded step: not ISO, no offset, or outside datetime's range in UTC
+    (e.g. 0001-01-01T00:00:00+04:00) → 422, never a 500, and always before anything is written."""
+    try:
+        t = dt.datetime.fromisoformat(value.upper().replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            raise HTTPException(422, "captured_at needs a timezone offset")
+        return t.astimezone(dt.timezone.utc).replace(tzinfo=None)
+    except (ValueError, OverflowError):
+        raise HTTPException(422, "captured_at is not a supported ISO timestamp") from None
+
+
 def _positions(geometry):
     c = geometry["coordinates"]
     if geometry["type"] == "Point":
@@ -64,12 +81,7 @@ def check(doc):
         if lat0 > lat1 or lon0 > lon1:
             raise HTTPException(422, "Invalid bounds")
     if doc["captured_at"] is not None:
-        try:
-            t = dt.datetime.fromisoformat(doc["captured_at"].upper().replace("Z", "+00:00"))
-        except ValueError:
-            raise HTTPException(422, "captured_at is not an ISO timestamp")
-        if t.tzinfo is None:
-            raise HTTPException(422, "captured_at needs a timezone offset")
+        captured_utc(doc["captured_at"])
     for role in ("overlap", "pin"):                       # the layer summary must match what is sent
         if doc["layers"][role]["count"] != len(by_role[role]):
             raise HTTPException(422, "Layer count does not match the features")
@@ -77,6 +89,11 @@ def check(doc):
         raise HTTPException(422, "Too many coordinates")
     if any(r[0] != r[-1] for f in feats for r in _rings(f["geometry"])):
         raise HTTPException(422, "Polygon rings must be closed")
+    # The schema's `$` also matches before a final "\n" in Python's re — every code is checked as a whole string.
+    if not all(CADCODE_RE.fullmatch(f["properties"]["cadcode"]) for f in feats) or \
+            not all(CADCODE_RE.fullmatch(link["ref"]) for link in doc["links"]) or \
+            not VALIDATION_ID_RE.fullmatch(doc["validation_id"]):
+        raise HTTPException(422, "Malformed code")
     refs = {(f["properties"]["role"], f["properties"].get("kind"), f["properties"]["cadcode"]) for f in feats}
     for link in doc["links"]:
         key = (link["code"], link["role"])
@@ -117,10 +134,7 @@ def receive(db, doc, path_id, key, token_id):
 
     if replay():
         return True
-    captured = None
-    if doc["captured_at"]:
-        captured = dt.datetime.fromisoformat(doc["captured_at"].upper().replace("Z", "+00:00")) \
-            .astimezone(dt.timezone.utc).replace(tzinfo=None)
+    captured = captured_utc(doc["captured_at"]) if doc["captured_at"] else None
     db.add(PreqcMap(validation_id=path_id, token_id=token_id, status=doc["status"], reason=doc["reason"],
                     captured_at=captured, received_at=dt.datetime.now(dt.timezone.utc).replace(tzinfo=None),
                     feature_count=len(doc["features"]), byte_size=size, body=doc, body_digest=digest))

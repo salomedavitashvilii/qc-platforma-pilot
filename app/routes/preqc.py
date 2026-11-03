@@ -193,10 +193,12 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
 
 
 @router.get("/preqc/received/{validation_id}/map.json")
-def received_map(validation_id: str, ctx=Depends(current), db=Depends(get_db)):
-    # 🗺 Admin-only, read-only; switched off → 404 as if the route did not exist.
+def received_map(validation_id: str, request: Request, db=Depends(get_db)):
+    # 🗺 Admin-only, read-only; switched off → 404 as if the route did not exist — for everyone, anonymous
+    #    visitors included, so the flag check runs before authentication (not as Depends(current)).
     if not config.PREQC_MAP:
         raise HTTPException(404, "Not Found")
+    ctx = current(request)
     if ctx.role != D.ADMIN:
         raise HTTPException(403, "Administrator access required")
     doc = preqc_map.read(db, validation_id)
