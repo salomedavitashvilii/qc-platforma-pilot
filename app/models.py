@@ -677,3 +677,25 @@ class PreqcMap(Base):
     byte_size: Mapped[int] = mapped_column(Integer)
     body: Mapped[dict] = mapped_column(JSON)
     body_digest: Mapped[str] = mapped_column(String(64))
+
+
+PREQC_F2_STATES = ("present", "empty", "absent")
+
+
+class PreqcF2Note(Base):
+    """🔐 F2 შენიშვნის სრული ტექსტი (`preqc.pilot.f2.v1`) — ერთი ვალიდაციისთვის ერთი, append-only.
+
+    `text_json` — ტექსტის JSON-სტრიქონი ASCII-ით (`json.dumps(text, ensure_ascii=True)`): ყოველთვის უდანაკარგოდ
+    ბრუნდება `json.loads`-ით, NUL-ისა და წყვილის გარეშე surrogate-ის ჩათვლით (PostgreSQL-ის `text` მათ პირდაპირ ვერ
+    ინახავს). ტექსტი პირად მონაცემს შეიცავს: მხოლოდ Admin ხედავს, ყოველი ნახვა აუდიტში იწერება."""
+    __tablename__ = "preqc_f2_notes"
+    __table_args__ = (CheckConstraint(_in("state", PREQC_F2_STATES), name="ck_preqc_f2_state"),)
+    validation_id: Mapped[str] = mapped_column(ForeignKey("preqc_validations.validation_id"), primary_key=True)
+    token_id: Mapped[int] = mapped_column(ForeignKey("preqc_api_tokens.id"))
+    state: Mapped[str] = mapped_column(String(16))
+    text_json: Mapped[str | None] = mapped_column(Text)
+    char_count: Mapped[int] = mapped_column(Integer)
+    nul_count: Mapped[int] = mapped_column(Integer)
+    surrogate_count: Mapped[int] = mapped_column(Integer)
+    text_sha256: Mapped[str | None] = mapped_column(String(64))
+    received_at: Mapped[dt.datetime] = mapped_column(DateTime)                # UTC

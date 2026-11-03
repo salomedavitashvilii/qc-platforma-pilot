@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "preqc.pilot.f2.v1",
+  "title": "Pre-QC Validator → QC Platforma Pilot: the full, unmodified F2 note of one validation",
+  "description": "PERSONAL DATA. The text is sent exactly as stored in the Local Validator record (`note`): no trimming, summarising, masking or normalisation. NUL and unpaired surrogates travel as JSON \\u escapes and are kept.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "validation_id", "state", "text", "char_count", "text_sha256"],
+  "properties": {
+    "schema_version": {"const": "preqc.pilot.f2.v1"},
+    "validation_id": {"type": "string", "pattern": "^pqv1-[0-9a-f]{40}$"},
+    "state": {"enum": ["present", "empty", "absent"],
+              "description": "present = text with non-whitespace content (Python str.strip, the same rule as v1 f2.present); empty = \"\" or whitespace only; absent = the record has no note."},
+    "text": {"type": ["string", "null"], "maxLength": 300000},
+    "char_count": {"type": "integer", "minimum": 0, "maximum": 300000,
+                   "description": "Number of Unicode code points (Python len; an unpaired surrogate counts as one)."},
+    "text_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$",
+                    "description": "SHA-256 of text.encode('utf-8', 'surrogatepass')."}
+  }
+}

@@ -4,17 +4,18 @@
 Admin sees every result; field roles use scoped ownership; QC roles are denied.
 """
 import datetime as dt
+import json
 from collections import Counter, defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select, false
 from sqlalchemy.orm import selectinload
 
 from .. import config
 from .. import domain as D
 from .. import scope
-from ..services import preqc_map
+from ..services import preqc_f2, preqc_map
 from ..db import get_db
 from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
 from ..services.preqc_ingest import (history as validation_history, link_status, link_statuses, payload_protocol,
@@ -170,7 +171,13 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   item=item, protocol_number=item.protocol_number, preqc_history=snapshots,
-                  preqc_link=link_status(db, item.protocol_number) if ctx.role == D.ADMIN else None)
+                  preqc_link=link_status(db, item.protocol_number) if ctx.role == D.ADMIN else None,
+                  preqc_f2=_f2_summaries(db, ctx, snapshots))
+
+
+def _f2_summaries(db, ctx, snapshots):
+    # 🔐 F2 — Admin only; the page gets the state, never the text (the text is fetched by an audited POST)
+    return preqc_f2.summaries(db, snapshots) if config.PREQC_F2 and ctx.role == D.ADMIN else None
 
 
 
@@ -189,7 +196,20 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
     ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   protocol_number=protocol, preqc_history=snapshots, received=received,
-                  preqc_link=link_status(db, protocol))
+                  preqc_link=link_status(db, protocol), preqc_f2=_f2_summaries(db, ctx, snapshots))
+
+
+@router.post("/preqc/received/{validation_id}/f2")
+def received_f2(validation_id: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
+    # 🔐 full F2 text: Admin only, explicit request (POST → same-origin CSRF check, never prefetched or cached),
+    #    audited before the text leaves the server; ASCII JSON keeps NUL / unpaired surrogates intact.
+    if not config.PREQC_F2:
+        raise HTTPException(404, "Not Found")
+    if ctx.role != D.ADMIN:
+        raise HTTPException(403, "Administrator access required")
+    doc = preqc_f2.reveal(db, ctx.user, validation_id, request)
+    return Response(json.dumps(doc, ensure_ascii=True), media_type="application/json",
+                    headers={"Cache-Control": "no-store"})
 
 
 @router.get("/preqc/received/{validation_id}/map.json")
