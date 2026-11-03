@@ -19,7 +19,7 @@
       <div class="brief-actions"><a class="btn btn-primary btn-lg" href="/qc/disagreements">არ დათანხმებულები →</a><a class="btn btn-secondary btn-lg" href="/distribution">განაწილება</a></div>
     {% elif r in (D.FIELD_MANAGER, D.SURVEYOR) %}
       <p class="brief-lead">პასუხი სჭირდება <b>{{ (data.field.get(D.AWAITING_FIELD, 0))|num }}</b> შემთხვევას{% if r == D.FIELD_MANAGER and data.field.get(D.AWAITING_MANAGER, 0) %}, თქვენს დადასტურებას ელოდება <b>{{ data.field.get(D.AWAITING_MANAGER, 0)|num }}</b>{% endif %}. ნარინჯისფერი ნიშნავს: პასუხი თქვენზეა.</p>
-      <div class="brief-actions"><a class="btn btn-primary btn-lg" href="/field">ველის შემთხვევები →</a>{% if data.preqc %}<a class="btn btn-secondary btn-lg" href="/preqc">Pre-QC ხარვეზები</a>{% endif %}</div>
+      <div class="brief-actions"><a class="btn btn-primary btn-lg" href="/field">ველის შემთხვევები →</a>{% if data.preqc %}<a class="btn btn-secondary btn-lg" href="/preqc">Pre-QC შემოწმებები</a>{% endif %}</div>
     {% elif k %}
       <p class="brief-lead">სისტემაში შემოწმებულია <b>{{ k.checked|num }}</b> ოქმი; ხარვეზის წილი — <b>{{ k.defect_rate }}%</b>, ველზე ღიაა <b>{{ k.in_field|num }}</b>.</p>
       <div class="brief-actions"><a class="btn btn-primary btn-lg" href="/stats">სტატისტიკა →</a>{% if r == D.COORDINATOR %}<a class="btn btn-secondary btn-lg" href="/checked">გავლილი ოქმები</a>{% endif %}</div>
@@ -85,11 +85,11 @@
           <div class="row"><span>შემოწმებული ოქმი <span class="tag demo">დემო წყარო</span></span><b>{{ data.preqc[0]|num }}</b></div>
           <div class="row"><span>{{ PREQC_STATUS.fail }} <span class="tag demo">დემო წყარო</span></span><b class="v-negative">{{ (data.preqc[1] or 0)|num }}</b></div>
         </div>
-        <a class="btn btn-secondary btn-sm" href="/preqc">Pre-QC ხარვეზები →</a>
+        <a class="btn btn-secondary btn-sm" href="/preqc">Pre-QC შემოწმებები →</a>
       {% elif r in (D.QC_OPERATOR, D.QC_MANAGER) %}
         <p class="disabled">ეს განყოფილება კონტროლს განზრახ არ უჩანს — QC-ის შეფასება დამოუკიდებელი უნდა დარჩეს.</p>
       {% elif r == D.ADMIN %}
-        <a class="btn btn-secondary btn-sm" href="/preqc">Pre-QC ხარვეზები →</a>
+        <a class="btn btn-secondary btn-sm" href="/preqc">Pre-QC შემოწმებები →</a>
       {% else %}
         <p class="disabled">Pre-QC ადმინისტრატორს, საველე მენეჯერს და ამზომველებს უჩანს.</p>
       {% endif %}

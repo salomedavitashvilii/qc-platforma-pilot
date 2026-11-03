@@ -1261,7 +1261,9 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-finding .edit-box { grid-column: 1 / -1; margin-top: 0; padding-top: 2px; }
 .pq-group-head { margin: 14px 0 8px; }
 .pq-score { font-weight: 600; white-space: nowrap; }
-.pq-score-check { background: var(--warn-soft); color: var(--warn-ink); white-space: normal; }
+.pq-score-scope { background: var(--warn-soft); color: var(--warn-ink); white-space: normal; }
+.pq-score-note { margin: 4px 0 0; }
+.pq-link-reason { display: block; margin-top: 2px; font-family: var(--font); }
 .field-hint { margin: 4px 0 0; }
 @media (max-width: 760px) {
   .preqc-results .defect { grid-template-columns: minmax(0, 1fr); }

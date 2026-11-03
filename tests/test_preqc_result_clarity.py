@@ -11,7 +11,9 @@ from test_preqc_access import login
 from test_preqc_ui_marks import BLOCK_MARK, UNLINKED_MARK, UNLINKED_PROTOCOL, payload, receive_all, validator_rows
 from test_preqc_ingest import sent_case
 
-IN_DOUBT = 'class="tag pq-score-check"'
+SCOPE_MARK = 'class="tag pq-score-scope"'
+NOT_GOOD = "ამ ოქმზე 100/100 კარგ შედეგს არ ნიშნავს"
+ALWAYS = "ქულა მხოლოდ Validator-ის შეწონილ შიდა წესებს ასახავს"
 
 
 def finding(code, severity, official_code=None, official_title=None, critical=False, advisory=False):
@@ -32,7 +34,7 @@ def snapshot(n=1, status="fail", score=100, blocking=True, counts=(1, 0, 0), fin
     return p
 
 
-@pytest.mark.parametrize("status,score,blocking,in_doubt", [
+@pytest.mark.parametrize("status,score,blocking,misleading", [
     ("fail", 100, True, True),
     ("fail", 100, False, True),
     ("warn", 100, True, True),
@@ -41,7 +43,7 @@ def snapshot(n=1, status="fail", score=100, blocking=True, counts=(1, 0, 0), fin
     ("pass", 100, False, False),
     ("warn", 100, False, False),
 ])
-def test_top_score_next_to_fail_is_shown_but_marked(db, people, status, score, blocking, in_doubt):
+def test_top_score_next_to_fail_is_shown_with_the_right_explanation(db, people, status, score, blocking, misleading):
     p = snapshot(status=status, score=score, blocking=blocking)
     receive_all(db, p)
     with login(people["admin"], D.ADMIN) as c:
@@ -49,9 +51,10 @@ def test_top_score_next_to_fail_is_shown_but_marked(db, people, status, score, b
     row = rows[UNLINKED_PROTOCOL]
     html = detail(people, p)
     assert f"{score}/100" in row and f"{score}/100" in html
-    assert (IN_DOUBT in row) is in_doubt and (IN_DOUBT in html) is in_doubt
-    assert ("ქულას კარგ შედეგად ნუ ჩათვლით" in html) is in_doubt
-    assert "ქულას კარგ შედეგად ნუ ჩათვლით" not in row
+    assert (SCOPE_MARK in row) is misleading and (SCOPE_MARK in html) is misleading
+    assert (NOT_GOOD in html) is misleading and NOT_GOOD not in row
+    assert ALWAYS in html and ALWAYS not in row
+    assert "ქულა მოწმდება" not in html and "ქულა მოწმდება" not in row
 
 
 def test_blocking_is_named_as_validators_and_separate_from_official_decision(db, people):
@@ -102,6 +105,28 @@ def test_unlinked_banner_follows_read_time_link_not_stored_one(db, people):
     make_item(db, people, protocol=UNLINKED_PROTOCOL, cad="synthetic-late-case")      # stored item_id stays empty
     html = detail(people, p)
     assert "დაუკავშირებელი ოქმი." not in html and UNLINKED_MARK not in html
+
+
+def test_list_gives_short_reason_from_read_time_link(db, people):
+    missing, shared = snapshot(1), snapshot(2)
+    shared["protocol"]["protocol_number"] = "9999994"
+    make_item(db, people, protocol="9999994", cad="synthetic-shared-a")
+    make_item(db, people, protocol="9999994", cad="synthetic-shared-b")
+    receive_all(db, missing, shared)
+    with login(people["admin"], D.ADMIN) as c:
+        _, rows = validator_rows(c.get("/preqc").text)
+    assert "ამ ნომრით QC-ში იმპორტირებული არ არის" in rows[UNLINKED_PROTOCOL]
+    assert "ამ ნომრით 2 შემთხვევაა" in rows["9999994"]
+    make_item(db, people, protocol=UNLINKED_PROTOCOL, cad="synthetic-late-case")
+    with login(people["admin"], D.ADMIN) as c:
+        _, rows = validator_rows(c.get("/preqc").text)
+    assert UNLINKED_MARK not in rows[UNLINKED_PROTOCOL] and "იმპორტირებული არ არის" not in rows[UNLINKED_PROTOCOL]
+
+
+def test_menu_and_page_use_the_new_name(db, people):
+    with login(people["admin"], D.ADMIN) as c:
+        html = c.get("/preqc").text
+    assert "Pre-QC შემოწმებები" in html and "Pre-QC ხარვეზები" not in html
 
 
 def test_pass_results_fold_but_failures_stay_open(db, people):

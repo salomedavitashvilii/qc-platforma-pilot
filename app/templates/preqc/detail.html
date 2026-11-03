@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <div class="small"><a href="/preqc">← Pre-QC ხარვეზები</a></div>
+    <div class="small"><a href="/preqc">← Pre-QC შემოწმებები</a></div>
     <h1 class="mono">ოქმი {{ c.protocol_number }} <span class="tag demo">დემო</span></h1>
     <div class="sub">{{ c.surveyor.full_name if c.surveyor else '—' }} · ოქმის დღე {{ c.protocol_date|date }} · შემოწმდა {{ c.checked_on|date }} (მივლინება {{ c.mission_n }})</div>
   </div>

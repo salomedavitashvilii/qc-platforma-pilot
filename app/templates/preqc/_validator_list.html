@@ -1,10 +1,10 @@
-{% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, unlinked_tag, score_value %}
+{% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, unlinked_tag, link_reason, score_value %}
 <section id="validator-results" aria-labelledby="validator-heading">
 <div class="card">
   <div class="card-head"><h2 id="validator-heading">Pre-QC Validator · მიღებული შედეგები</h2><span class="tag">წყარო: Validator</span></div>
   <div class="card-body">
     <p class="small muted">თითოეული ოქმის უახლესი ავტომატური შემოწმება. ისტორია ჩანს დეტალებში. მონაცემები არ ერევა ქვემოთ მოცემულ სადემონსტრაციო წყაროს და ოფიციალურ QC შეფასებას არ ცვლის.</p>
-    <p>ოქმები: <strong data-validator-count>{{ validator_n }}</strong> · საორიენტაციო საშუალო ქულა: <strong>{{ validator_avg if validator_avg is not none else '—' }}</strong> · Validator-ის ბლოკირება: <strong>{{ validator_blocking }}</strong></p>
+    <p>ოქმები: <strong data-validator-count>{{ validator_n }}</strong> · საშუალო ქულა (მხოლოდ შიდა წესები): <strong>{{ validator_avg if validator_avg is not none else '—' }}</strong> · Validator-ის ბლოკირება: <strong>{{ validator_blocking }}</strong></p>
     {% if validator_received_n is not none %}<p class="small">მიღებული ვალიდაციები: <strong data-validator-records>{{ validator_received_n }}</strong> (ყველა მიღებული შემოწმება, მათ შორის დაუკავშირებელი)</p>{% endif %}
     <div class="counters">
       {% for key in ['fail','warn','review','pass'] %}{{ status_tag(key, validator_counts.get(key, 0)) }}{% endfor %}
@@ -29,7 +29,7 @@
         {% for row in validator_rows %}{% set payload = row.payload %}
         {% set result_url = "/preqc/received/" ~ row.validation_id if ctx.role == D.ADMIN else "/preqc/validator/" ~ row.item_id %}
         <tr class="clickable" data-href="{{ result_url }}">
-          <td data-label="ოქმი" class="mono"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a>{% if ctx.role == D.ADMIN and row.item_id is none %} {{ unlinked_tag() }}{% endif %}</td>
+          <td data-label="ოქმი" class="mono"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a>{% if ctx.role == D.ADMIN and row.item_id is none %} {{ unlinked_tag() }}{{ link_reason(row.link) }}{% endif %}</td>
           <td data-label="შემოწმდა"><time class="mono" datetime="{{ payload.checked_at }}">{{ payload.checked_at|tbilisi_dt }}</time></td>
           <td data-label="სტატუსი">{{ status_tag(payload.result.status) }}</td>
           <td data-label="ქულა">{{ score_value(payload.result) }}</td>

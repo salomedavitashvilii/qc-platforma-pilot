@@ -113,7 +113,7 @@ def nav_items(role):
     """მთავარი მენიუ — როლის მიხედვით (სერვერი მაინც ამოწმებს ყოველ გვერდზე)."""
     items = [("/", "მთავარი", "home")]
     if role in (D.SURVEYOR, D.FIELD_MANAGER, D.ADMIN):              # Pre-QC: Admin and field roles.
-        items.append(("/preqc", "Pre-QC ხარვეზები", "preqc"))
+        items.append(("/preqc", "Pre-QC შემოწმებები", "preqc"))
     if role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN):
         items.append(("/qc", "ხარისხის კონტროლი", "qc"))
     if role in (D.SURVEYOR, D.FIELD_MANAGER, D.ADMIN):

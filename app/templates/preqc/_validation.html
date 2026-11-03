@@ -23,9 +23,7 @@
   {% if p.protocol.municipality %}<dt>მუნიციპალიტეტი</dt><dd>{{ p.protocol.municipality }}</dd>{% endif %}
   {% if p.protocol.tag %}<dt>Validator-ის ნიშანი (tag)</dt><dd class="mono">{{ p.protocol.tag }}</dd>{% endif %}
   <dt>Validator-ის სტატუსი</dt><dd>{{ status_tag(p.result.status) }}</dd>
-  <dt>Validator-ის ქულა</dt><dd>{{ score_value(p.result, explain=true) }}
-    <div class="small muted">ქულა ითვლის მხოლოდ Validator-ის შიდა, შეწონილ წესებს. GIS-ის, REDI-ის ანგარიშებისა და
-      არაშეწონილი წესების ხარვეზები ქულას არ ცვლის — სტატუსსა და ბლოკირებას კი ცვლის. ამიტომ 100/100 და FAIL ერთად შესაძლებელია.</div></dd>
+  <dt>Validator-ის ქულა</dt><dd>{{ score_value(p.result, explain=true) }}</dd>
   <dt>Validator-ის ბლოკირება (blocking)</dt><dd>{% if p.result.blocking %}{{ blocking_tag() }}
     {% if blockers %}<div class="small">ბლოკირების წესები (კრიტიკული FAIL): {% for f in blockers %}<code>{{ f.official_code or f.code }}</code>{% if f.official_code %} <span class="muted">(Validator-ის წესი {{ f.code }})</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
     {{ blocking_note() }}{% else %}არა{% endif %}

@@ -13,13 +13,19 @@
 {% macro blocking_note() -%}
 <p class="small pq-note">{{ blocking_text }}</p>
 {%- endmacro %}
-{# ქულა ფერს არ ატარებს. FAIL-ისა ან ბლოკირების გვერდით 100/100 ჩანს, მაგრამ კარგ შედეგად არ წარმოჩნდება. #}
+{# ქულა ფერს არ ატარებს. FAIL-ისა ან ბლოკირების გვერდით 100/100 ჩანს ახსნით, რომ კარგ შედეგად არ წაიკითხონ. #}
 {% macro score_value(result, explain=false) -%}
-{% set in_doubt = result.score == 100 and (result.status == 'fail' or result.blocking) -%}
-<span class="pq-score">{{ result.score }}/100</span>{% if in_doubt %} <span class="tag pq-score-check">ქულა მოწმდება</span>{% if explain %}<p class="small pq-note pq-note-check">მაქსიმალური ქულა ამ სტატუსს არ ეთანხმება. მონაცემების სისწორე მოწმდება — ქულას კარგ შედეგად ნუ ჩათვლით.</p>{% endif %}{% endif %}
+{% set misleading = result.score == 100 and (result.status == 'fail' or result.blocking) -%}
+<span class="pq-score">{{ result.score }}/100</span>{% if misleading %} <span class="tag pq-score-scope">მხოლოდ შიდა წესები</span>{% endif %}{% if explain %}
+<p class="small muted pq-score-note">ქულა მხოლოდ Validator-ის შეწონილ შიდა წესებს ასახავს. საბოლოო სტატუსი სხვა შემოწმებებსაც ითვალისწინებს: GIS-ს, REDI-ის ანგარიშებსა და არაშეწონილ წესებს.</p>
+{% if misleading %}<p class="small pq-note pq-note-check">ამიტომ 100/100 და FAIL ერთად შესაძლებელია. ამ ოქმზე 100/100 კარგ შედეგს არ ნიშნავს.</p>{% endif %}{% endif %}
 {%- endmacro %}
 {% macro unlinked_tag() -%}
 <span class="tag pq-unlinked" title="{{ unlinked_text }}">დაუკავშირებელი</span>
+{%- endmacro %}
+{# სიისთვის მოკლე მიზეზი; სრული ახსნა link_state-შია. #}
+{% macro link_reason(link) -%}
+<span class="small muted pq-link-reason">{% if link.kind == 'ambiguous' %}ამ ნომრით {{ link.count|num }} შემთხვევაა{% else %}ამ ნომრით QC-ში იმპორტირებული არ არის{% endif %}</span>
 {%- endmacro %}
 {# კავშირი QC-ის ოქმთან — წაკითხვისას (Admin). ერთადერთი ნომრის დამთხვევაც არ ამტკიცებს მფლობელს. #}
 {% macro link_state(link) -%}
