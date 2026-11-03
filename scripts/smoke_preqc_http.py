@@ -387,7 +387,8 @@ def exercise(report):
                               [row.validation_id for row in snapshots] == expected_ids and
                               [row.payload['result']['score'] for row in snapshots] == [95, 40])
                     section = detail.text.split('id="preqc-validation"', 1)[1].split('</section>', 1)[0]
-                    rendered = re.findall(r'<strong>(\d+)/100</strong>', section)
+                    # 96cb332 renders the score as <span class="pq-score">N/100</span> (was <strong>)
+                    rendered = re.findall(r'<(?:strong|span class="pq-score")>(\d+)/100</(?:strong|span)>', section)
                     check(key + ' UI exactly two snapshot scores newest first', rendered == ['95', '40'])
                     timestamps = [match.start() for value in (later_payload['checked_at'], payload['checked_at'])
                                   if (match := re.search('datetime="' + re.escape(value) + '"', section))]
