@@ -102,3 +102,62 @@ def test_code_search_is_case_insensitive_and_exact(db, people, query, present):
     add_case(db, people, "7920001", "synthetic-code")
     receive_all(db, payload(1, "7920001", "fail", 40, True, (1, 1, 1)))
     assert ("7920001" in admin_rows(people, "?v_code=" + query)) == present
+
+
+# ── release fix: bounded range hint (performance) ─────────────────────────────
+def test_range_hint_window_boundary(db, people):
+    from app.services.preqc_ingest import RANGE_HINT_SPAN
+    near = add_case(db, people, str(9100000 - (RANGE_HINT_SPAN - 1)), "synthetic-near", count=RANGE_HINT_SPAN)
+    add_case(db, people, str(9100000 - RANGE_HINT_SPAN), "synthetic-far", count=RANGE_HINT_SPAN + 5)
+    assert link_status(db, "9100000")["range_items"] == [near.id]        # a longer row outside the window: no hint
+
+
+def test_range_hint_is_capped_and_sorted(db, people):
+    from app.services.preqc_ingest import RANGE_HINT_LIMIT
+    items = [add_case(db, people, str(9200000 - k), "synthetic-cap-%d" % k, count=50) for k in range(1, 26)]
+    got = link_status(db, "9200000")["range_items"]
+    assert got == sorted(i.id for i in items)[:RANGE_HINT_LIMIT]
+
+
+def test_range_hint_query_cost_is_bounded(db, people):
+    from sqlalchemy import event
+    from app.db import engine
+    for k in range(60):                                                   # unrelated assigned history
+        add_case(db, people, str(9300000 + 5000 + k), "synthetic-unrelated-%d" % k, count=3)
+    seen = []
+
+    def grab(conn, cursor, statement, params, *_):
+        seen.append(params)
+    event.listen(engine, "before_cursor_execute", grab)
+    try:
+        assert link_status(db, "9300000")["range_items"] == []
+    finally:
+        event.remove(engine, "before_cursor_execute", grab)
+    assert len(seen) <= 3                                                 # link + ≤ 2 bounded chunks
+
+
+# ── release fix: advisory FAIL is never a Hard Gate reason ────────────────────
+def test_advisory_fail_is_not_listed_as_blocking_rule(db, people):
+    add_case(db, people, "9400001", "synthetic-adv")
+    p = payload(1, "9400001", "fail", 100, True, (2, 0, 0))
+    p["findings"] = [
+        {"code": "DOC_001", "severity": "fail", "critical": True, "advisory": False,
+         "official_code": "DOC-01", "official_title": "სინთეტიკური"},
+        {"code": "SYN_ADVISORY", "severity": "fail", "critical": True, "advisory": True,
+         "official_code": None, "official_title": None}]
+    receive_all(db, p)
+    with login(people["admin"], D.ADMIN) as c:
+        html = c.get("/preqc/received/" + p["validation_id"]).text
+    rules = html.split("ბლოკირების წესები", 1)[1].split("</div>", 1)[0]
+    assert "DOC-01" in rules and "SYN_ADVISORY" not in rules
+
+
+def test_blocking_flag_without_qualifying_rule_is_stated_not_invented(db, people):
+    add_case(db, people, "9400002", "synthetic-adv-only")
+    p = payload(1, "9400002", "fail", 100, True, (1, 0, 0))
+    p["findings"] = [{"code": "SYN_ADVISORY", "severity": "fail", "critical": True, "advisory": True,
+                      "official_code": None, "official_title": None}]
+    receive_all(db, p)
+    with login(people["admin"], D.ADMIN) as c:
+        html = c.get("/preqc/received/" + p["validation_id"]).text
+    assert "მიზეზი აქ ვერ დგინდება" in html and "ბლოკირების წესები" not in html

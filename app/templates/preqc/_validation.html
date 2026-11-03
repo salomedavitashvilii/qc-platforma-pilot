@@ -15,7 +15,8 @@
 </div>
 {% endmacro %}
 {% macro snapshot(p, link=none) %}
-{% set blockers = p.findings|selectattr('severity', 'equalto', 'fail')|selectattr('critical')|list %}
+{# Hard Gate = კრიტიკული და არა-advisory FAIL (Validator v7 rules._is_critical); advisory მიზეზად არასოდეს ჩანს #}
+{% set blockers = p.findings|selectattr('severity', 'equalto', 'fail')|selectattr('critical')|rejectattr('advisory')|list %}
 {% set listed = {'fail': p.findings|selectattr('severity', 'equalto', 'fail')|list|length, 'warn': p.findings|selectattr('severity', 'equalto', 'warn')|list|length, 'unknown': p.findings|selectattr('severity', 'equalto', 'unknown')|list|length} %}
 <dl class="kv">
   {% if link %}<dt>პლატფორმის შემთხვევა</dt><dd>{{ link_state(link) }}</dd>{% endif %}
@@ -25,7 +26,8 @@
   <dt>Validator-ის სტატუსი</dt><dd>{{ status_tag(p.result.status) }}</dd>
   <dt>Validator-ის ქულა</dt><dd>{{ score_value(p.result, explain=true) }}</dd>
   <dt>Validator-ის ბლოკირება (blocking)</dt><dd>{% if p.result.blocking %}{{ blocking_tag() }}
-    {% if blockers %}<div class="small">ბლოკირების წესები (კრიტიკული FAIL): {% for f in blockers %}<code>{{ f.official_code or f.code }}</code>{% if f.official_code %} <span class="muted">(Validator-ის წესი {{ f.code }})</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+    {% if blockers %}<div class="small">ბლოკირების წესები (კრიტიკული FAIL): {% for f in blockers %}<code>{{ f.official_code or f.code }}</code>{% if f.official_code %} <span class="muted">(Validator-ის წესი {{ f.code }})</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+    {% else %}<div class="small pq-note">Validator-მა ბლოკირება მიუთითა, მაგრამ ჩამონათვალში კრიტიკული, არა-advisory FAIL არ არის — მიზეზი აქ ვერ დგინდება.</div>{% endif %}
     {{ blocking_note() }}{% else %}არა{% endif %}
     <div class="small muted">ბლოკირებას იწვევს მხოლოდ კრიტიკული FAIL; WARN და UNKNOWN — არა.</div></dd>
   <dt>ოფიციალური QC გადაწყვეტილება</dt><dd>აქ არ ჩანს. Pre-QC · ავტომატური შემოწმება ოფიციალურ QC შეფასებას არ ცვლის.</dd>

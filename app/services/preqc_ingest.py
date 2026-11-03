@@ -125,19 +125,33 @@ def link_statuses(db, numbers) -> dict:
     return out
 
 
+# Excel-ის ერთ ხაზზე ოქმების მაქსიმალური რაოდენობა, რომელსაც მინიშნება ითვალისწინებს; უფრო გრძელი ხაზი
+# მინიშნებაში აღარ ჩანს (კავშირზე გავლენა არ აქვს — მინიშნება ავტომატურად არაფერს აკავშირებს).
+RANGE_HINT_SPAN = 1000
+RANGE_HINT_LIMIT = 20
+
+
 def link_status(db, number) -> dict:
     """link_statuses() for one number, plus — when no case has it — QC cases whose Excel row
-    ("პირველი ოქმის N" + "ოქმების რაოდენობა") covers it. Only a hint: never linked automatically."""
+    ("პირველი ოქმის N" + "ოქმების რაოდენობა") covers it. Only a hint: never linked automatically.
+
+    Bounded: only cases whose first number is N-1 … N-RANGE_HINT_SPAN are read (protocol_number index),
+    so the cost no longer grows with the total number of assigned events."""
     st = dict(link_statuses(db, [number]).get(str(number)) or {"kind": LINK_NONE, "count": 0, "item_id": None})
     st["range_items"] = []
     if st["kind"] == LINK_NONE and str(number).isdigit():
         n = int(number)
-        for item_id, first, data in db.execute(
-                select(QcEvent.item_id, QcItem.protocol_number, QcEvent.data).join(QcItem)
-                .where(QcEvent.action == "assigned")):
-            count = (data or {}).get("protocol_count")
-            if isinstance(count, int) and count > 1 and str(first).isdigit() and int(first) < n < int(first) + count:
-                st["range_items"].append(item_id)
+        firsts = [str(n - k) for k in range(1, RANGE_HINT_SPAN) if n - k > 0]
+        for start in range(0, len(firsts), 500):
+            for item_id, first, data in db.execute(
+                    select(QcEvent.item_id, QcItem.protocol_number, QcEvent.data).join(QcItem)
+                    .where(QcEvent.action == "assigned", QcItem.protocol_number.in_(firsts[start:start + 500]))
+                    .order_by(QcEvent.item_id)):
+                count = (data or {}).get("protocol_count")
+                if isinstance(count, int) and count > 1 and int(first) < n < int(first) + count \
+                        and item_id not in st["range_items"]:
+                    st["range_items"].append(item_id)
+        st["range_items"] = sorted(st["range_items"])[:RANGE_HINT_LIMIT]
     return st
 
 

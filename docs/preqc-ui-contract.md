@@ -38,8 +38,11 @@
 - `result.blocking` — Validator-მა იპოვა ≥ 1 **კრიტიკული, არა-advisory FAIL** (მისი Hard Gate).
   **QC-ში ინფორმაციულია: ოფიციალურ QC პროცესს არ ცვლის და არ აჩერებს.** (schema-ს აღწერა ამაზე გასწორდა.)
   WARN და UNKNOWN ბლოკირებას არ იწვევს.
-- ბლოკირების წესები (UI-ში ჩამოსათვლელი): `findings` სადაც `severity == "fail"` **და** `critical == true`;
+- ბლოკირების წესები (UI-ში ჩამოსათვლელი): `findings` სადაც `severity == "fail"` **და** `critical == true`
+  **და** `advisory` არ არის `true` (Validator v7 `rules._is_critical` = `crit and not advisory`). advisory FAIL
+  Hard Gate-ის მიზეზად **არასოდეს** ჩანს — მაშინაც, თუ schema-ვალიდური payload ორივე დროშას შეიცავს.
   თითოეულზე `official_code` (თუ არის) + `code` (Validator-ის შიდა წესი).
+  თუ `result.blocking == true`, მაგრამ ასეთი წესი არ არის — ეს ცხადად ითქმის, მიზეზი არ მოიგონება.
 - `result.counts` — Validator-ის finding-ებიდან; შეუსაბამობის შეტყობინება (6a7763a) შენარჩუნდეს.
 
 ## 4. კოდები
