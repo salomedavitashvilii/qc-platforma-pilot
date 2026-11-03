@@ -13,7 +13,7 @@ from test_preqc_ingest import sent_case
 
 BLOCK_MARK = 'class="tag pq-block"'
 UNLINKED_MARK = 'class="tag pq-unlinked"'
-NOTE = "წინასწარი შემოწმების ბლოკირება — ოფიციალურ QC პროცესს ავტომატურად არ აჩერებს"
+NOTE = "Validator-ის Hard Gate — QC-ში ინფორმაციულია: ოფიციალურ QC პროცესს არ ცვლის და არ აჩერებს"
 UNLINKED_PROTOCOL = "9999991"
 
 

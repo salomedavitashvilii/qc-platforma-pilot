@@ -1,7 +1,7 @@
 {% if preqc_history %}
 {% from "items/_defect.html" import defect_card %}
 {% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, link_state, score_value %}
-{% set gis_labels = {'checked': 'შემოწმებულია', 'partial': 'ნაწილობრივ შემოწმდა — ზოგი შემოწმება ვერ შესრულდა', 'unavailable': 'ვერ შემოწმდა — GIS მიუწვდომელი იყო', 'not_run': 'GIS შემოწმება არ ჩატარებულა'} %}
+{% set gis_labels = {'checked': 'შემოწმებულია', 'partial': 'ნაწილობრივ შემოწმდა', 'unavailable': 'ვერ შემოწმდა (GIS მიუწვდომელი)', 'not_run': 'არ ჩატარებულა'} %}
 {% set is_admin = ctx.role == D.ADMIN %}
 {% macro codes(list) %}{% for c in list %}<code>{{ c }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endmacro %}
 {% macro finding_cards(findings, outcome) %}
@@ -36,7 +36,7 @@
     {% if p.gis.warn_codes %}<div class="small">გაფრთხილება: {{ codes(p.gis.warn_codes) }}</div>{% endif %}
     {% if p.gis.unknown_codes %}<div class="small">ვერ შემოწმდა: {{ codes(p.gis.unknown_codes) }}</div>{% endif %}</dd>
   <dt>F2 შენიშვნა</dt><dd>{{ 'არსებობს' if p.f2.present else 'არ არის' }}
-    <div class="small muted">მხოლოდ ველის არსებობა — F2-ის შინაარსი და ხარისხი აქ არ ფასდება.</div></dd>
+    <div class="small muted">მხოლოდ ველის არსებობა — F2-ის შინაარსი და ხარისხი აქ არ ფასდება და QC-ში არ იგზავნება.</div></dd>
 </dl>
 {% if is_admin %}
 <details class="edit-box">
@@ -49,7 +49,7 @@
 </details>
 {% endif %}
 <h4 class="label">შემოწმების შედეგები</h4>
-<p class="small muted">ოფიციალური კოდი Validator-მა <b>წინასწარ</b> მიაკუთვნა — ეს ოფიციალური გადაწყვეტილება არ არის. შიდა წესი Validator-ის საკუთარი შემოწმების კოდია.</p>
+<p class="small muted">ოფიციალური კოდი Validator-მა <b>წინასწარ</b> მიაკუთვნა — ეს QC ოპერატორის გადაწყვეტილება არ არის. შიდა წესი Validator-ის საკუთარი შემოწმების კოდია.</p>
 {% for outcome in ['fail', 'warn', 'unknown', 'pass'] %}
 {% set findings = p.findings|selectattr('severity', 'equalto', outcome)|list %}
 {% if findings and outcome == 'pass' %}

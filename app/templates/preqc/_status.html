@@ -1,5 +1,5 @@
 {# Pre-QC: სტატუსის, ბლოკირებისა და კავშირის ერთიანი ნიშნები. ფერი მარტო არ მუშაობს — ყველგან წარწერა და ფორმაა. #}
-{% set blocking_text = 'წინასწარი შემოწმების ბლოკირება — ოფიციალურ QC პროცესს ავტომატურად არ აჩერებს' %}
+{% set blocking_text = 'Validator-ის Hard Gate — QC-ში ინფორმაციულია: ოფიციალურ QC პროცესს არ ცვლის და არ აჩერებს' %}
 {% set unlinked_text = 'ეს ნომერი პლატფორმის ერთ შემთხვევას ვერ დაუკავშირდა' %}
 {% macro status_tag(key, count=none) -%}
 <span class="tag pq-status pq-{{ key }}">{{ PREQC_STATUS[key] }} · {{ key|upper }}{% if count is not none %}: {{ count|num }}{% endif %}</span>
@@ -25,12 +25,12 @@
 {%- endmacro %}
 {# სიისთვის მოკლე მიზეზი; სრული ახსნა link_state-შია. #}
 {% macro link_reason(link) -%}
-<span class="small muted pq-link-reason">{% if link.kind == 'ambiguous' %}ამ ნომრით {{ link.count|num }} შემთხვევაა{% else %}ამ ნომრით QC-ში იმპორტირებული არ არის{% endif %}</span>
+<span class="small muted pq-link-reason">{% if link.kind == 'ambiguous' %}ამ ნომრით {{ link.count|num }} შემთხვევაა{% else %}ამ ნომრით ოქმი QC-ში იმპორტირებული არ არის{% endif %}</span>
 {%- endmacro %}
 {# კავშირი QC-ის ოქმთან — წაკითხვისას (Admin). ერთადერთი ნომრის დამთხვევაც არ ამტკიცებს მფლობელს. #}
 {% macro link_state(link) -%}
 {% if link.kind == 'unique' -%}
-<a href="/items/{{ link.item_id }}">ოქმი #{{ link.item_id }}</a> <span class="small muted">— ოქმის ნომრით ემთხვევა ერთ შემთხვევას; ხელით დადასტურებული არ არის</span>
+<span class="small">ოქმის ნომრით ემთხვევა <a href="/items/{{ link.item_id }}">ოქმს #{{ link.item_id }}</a> — ხელით დადასტურებული არ არის</span>
 {%- elif link.kind == 'ambiguous' -%}
 {{ unlinked_tag() }} <span class="small">ამ ნომრით {{ link.count|num }} შემთხვევაა — ავტომატურად არ მიება, საჭიროა ხელით დადასტურება</span>
 {%- else -%}

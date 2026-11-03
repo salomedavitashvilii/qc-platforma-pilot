@@ -66,6 +66,43 @@ def test_blocking_is_named_as_validators_and_separate_from_official_decision(db,
     assert "ოფიციალურ QC შეფასებას არ ცვლის" in html
 
 
+def test_blocking_lists_critical_fail_rules_only(db, people):
+    p = snapshot(counts=(3, 1, 0), findings=[finding("REPORT_FIELD", "fail", "PRC-01", "განმეორებითი აზომვა", critical=True),
+                                             finding("F2_RULE", "fail", critical=True),
+                                             finding("PHOTO_TAG", "fail"),
+                                             finding("GIS_OVERLAP", "warn", critical=True)])
+    receive_all(db, p)
+    html = detail(people, p)
+    rules = html.split("ბლოკირების წესები (კრიტიკული FAIL):", 1)[1].split("</div>", 1)[0]
+    assert "<code>PRC-01</code>" in rules and "Validator-ის წესი REPORT_FIELD" in rules and "<code>F2_RULE</code>" in rules
+    assert "PHOTO_TAG" not in rules and "GIS_OVERLAP" not in rules
+    assert "Validator-ის Hard Gate" in html and "ოფიციალურ QC პროცესს არ ცვლის და არ აჩერებს" in html
+    assert "ავტომატურად არ აჩერებს" not in html
+
+
+def test_blocking_rules_absent_without_blocking(db, people):
+    p = snapshot(status="warn", score=82, blocking=False, counts=(0, 1, 0), findings=[finding("GIS_OVERLAP", "warn")])
+    receive_all(db, p)
+    html = detail(people, p)
+    assert "ბლოკირების წესები (კრიტიკული FAIL):" not in html and "Validator-ის Hard Gate" not in html
+
+
+@pytest.mark.parametrize("cases,text", [
+    (1, "ოქმის ნომრით ემთხვევა"),
+    (2, "ამ ნომრით 2 შემთხვევაა — ავტომატურად არ მიება, საჭიროა ხელით დადასტურება"),
+    (0, "ამ ნომრით ოქმი QC-ში იმპორტირებული არ არის"),
+])
+def test_detail_uses_contract_link_text(db, people, cases, text):
+    for n in range(cases):
+        make_item(db, people, protocol=UNLINKED_PROTOCOL, cad=f"synthetic-case-{n}")
+    p = snapshot()
+    receive_all(db, p)
+    html = detail(people, p)
+    assert text in html
+    assert ("დაუკავშირებელი ოქმი." in html) is (cases != 1)
+    assert ("ხელით დადასტურებული არ არის" in html) is (cases == 1)
+
+
 def test_official_code_and_internal_rule_are_labelled_separately(db, people):
     p = snapshot(counts=(2, 0, 0), findings=[finding("REPORT_FIELD", "fail", "PRC-01", "განმეორებითი აზომვა"),
                                              finding("F2_SIGNATURE", "fail")])
@@ -78,7 +115,7 @@ def test_official_code_and_internal_rule_are_labelled_separately(db, people):
     assert 'class="code">F2_SIGNATURE' not in bare                 # internal rule never looks like an official code
 
 
-@pytest.mark.parametrize("raw,label", [("partial", "ნაწილობრივ შემოწმდა"), ("unavailable", "GIS მიუწვდომელი იყო"),
+@pytest.mark.parametrize("raw,label", [("partial", "ნაწილობრივ შემოწმდა"), ("unavailable", "ვერ შემოწმდა (GIS მიუწვდომელი)"),
                                        ("not_run", "არ ჩატარებულა"), ("checked", "შემოწმებულია")])
 def test_gis_status_is_georgian_only(db, people, raw, label):
     p = snapshot(gis=raw)
@@ -115,7 +152,7 @@ def test_list_gives_short_reason_from_read_time_link(db, people):
     receive_all(db, missing, shared)
     with login(people["admin"], D.ADMIN) as c:
         _, rows = validator_rows(c.get("/preqc").text)
-    assert "ამ ნომრით QC-ში იმპორტირებული არ არის" in rows[UNLINKED_PROTOCOL]
+    assert "ამ ნომრით ოქმი QC-ში იმპორტირებული არ არის" in rows[UNLINKED_PROTOCOL]
     assert "ამ ნომრით 2 შემთხვევაა" in rows["9999994"]
     make_item(db, people, protocol=UNLINKED_PROTOCOL, cad="synthetic-late-case")
     with login(people["admin"], D.ADMIN) as c:
