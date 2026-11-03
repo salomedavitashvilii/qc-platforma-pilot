@@ -170,7 +170,13 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   item=item, protocol_number=item.protocol_number, preqc_history=snapshots,
-                  preqc_link=link_status(db, item.protocol_number) if ctx.role == D.ADMIN else None)
+                  preqc_link=link_status(db, item.protocol_number) if ctx.role == D.ADMIN else None,
+                  preqc_map=_map_summaries(db, ctx, snapshots))
+
+
+def _map_summaries(db, ctx, snapshots):
+    # 🗺 Admin only; None hides the map block (flag off or another role) — no geometry on the page itself
+    return preqc_map.summaries(db, snapshots) if config.PREQC_MAP and ctx.role == D.ADMIN else None
 
 
 
@@ -189,7 +195,7 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
     ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   protocol_number=protocol, preqc_history=snapshots, received=received,
-                  preqc_link=link_status(db, protocol))
+                  preqc_link=link_status(db, protocol), preqc_map=_map_summaries(db, ctx, snapshots))
 
 
 @router.get("/preqc/received/{validation_id}/map.json")

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from jsonschema import Draft202012Validator
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .. import config
@@ -24,6 +25,7 @@ BODY_MAX = 300 * 1024           # raw request body
 CANONICAL_MAX = 256 * 1024      # canonical JSON (the same ceiling as the old Hosted ingest)
 POSITIONS_MAX = 20000
 ROLE_MAX = {"parcel": 1, "overlap": 200, "pin": 50}
+PENDING_WINDOW = dt.timedelta(hours=24)        # a recent validation whose map may still arrive
 LINK_ROLE = {("GIS_OVERLAP", "overlap"): None, ("GIS_OVERLAP", "pin"): "overlap", ("GIS_GAP", "pin"): "gap"}
 
 
@@ -71,6 +73,9 @@ def check(doc):
     by_role = {r: [f for f in feats if f["properties"]["role"] == r] for r in ROLE_MAX}
     if any(len(by_role[r]) > n for r, n in ROLE_MAX.items()):
         raise HTTPException(422, "Too many features for a layer")
+    # D11 (M1.1): the parcel layer status must agree with the map status
+    if (status == "unavailable") == (doc["layers"]["parcel"]["status"] == "ok"):
+        raise HTTPException(422, "Parcel layer status does not match the map status")
     if status == "unavailable":
         if doc["reason"] is None or feats or doc["links"] or doc["bounds"] is not None:
             raise HTTPException(422, "An unavailable map carries a reason and no geometry")
@@ -167,3 +172,28 @@ def read(db, validation_id):
             "received_at": row.received_at.isoformat() + "Z", "radius_m": body["radius_m"],
             "bounds": body["bounds"], "layers": body["layers"], "features": features,
             "links": [{k: link[k] for k in ("code", "role", "ref")} for link in body["links"]]}
+
+
+def summaries(db, validations):
+    """`preqc_map` for the page (M1.1): {validation_id: summary}, no geometry.
+    complete / core / unavailable = a stored map; pending = none yet, but a recent validation after the cutover
+    (its map may still arrive); absent = none and none expected (before the cutover, no cutover, or too old)."""
+    ids = [v.validation_id for v in validations]
+    rows = {r.validation_id: r for r in db.scalars(select(PreqcMap).where(PreqcMap.validation_id.in_(ids)))} \
+        if ids else {}
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    empty = {"reason": None, "captured_at": None, "received_at": None, "counts": None, "json_url": None}
+    out = {}
+    for v in validations:
+        r = rows.get(v.validation_id)
+        if r is not None:
+            roles = [f["properties"]["role"] for f in r.body["features"]]
+            out[v.validation_id] = {"status": r.status, "reason": r.reason, "captured_at": r.body["captured_at"],
+                                    "received_at": r.received_at.isoformat() + "Z",
+                                    "counts": {"overlap": roles.count("overlap"), "pin": roles.count("pin")},
+                                    "json_url": f"/preqc/received/{v.validation_id}/map.json"}
+        elif accepts_maps(v) and now - v.checked_at < PENDING_WINDOW:
+            out[v.validation_id] = dict(empty, status="pending")
+        else:
+            out[v.validation_id] = dict(empty, status="absent")
+    return out
