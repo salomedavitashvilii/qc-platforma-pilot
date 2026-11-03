@@ -2,7 +2,7 @@
 {% if outcome -%}
 {% set is_problem = outcome in ('fail', 'warn') -%}
 {% set is_critical = outcome == 'fail' and critical and not advisory -%}
-<div class="defect pq-finding{% if is_critical %} is-critical{% endif %}" data-preqc-outcome="{{ outcome }}">
+<div class="defect pq-finding{% if is_critical %} is-critical{% endif %}" data-preqc-outcome="{{ outcome }}" data-preqc-code="{{ internal_code }}">
   <div class="pq-codes">
     <div class="pq-name">{% if is_problem and title %}{{ title }}{% elif is_problem %}<span class="muted">დასახელება არ მოჰყვა — შიდა კოდი ტექნიკურ დეტალებშია</span>{% elif outcome == 'unknown' %}ავტომატურად ვერ შემოწმდა{% else %}შემოწმება გავლილია{% endif %}</div>
     <div class="pq-code-row"><span class="pq-code-label">{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი)</span>

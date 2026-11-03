@@ -1,6 +1,7 @@
 {% if preqc_history %}
 {% from "items/_defect.html" import defect_card %}
 {% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, link_state, score_value %}
+{% from "preqc/_map.html" import map_block %}
 {% set gis_labels = {'checked': 'შემოწმებულია', 'partial': 'ნაწილობრივ შემოწმდა', 'unavailable': 'ვერ შემოწმდა (GIS მიუწვდომელი)', 'not_run': 'არ ჩატარებულა'} %}
 {% set is_admin = ctx.role == D.ADMIN %}
 {% macro codes(list) %}{% for c in list %}<code>{{ c }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endmacro %}
@@ -24,7 +25,7 @@
 {% macro group_head(key, n, prefix='') %}
 <h5 class="pq-group-head"><span class="tag pq-status pq-{{ key }}">{{ prefix }}{{ PREQC_STATUS[key] }} · {{ key|upper }}: {{ n|num }}</span></h5>
 {% endmacro %}
-{% macro snapshot(p, link=none) %}
+{% macro snapshot(p, link=none, map=none) %}
 {% set fails = p.findings|selectattr('severity', 'equalto', 'fail')|list %}
 {# Hard Gate = კრიტიკული და არა-advisory FAIL (Validator v7 rules._is_critical); advisory მიზეზად არასოდეს ჩანს #}
 {% set blockers = fails|selectattr('critical')|rejectattr('advisory')|list %}
@@ -56,7 +57,7 @@
   {% endif %}
   {% if p.result.blocking %}{{ blocking_note() }}{% endif %}
 </div>
-<div class="split pq-layout">
+<div class="split pq-layout{% if map and map.status in ('complete', 'core') %} has-map{% endif %}">
   <div class="pq-results">
     <h4 class="label">შემოწმების შედეგები</h4>
     <p class="small muted">ოფიციალური კოდი Validator-მა <b>წინასწარ</b> მიაკუთვნა — ეს QC ოპერატორის გადაწყვეტილება არ არის.</p>
@@ -75,6 +76,7 @@
     {% if not p.findings %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
   </div>
   <div class="pq-facts">
+    {% if map %}{{ map_block(map) }}{% endif %}
     <h4 class="label">როგორ წავიკითხოთ შედეგი</h4>
     <dl class="kv">
       <dt>ოფიციალური QC გადაწყვეტილება</dt><dd>აქ არ ჩანს. Pre-QC · ავტომატური შემოწმება ოფიციალურ QC შეფასებას არ ცვლის.</dd>
@@ -110,7 +112,7 @@
   <h3 class="label" id="preqc-title">Pre-QC · ავტომატური შემოწმება</h3>
   <p class="pq-scope"><b>ეს წინასწარი ავტომატური შედეგია.</b> ოფიციალური QC გადაწყვეტილება აქ არ ჩანს და ეს შედეგი მას არ ცვლის.</p>
   <p class="small muted">უახლესი შემოწმება · <time class="mono" datetime="{{ preqc_history[0].payload.checked_at }}">{{ preqc_history[0].payload.checked_at|tbilisi_dt }}</time> თბილისის დროით</p>
-  {{ snapshot(preqc_history[0].payload, preqc_link if ctx.role == D.ADMIN else none) }}
+  {{ snapshot(preqc_history[0].payload, preqc_link if ctx.role == D.ADMIN else none, preqc_map.get(preqc_history[0].validation_id) if preqc_map else none) }}
   {% if preqc_history|length > 1 %}
   <details class="edit-box">
     <summary>წინა შემოწმებები ({{ preqc_history|length - 1 }})</summary>
