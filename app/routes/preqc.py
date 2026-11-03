@@ -14,7 +14,8 @@ from .. import domain as D
 from .. import scope
 from ..db import get_db
 from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
-from ..services.preqc_ingest import history as validation_history, payload_protocol, visible_validations
+from ..services.preqc_ingest import (history as validation_history, link_status, link_statuses, payload_protocol,
+                                     visible_validations)
 from ..security import current
 from ..services.preqc_demo import mission_day, schedule_for
 from .common import paginate, qs, render
@@ -95,8 +96,8 @@ def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depen
 
 class _Matched:
     """Read-only view: a received snapshot with the case matched at read time (not the stored item_id)."""
-    def __init__(self, row, item_id):
-        self._row, self.item_id = row, item_id
+    def __init__(self, row, item_id, link=None):
+        self._row, self.item_id, self.link = row, item_id, link
 
     def __getattr__(self, name):
         return getattr(self._row, name)
@@ -111,7 +112,12 @@ def _validator_context(db, ctx, p):
     ).subquery()
     latest = PreqcValidation.validation_id.in_(select(ranked.c.validation_id).where(ranked.c.position == 1))
     if ctx.role == D.ADMIN:
-        rows = db.scalars(select(PreqcValidation).where(latest).order_by(*order)).all()
+        # „დაუკავშირებელი" — მიმდინარე მდგომარეობით (წაკითხვისას), არა მიღების მომენტის item_id-ით:
+        # ოქმი შეიძლება მოგვიანებით იმპორტდეს. ბაზაში არაფერი იწერება.
+        received = db.scalars(select(PreqcValidation).where(latest).order_by(*order)).all()
+        links = link_statuses(db, [r.payload["protocol"]["protocol_number"] for r in received])
+        rows = [_Matched(r, links[r.payload["protocol"]["protocol_number"]]["item_id"],
+                         links[r.payload["protocol"]["protocol_number"]]) for r in received]
     else:
         rows = [_Matched(row, item_id) for row, item_id in
                 db.execute(visible_validations(ctx).add_columns(QcItem.id).where(latest).order_by(*order)).all()]
@@ -154,7 +160,8 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
     if not snapshots:
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
-                  item=item, protocol_number=item.protocol_number, preqc_history=snapshots)
+                  item=item, protocol_number=item.protocol_number, preqc_history=snapshots,
+                  preqc_link=link_status(db, item.protocol_number) if ctx.role == D.ADMIN else None)
 
 
 
@@ -172,4 +179,5 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
         PreqcValidation.payload["protocol"]["protocol_number"].as_string() == protocol
     ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
-                  protocol_number=protocol, preqc_history=snapshots, received=received)
+                  protocol_number=protocol, preqc_history=snapshots, received=received,
+                  preqc_link=link_status(db, protocol))

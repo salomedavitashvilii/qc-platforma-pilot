@@ -7,13 +7,13 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from jsonschema import Draft202012Validator, FormatChecker
-from sqlalchemy import false, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from .. import scope
 from .. import domain as D
 from ..config import PREQC_FIELD_VISIBLE, SESSION_COOKIE
 from ..db import SessionLocal
-from ..models import PreqcApiToken, PreqcValidation, QcItem
+from ..models import PreqcApiToken, PreqcValidation, QcEvent, QcItem
 
 SCHEMA = json.loads((Path(__file__).parents[1] / "schemas/preqc_pilot_validation_v1.schema.json").read_text(encoding="utf-8"))
 VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
@@ -104,6 +104,41 @@ def visible_validations(ctx):
     if not PREQC_FIELD_VISIBLE:
         return matched.where(false())
     return matched.where(QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)))
+
+
+LINK_NONE, LINK_UNIQUE, LINK_AMBIGUOUS = "none", "unique", "ambiguous"
+
+
+def link_statuses(db, numbers) -> dict:
+    """Admin, read-time only (nothing is written): protocol number → {kind, count, item_id}.
+    none = no QC case has this number; unique = exactly one (a number match, not proof of owner);
+    ambiguous = several cases share it — never linked automatically."""
+    numbers = sorted({str(n) for n in numbers if n})
+    out = {n: {"kind": LINK_NONE, "count": 0, "item_id": None} for n in numbers}
+    for start in range(0, len(numbers), 500):
+        for number, n, first in db.execute(
+                select(QcItem.protocol_number, func.count(QcItem.id), func.min(QcItem.id))
+                .where(QcItem.protocol_number.in_(numbers[start:start + 500]))
+                .group_by(QcItem.protocol_number)):
+            out[number] = {"kind": LINK_UNIQUE if n == 1 else LINK_AMBIGUOUS, "count": n,
+                           "item_id": first if n == 1 else None}
+    return out
+
+
+def link_status(db, number) -> dict:
+    """link_statuses() for one number, plus — when no case has it — QC cases whose Excel row
+    ("პირველი ოქმის N" + "ოქმების რაოდენობა") covers it. Only a hint: never linked automatically."""
+    st = dict(link_statuses(db, [number]).get(str(number)) or {"kind": LINK_NONE, "count": 0, "item_id": None})
+    st["range_items"] = []
+    if st["kind"] == LINK_NONE and str(number).isdigit():
+        n = int(number)
+        for item_id, first, data in db.execute(
+                select(QcEvent.item_id, QcItem.protocol_number, QcEvent.data).join(QcItem)
+                .where(QcEvent.action == "assigned")):
+            count = (data or {}).get("protocol_count")
+            if isinstance(count, int) and count > 1 and str(first).isdigit() and int(first) < n < int(first) + count:
+                st["range_items"].append(item_id)
+    return st
 
 
 def history(db, item_id, ctx):

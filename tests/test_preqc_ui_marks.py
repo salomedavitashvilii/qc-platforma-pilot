@@ -103,8 +103,10 @@ def test_older_unlinked_snapshot_is_marked_in_history(db, people):
     receive_all(db, newer, older)
     with login(people["admin"], D.ADMIN) as c:
         html = c.get("/preqc/received/" + newer["validation_id"]).text
-    previous = html.split("წინა შემოწმებები (1)", 1)[1]
-    assert UNLINKED_MARK in previous and BLOCK_MARK in previous and NOTE in previous
+    latest, previous = html.split("წინა შემოწმებები (1)", 1)
+    # link state is per protocol number at read time — shown once, at the top (not per stored snapshot)
+    assert UNLINKED_MARK in latest and "იმპორტირებული არ არის" in latest
+    assert BLOCK_MARK in previous and NOTE in previous
 
 
 @pytest.mark.parametrize("key,role", [("mgr", D.FIELD_MANAGER), ("sv", D.SURVEYOR)])

@@ -1,19 +1,32 @@
 {% if preqc_history %}
 {% from "items/_defect.html" import defect_card %}
-{% from "preqc/_status.html" import status_tag, blocking_tag, blocking_note, unlinked_tag %}
-{% set gis_labels = {'checked': 'შემოწმებული', 'partial': 'ნაწილობრივ შემოწმებული', 'unavailable': 'მიუწვდომელი', 'not_run': 'არ შესრულებულა'} %}
-{% macro snapshot(p, unlinked=false) %}
+{% from "preqc/_status.html" import status_tag, blocking_tag, blocking_note, link_state %}
+{% set gis_labels = {'checked': 'შემოწმებულია', 'partial': 'ნაწილობრივ შემოწმდა — ზოგი შემოწმება ვერ შესრულდა', 'unavailable': 'ვერ შემოწმდა — GIS მიუწვდომელი იყო', 'not_run': 'GIS შემოწმება არ ჩატარებულა'} %}
+{% macro codes(list) %}{% for c in list %}<code>{{ c }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endmacro %}
+{% macro snapshot(p, link=none) %}
+{% set blockers = p.findings|selectattr('severity', 'equalto', 'fail')|selectattr('critical')|list %}
 <dl class="kv">
-  {% if unlinked %}<dt>პლატფორმის შემთხვევა</dt><dd>{{ unlinked_tag() }}</dd>{% endif %}
+  {% if link %}<dt>პლატფორმის შემთხვევა</dt><dd>{{ link_state(link) }}</dd>{% endif %}
   <dt>შემოწმების დრო</dt><dd><time datetime="{{ p.checked_at }}">{{ p.checked_at }}</time></dd>
-  <dt>სტატუსი</dt><dd>{{ status_tag(p.result.status) }}</dd>
-  <dt>ქულა</dt><dd><strong>{{ p.result.score }}/100</strong></dd>
-  <dt>ბლოკირება (blocking)</dt><dd>{% if p.result.blocking %}{{ blocking_tag() }}{{ blocking_note() }}{% else %}არა{% endif %}</dd>
-  <dt>GIS</dt><dd>{{ gis_labels[p.gis.status] }} <span class="small muted">({{ p.gis.status }})</span></dd>
-  <dt>F2 არსებობს</dt><dd>{{ 'კი' if p.f2.present else 'არა' }}</dd>
+  <dt>Validator-ის სტატუსი</dt><dd>{{ status_tag(p.result.status) }}</dd>
+  <dt>ქულა</dt><dd><strong>{{ p.result.score }}/100</strong>
+    <div class="small muted">ქულა ითვლის მხოლოდ Validator-ის შიდა, შეწონილ წესებს. GIS-ის, REDI-ის ანგარიშებისა და
+      არაშეწონილი წესების ხარვეზები ქულას არ ცვლის — სტატუსსა და ბლოკირებას კი ცვლის. ამიტომ 100/100 და FAIL ერთად შესაძლებელია.</div></dd>
+  <dt>ბლოკირება (blocking)</dt><dd>{% if p.result.blocking %}{{ blocking_tag() }}
+    {% if blockers %}<div class="small">ბლოკირების წესები (კრიტიკული FAIL): {% for f in blockers %}<code>{{ f.official_code or f.code }}</code>{% if f.official_code %} <span class="muted">(Validator-ის წესი {{ f.code }})</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+    {{ blocking_note() }}{% else %}არა{% endif %}
+    <div class="small muted">ბლოკირებას იწვევს მხოლოდ კრიტიკული FAIL; WARN და UNKNOWN — არა.</div></dd>
+  <dt>GIS</dt><dd>{{ gis_labels[p.gis.status] }} <span class="small muted">({{ p.gis.status }})</span>
+    {% if p.gis.fail_codes %}<div class="small">ხარვეზი: {{ codes(p.gis.fail_codes) }}</div>{% endif %}
+    {% if p.gis.warn_codes %}<div class="small">გაფრთხილება: {{ codes(p.gis.warn_codes) }}</div>{% endif %}
+    {% if p.gis.unknown_codes %}<div class="small">ვერ შემოწმდა: {{ codes(p.gis.unknown_codes) }}</div>{% endif %}</dd>
+  <dt>F2 შენიშვნა</dt><dd>{{ 'შევსებულია' if p.f2.present else 'არ არის' }}
+    <div class="small muted">მხოლოდ ველის არსებობა — F2-ის შინაარსი და ხარისხი აქ არ ფასდება.</div></dd>
 </dl>
 <p class="small muted">Pre-QC · ავტომატური შემოწმება — ოფიციალურ QC შეფასებას არ ცვლის.</p>
 <h4 class="label">შემოწმების შედეგები</h4>
+<p class="small muted">ბარათზე დიდი კოდი — ოფიციალური QC კოდი, რომელიც Validator-მა <b>წინასწარ</b> მიაკუთვნა (ოფიციალური გადაწყვეტილება არ არის);
+  „შიდა შემოწმება“ — Validator-ის წესის კოდი.</p>
 {% for outcome in ['fail', 'unknown', 'warn', 'pass'] %}
 {% set findings = p.findings|selectattr('severity', 'equalto', outcome)|list %}
 {% if findings %}
@@ -33,16 +46,15 @@
 <section class="form-row" id="preqc-validation" aria-labelledby="preqc-title">
   <h3 class="label" id="preqc-title">Pre-QC · ავტომატური შემოწმება</h3>
   <p class="small muted">უახლესი შემოწმება</p>
-  {{ snapshot(preqc_history[0].payload, ctx.role == D.ADMIN and preqc_history[0].item_id is none) }}
+  {{ snapshot(preqc_history[0].payload, preqc_link if ctx.role == D.ADMIN else none) }}
   {% if preqc_history|length > 1 %}
   <details class="edit-box">
     <summary>წინა შემოწმებები ({{ preqc_history|length - 1 }})</summary>
     {% for validation in preqc_history[1:] %}
     {% set p = validation.payload %}
-    {% set unlinked = ctx.role == D.ADMIN and validation.item_id is none %}
     <details class="edit-box">
-      <summary><time datetime="{{ p.checked_at }}">{{ p.checked_at }}</time> · {{ PREQC_STATUS[p.result.status] }}{% if unlinked %} {{ unlinked_tag() }}{% endif %}</summary>
-      {{ snapshot(p, unlinked) }}
+      <summary><time datetime="{{ p.checked_at }}">{{ p.checked_at }}</time> · {{ PREQC_STATUS[p.result.status] }}</summary>
+      {{ snapshot(p) }}
     </details>
     {% endfor %}
   </details>
