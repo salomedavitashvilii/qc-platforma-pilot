@@ -204,7 +204,7 @@ def test_preqc_georgian_source_and_placement(db,people,item,setup):
     with field_client(people) as c:
         html=c.get(f"/preqc/validator/{item.id}").text
         item_html=c.get(f"/items/{item.id}").text
-    for text in ("უახლესი შემოწმება","ბლოკირება (blocking)","შემოწმების შედეგები","F2 არსებობს","არა ხარვეზი","ნაწილობრივ შემოწმებული"):
+    for text in ("უახლესი შემოწმება","ბლოკირება (blocking)","შემოწმების შედეგები","F2 შენიშვნა","არა ხარვეზი","ნაწილობრივ შემოწმებული"):
         assert text in html
     assert "????" not in html
     assert 'id="preqc-validation"' not in item_html

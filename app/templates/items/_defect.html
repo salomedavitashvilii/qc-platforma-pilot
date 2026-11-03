@@ -1,23 +1,30 @@
 {% macro defect_card(code, title, severity_label='', severity_class='', source_label='', outcome='', internal_code='', critical=none, advisory=none) -%}
-<div class="defect{% if severity_class %} sev-{{ severity_class }}{% endif %}"{% if outcome %} data-preqc-outcome="{{ outcome }}"{% endif %}>
+{% if outcome -%}
+<div class="defect pq-finding" data-preqc-outcome="{{ outcome }}">
+  <div class="pq-codes">
+    <div class="pq-code-row"><span class="pq-code-label">ოფიციალური QC კოდი</span>
+      <span class="pq-code-value">{% if code %}<span class="code">{{ code }}</span>{% if title %} <span class="d-name">{{ title }}</span>{% endif %}{% else %}<span class="muted">არ არის მიკუთვნებული</span>{% endif %}</span></div>
+    <div class="pq-code-row"><span class="pq-code-label">Validator-ის შიდა წესი</span>
+      <span class="pq-code-value"><span class="pq-rule">{{ internal_code }}</span></span></div>
+  </div>
+  <div class="d-sev">
+    <span class="tag{% if outcome == 'fail' %} tag-bad{% elif outcome == 'warn' %} tag-warn{% endif %}">{{ severity_label }}</span>{% if outcome == 'unknown' %} <span class="small">არა ხარვეზი</span>{% endif %}
+  </div>
+  <details class="edit-box">
+    <summary>შემოწმების მონაცემები</summary>
+    <dl class="kv">
+      <dt>წყარო</dt><dd>{{ source_label }}</dd>
+      <dt>კრიტიკული წესი (critical)</dt><dd>{{ 'უცნობია' if critical is none else ('კი' if critical else 'არა') }}</dd>
+      <dt>სარეკომენდაციო წესი (advisory)</dt><dd>{{ 'უცნობია' if advisory is none else ('კი' if advisory else 'არა') }}</dd>
+    </dl>
+    <p class="small muted">ეს მხოლოდ Validator-ის გამოგზავნილი ნიშნებია. ხარვეზის დეტალური აღწერა ამ შედეგს არ მოჰყვება.</p>
+  </details>
+</div>
+{%- else -%}
+<div class="defect{% if severity_class %} sev-{{ severity_class }}{% endif %}">
   <span class="code{% if severity_class %} sev-{{ severity_class }}{% endif %}" title="{{ title }}">{{ code }}</span>
   <span class="d-name">{{ title }}</span>
-  {% if severity_label or source_label %}
-  <div class="d-sev">
-    {% if source_label %}<span class="small muted">{{ source_label }}</span><br>{% endif %}
-    <span{% if outcome %} class="tag{% if outcome == 'fail' %} tag-bad{% elif outcome == 'warn' %} tag-warn{% endif %}"{% endif %}>{{ severity_label }}</span>
-    {% if outcome == 'unknown' %} — ვერ შემოწმდა; არა ხარვეზი{% endif %}
-    {% if internal_code %}<br><span class="small muted">შიდა შემოწმება: {{ internal_code }}</span>{% endif %}
-    {% if outcome %}
-    <details class="edit-box">
-      <summary>შემოწმების მონაცემები</summary>
-      <dl class="kv">
-        <dt>კრიტიკული (critical)</dt><dd>{{ 'უცნობია' if critical is none else ('კი' if critical else 'არა') }}</dd>
-        <dt>სარეკომენდაციო (advisory)</dt><dd>{{ 'უცნობია' if advisory is none else ('კი' if advisory else 'არა') }}</dd>
-      </dl>
-    </details>
-    {% endif %}
-  </div>
-  {% endif %}
+  {% if severity_label %}<div class="d-sev"><span>{{ severity_label }}</span></div>{% endif %}
 </div>
+{%- endif %}
 {%- endmacro %}

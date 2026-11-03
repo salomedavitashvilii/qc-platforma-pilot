@@ -1185,8 +1185,8 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
   .kpi-group .kpis, .kpi-groups .kpi-group:first-child .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kpi-group .kpi.hero, .kpi-groups .kpi-group:first-child .kpi.hero { grid-column: span 2; }
   .btn.filters-toggle { display: flex; width: 100%; justify-content: space-between; align-items: center; }
-  form.filters:not(.open):not(.always-open) { display: none; }
-  form.filters.open { margin-top: 12px; }
+  form.filters:not(.open):not(.always-open), .filter-form > .filters:not(.open) { display: none; }
+  form.filters.open, .filter-form > .filters.open { margin-top: 12px; }
   /* ჩანართები ორ ხაზზე — მესამე ჩანართი / CC ეკრანს მიღმა აღარ რჩება (U-21) */
   .wtabs { flex-wrap: wrap; row-gap: 4px; }
   .wtab { flex: 0 0 auto; }
@@ -1249,9 +1249,28 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 }
 
 /* Automatic findings reuse the official QC defect component. */
-.preqc-results .defect { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.preqc-results .defect { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; }
 .preqc-results .code, .preqc-results .d-name { min-width: 0; overflow-wrap: anywhere; }
 .preqc-results .code { white-space: normal; }
+.pq-codes { display: grid; gap: 6px; min-width: 0; }
+.pq-code-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 2px 12px; align-items: baseline; }
+.pq-code-label { color: var(--muted); font-size: 12px; }
+.pq-code-value { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.pq-rule { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; padding: 0 5px; border: 1px dashed var(--border); border-radius: var(--radius-sm); }
+.preqc-results .d-sev { grid-column: 2; font-weight: 550; letter-spacing: 0; }
+.pq-finding .edit-box { grid-column: 1 / -1; margin-top: 0; padding-top: 2px; }
+.pq-group-head { margin: 14px 0 8px; }
+.pq-score { font-weight: 600; white-space: nowrap; }
+.pq-score-check { background: var(--warn-soft); color: var(--warn-ink); white-space: normal; }
+.field-hint { margin: 4px 0 0; }
+@media (max-width: 760px) {
+  .preqc-results .defect { grid-template-columns: minmax(0, 1fr); }
+  .preqc-results .d-sev { grid-column: 1; }
+  .pq-code-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .pq-back { display: inline-flex; align-items: center; min-height: 44px; }
+}
 #preqc-validation .tag { white-space: normal; }
 #preqc-validation summary { min-height: 44px; padding: 10px 4px; }
 #preqc-validation { border-bottom: 1px solid var(--hairline); padding-bottom: 18px; }
@@ -1269,11 +1288,14 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-unknown::before, [data-preqc-outcome="unknown"] .d-sev > .tag::before { height: 2px; width: 10px; }
 .defect[data-preqc-outcome="fail"] { box-shadow: inset 3px 0 0 var(--crit), inset 0 0 0 1px var(--hairline); }
 .defect[data-preqc-outcome="warn"] { box-shadow: inset 3px 0 0 var(--major), inset 0 0 0 1px var(--hairline); }
-.pq-block { background: var(--crit-ink); color: var(--card); font-weight: 650; white-space: normal; }
+.pq-block { gap: 6px; background: transparent; color: var(--crit-ink); box-shadow: inset 0 0 0 1px currentColor; font-weight: 650; white-space: normal; }
+.pq-block::before { content: ""; flex: none; width: 10px; height: 10px; background: currentColor; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
 .pq-note { margin: 6px 0 0; color: var(--crit-ink); }
+.pq-note-check { color: var(--warn-ink); }
 .pq-unlinked { background: var(--warn-soft); color: var(--warn-ink); border: 1px dashed currentColor; white-space: normal; }
 .filter-form { margin-top: 16px; }
 #import-preview, #sp-preview, #preview { scroll-margin-top: calc(var(--header-h) + 10px); }
+.filter-form > .filters { align-items: start; }
 .filter-form .filters-actions { grid-column: 1 / -1; }
 .filter-form .filters-actions .btn { flex: 0 1 auto; }
 

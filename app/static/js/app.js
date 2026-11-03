@@ -26,7 +26,7 @@
 
   // ── ფილტრები ტელეფონზე ჩაკეცილია (ღილაკი CSS-ით მხოლოდ ვიწრო ეკრანზე ჩანს) ──
   function initFilterToggles() {
-    document.querySelectorAll('form.filters').forEach(function (f) {
+    document.querySelectorAll('form.filters, .filter-form > .filters').forEach(function (f) {
       if (f.dataset.toggle || f.classList.contains('always-open')) return;
       f.dataset.toggle = '1';
       const active = Array.prototype.filter.call(

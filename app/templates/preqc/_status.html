@@ -7,11 +7,16 @@
 {% macro count_tag(key, count) -%}
 <span class="tag{% if count %} pq-status pq-{{ key }}{% endif %}" title="{{ PREQC_STATUS[key] }}">{{ key|upper }} {{ count|num }}</span>
 {%- endmacro %}
-{% macro blocking_tag() -%}
-<span class="tag pq-block" title="{{ blocking_text }}">ბლოკირება</span>
+{% macro blocking_tag(short=false) -%}
+<span class="tag pq-block" title="{{ blocking_text }}">{% if not short %}Validator-ის {% endif %}ბლოკირება</span>
 {%- endmacro %}
 {% macro blocking_note() -%}
 <p class="small pq-note">{{ blocking_text }}</p>
+{%- endmacro %}
+{# ქულა ფერს არ ატარებს. FAIL-ისა ან ბლოკირების გვერდით 100/100 ჩანს, მაგრამ კარგ შედეგად არ წარმოჩნდება. #}
+{% macro score_value(result, explain=false) -%}
+{% set in_doubt = result.score == 100 and (result.status == 'fail' or result.blocking) -%}
+<span class="pq-score">{{ result.score }}/100</span>{% if in_doubt %} <span class="tag pq-score-check">ქულა მოწმდება</span>{% if explain %}<p class="small pq-note pq-note-check">მაქსიმალური ქულა ამ სტატუსს არ ეთანხმება. მონაცემების სისწორე მოწმდება — ქულას კარგ შედეგად ნუ ჩათვლით.</p>{% endif %}{% endif %}
 {%- endmacro %}
 {% macro unlinked_tag() -%}
 <span class="tag pq-unlinked" title="{{ unlinked_text }}">დაუკავშირებელი</span>
