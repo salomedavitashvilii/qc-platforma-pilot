@@ -99,9 +99,12 @@ def retry_checks(root, sender_env, record, report):
                 else:
                     fixture['accepted'].append(json.loads(body))
                     status = 201
-                response = b'{"duplicate":false}'
+                # Same ACK as the real receiver: JSON object with the request's validation_id (strict sender ACK).
+                vid = json.loads(body).get('validation_id') if body else None
+                response = json.dumps({'validation_id': vid, 'duplicate': False}).encode()
                 try:
                     self.send_response(status)
+                    self.send_header('Content-Type', 'application/json')
                     self.send_header('Content-Length', str(len(response)))
                     if status == 429:
                         self.send_header('Retry-After', '120')
@@ -214,6 +217,9 @@ def exercise(report):
         QCP_DISTRIBUTOR_DB=str(data / 'unused-distributor.sqlite'),
         QCP_QC_WORKBOOK=str(data / 'unused.xlsx'), QCP_DEMO_LOGIN='1',
         QCP_API_DOCS='0', QCP_DEMO_PIN='', QCP_SESSION_SECRET=secrets.token_hex(32),
+        # Field-role isolation (own case visible, someone else's never) is exercised here; production
+        # runs Admin-only (default 0) — covered by tests/test_preqc_admin_only.py.
+        QCP_PREQC_FIELD_VISIBLE='1',
         QCP_GOOGLE_CLIENT_ID='', QCP_GOOGLE_CLIENT_SECRET='', QCP_SMTP_HOST='',
         QCP_BASE_URL='', PYTHONDONTWRITEBYTECODE='1', PYTHONIOENCODING='utf-8',
         NO_PROXY='127.0.0.1,localhost', no_proxy='127.0.0.1,localhost',
