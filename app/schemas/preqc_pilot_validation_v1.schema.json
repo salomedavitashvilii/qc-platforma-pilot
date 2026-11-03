@@ -35,7 +35,7 @@
       "properties": {
         "status": {"enum": ["pass", "warn", "review", "fail"]},
         "score": {"type": "integer", "minimum": 0, "maximum": 100},
-        "blocking": {"type": "boolean", "description": "true = at least one critical, non-advisory FAIL (stops the protocol)."},
+        "blocking": {"type": "boolean", "description": "true = the Validator found at least one critical, non-advisory FAIL (its own hard gate). Informational for QC Platforma: it never changes or stops the official QC process."},
         "counts": {
           "type": "object", "additionalProperties": false, "required": ["fail", "warn", "unknown"],
           "properties": {"fail": {"type": "integer", "minimum": 0}, "warn": {"type": "integer", "minimum": 0},

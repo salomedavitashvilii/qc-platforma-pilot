@@ -94,6 +94,9 @@ def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depen
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/detail.html", active="preqc", c=c, labels=STATUS_LABELS)
 
+TBILISI_OFFSET = dt.timedelta(hours=4)
+
+
 class _Matched:
     """Read-only view: a received snapshot with the case matched at read time (not the stored item_id)."""
     def __init__(self, row, item_id, link=None):
@@ -129,12 +132,15 @@ def _validator_context(db, ctx, p):
         filtered = [r for r in filtered if r.payload["result"]["status"] == p["v_status"]]
     if p.get("v_protocol"):
         filtered = [r for r in filtered if p["v_protocol"] in r.payload["protocol"]["protocol_number"]]
-    if p.get("v_code"):
-        filtered = [r for r in filtered if any(p["v_code"] in (f["code"], f["official_code"]) for f in r.payload["findings"])]
+    if p.get("v_code", "").strip():
+        code = p["v_code"].strip().upper()                 # შიდა ან ოფიციალური კოდი, რეგისტრის მიუხედავად
+        filtered = [r for r in filtered if any(code in ((f.get("code") or "").upper(), (f.get("official_code") or "").upper())
+                                               for f in r.payload["findings"])]
     if p.get("v_day"):
         try:
             day = dt.date.fromisoformat(p["v_day"])
-            filtered = [r for r in filtered if r.checked_at.date() == day]
+            # checked_at ინახება UTC-ში; დღე — თბილისის დროით (UTC+4, ზამთრის/ზაფხულის გადართვის გარეშე)
+            filtered = [r for r in filtered if (r.checked_at + TBILISI_OFFSET).date() == day]
         except ValueError:
             pass
     total = len(filtered)

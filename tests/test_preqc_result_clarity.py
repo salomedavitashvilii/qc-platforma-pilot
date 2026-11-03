@@ -129,6 +129,13 @@ def test_menu_and_page_use_the_new_name(db, people):
     assert "Pre-QC შემოწმებები" in html and "Pre-QC ხარვეზები" not in html
 
 
+def test_filter_labels_match_backend_contract(db, people):
+    with login(people["admin"], D.ADMIN) as c:
+        form = c.get("/preqc").text.split('class="filter-form"', 1)[1].split("</form>", 1)[0]
+    assert "შემოწმების დღე (თბილისის დროით)" in form and "UTC" not in form
+    assert "ასოების ზომას მნიშვნელობა არ აქვს" in form
+
+
 def test_pass_results_fold_but_failures_stay_open(db, people):
     p = snapshot(findings=[finding("REPORT_FIELD", "fail", "PRC-01", "განმეორებითი აზომვა"), finding("RULE_OK", "pass")])
     receive_all(db, p)

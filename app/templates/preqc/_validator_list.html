@@ -16,8 +16,8 @@
       <div class="filters">
       <div class="field"><label for="v-protocol">ოქმის ნომერი</label><input id="v-protocol" type="text" name="v_protocol" value="{{ p.get('v_protocol','') }}" inputmode="numeric"></div>
       <div class="field"><label for="v-status">Validator სტატუსი</label><select id="v-status" name="v_status"><option value="">ყველა</option>{% for key in ['fail','warn','review','pass'] %}<option value="{{ key }}" {% if p.get('v_status') == key %}selected{% endif %}>{{ PREQC_STATUS[key] }} ({{ key|upper }})</option>{% endfor %}</select></div>
-      <div class="field"><label for="v-code">კოდი: ოფიციალური ან შიდა</label><input id="v-code" type="text" name="v_code" value="{{ p.get('v_code','') }}" placeholder="PRC-01 ან REPORT_FIELD" autocapitalize="characters" spellcheck="false" aria-describedby="v-code-hint"><p class="small muted field-hint" id="v-code-hint">ზუსტი კოდი, დიდი ასოებით.</p></div>
-      <div class="field"><label for="v-day">შემოწმების დღე (UTC)</label><input id="v-day" type="date" name="v_day" value="{{ p.get('v_day','') }}" aria-describedby="v-day-hint"><p class="small muted field-hint" id="v-day-hint">თბილისით 04:00-მდე შემოწმება წინა დღეს ეკუთვნის.</p></div>
+      <div class="field"><label for="v-code">კოდი: ოფიციალური ან შიდა</label><input id="v-code" type="text" name="v_code" value="{{ p.get('v_code','') }}" placeholder="PRC-01 ან REPORT_FIELD" spellcheck="false" aria-describedby="v-code-hint"><p class="small muted field-hint" id="v-code-hint">ზუსტი კოდი; ასოების ზომას მნიშვნელობა არ აქვს.</p></div>
+      <div class="field"><label for="v-day">შემოწმების დღე (თბილისის დროით)</label><input id="v-day" type="date" name="v_day" value="{{ p.get('v_day','') }}"></div>
       <div class="filters-actions"><a class="btn btn-ghost" href="/preqc">ფილტრების მოხსნა</a><button class="btn btn-secondary" type="submit">გაფილტვრა</button></div>
       </div>
     </form>
