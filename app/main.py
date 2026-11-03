@@ -60,12 +60,12 @@ async def csrf_guard(request: Request, call_next):
                 if not config.PREQC_MAP:
                     raise HTTPException(404, "Not Found")
                 preqc_authenticate(request)
-            elif request.method == "PUT" and PREQC_F2_PATH.fullmatch(request.url.path):
+            elif request.method == "PUT" and PREQC_F2_PATH.fullmatch(request.scope["path"]):
                 # 🔐 F2 — the same machine-only rule
                 if not config.PREQC_F2:
                     raise HTTPException(404, "Not Found")
                 preqc_authenticate(request)
-            elif request.method == "POST" and PREQC_F2_VIEW_PATH.fullmatch(request.url.path) and not config.PREQC_F2:
+            elif request.method == "POST" and PREQC_F2_VIEW_PATH.fullmatch(request.scope["path"]) and not config.PREQC_F2:
                 # 🔐 F2 view switched off → 404 for everyone, before the CSRF and login checks
                 raise HTTPException(404, "Not Found")
             else:
@@ -106,3 +106,8 @@ async def _http_error(request: Request, exc: HTTPException):
         request, "error.html",
         {"code": exc.status_code, "title": titles.get(exc.status_code, "შეცდომა"),
          "detail": exc.detail}, status_code=exc.status_code)
+
+
+# 🔐 Added last = outermost: a non-canonical path (e.g. %0A → "\n") is 404 before routing, CSRF and auth.
+from .path_guard import CanonicalPathGuard  # noqa: E402
+app.add_middleware(CanonicalPathGuard)
