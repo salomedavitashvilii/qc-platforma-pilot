@@ -29,7 +29,7 @@
         {% for row in validator_rows %}{% set payload = row.payload %}
         {% set result_url = "/preqc/received/" ~ row.validation_id if ctx.role == D.ADMIN else "/preqc/validator/" ~ row.item_id %}
         <tr class="clickable" data-href="{{ result_url }}">
-          <td data-label="ოქმი" class="mono"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a>{% if ctx.role == D.ADMIN and row.item_id is none %} {{ unlinked_tag() }}{{ link_reason(row.link) }}{% endif %}</td>
+          <td data-label="ოქმი" class="mono"><div class="pq-proto"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a>{% if ctx.role == D.ADMIN and row.item_id is none %} {{ unlinked_tag() }}{{ link_reason(row.link) }}{% endif %}</div></td>
           <td data-label="შემოწმდა"><time class="mono" datetime="{{ payload.checked_at }}">{{ payload.checked_at|tbilisi_dt }}</time></td>
           <td data-label="სტატუსი">{{ status_tag(payload.result.status) }}</td>
           <td data-label="ქულა">{{ score_value(payload.result) }}</td>

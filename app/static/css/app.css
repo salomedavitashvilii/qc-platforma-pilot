@@ -1263,7 +1263,8 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-score { font-weight: 600; white-space: nowrap; }
 .pq-score-scope { background: var(--warn-soft); color: var(--warn-ink); white-space: normal; }
 .pq-score-note { margin: 4px 0 0; }
-.pq-link-reason { display: block; margin-top: 2px; font-family: var(--font); }
+.pq-proto { min-width: 0; }
+.pq-link-reason { display: block; margin-top: 2px; font-family: var(--font); white-space: normal; }
 .field-hint { margin: 4px 0 0; }
 @media (max-width: 760px) {
   .preqc-results .defect { grid-template-columns: minmax(0, 1fr); }
@@ -1271,7 +1272,7 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
   .pq-code-row { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px), (pointer: coarse) {
-  .pq-back { display: inline-flex; align-items: center; min-height: 44px; }
+  .pq-back, #preqc-validation .kv dd > a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 #preqc-validation .tag { white-space: normal; }
 #preqc-validation summary { min-height: 44px; padding: 10px 4px; }
