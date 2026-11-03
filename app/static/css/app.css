@@ -1253,13 +1253,34 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .preqc-results .code, .preqc-results .d-name { min-width: 0; overflow-wrap: anywhere; }
 .preqc-results .code { white-space: normal; }
 .pq-codes { display: grid; gap: 6px; min-width: 0; }
-.pq-code-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 2px 12px; align-items: baseline; }
+.pq-name { font-size: 13.5px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.pq-name .muted { font-weight: 400; }
+.pq-code-row { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
 .pq-code-label { color: var(--muted); font-size: 12px; }
 .pq-code-value { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
 .pq-rule { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; padding: 0 5px; border: 1px dashed var(--border); border-radius: var(--radius-sm); }
 .preqc-results .d-sev { grid-column: 2; font-weight: 550; letter-spacing: 0; }
 .pq-finding .edit-box { grid-column: 1 / -1; margin-top: 0; padding-top: 2px; }
-.pq-group-head { margin: 14px 0 8px; }
+.pq-group-head { margin: 16px 0 8px; font-size: 12px; font-weight: 550; }
+.pq-crit-mark { color: var(--crit-ink); font-size: 12px; font-weight: 700; }
+.defect.is-critical[data-preqc-outcome="fail"] { box-shadow: inset 5px 0 0 var(--crit), inset 0 0 0 1px var(--hairline); }
+.pq-scope { margin: 0; padding: 8px 12px; border: 1px dashed var(--border); border-radius: var(--radius-sm); font-size: 13.5px; overflow-wrap: anywhere; }
+.pq-summary { display: grid; gap: 10px; margin: 4px 0 8px; padding: 14px; border-radius: var(--radius); background: var(--card-2); box-shadow: inset 0 0 0 1px var(--hairline); }
+.pq-summary .pq-note { margin: 0; }
+.pq-verdict { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pq-tally { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pq-tally-item { display: grid; gap: 4px; justify-items: start; align-content: start; min-width: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card); box-shadow: inset 0 0 0 1px var(--hairline); overflow-wrap: anywhere; }
+.pq-tally-n { font-size: 22px; font-weight: 650; line-height: 1.2; }
+.pq-tally-note { margin: 0; }
+.pq-incomplete { padding: 10px 12px; border: 1px dashed currentColor; border-radius: var(--radius-sm); background: var(--info-soft); color: var(--info-ink); font-size: 13px; overflow-wrap: anywhere; }
+.pq-incomplete b { font-weight: 650; }
+.pq-incomplete ul { margin: 4px 0 0; padding-left: 18px; }
+.pq-layout { margin-top: 8px; }
+.pq-layout > div { min-width: 0; }
+.pq-facts { padding: 14px; border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--hairline); }
+.pq-facts .label { margin-top: 0; }
+.pq-facts .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.pq-facts .kv dd + dt { margin-top: 10px; }
 .pq-score { font-weight: 600; white-space: nowrap; }
 .pq-score-scope { background: var(--warn-soft); color: var(--warn-ink); white-space: normal; }
 .pq-score-note { margin: 4px 0 0; }
@@ -1269,7 +1290,8 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 @media (max-width: 760px) {
   .preqc-results .defect { grid-template-columns: minmax(0, 1fr); }
   .preqc-results .d-sev { grid-column: 1; }
-  .pq-code-row { grid-template-columns: minmax(0, 1fr); }
+  .pq-code-row { flex-direction: column; }
+  .pq-tally { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .pq-back, #preqc-validation .kv dd a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -1277,6 +1299,10 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 #preqc-validation .tag { white-space: normal; }
 #preqc-validation summary { min-height: 44px; padding: 10px 4px; }
 #preqc-validation { border-bottom: 1px solid var(--hairline); padding-bottom: 18px; }
+@media (min-width: 761px) and (pointer: fine) {
+  #preqc-validation .pq-finding summary { min-height: 28px; padding: 2px 4px; font-size: 12.5px; }
+}
+.pq-finding .edit-box { border-top: 0; }
 
 /* Pre-QC status: colour plus a distinct shape, so meaning survives without colour. */
 .pq-status, [data-preqc-outcome] .d-sev > .tag { gap: 6px; white-space: normal; }
