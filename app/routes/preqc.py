@@ -200,11 +200,13 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
 
 
 @router.post("/preqc/received/{validation_id}/f2")
-def received_f2(validation_id: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def received_f2(validation_id: str, request: Request, db=Depends(get_db)):
     # 🔐 full F2 text: Admin only, explicit request (POST → same-origin CSRF check, never prefetched or cached),
     #    audited before the text leaves the server; ASCII JSON keeps NUL / unpaired surrogates intact.
+    #    Switched off → 404 for everyone (anonymous included): the flag is checked before login (not Depends(current)).
     if not config.PREQC_F2:
         raise HTTPException(404, "Not Found")
+    ctx = current(request)
     if ctx.role != D.ADMIN:
         raise HTTPException(403, "Administrator access required")
     doc = preqc_f2.reveal(db, ctx.user, validation_id, request)

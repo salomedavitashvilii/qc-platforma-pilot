@@ -61,7 +61,7 @@ async def ingest_map(validation_id: str, request: Request, db=Depends(get_db)):
 @router.put(ENDPOINT + "/{validation_id}/f2")
 async def ingest_f2(validation_id: str, request: Request, db=Depends(get_db)):
     # 🔐 the response never echoes the text
-    if not config.PREQC_F2 or not preqc_f2.PATH_RE.match(request.url.path):
+    if not config.PREQC_F2 or not preqc_f2.PATH_RE.fullmatch(request.url.path):
         raise HTTPException(404, "Not Found")
     token_id = authenticate(request)
     doc = await json_body(request, preqc_f2.BODY_MAX)

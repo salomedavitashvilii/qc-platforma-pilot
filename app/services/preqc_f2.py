@@ -27,6 +27,10 @@ from ..security import audit
 SCHEMA = json.loads((Path(__file__).parents[1] / "schemas/preqc_pilot_f2_v1.schema.json").read_text(encoding="utf-8"))
 VALIDATOR = Draft202012Validator(SCHEMA)
 PATH_RE = re.compile(r"^/api/v1/preqc/validations/(pqv1-[0-9a-f]{40})/f2$")
+# Whole-string checks (always with fullmatch): the schema's `$` also matches before a final "\n" in Python's re.
+VIEW_PATH_RE = re.compile(r"/preqc/received/pqv1-[0-9a-f]{40}/f2")
+VALIDATION_ID_RE = re.compile(r"pqv1-[0-9a-f]{40}")
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
 TEXT_MAX = SCHEMA["properties"]["text"]["maxLength"]
 BODY_MAX = TEXT_MAX * 6 + 64 * 1024          # worst case: every code point as a \uXXXX escape
 AUDIT_ACTION = "preqc_f2_view"
@@ -46,6 +50,9 @@ def check(doc):
     """Schema + integrity. Error messages never contain the text or any supplied value."""
     if not VALIDATOR.is_valid(doc):
         raise HTTPException(422, "Body does not match preqc.pilot.f2.v1")
+    if not VALIDATION_ID_RE.fullmatch(doc["validation_id"]) or \
+            (doc["text_sha256"] is not None and not SHA256_RE.fullmatch(doc["text_sha256"])):
+        raise HTTPException(422, "Malformed identifier")
     state, text = doc["state"], doc["text"]
     if state == "absent":
         if text is not None or doc["char_count"] != 0 or doc["text_sha256"] is not None:
