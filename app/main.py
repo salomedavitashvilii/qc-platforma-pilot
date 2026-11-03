@@ -54,7 +54,7 @@ async def csrf_guard(request: Request, call_next):
         try:
             if request.method == "POST" and request.url.path == PREQC_ENDPOINT:
                 preqc_authenticate(request)
-            elif request.method == "PUT" and PREQC_MAP_PATH.fullmatch(request.url.path):
+            elif request.method == "PUT" and PREQC_MAP_PATH.fullmatch(request.scope["path"]):
                 # 🗺 machine-only (Bearer, no session cookie); switched off → as if the route did not exist
                 if not config.PREQC_MAP:
                     raise HTTPException(404, "Not Found")
@@ -97,3 +97,8 @@ async def _http_error(request: Request, exc: HTTPException):
         request, "error.html",
         {"code": exc.status_code, "title": titles.get(exc.status_code, "შეცდომა"),
          "detail": exc.detail}, status_code=exc.status_code)
+
+
+# 🔐 Added last = outermost: a non-canonical path (e.g. %0A → "\n") is 404 before routing, CSRF and auth.
+from .path_guard import CanonicalPathGuard  # noqa: E402
+app.add_middleware(CanonicalPathGuard)
