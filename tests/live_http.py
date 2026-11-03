@@ -30,6 +30,12 @@ def live():
 
 def raw(hostport, method, path, headers=None, body=b""):
     """→ (status, body text). `path` is put on the request line verbatim (percent-escapes included)."""
+    status, _, text = raw_response(hostport, method, path, headers, body)
+    return status, text
+
+
+def raw_response(hostport, method, path, headers=None, body=b""):
+    """→ (status, {lower-case header: value}, body text) — like `raw`, plus the response headers."""
     host, port = hostport.split(":")
     head = [f"{method} {path} HTTP/1.1", f"Host: {hostport}", f"Content-Length: {len(body)}", "Connection: close"]
     head += [f"{k}: {v}" for k, v in (headers or {}).items()]
@@ -38,8 +44,13 @@ def raw(hostport, method, path, headers=None, body=b""):
         data = b""
         while chunk := s.recv(65536):
             data += chunk
-    status_line, _, rest = data.partition(b"\r\n")
-    return int(status_line.split()[1]), rest.partition(b"\r\n\r\n")[2].decode("utf-8", "replace")
+    head_bytes, _, rest = data.partition(b"\r\n\r\n")
+    status_line, *header_lines = head_bytes.decode("latin-1").split("\r\n")
+    response_headers = {}
+    for line in header_lines:
+        name, _, value = line.partition(":")
+        response_headers[name.strip().lower()] = value.strip()
+    return int(status_line.split()[1]), response_headers, rest.decode("utf-8", "replace")
 
 
 def session_cookie(client) -> str:
