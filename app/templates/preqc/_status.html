@@ -16,15 +16,3 @@
 {% macro unlinked_tag() -%}
 <span class="tag pq-unlinked" title="{{ unlinked_text }}">დაუკავშირებელი</span>
 {%- endmacro %}
-{# კავშირი QC-ის ოქმთან — წაკითხვისას (Admin). ერთადერთი ნომრის დამთხვევაც არ ამტკიცებს მფლობელს. #}
-{% macro link_state(link) -%}
-{% if link.kind == 'unique' -%}
-<a href="/items/{{ link.item_id }}">ოქმი #{{ link.item_id }}</a> <span class="small muted">— ოქმის ნომრით ემთხვევა ერთ შემთხვევას; ხელით დადასტურებული არ არის</span>
-{%- elif link.kind == 'ambiguous' -%}
-{{ unlinked_tag() }} <span class="small">ამ ნომრით {{ link.count|num }} შემთხვევაა — ავტომატურად არ მიება, საჭიროა ხელით დადასტურება</span>
-{%- else -%}
-{{ unlinked_tag() }} <span class="small">ამ ნომრით ოქმი QC-ში იმპორტირებული არ არის{% if link.range_items %}.
-  შესაძლოა Excel-ის მრავალოქმიანი ხაზის ნაწილია („პირველი ოქმის N“ + „ოქმების რაოდენობა“):
-  {% for i in link.range_items %}<a href="/items/{{ i }}">#{{ i }}</a>{% if not loop.last %}, {% endif %}{% endfor %} — ავტომატურად არ მიება{% endif %}</span>
-{%- endif %}
-{%- endmacro %}
