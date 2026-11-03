@@ -42,6 +42,20 @@ def fmt_date(v):
     return fmt_dt(v, with_time=False)
 
 
+TBILISI = dt.timezone(dt.timedelta(hours=4))    # საქართველოში საათი არ გადადის
+
+
+def tbilisi_dt(v):
+    """ISO-8601 დროის ნიშნული ოფსეტით → თბილისის დრო; გაუგებარი მნიშვნელობა უცვლელად რჩება."""
+    try:
+        parsed = dt.datetime.fromisoformat(str(v).upper().replace("Z", "+00:00"))
+    except ValueError:
+        return v
+    if parsed.tzinfo is None:
+        return v
+    return parsed.astimezone(TBILISI).strftime("%d.%m.%Y %H:%M")
+
+
 def num(v):
     if v is None:
         return "—"
@@ -76,7 +90,7 @@ def tojson_attr(v):
     return Markup(json.dumps(v, ensure_ascii=False).replace("<", "\\u003c"))
 
 
-env.filters.update(dt=fmt_dt, date=fmt_date, num=num, mask_pid=mask_pid, ago=ago,
+env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, num=num, mask_pid=mask_pid, ago=ago,
                    tojson_attr=tojson_attr)
 env.globals.update(
     D=D, VERSION=__version__, ASSET_V=_asset_version(),

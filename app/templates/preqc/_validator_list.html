@@ -1,10 +1,10 @@
-{% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, unlinked_tag %}
+{% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, unlinked_tag, score_value %}
 <section id="validator-results" aria-labelledby="validator-heading">
 <div class="card">
-  <div class="card-head"><h2 id="validator-heading">Pre-QC Validator · API-ით მიღებული შედეგები</h2><span class="tag">წყარო: Validator</span></div>
+  <div class="card-head"><h2 id="validator-heading">Pre-QC Validator · მიღებული შედეგები</h2><span class="tag">წყარო: Validator</span></div>
   <div class="card-body">
     <p class="small muted">თითოეული ოქმის უახლესი ავტომატური შემოწმება. ისტორია ჩანს დეტალებში. მონაცემები არ ერევა ქვემოთ მოცემულ სადემონსტრაციო წყაროს და ოფიციალურ QC შეფასებას არ ცვლის.</p>
-    <p>ოქმები: <strong data-validator-count>{{ validator_n }}</strong> · საშუალო ქულა: <strong>{{ validator_avg if validator_avg is not none else '—' }}</strong> · ბლოკირება: <strong>{{ validator_blocking }}</strong></p>
+    <p>ოქმები: <strong data-validator-count>{{ validator_n }}</strong> · საორიენტაციო საშუალო ქულა: <strong>{{ validator_avg if validator_avg is not none else '—' }}</strong> · Validator-ის ბლოკირება: <strong>{{ validator_blocking }}</strong></p>
     {% if validator_received_n is not none %}<p class="small">მიღებული ვალიდაციები: <strong data-validator-records>{{ validator_received_n }}</strong> (ყველა მიღებული შემოწმება, მათ შორის დაუკავშირებელი)</p>{% endif %}
     <div class="counters">
       {% for key in ['fail','warn','review','pass'] %}{{ status_tag(key, validator_counts.get(key, 0)) }}{% endfor %}
@@ -16,27 +16,27 @@
       <div class="filters">
       <div class="field"><label for="v-protocol">ოქმის ნომერი</label><input id="v-protocol" type="text" name="v_protocol" value="{{ p.get('v_protocol','') }}" inputmode="numeric"></div>
       <div class="field"><label for="v-status">Validator სტატუსი</label><select id="v-status" name="v_status"><option value="">ყველა</option>{% for key in ['fail','warn','review','pass'] %}<option value="{{ key }}" {% if p.get('v_status') == key %}selected{% endif %}>{{ PREQC_STATUS[key] }} ({{ key|upper }})</option>{% endfor %}</select></div>
-      <div class="field"><label for="v-code">შემოწმების კოდი</label><input id="v-code" type="text" name="v_code" value="{{ p.get('v_code','') }}"></div>
-      <div class="field"><label for="v-day">შემოწმების დღე (UTC)</label><input id="v-day" type="date" name="v_day" value="{{ p.get('v_day','') }}"></div>
+      <div class="field"><label for="v-code">კოდი: ოფიციალური ან შიდა</label><input id="v-code" type="text" name="v_code" value="{{ p.get('v_code','') }}" placeholder="PRC-01 ან REPORT_FIELD" autocapitalize="characters" spellcheck="false" aria-describedby="v-code-hint"><p class="small muted field-hint" id="v-code-hint">ზუსტი კოდი, დიდი ასოებით.</p></div>
+      <div class="field"><label for="v-day">შემოწმების დღე (UTC)</label><input id="v-day" type="date" name="v_day" value="{{ p.get('v_day','') }}" aria-describedby="v-day-hint"><p class="small muted field-hint" id="v-day-hint">თბილისით 04:00-მდე შემოწმება წინა დღეს ეკუთვნის.</p></div>
       <div class="filters-actions"><a class="btn btn-ghost" href="/preqc">ფილტრების მოხსნა</a><button class="btn btn-secondary" type="submit">გაფილტვრა</button></div>
       </div>
     </form>
   </div>
   <div class="card-body flush table-wrap">
     <table class="data cards">
-      <thead><tr><th>ოქმი</th><th>შემოწმდა</th><th>ქულა</th><th>სტატუსი</th><th>ბლოკირება</th><th>FAIL / WARN / UNKNOWN</th></tr></thead>
+      <thead><tr><th>ოქმი</th><th>შემოწმდა (თბილისი)</th><th>სტატუსი</th><th>ქულა</th><th>Validator-ის ბლოკირება</th><th>FAIL / WARN / UNKNOWN</th></tr></thead>
       <tbody>
         {% for row in validator_rows %}{% set payload = row.payload %}
         {% set result_url = "/preqc/received/" ~ row.validation_id if ctx.role == D.ADMIN else "/preqc/validator/" ~ row.item_id %}
         <tr class="clickable" data-href="{{ result_url }}">
           <td data-label="ოქმი" class="mono"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a>{% if ctx.role == D.ADMIN and row.item_id is none %} {{ unlinked_tag() }}{% endif %}</td>
-          <td data-label="შემოწმდა">{{ payload.checked_at }}</td>
-          <td data-label="ქულა">{{ payload.result.score }}/100</td>
+          <td data-label="შემოწმდა"><time class="mono" datetime="{{ payload.checked_at }}">{{ payload.checked_at|tbilisi_dt }}</time></td>
           <td data-label="სტატუსი">{{ status_tag(payload.result.status) }}</td>
-          <td data-label="ბლოკირება">{% if payload.result.blocking %}{{ blocking_tag() }}{% else %}<span class="muted">არა</span>{% endif %}</td>
+          <td data-label="ქულა">{{ score_value(payload.result) }}</td>
+          <td data-label="Validator-ის ბლოკირება">{% if payload.result.blocking %}{{ blocking_tag(short=true) }}{% else %}<span class="muted">არა</span>{% endif %}</td>
           <td data-label="FAIL / WARN / UNKNOWN">{% set counts = payload.result.counts %}{% if counts %}<div class="counters">{{ count_tag('fail', counts.fail) }}{{ count_tag('warn', counts.warn) }}{{ count_tag('unknown', counts.unknown) }}</div>{% else %}<span class="muted">—</span>{% endif %}</td>
         </tr>
-        {% else %}<tr><td colspan="6" class="empty">თქვენთვის ხელმისაწვდომი დაკავშირებული Validator შედეგი ჯერ არ არის.</td></tr>{% endfor %}
+        {% else %}<tr><td colspan="6" class="empty">{% if p.get('v_protocol') or p.get('v_status') or p.get('v_code') or p.get('v_day') %}ამ ფილტრით ჩანაწერები ვერ მოიძებნა{% elif ctx.role == D.ADMIN %}Validator-ის მიღებული შედეგი ჯერ არ არის.{% else %}თქვენთვის ხელმისაწვდომი დაკავშირებული Validator შედეგი ჯერ არ არის.{% endif %}</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

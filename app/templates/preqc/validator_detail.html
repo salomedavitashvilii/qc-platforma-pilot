@@ -2,12 +2,12 @@
 {% block title %}Pre-QC Validator · {{ protocol_number }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><div class="small"><a href="/preqc#validator-results">← Pre-QC ხარვეზები</a></div>
+  <div><div class="small"><a class="pq-back" href="/preqc#validator-results">← Pre-QC ხარვეზები</a></div>
   <h1 class="mono">ოქმი {{ protocol_number }}</h1>
-  <div class="sub">წყარო: Pre-QC Validator · ავტომატური შემოწმება</div></div>
+  <div class="sub">წყარო: Pre-QC Validator · ავტომატური შედეგი, არა ოფიციალური QC გადაწყვეტილება</div></div>
 </div>
-{% if ctx.role == D.ADMIN and preqc_history|selectattr('item_id', 'none')|list %}
-<div class="notice warn"><b>დაუკავშირებელი ოქმი.</b> ამ ნომრით პლატფორმაში შემთხვევა ვერ მოიძებნა ან ერთზე მეტია. ასეთი შედეგი მხოლოდ ადმინისტრატორს უჩანს; ამზომველი და საველე მენეჯერი მას ვერ ხედავენ.</div>
+{% if ctx.role == D.ADMIN and preqc_link and preqc_link.kind != 'unique' %}
+<div class="notice warn"><b>დაუკავშირებელი ოქმი.</b> ეს ნომერი ახლა პლატფორმის ერთ შემთხვევას ვერ უკავშირდება; მიზეზი ქვემოთაა, „პლატფორმის შემთხვევის“ ველში. ასეთი შედეგი მხოლოდ ადმინისტრატორს უჩანს; ამზომველი და საველე მენეჯერი მას ვერ ხედავენ.</div>
 {% endif %}
 <div class="card">
   <div class="card-head"><h2>ავტომატური შემოწმების შედეგები და ისტორია</h2></div>
