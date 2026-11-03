@@ -14,61 +14,102 @@
 {% endfor %}
 </div>
 {% endmacro %}
+{% macro tally_item(key, n) %}
+<li class="pq-tally-item">
+  <span class="pq-tally-n">{{ n|num }}</span>
+  <span class="tag{% if n %} pq-status pq-{{ key }}{% endif %}">{{ key|upper }}</span>
+  <span class="small muted">{{ PREQC_STATUS[key] }}</span>
+</li>
+{% endmacro %}
+{% macro group_head(key, n, prefix='') %}
+<h5 class="pq-group-head"><span class="tag pq-status pq-{{ key }}">{{ prefix }}{{ PREQC_STATUS[key] }} · {{ key|upper }}: {{ n|num }}</span></h5>
+{% endmacro %}
 {% macro snapshot(p, link=none) %}
+{% set fails = p.findings|selectattr('severity', 'equalto', 'fail')|list %}
 {# Hard Gate = კრიტიკული და არა-advisory FAIL (Validator v7 rules._is_critical); advisory მიზეზად არასოდეს ჩანს #}
-{% set blockers = p.findings|selectattr('severity', 'equalto', 'fail')|selectattr('critical')|rejectattr('advisory')|list %}
-{% set listed = {'fail': p.findings|selectattr('severity', 'equalto', 'fail')|list|length, 'warn': p.findings|selectattr('severity', 'equalto', 'warn')|list|length, 'unknown': p.findings|selectattr('severity', 'equalto', 'unknown')|list|length} %}
-<dl class="kv">
-  {% if link %}<dt>პლატფორმის შემთხვევა</dt><dd>{{ link_state(link) }}</dd>{% endif %}
-  <dt>შემოწმების დრო</dt><dd><time class="mono" datetime="{{ p.checked_at }}">{{ p.checked_at|tbilisi_dt }}</time> <span class="small muted">თბილისის დროით</span></dd>
-  {% if p.protocol.municipality %}<dt>მუნიციპალიტეტი</dt><dd>{{ p.protocol.municipality }}</dd>{% endif %}
-  {% if p.protocol.tag %}<dt>Validator-ის ნიშანი (tag)</dt><dd class="mono">{{ p.protocol.tag }}</dd>{% endif %}
-  <dt>Validator-ის სტატუსი</dt><dd>{{ status_tag(p.result.status) }}</dd>
-  <dt>Validator-ის ქულა</dt><dd>{{ score_value(p.result, explain=true) }}</dd>
-  <dt>Validator-ის ბლოკირება (blocking)</dt><dd>{% if p.result.blocking %}{{ blocking_tag() }}
-    {% if blockers %}<div class="small">ბლოკირების წესები (კრიტიკული FAIL): {% for f in blockers %}<code>{{ f.official_code or f.code }}</code>{% if f.official_code %} <span class="muted">(Validator-ის წესი {{ f.code }})</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>
-    {% else %}<div class="small pq-note">Validator-მა ბლოკირება მიუთითა, მაგრამ ჩამონათვალში კრიტიკული, არა-advisory FAIL არ არის — მიზეზი აქ ვერ დგინდება.</div>{% endif %}
-    {{ blocking_note() }}{% else %}არა{% endif %}
-    <div class="small muted">ბლოკირებას იწვევს მხოლოდ კრიტიკული FAIL; WARN და UNKNOWN — არა.</div></dd>
-  <dt>ოფიციალური QC გადაწყვეტილება</dt><dd>აქ არ ჩანს. Pre-QC · ავტომატური შემოწმება ოფიციალურ QC შეფასებას არ ცვლის.</dd>
-  <dt>შედეგების რაოდენობა</dt><dd><div class="counters">{{ count_tag('fail', p.result.counts.fail) }}{{ count_tag('warn', p.result.counts.warn) }}{{ count_tag('unknown', p.result.counts.unknown) }}</div>
-    {% if listed.fail != p.result.counts.fail or listed.warn != p.result.counts.warn or listed.unknown != p.result.counts.unknown %}<p class="small pq-note pq-note-check">Validator-ის რაოდენობა ქვემოთ მოცემულ ჩამონათვალს არ ემთხვევა (ჩამონათვალში: FAIL {{ listed.fail }}, WARN {{ listed.warn }}, UNKNOWN {{ listed.unknown }}).</p>{% endif %}</dd>
-  <dt>GIS შემოწმება</dt><dd>{{ gis_labels[p.gis.status] }}
-    {% if p.gis.fail_codes %}<div class="small">ხარვეზი: {{ codes(p.gis.fail_codes) }}</div>{% endif %}
-    {% if p.gis.warn_codes %}<div class="small">გაფრთხილება: {{ codes(p.gis.warn_codes) }}</div>{% endif %}
-    {% if p.gis.unknown_codes %}<div class="small">ვერ შემოწმდა: {{ codes(p.gis.unknown_codes) }}</div>{% endif %}</dd>
-  <dt>F2 შენიშვნა</dt><dd>{{ 'არსებობს' if p.f2.present else 'არ არის' }}
-    <div class="small muted">მხოლოდ ველის არსებობა — F2-ის შინაარსი და ხარისხი აქ არ ფასდება და QC-ში არ იგზავნება.</div></dd>
-</dl>
-{% if is_admin %}
-<details class="edit-box">
-  <summary>ტექნიკური მონაცემები</summary>
-  <dl class="kv">
-    <dt>ვალიდაციის ID</dt><dd class="mono">{{ p.validation_id }}</dd>
-    <dt>წესების ვერსია</dt><dd>{{ p.source.ruleset_version if p.source.ruleset_version is not none else '—' }}</dd>
-    <dt>წყაროს ნიშანი</dt><dd class="mono">{{ p.source.source_id or '—' }}</dd>
-  </dl>
-</details>
-{% endif %}
-<h4 class="label">შემოწმების შედეგები</h4>
-<p class="small muted">ოფიციალური კოდი Validator-მა <b>წინასწარ</b> მიაკუთვნა — ეს QC ოპერატორის გადაწყვეტილება არ არის. შიდა წესი Validator-ის საკუთარი შემოწმების კოდია.</p>
-{% for outcome in ['fail', 'warn', 'unknown', 'pass'] %}
-{% set findings = p.findings|selectattr('severity', 'equalto', outcome)|list %}
-{% if findings and outcome == 'pass' %}
-<details class="edit-box pq-group">
-  <summary>{{ status_tag(outcome, findings|length) }}</summary>
-  {{ finding_cards(findings, outcome) }}
-</details>
-{% elif findings %}
-<p class="small pq-group-head">{{ status_tag(outcome, findings|length) }}</p>
-{{ finding_cards(findings, outcome) }}
-{% endif %}
-{% endfor %}
-{% if not p.findings %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
+{% set blockers = fails|selectattr('critical')|rejectattr('advisory')|list %}
+{% set other_fails = (fails|rejectattr('critical')|list) + (fails|selectattr('critical')|selectattr('advisory')|list) %}
+{% set warns = p.findings|selectattr('severity', 'equalto', 'warn')|list %}
+{% set unknowns = p.findings|selectattr('severity', 'equalto', 'unknown')|list %}
+{% set passes = p.findings|selectattr('severity', 'equalto', 'pass')|list %}
+{# არასრულია UNKNOWN-ისა და GIS partial/unavailable-ის გამო. ეს ხარვეზი არ არის და სტატუსს არ ცვლის. #}
+{% set unknown_n = [p.result.counts.unknown, unknowns|length]|max %}
+{% set gis_incomplete = p.gis.status in ('partial', 'unavailable') %}
+<div class="pq-summary">
+  <div class="pq-verdict">{{ status_tag(p.result.status) }}{% if p.result.blocking %} {{ blocking_tag() }}{% endif %}{% if blockers %} <span class="tag pq-status pq-fail">კრიტიკული FAIL: {{ blockers|length|num }}</span>{% endif %}</div>
+  <ul class="pq-tally" aria-label="შედეგების რაოდენობა">
+    {{ tally_item('fail', p.result.counts.fail) }}
+    {{ tally_item('warn', p.result.counts.warn) }}
+    {{ tally_item('unknown', p.result.counts.unknown) }}
+    {{ tally_item('pass', passes|length) }}
+  </ul>
+  <p class="small muted pq-tally-note">FAIL, WARN და UNKNOWN Validator-ის რაოდენობაა. PASS ქვემოთ მოცემული ჩამონათვალიდან ითვლება.</p>
+  {% if fails|length != p.result.counts.fail or warns|length != p.result.counts.warn or unknowns|length != p.result.counts.unknown %}<p class="small pq-note pq-note-check">Validator-ის რაოდენობა ქვემოთ მოცემულ ჩამონათვალს არ ემთხვევა (ჩამონათვალში: FAIL {{ fails|length }}, WARN {{ warns|length }}, UNKNOWN {{ unknowns|length }}).</p>{% endif %}
+  {% if unknown_n or gis_incomplete %}
+  <div class="pq-incomplete">
+    <b>არასრული შემოწმება.</b> ეს ხარვეზს არ ადასტურებს: ზოგი პუნქტის შედეგი უცნობია.
+    <ul>
+      {% if unknown_n %}<li>ვერ შემოწმდა (UNKNOWN): {{ unknown_n|num }}</li>{% endif %}
+      {% if gis_incomplete %}<li>GIS: {{ gis_labels[p.gis.status] }}</li>{% endif %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if p.result.blocking %}{{ blocking_note() }}{% endif %}
+</div>
+<div class="split pq-layout">
+  <div class="pq-results">
+    <h4 class="label">შემოწმების შედეგები</h4>
+    <p class="small muted">ოფიციალური კოდი Validator-მა <b>წინასწარ</b> მიაკუთვნა — ეს QC ოპერატორის გადაწყვეტილება არ არის.</p>
+    {% if blockers %}{{ group_head('fail', blockers|length, 'კრიტიკული · ') }}{{ finding_cards(blockers, 'fail') }}{% endif %}
+    {% if other_fails %}{{ group_head('fail', other_fails|length, 'სხვა · ' if blockers else '') }}{{ finding_cards(other_fails, 'fail') }}{% endif %}
+    {% if warns %}{{ group_head('warn', warns|length) }}{{ finding_cards(warns, 'warn') }}{% endif %}
+    {% if unknowns %}{{ group_head('unknown', unknowns|length) }}
+    <p class="small muted">ავტომატურმა შემოწმებამ პასუხი ვერ მიიღო. ეს დადასტურებული ხარვეზი არ არის.</p>
+    {{ finding_cards(unknowns, 'unknown') }}{% endif %}
+    {% if passes %}
+    <details class="edit-box pq-group">
+      <summary>{{ status_tag('pass', passes|length) }}</summary>
+      {{ finding_cards(passes, 'pass') }}
+    </details>
+    {% endif %}
+    {% if not p.findings %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
+  </div>
+  <div class="pq-facts">
+    <h4 class="label">როგორ წავიკითხოთ შედეგი</h4>
+    <dl class="kv">
+      <dt>ოფიციალური QC გადაწყვეტილება</dt><dd>აქ არ ჩანს. Pre-QC · ავტომატური შემოწმება ოფიციალურ QC შეფასებას არ ცვლის.</dd>
+      {% if link %}<dt>პლატფორმის შემთხვევა</dt><dd>{{ link_state(link) }}</dd>{% endif %}
+      <dt>Validator-ის ქულა</dt><dd>{{ score_value(p.result, explain=true) }}</dd>
+      <dt>Validator-ის ბლოკირება (blocking)</dt><dd>{% if p.result.blocking %}{{ blocking_tag() }}
+        {% if blockers %}<div class="small">ბლოკირების წესები (კრიტიკული FAIL): {% for f in blockers %}<code>{{ f.official_code or f.code }}</code>{% if f.official_code %} <span class="muted">(Validator-ის წესი {{ f.code }})</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+        {% else %}<div class="small pq-note">Validator-მა ბლოკირება მიუთითა, მაგრამ ჩამონათვალში კრიტიკული, არა-advisory FAIL არ არის — მიზეზი აქ ვერ დგინდება.</div>{% endif %}{% else %}არა{% endif %}
+        <div class="small muted">ბლოკირებას იწვევს მხოლოდ კრიტიკული FAIL; WARN და UNKNOWN — არა.</div></dd>
+      <dt>GIS შემოწმება</dt><dd>{{ gis_labels[p.gis.status] }}
+        {% if p.gis.fail_codes %}<div class="small">ხარვეზი: {{ codes(p.gis.fail_codes) }}</div>{% endif %}
+        {% if p.gis.warn_codes %}<div class="small">გაფრთხილება: {{ codes(p.gis.warn_codes) }}</div>{% endif %}
+        {% if p.gis.unknown_codes %}<div class="small">ვერ შემოწმდა: {{ codes(p.gis.unknown_codes) }}</div>{% endif %}</dd>
+      <dt>F2 შენიშვნა</dt><dd>{{ 'არსებობს' if p.f2.present else 'არ არის' }}
+        <div class="small muted">მხოლოდ ველის არსებობა — F2-ის შინაარსი და ხარისხი აქ არ ფასდება და QC-ში არ იგზავნება.</div></dd>
+      {% if p.protocol.municipality %}<dt>მუნიციპალიტეტი</dt><dd>{{ p.protocol.municipality }}</dd>{% endif %}
+      {% if p.protocol.tag %}<dt>Validator-ის ნიშანი (tag)</dt><dd class="mono">{{ p.protocol.tag }}</dd>{% endif %}
+    </dl>
+    {% if is_admin %}
+    <details class="edit-box">
+      <summary>ტექნიკური მონაცემები</summary>
+      <dl class="kv">
+        <dt>ვალიდაციის ID</dt><dd class="mono">{{ p.validation_id }}</dd>
+        <dt>წესების ვერსია</dt><dd>{{ p.source.ruleset_version if p.source.ruleset_version is not none else '—' }}</dd>
+        <dt>წყაროს ნიშანი</dt><dd class="mono">{{ p.source.source_id or '—' }}</dd>
+      </dl>
+    </details>
+    {% endif %}
+  </div>
+</div>
 {% endmacro %}
 <section class="form-row" id="preqc-validation" aria-labelledby="preqc-title">
   <h3 class="label" id="preqc-title">Pre-QC · ავტომატური შემოწმება</h3>
-  <p class="small muted">უახლესი შემოწმება</p>
+  <p class="pq-scope"><b>ეს წინასწარი ავტომატური შედეგია.</b> ოფიციალური QC გადაწყვეტილება აქ არ ჩანს და ეს შედეგი მას არ ცვლის.</p>
+  <p class="small muted">უახლესი შემოწმება · <time class="mono" datetime="{{ preqc_history[0].payload.checked_at }}">{{ preqc_history[0].payload.checked_at|tbilisi_dt }}</time> თბილისის დროით</p>
   {{ snapshot(preqc_history[0].payload, preqc_link if ctx.role == D.ADMIN else none) }}
   {% if preqc_history|length > 1 %}
   <details class="edit-box">
