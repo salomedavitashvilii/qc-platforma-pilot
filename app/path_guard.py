@@ -1,4 +1,4 @@
-"""🔐 Canonical-path guard — the outermost ASGI layer, before routing and before any `request.url`.
+"""🔐 Canonical-path guard — an early ASGI layer, before CSRF, routing, authentication and any `request.url`.
 
 Why: uvicorn percent-decodes the path into `scope["path"]` (`…/map%0A` → `…/map\\n`). Starlette routes on that value
 with regexes ending in `$`, which in Python also match before a final "\\n" — so the route still matched, while
@@ -6,7 +6,11 @@ with regexes ending in `$`, which in Python also match before a final "\\n" — 
 saw a clean path and let the request through (QA, real uvicorn: PUT `/map%0A` → 201).
 
 Rule: a request whose decoded path (`scope["path"]`) or raw path (`scope["raw_path"]`) carries a control or line-break
-character is answered 404 before anything else runs. No legitimate URL of this application contains one."""
+character is answered 404 before CSRF, routing and authentication. No legitimate URL of this application contains one.
+
+Headers: the guard sits INSIDE the shared `security_headers` middleware (app/main.py), so its 404 gets the same
+X-Content-Type-Options / X-Frame-Options / Referrer-Policy as every other response. That policy chooses Cache-Control
+by path (none for most paths), so the guard marks only its own answer `Cache-Control: no-store`."""
 from starlette.responses import JSONResponse, PlainTextResponse
 
 # C0 controls, DEL, C1 controls (incl. U+0085 NEL), and the Unicode line/paragraph separators
@@ -29,8 +33,9 @@ class CanonicalPathGuard:
                 await send({"type": "websocket.close", "code": 1008})
                 return
             api = scope.get("path", "").startswith("/api/")
-            response = JSONResponse({"error": "Not Found"}, status_code=404) if api \
-                else PlainTextResponse("Not Found", status_code=404)
+            headers = {"Cache-Control": "no-store"}
+            response = JSONResponse({"error": "Not Found"}, status_code=404, headers=headers) if api \
+                else PlainTextResponse("Not Found", status_code=404, headers=headers)
             await response(scope, receive, send)
             return
         await self.app(scope, receive, send)

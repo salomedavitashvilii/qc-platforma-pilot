@@ -75,6 +75,13 @@ async def csrf_guard(request: Request, call_next):
     return await call_next(request)
 
 
+# 🔐 Canonical-path guard. Starlette runs the middleware registered LAST as the outermost, so the order of the three
+#    registrations here gives:  security_headers → CanonicalPathGuard → csrf_guard → routing / auth.
+#    The guard's early 404 therefore carries the shared security headers, and it still runs before CSRF, routing, auth.
+from .path_guard import CanonicalPathGuard  # noqa: E402
+app.add_middleware(CanonicalPathGuard)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     resp = await call_next(request)
@@ -106,8 +113,3 @@ async def _http_error(request: Request, exc: HTTPException):
         request, "error.html",
         {"code": exc.status_code, "title": titles.get(exc.status_code, "შეცდომა"),
          "detail": exc.detail}, status_code=exc.status_code)
-
-
-# 🔐 Added last = outermost: a non-canonical path (e.g. %0A → "\n") is 404 before routing, CSRF and auth.
-from .path_guard import CanonicalPathGuard  # noqa: E402
-app.add_middleware(CanonicalPathGuard)
