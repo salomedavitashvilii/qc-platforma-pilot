@@ -3,8 +3,8 @@
                       'timeout': 'GIS-მა დროულად არ უპასუხა.', 'validator_unavailable': 'ლოკალური Validator გამორთული იყო.',
                       'too_large': 'ნახაზი დასაშვებ ზომას აღემატება.', 'malformed': 'მიღებული ნახაზი გაუმართავი იყო.',
                       'expired': 'ნახაზი დროულად ვერ აიღეს.'} %}
-{% macro map_block(m) %}
-<section class="pq-map" id="pq-map" aria-labelledby="pq-map-title"{% if m.status in ('complete', 'core') %} data-json-url="{{ m.json_url }}" data-map-status="{{ m.status }}"{% endif %}>
+{% macro map_block(m, result_status=none, result_label=none) %}
+<section class="pq-map" id="pq-map" aria-labelledby="pq-map-title"{% if m.status in ('complete', 'core') %} data-json-url="{{ m.json_url }}" data-map-status="{{ m.status }}" data-result-status="{{ result_status }}" data-result-label="{{ result_label }}"{% endif %}>
   <div class="pq-map-head">
     <h4 class="label" id="pq-map-title">ნაკვეთი რუკაზე</h4>
     {% if m.status in ('complete', 'core') %}<span class="small">შენახული ნახაზი · <time class="mono" datetime="{{ m.captured_at }}">{{ m.captured_at|tbilisi_dt }}</time> თბილისის დროით</span>{% endif %}

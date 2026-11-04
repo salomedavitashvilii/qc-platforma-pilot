@@ -1326,20 +1326,38 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-map-layer .n { font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
 .pq-map-layer .st { font-size: 12px; color: var(--warn-ink); }
 .pq-map-sw { flex: none; display: inline-block; width: 15px; height: 11px; box-sizing: border-box; border-radius: 2px; }
-.pq-map-sw.parcel { border: 2px solid var(--text); }
-.pq-map-sw.overlap { border: 1.5px solid var(--crit); background: color-mix(in srgb, var(--crit) 14%, transparent); }
-.pq-map-sw.pin-overlap { width: 11px; height: 11px; margin: 0 2px; background: var(--crit); transform: rotate(45deg); border-radius: 1px; }
-.pq-map-sw.pin-gap { width: 11px; height: 11px; margin: 0 2px; background: var(--accent); border-radius: 50%; }
+.pq-c-fail { --c: var(--crit); }
+.pq-c-warn { --c: var(--warn-ink); }
+.pq-c-review { --c: var(--info-ink); }
+.pq-c-unknown { --c: var(--muted); }
+.pq-c-pass { --c: var(--good-ink); }
+.pq-c-none { --c: var(--text-2); }
+.pq-map-sw.parcel { border: 2px solid var(--c, var(--text)); }
+.pq-map-sw.overlap { border: 1.5px solid var(--c, var(--text-2)); background: color-mix(in srgb, var(--c, var(--text-2)) 14%, transparent); }
+.pq-map-sw.overlap.pq-c-none { border-style: dashed; }
+.pq-map-sw.pin-overlap { width: 11px; height: 11px; margin: 0 2px; background: var(--c, var(--text-2)); transform: rotate(45deg); border-radius: 1px; }
+.pq-map-sw.pin-gap { width: 11px; height: 11px; margin: 0 2px; background: var(--c, var(--text-2)); border-radius: 50%; }
 .leaflet-marker-icon.pq-pin { display: flex; align-items: center; justify-content: center; background: none; border: 0; }
 .pq-pin i { display: block; width: 16px; height: 16px; border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--text-2); }
-.pq-pin.is-overlap i { background: var(--crit); transform: rotate(45deg); border-radius: 2px; }
-.pq-pin.is-gap i { background: var(--accent); border-radius: 50%; }
+.pq-pin.is-overlap i { background: var(--c, var(--text-2)); transform: rotate(45deg); border-radius: 2px; }
+.pq-pin.is-gap i { background: var(--c, var(--text-2)); border-radius: 50%; }
 .pq-pin.is-on i { outline: 2px solid var(--text); outline-offset: 2px; }
 .leaflet-marker-icon.pq-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: -8px; border-radius: 50%; }
-.pq-map-sel { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 30px; margin: 8px 0 0; font-size: 13px; }
-.pq-map-sel:empty { display: none; }
-.pq-map-sel b { font-weight: 600; overflow-wrap: anywhere; }
-.pq-map-objs { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+.pq-map-filters { display: grid; gap: 6px; margin-bottom: 8px; }
+.pq-map-filters .pq-map-layers { margin: 0; }
+.pq-map-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.pq-act[hidden], .pq-map-state[hidden], .pq-map-objs li[hidden] { display: none; }
+.pq-map-sel { margin: 8px 0 0; font-size: 13px; scroll-margin: calc(var(--header-h) + 10px) 0 10px; }
+.pq-map-detail { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card-2); box-shadow: inset 0 0 0 1px var(--hairline); }
+.pq-map-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.pq-map-detail-head b { font-size: 14px; font-weight: 650; }
+.pq-map-detail dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 3px 12px; max-height: 240px; margin: 0; overflow: auto; }
+.pq-map-detail dt { font-size: 12.5px; color: var(--muted); }
+.pq-map-detail dd { margin: 0; overflow-wrap: anywhere; }
+.pq-map-detail p { margin: 0; }
+.pq-map-objs { display: grid; gap: 4px; max-height: 280px; margin: 8px 0 0; padding: 2px; overflow: auto; list-style: none; }
+.pq-map-obj-st { flex: none; margin-left: auto; font-size: 11.5px; color: var(--muted); }
+.pq-map-empty { margin-top: 8px; }
 .pq-map-obj { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; text-align: left; font: inherit; font-size: 12.5px; line-height: 1.4; color: var(--text); background: transparent; border: 1px solid var(--hairline); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; }
 .pq-map-obj:hover { background: var(--card-2); }
 .pq-map-obj[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -1360,6 +1378,8 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 }
 @media (max-width: 760px), (pointer: coarse) {
   .pq-map-layer, .pq-map-obj, .pq-act { min-height: 44px; }
+  .pq-map-detail dl { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .pq-map-detail dd + dt { margin-top: 6px; }
   .pq-map-canvas.leaflet-touch .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
 }
 
@@ -1367,8 +1387,9 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-f2 { margin: 0 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); }
 .pq-f2-head { margin-bottom: 8px; }
 .pq-f2-head .label { margin: 0; }
+.pq-f2-head p { margin: 2px 0 0; }
 .pq-f2-state { padding: 12px 14px; font-size: 13.5px; line-height: 1.5; color: var(--text-2); border: 1px dashed var(--border); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
-.pq-f2-text { margin: 0; padding: 12px 14px; max-height: 340px; overflow: auto; font-size: 14.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); background: var(--card-2); border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--hairline); }
+.pq-f2-text { margin: 0; padding: 12px 14px; max-height: clamp(260px, 46vh, 480px); overflow: auto; font-size: 14.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); background: var(--card-2); border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--hairline); }
 .pq-f2-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .pq-f2-skel { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--card-2); }
 .pq-f2-skel i { display: block; height: 11px; border-radius: 3px; background: var(--hairline); }

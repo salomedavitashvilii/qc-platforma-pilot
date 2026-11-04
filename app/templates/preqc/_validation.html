@@ -60,6 +60,8 @@
 </div>
 <div class="split pq-layout{% if map and map.status in ('complete', 'core') %} has-map{% endif %}">
   <div class="pq-results">
+    {# F2 რუკის გვერდითაა: ტექსტი ღილაკზე მოდის, ამიტომ შეკეცილი ბლოკი ბარათებს ბევრად ქვემოთ არ სწევს. #}
+    {% if f2 %}{{ f2_block(f2, validation_id) }}{% endif %}
     <h4 class="label">შემოწმების შედეგები</h4>
     <p class="small muted">ოფიციალური კოდი Validator-მა <b>წინასწარ</b> მიაკუთვნა — ეს QC ოპერატორის გადაწყვეტილება არ არის.</p>
     {% if blockers %}{{ group_head('fail', blockers|length, 'კრიტიკული · ') }}{{ finding_cards(blockers, 'fail') }}{% endif %}
@@ -77,8 +79,7 @@
     {% if not p.findings %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
   </div>
   <div class="pq-facts">
-    {% if map %}{{ map_block(map) }}{% endif %}
-    {% if f2 %}{{ f2_block(f2, validation_id) }}{% endif %}
+    {% if map %}{{ map_block(map, p.result.status, PREQC_STATUS[p.result.status]) }}{% endif %}
     <h4 class="label">როგორ წავიკითხოთ შედეგი</h4>
     <dl class="kv">
       <dt>ოფიციალური QC გადაწყვეტილება</dt><dd>აქ არ ჩანს. Pre-QC · ავტომატური შემოწმება ოფიციალურ QC შეფასებას არ ცვლის.</dd>

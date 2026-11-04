@@ -1,7 +1,8 @@
 {# Pre-QC F2 (Admin): გვერდზე მხოლოდ შეჯამებაა და არა ტექსტი. ტექსტი static/js/preqc-f2.js-ით, ღილაკზე, POST-ით მოდის. #}
 {% macro f2_block(s, validation_id) %}
 <section class="pq-f2" id="pq-f2" aria-labelledby="pq-f2-title"{% if s.state == 'present' %} data-reveal-url="/preqc/received/{{ validation_id }}/f2"{% endif %}>
-  <div class="pq-f2-head"><h4 class="label" id="pq-f2-title">F2 — სამსახურებრივი შენიშვნა</h4></div>
+  <div class="pq-f2-head"><h4 class="label" id="pq-f2-title">F2 — სამსახურებრივი შენიშვნა</h4>
+    {% if s.state == 'present' %}<p class="small muted">ოქმის მთლიანი შენიშვნაა. კონკრეტულ ხარვეზს ან ობიექტს ავტომატურად არ უკავშირდება.</p>{% endif %}</div>
   <div class="pq-f2-body" id="pq-f2-body">
     {% if s.state == 'present' %}<div class="pq-f2-state">F2 შენიშვნა · {{ s.char_count|num }} სიმბოლო. ტექსტი პერსონალურ მონაცემს შეიძლება შეიცავდეს და ნახვა აუდიტში აღირიცხება.
       <button type="button" class="pq-act" id="pq-f2-load">F2-ის ჩვენება</button></div>

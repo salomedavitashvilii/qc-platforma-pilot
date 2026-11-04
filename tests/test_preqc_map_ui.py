@@ -104,3 +104,18 @@ def test_touch_targets_cover_every_touch_screen():
     css = (ROOT / "app/static/css/app.css").read_text(encoding="utf-8")
     block = css.split("@media (max-width: 760px), (pointer: coarse) {\n  .pq-map-layer", 1)[1].split("}\n}", 1)[0]
     assert ".pq-map-obj" in block and ".pq-act" in block and ".pq-map-canvas.leaflet-touch .leaflet-bar a" in block and "44px" in block
+
+
+def test_map_gets_the_protocol_status_and_sits_beside_f2(db, people, item, token, enabled, monkeypatch):
+    monkeypatch.setattr(config, "PREQC_F2", True)
+    assert put_map(fixture.build(), token).status_code == 201
+    html = page(people)
+    assert 'data-result-status="' in html and 'data-result-label="' in html
+    assert html.index('id="pq-f2"') < html.index('<h4 class="label">შემოწმების შედეგები') < html.index(BLOCK)   # F2 და ბარათები მარცხნივ, რუკა მარჯვნივ
+
+
+def test_filters_details_and_colours_come_from_the_contract():
+    js = (ROOT / "app/static/js/preqc-map.js").read_text(encoding="utf-8")
+    for text in ("'pin-overlap'", "'pin-gap'", "data-status", "ამ ფილტრით ობიექტი არ არის", "ფილტრების გასუფთავება", "მთელი ხედი",
+                 "დაკავშირებული ხარვეზი", "c.dataset.preqcOutcome", "panel.dataset.resultStatus"):
+        assert text in js
