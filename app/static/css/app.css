@@ -1303,6 +1303,23 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
   #preqc-validation .pq-finding summary { min-height: 28px; padding: 2px 4px; font-size: 12.5px; }
 }
 .pq-finding .edit-box { border-top: 0; }
+.pq-selected { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--info-ink) 22%, transparent); border-radius: var(--radius-sm); background: var(--info-soft); color: var(--info-ink); font-size: 13px; }
+.pq-selected p { flex: 1 1 280px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.pq-selected b { font-weight: 650; }
+.pq-history-jump { margin: 6px 0 0; }
+.pq-history { margin-top: 18px; scroll-margin-top: 16px; }
+.pq-history-list { margin: 8px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--hairline); }
+.pq-history-row { display: grid; grid-template-columns: 205px minmax(0, 1fr) auto auto; align-items: center; gap: 6px 16px; padding: 10px 0; border-bottom: 1px solid var(--hairline); font-size: 13px; }
+.pq-history-when, .pq-history-facts, .pq-history-data { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+@media (max-width: 760px) {
+  .pq-history-row { grid-template-columns: minmax(0, 1fr); }
+  .pq-history-data:empty { display: none; }
+  .pq-history-row .pq-act, .pq-selected .pq-act { justify-content: center; }
+  .pq-selected .pq-act { flex: 1 1 100%; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .pq-history-jump a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 
 /* Pre-QC რუკა (M2.0): ფონი თემის ფერია; ახალი ფერის ტოკენი არ არის. */
 @media (min-width: 1101px) { .pq-layout.has-map { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

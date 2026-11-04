@@ -111,12 +111,47 @@
   </div>
 </div>
 {% endmacro %}
-<section class="form-row" id="preqc-validation" aria-labelledby="preqc-title"{% if is_admin and preqc_link %} data-link-kind="{{ preqc_link.kind }}" data-latest-protocol="{{ preqc_history[0].payload.protocol.protocol_number }}" data-latest-status="{{ preqc_history[0].payload.result.status }}" data-latest-status-label="{{ PREQC_STATUS[preqc_history[0].payload.result.status] }}"{% endif %}>
+{# რუკა ✓ / F2 ✓ მხოლოდ მაშინ, როცა ამ ვალიდაციას მონაცემი ნამდვილად აქვს. preqc_map/preqc_f2 — მხოლოდ Admin და ჩართული flag, სხვაგან None. #}
+{% macro has_map(vid) %}{{ 'yes' if preqc_map and preqc_map.get(vid, {}).get('status') in ('complete', 'core') }}{% endmacro %}
+{% macro has_f2(vid) %}{{ 'yes' if preqc_f2 and preqc_f2.get(vid, {}).get('state') == 'present' }}{% endmacro %}
+{% set opened_id = preqc_history[0].validation_id %}
+{% set others = preqc_history[1:] %}
+{% set more = namespace(map=false, f2=false) %}
+{% for v in others %}{% if has_map(v.validation_id) %}{% set more.map = true %}{% endif %}{% if has_f2(v.validation_id) %}{% set more.f2 = true %}{% endif %}{% endfor %}
+{% set hint_map = more.map and not has_map(opened_id) %}
+{% set hint_f2 = more.f2 and not has_f2(opened_id) %}
+<section class="form-row" id="preqc-validation" aria-labelledby="preqc-title"{% if is_admin and preqc_link %} data-link-kind="{{ preqc_link.kind }}"{% if preqc_selected_is_latest %} data-latest-protocol="{{ preqc_history[0].payload.protocol.protocol_number }}" data-latest-status="{{ preqc_history[0].payload.result.status }}" data-latest-status-label="{{ PREQC_STATUS[preqc_history[0].payload.result.status] }}"{% endif %}{% endif %}>
   <h3 class="label" id="preqc-title">Pre-QC · ავტომატური შემოწმება</h3>
   <p class="pq-scope"><b>ეს წინასწარი ავტომატური შედეგია.</b> ოფიციალური QC გადაწყვეტილება აქ არ ჩანს და ეს შედეგი მას არ ცვლის.</p>
+  {% if preqc_selected_is_latest %}
   <p class="small muted">უახლესი შემოწმება · <time class="mono" datetime="{{ preqc_history[0].payload.checked_at }}">{{ preqc_history[0].payload.checked_at|tbilisi_dt }}</time> თბილისის დროით</p>
+  {% else %}
+  <div class="pq-selected">
+    <p><b>არჩეული შემოწმება</b> · <time class="mono" datetime="{{ preqc_history[0].payload.checked_at }}">{{ preqc_history[0].payload.checked_at|tbilisi_dt }}</time> თბილისის დროით. ამ ოქმს უფრო ახალი შემოწმებაც აქვს.</p>
+    <a class="pq-act" href="/preqc/received/{{ preqc_latest_id }}">უახლეს შემოწმებაზე დაბრუნება</a>
+  </div>
+  {% endif %}
+  {% if is_admin and others %}
+  <p class="small pq-history-jump"><a href="#pq-history">{% if hint_map or hint_f2 %}{{ 'რუკა და F2' if hint_map and hint_f2 else ('რუკა' if hint_map else 'F2') }} სხვა შემოწმებას ახლავს{% else %}ამ ოქმის სხვა შემოწმებები: {{ others|length|num }}{% endif %}</a></p>
+  {% endif %}
   {{ snapshot(preqc_history[0].payload, preqc_link if ctx.role == D.ADMIN else none, preqc_map.get(preqc_history[0].validation_id) if preqc_map else none, preqc_f2.get(preqc_history[0].validation_id) if preqc_f2 else none, preqc_history[0].validation_id) }}
-  {% if preqc_history|length > 1 %}
+  {% if others and is_admin %}
+  {# გახსნა ზუსტ ვალიდაციაზე /preqc/received/-ით: ეს route მხოლოდ Admin-ისაა, ამიტომ სხვა როლს ბმული არ უჩანს. #}
+  <section class="pq-history" id="pq-history" aria-labelledby="pq-history-title">
+    <h4 class="label" id="pq-history-title">{{ 'წინა' if preqc_selected_is_latest else 'სხვა' }} შემოწმებები ({{ others|length|num }})</h4>
+    <ul class="pq-history-list">
+      {% for validation in others %}
+      {% set p = validation.payload %}
+      <li class="pq-history-row">
+        <div class="pq-history-when"><time class="mono" datetime="{{ p.checked_at }}">{{ p.checked_at|tbilisi_dt }}</time>{% if validation.validation_id == preqc_latest_id %} <span class="tag">უახლესი</span>{% endif %}</div>
+        <div class="pq-history-facts">{{ status_tag(p.result.status) }}{% if p.result.blocking %} {{ blocking_tag(short=true) }}{% endif %} {{ score_value(p.result) }}</div>
+        <div class="pq-history-data">{% if has_map(validation.validation_id) %}<span class="tag" title="ამ შემოწმებას რუკა ახლავს">რუკა ✓</span>{% endif %}{% if has_f2(validation.validation_id) %}<span class="tag" title="ამ შემოწმებას F2 ახლავს">F2 ✓</span>{% endif %}</div>
+        <a class="pq-act" href="/preqc/received/{{ validation.validation_id }}" aria-label="დეტალების ნახვა: {{ p.checked_at|tbilisi_dt }}">დეტალების ნახვა</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% elif others %}
   <details class="edit-box">
     <summary>წინა შემოწმებები ({{ preqc_history|length - 1 }})</summary>
     {% for validation in preqc_history[1:] %}
