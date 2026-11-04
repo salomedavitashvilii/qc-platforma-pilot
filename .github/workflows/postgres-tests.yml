@@ -5,7 +5,9 @@ name: PostgreSQL 16 tests
 
 on:
   push:
-    branches: [pilot/integration]
+    # ci/** — a throw-away branch runs PG16 on a candidate without touching pilot/integration (Render deploys it)
+    # or main (workflow_dispatch's "Run workflow" button needs the file on the default branch).
+    branches: [pilot/integration, "ci/**"]
   workflow_dispatch:
 
 permissions:
