@@ -217,3 +217,40 @@ def test_cli_never_creates_tables(db, files, monkeypatch):
         raise AssertionError("create_all must not run in the import tool")
     monkeypatch.setattr(Base.metadata, "create_all", forbidden)
     assert cli.main(files) == 0
+
+
+# ── QA P2: a database error must not print personal data ─────────────────────
+def _cli():
+    from importlib import util
+    from pathlib import Path
+    spec = util.spec_from_file_location("import_users_xlsx", Path(__file__).parents[1] / "scripts/import_users_xlsx.py")
+    cli = util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    return cli
+
+
+@pytest.mark.parametrize("when", ["apply", "plan"])
+def test_db_error_is_generic_with_rollback_and_nonzero_exit(db, files, monkeypatch, capsys, when):
+    """QA repro: an IntegrityError during --apply printed a traceback with the INSERT parameters (name, e-mail)."""
+    from sqlalchemy.exc import IntegrityError, OperationalError
+    from sqlalchemy.orm import Session
+    real_flush = Session.flush
+
+    def failing_flush(self, *a, **kw):
+        if when == "apply" and self.new:                                         # a real INSERT is about to run
+            raise IntegrityError("INSERT INTO users (full_name, email) VALUES (?, ?)",
+                                 (MANAGER, "manager.a@example.com"), Exception("UNIQUE constraint failed: users.email"))
+        return real_flush(self, *a, **kw)
+    monkeypatch.setattr(Session, "flush", failing_flush)
+    if when == "plan":
+        from app.services import user_import as svc
+        monkeypatch.setattr(svc, "plan", lambda *a, **kw: (_ for _ in ()).throw(
+            OperationalError("SELECT * FROM users WHERE email = ?", ("manager.a@example.com",), Exception("connection lost"))))
+    before = users(db)
+    code = _cli().main([*files, "--apply", "--expect-new", "5"])
+    out, err = capsys.readouterr()
+    assert code == 3
+    assert users(db) == before                                                   # rolled back, nothing written
+    for leak in (MANAGER, "manager.a@example.com", "INSERT INTO", "SELECT *", "Traceback", "UNIQUE constraint", "connection lost"):
+        assert leak not in out and leak not in err, leak
+    assert "ბაზის შეცდომა (" in out and ("IntegrityError" if when == "apply" else "OperationalError") in out

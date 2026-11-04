@@ -31,6 +31,16 @@ def main(argv=None) -> int:
     if a.apply and a.expect_new is None:
         print("--apply-სთან სავალდებულოა --expect-new N (dry-run-ის „ახალი“-ს რიცხვი).")
         return 2
+    try:
+        return _run(a)
+    except Exception as exc:                                                 # noqa: BLE001
+        # 🔐 A database error carries the SQL and its bound parameters (names, e-mails) in its text and traceback —
+        #    print only the error class; the transaction was rolled back by user_import.apply / the session.
+        print(f"ბაზის შეცდომა ({type(exc).__name__}) — ჩაწერა არ მოხდა, ცვლილებები უკან დაბრუნდა.")
+        return 3
+
+
+def _run(a) -> int:
     verify_database()                    # read-only checks; NO create_all here — a dry-run must not write anything
     with SessionLocal() as db:
         p = user_import.plan(db, a.files, attach_email=a.attach_email)
