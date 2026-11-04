@@ -24,6 +24,7 @@ from .routes import (admin, api, auth, distribution, distributor_import, field, 
                      preqc, qc, stats)
 from .routes import preqc_ingest
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
+from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F2_VIEW_PATH
 from .services.preqc_map import PATH_RE as PREQC_MAP_PATH
 from .security import UNSAFE_METHODS, LoginRequired, same_origin
 from .templating import templates
@@ -59,6 +60,14 @@ async def csrf_guard(request: Request, call_next):
                 if not config.PREQC_MAP:
                     raise HTTPException(404, "Not Found")
                 preqc_authenticate(request)
+            elif request.method == "PUT" and PREQC_F2_PATH.fullmatch(request.scope["path"]):
+                # 🔐 F2 — the same machine-only rule
+                if not config.PREQC_F2:
+                    raise HTTPException(404, "Not Found")
+                preqc_authenticate(request)
+            elif request.method == "POST" and PREQC_F2_VIEW_PATH.fullmatch(request.scope["path"]) and not config.PREQC_F2:
+                # 🔐 F2 view switched off → 404 for everyone, before the CSRF and login checks
+                raise HTTPException(404, "Not Found")
             else:
                 same_origin(request)
         except HTTPException as exc:
