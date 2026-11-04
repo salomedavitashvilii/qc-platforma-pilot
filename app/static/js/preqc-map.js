@@ -25,6 +25,10 @@
     (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
     return e;
   }
+  function notice(title, text) {
+    body.textContent = '';
+    body.appendChild(el('div', { class: 'pq-map-state', role: 'status' }, [el('b', { text: title }), text ? el('span', { text: text }) : null]));
+  }
   function failed() {
     body.textContent = '';
     body.appendChild(el('div', { class: 'pq-map-state', role: 'status' }, [el('b', { text: 'რუკა ვერ ჩაიტვირთა' }), el('span', { text: 'დანარჩენი გვერდი მუშაობს.' }),
@@ -34,8 +38,18 @@
     body.textContent = '';
     body.appendChild(el('div', { class: 'pq-map-skel', role: 'status', 'aria-busy': 'true', text: 'რუკა იტვირთება…' }));
     fetch(panel.dataset.jsonUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
-      .then(function (doc) { if (doc.schema_version !== 'preqc.pilot.map.v1' || !doc.bounds) throw new Error('schema'); render(doc); })
+      .then(function (r) {
+        if (r.redirected) { notice('სესია დასრულდა', 'შედით სისტემაში თავიდან.'); return null; }
+        if (r.status === 403) { notice('რუკის ნახვის უფლება არ გაქვთ', ''); return null; }
+        if (r.status === 404) { notice('ამ შემოწმებას რუკა არ ახლავს', ''); return null; }
+        if (!r.ok) throw new Error('http');
+        return r.json();
+      })
+      .then(function (doc) {
+        if (doc === null) return;
+        if (doc.schema_version !== 'preqc.pilot.map.v1' || !doc.bounds) throw new Error('schema');
+        render(doc);
+      })
       .catch(failed);
   }
 

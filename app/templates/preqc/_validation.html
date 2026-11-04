@@ -2,6 +2,7 @@
 {% from "items/_defect.html" import defect_card %}
 {% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, link_state, score_value %}
 {% from "preqc/_map.html" import map_block %}
+{% from "preqc/_f2.html" import f2_block %}
 {% set gis_labels = {'checked': 'შემოწმებულია', 'partial': 'ნაწილობრივ შემოწმდა', 'unavailable': 'ვერ შემოწმდა (GIS მიუწვდომელი)', 'not_run': 'არ ჩატარებულა'} %}
 {% set is_admin = ctx.role == D.ADMIN %}
 {% macro codes(list) %}{% for c in list %}<code>{{ c }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endmacro %}
@@ -25,7 +26,7 @@
 {% macro group_head(key, n, prefix='') %}
 <h5 class="pq-group-head"><span class="tag pq-status pq-{{ key }}">{{ prefix }}{{ PREQC_STATUS[key] }} · {{ key|upper }}: {{ n|num }}</span></h5>
 {% endmacro %}
-{% macro snapshot(p, link=none, map=none) %}
+{% macro snapshot(p, link=none, map=none, f2=none, validation_id=none) %}
 {% set fails = p.findings|selectattr('severity', 'equalto', 'fail')|list %}
 {# Hard Gate = კრიტიკული და არა-advisory FAIL (Validator v7 rules._is_critical); advisory მიზეზად არასოდეს ჩანს #}
 {% set blockers = fails|selectattr('critical')|rejectattr('advisory')|list %}
@@ -77,6 +78,7 @@
   </div>
   <div class="pq-facts">
     {% if map %}{{ map_block(map) }}{% endif %}
+    {% if f2 %}{{ f2_block(f2, validation_id) }}{% endif %}
     <h4 class="label">როგორ წავიკითხოთ შედეგი</h4>
     <dl class="kv">
       <dt>ოფიციალური QC გადაწყვეტილება</dt><dd>აქ არ ჩანს. Pre-QC · ავტომატური შემოწმება ოფიციალურ QC შეფასებას არ ცვლის.</dd>
@@ -91,7 +93,7 @@
         {% if p.gis.warn_codes %}<div class="small">გაფრთხილება: {{ codes(p.gis.warn_codes) }}</div>{% endif %}
         {% if p.gis.unknown_codes %}<div class="small">ვერ შემოწმდა: {{ codes(p.gis.unknown_codes) }}</div>{% endif %}</dd>
       <dt>F2 შენიშვნა</dt><dd>{{ 'არსებობს' if p.f2.present else 'არ არის' }}
-        <div class="small muted">მხოლოდ ველის არსებობა — F2-ის შინაარსი და ხარისხი აქ არ ფასდება და QC-ში არ იგზავნება.</div></dd>
+        <div class="small muted">მხოლოდ ველის არსებობა — F2-ის შინაარსი და ხარისხი აქ არ ფასდება{% if not f2 %} და QC-ში არ იგზავნება{% endif %}.</div></dd>
       {% if p.protocol.municipality %}<dt>მუნიციპალიტეტი</dt><dd>{{ p.protocol.municipality }}</dd>{% endif %}
       {% if p.protocol.tag %}<dt>Validator-ის ნიშანი (tag)</dt><dd class="mono">{{ p.protocol.tag }}</dd>{% endif %}
     </dl>
@@ -112,7 +114,7 @@
   <h3 class="label" id="preqc-title">Pre-QC · ავტომატური შემოწმება</h3>
   <p class="pq-scope"><b>ეს წინასწარი ავტომატური შედეგია.</b> ოფიციალური QC გადაწყვეტილება აქ არ ჩანს და ეს შედეგი მას არ ცვლის.</p>
   <p class="small muted">უახლესი შემოწმება · <time class="mono" datetime="{{ preqc_history[0].payload.checked_at }}">{{ preqc_history[0].payload.checked_at|tbilisi_dt }}</time> თბილისის დროით</p>
-  {{ snapshot(preqc_history[0].payload, preqc_link if ctx.role == D.ADMIN else none, preqc_map.get(preqc_history[0].validation_id) if preqc_map else none) }}
+  {{ snapshot(preqc_history[0].payload, preqc_link if ctx.role == D.ADMIN else none, preqc_map.get(preqc_history[0].validation_id) if preqc_map else none, preqc_f2.get(preqc_history[0].validation_id) if preqc_f2 else none, preqc_history[0].validation_id) }}
   {% if preqc_history|length > 1 %}
   <details class="edit-box">
     <summary>წინა შემოწმებები ({{ preqc_history|length - 1 }})</summary>

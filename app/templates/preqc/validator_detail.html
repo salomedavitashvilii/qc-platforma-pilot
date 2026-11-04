@@ -2,8 +2,9 @@
 {% block title %}Pre-QC Validator · {{ protocol_number }}{% endblock %}
 {% set preqc_map_live = preqc_map and preqc_history and preqc_map.get(preqc_history[0].validation_id, {}).get('status') in ('complete', 'core') %}
 {% block head %}{% if preqc_map_live %}<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">{% endif %}{% endblock %}
+{% set preqc_f2_live = preqc_f2 and preqc_history and preqc_f2.get(preqc_history[0].validation_id, {}).get('state') == 'present' %}
 {% block scripts %}{% if preqc_map_live %}<script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/js/preqc-map.js?v={{ ASSET_V }}"></script>{% endif %}{% endblock %}
+<script src="/static/js/preqc-map.js?v={{ ASSET_V }}"></script>{% endif %}{% if preqc_f2_live %}<script src="/static/js/preqc-f2.js?v={{ ASSET_V }}"></script>{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><div class="small"><a class="pq-back" href="/preqc#validator-results">← Pre-QC შემოწმებები</a></div>
