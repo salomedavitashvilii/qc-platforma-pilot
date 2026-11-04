@@ -171,6 +171,7 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   item=item, protocol_number=item.protocol_number, preqc_history=snapshots,
+                  preqc_latest_id=snapshots[0].validation_id, preqc_selected_is_latest=True,
                   preqc_link=link_status(db, item.protocol_number) if ctx.role == D.ADMIN else None,
                   preqc_map=_map_summaries(db, ctx, snapshots), preqc_f2=_f2_summaries(db, ctx, snapshots))
 
@@ -199,10 +200,15 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
     snapshots = db.scalars(visible_validations(ctx).where(
         PreqcValidation.payload["protocol"]["protocol_number"].as_string() == protocol
     ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
+    # The page shows preqc_history[0]: here that is the opened snapshot, not the protocol's newest one, so a newer
+    # check never hides an older one's map/F2. The rest stays newest first; summaries cover every snapshot by id.
+    latest_id = snapshots[0].validation_id if snapshots else validation_id
+    history = [received] + [s for s in snapshots if s.validation_id != validation_id]
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
-                  protocol_number=protocol, preqc_history=snapshots, received=received,
-                  preqc_link=link_status(db, protocol), preqc_map=_map_summaries(db, ctx, snapshots),
-                  preqc_f2=_f2_summaries(db, ctx, snapshots))
+                  protocol_number=protocol, preqc_history=history, received=received,
+                  preqc_latest_id=latest_id, preqc_selected_is_latest=latest_id == validation_id,
+                  preqc_link=link_status(db, protocol), preqc_map=_map_summaries(db, ctx, history),
+                  preqc_f2=_f2_summaries(db, ctx, history))
 
 
 @router.post("/preqc/received/{validation_id}/f2")
