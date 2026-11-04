@@ -101,6 +101,8 @@
     });
   }
   document.getElementById('pq-f2-load').addEventListener('click', loadPanel);
+  /* QC ჩანაწერიდან მოსვლისას ფოკუსი ღილაკზეა; ტექსტი მხოლოდ დაჭერით მოდის */
+  if (location.hash === '#pq-f2') window.addEventListener('load', function () { setTimeout(function () { var b = document.getElementById('pq-f2-load'); if (b) b.focus(); }, 0); });
 
   /* გვერდითი პანელი: ბარათი ხილული რჩება, ტელეფონზე მთელ ეკრანზე იხსნება */
   function closeDrawer() {

@@ -111,7 +111,7 @@
   </div>
 </div>
 {% endmacro %}
-<section class="form-row" id="preqc-validation" aria-labelledby="preqc-title">
+<section class="form-row" id="preqc-validation" aria-labelledby="preqc-title"{% if is_admin and preqc_link %} data-link-kind="{{ preqc_link.kind }}" data-latest-protocol="{{ preqc_history[0].payload.protocol.protocol_number }}" data-latest-status="{{ preqc_history[0].payload.result.status }}" data-latest-status-label="{{ PREQC_STATUS[preqc_history[0].payload.result.status] }}"{% endif %}>
   <h3 class="label" id="preqc-title">Pre-QC · ავტომატური შემოწმება</h3>
   <p class="pq-scope"><b>ეს წინასწარი ავტომატური შედეგია.</b> ოფიციალური QC გადაწყვეტილება აქ არ ჩანს და ეს შედეგი მას არ ცვლის.</p>
   <p class="small muted">უახლესი შემოწმება · <time class="mono" datetime="{{ preqc_history[0].payload.checked_at }}">{{ preqc_history[0].payload.checked_at|tbilisi_dt }}</time> თბილისის დროით</p>

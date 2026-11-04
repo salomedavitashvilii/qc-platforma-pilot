@@ -315,6 +315,8 @@
       acts.appendChild(el('button', { type: 'button', class: 'pq-act', 'data-map-code': code, 'aria-pressed': 'false', text: 'რუკაზე ჩვენება', onclick: function () { pickCode(code, c); } }));
     });
     new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    /* QC ჩანაწერიდან მოსვლისას: ბარათების ღილაკებმა და რუკამ გვერდი ჩასვლის შემდეგ გაზარდეს */
+    if (location.hash === '#pq-map') panel.scrollIntoView();
   }
   load();
 })();

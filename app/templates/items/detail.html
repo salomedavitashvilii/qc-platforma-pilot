@@ -28,6 +28,14 @@
     <span class="counter" title="ერთდროული ცვლილებისგან დაცვა">ვერსია {{ item.version }}</span>
   </div>
 </div>
+{# Pre-QC ბმული — მხოლოდ Admin: QC როლს Pre-QC არ უჩანს. მდგომარეობას static/js/preqc-bridge.js ადგენს. #}
+{% if ctx.role == D.ADMIN %}
+<section class="pq-bridge" id="pq-bridge" aria-labelledby="pq-bridge-title" data-probe-url="/preqc/validator/{{ item.id }}" data-protocol="{{ item.protocol_number }}" data-cadcode="{{ item.cadcode or '' }}">
+  <h2 class="label" id="pq-bridge-title">Pre-QC · ავტომატური შემოწმება</h2>
+  <div id="pq-bridge-body"><div class="pq-bridge-state pq-bridge-skel" role="status" aria-busy="true">Pre-QC-ის კავშირი მოწმდება…</div></div>
+  <noscript><div class="pq-bridge-state">Pre-QC-ის კავშირის შემოწმებას JavaScript სჭირდება.</div></noscript>
+</section>
+{% endif %}
 
 {# ── სამუშაო პროცესის ნაბიჯები — მხოლოდ item.state-დან (ლოგიკა არ იცვლება) ── #}
 {%- set st_idx = {D.PENDING: 0, D.AWAITING_FIELD: 1, D.AWAITING_MANAGER: 2, D.AWAITING_QCM: 2, D.RETURNED_TO_MANAGER: 2, D.AWAITING_QC: 3, D.CLOSED: 4}.get(item.state, 0) -%}
@@ -432,4 +440,4 @@
 </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/js/qc-rules.js?v={{ ASSET_V }}"></script><script src="/static/js/presence.js?v={{ ASSET_V }}"></script>{% endblock %}
+{% block scripts %}{% if ctx.role == D.ADMIN %}<script src="/static/js/preqc-bridge.js?v={{ ASSET_V }}"></script>{% endif %}<script src="/static/js/qc-rules.js?v={{ ASSET_V }}"></script><script src="/static/js/presence.js?v={{ ASSET_V }}"></script>{% endblock %}
