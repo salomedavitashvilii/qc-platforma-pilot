@@ -1,0 +1,34 @@
+{# „დახმარება და გზამკვლევი" — ერთი მარკაპი ვებგვერდისა და PDF/ბეჭდვის ხედისთვის. შინაარსი: app/services/guide.py #}
+{% macro toc(sections) %}
+<nav class="guide-toc card" aria-label="გზამკვლევის თემები">
+  <div class="card-head"><h2>თემები</h2></div>
+  <ol class="card-body">
+    {% for s in sections %}
+    <li><a href="#s-{{ s.key }}">{{ s.title }}</a>
+      <ol class="guide-toc-sub">
+        {% for t in s.topics %}<li><a href="#t-{{ s.key }}-{{ t.key }}">{{ t.title }}</a></li>{% endfor %}
+      </ol>
+    </li>
+    {% endfor %}
+  </ol>
+</nav>
+{% endmacro %}
+
+{% macro sections_list(sections) %}
+<div class="guide-sections">
+  {% for s in sections %}
+  <section class="card guide-section" id="s-{{ s.key }}" aria-labelledby="h-{{ s.key }}">
+    <div class="card-head"><h2 id="h-{{ s.key }}">{{ s.title }}</h2></div>
+    <div class="card-body">
+      {% for t in s.topics %}
+      <article class="guide-topic" id="t-{{ s.key }}-{{ t.key }}" aria-labelledby="h-{{ s.key }}-{{ t.key }}">
+        <h3 id="h-{{ s.key }}-{{ t.key }}">{{ t.title }}</h3>
+        <ol class="guide-steps">{% for step in t.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+        {% if t.note %}<p class="guide-note small muted"><b>შენიშვნა:</b> {{ t.note }}</p>{% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endmacro %}
