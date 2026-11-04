@@ -18,8 +18,8 @@ QUERY_MAX = 100
 def help_page(request: Request, q: str = "", ctx=Depends(current)):
     q = " ".join(q.split())[:QUERY_MAX]
     sections = guide.guide_for(ctx.role)
-    found = guide.search(sections, q)
-    return render(request, ctx, "help/index.html", active="help", all_sections=sections, sections=found,
+    found = guide.search(sections, q)                     # the table of contents and the topics use the same list
+    return render(request, ctx, "help/index.html", active="help", sections=found,
                   found_n=sum(len(s.topics) for s in found), q=q, role_label=D.ROLE_LABELS.get(ctx.role, ""))
 
 

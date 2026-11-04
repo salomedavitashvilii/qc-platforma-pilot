@@ -1,6 +1,7 @@
 """„დახმარება და გზამკვლევი": role-specific content chosen on the server, no other role's content (also via URL),
 search, the PDF/print view sharing the same source, navigation, and that every quoted UI label really exists."""
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -97,6 +98,46 @@ def test_search_filters_topics_case_insensitively(db, people):
         assert "ვერაფერი მოიძებნა" in none and "ძებნის გასუფთავება" in none
 
 
+def _toc_vs_topics(html):
+    """(TOC topic links, rendered topic ids, TOC section links, rendered section ids)."""
+    nav = html.split('<nav class="guide-toc', 1)[1].split("</nav>", 1)[0] if '<nav class="guide-toc' in html else ""
+    return (re.findall(r'href="#(t-[^"]+)"', nav), re.findall(r'<article class="guide-topic" id="(t-[^"]+)"', html),
+            re.findall(r'href="#(s-[^"]+)"', nav), re.findall(r'<section class="card guide-section" id="(s-[^"]+)"', html))
+
+
+@pytest.mark.parametrize("key,role", [("sv", D.SURVEYOR), ("op", D.QC_OPERATOR), ("admin", D.ADMIN)])
+@pytest.mark.parametrize("q", ["PDF", "pdf", "კომენტარი", "დაბრუნება", "სტატისტიკა"])
+def test_toc_lists_exactly_the_topics_shown(db, people, key, role, q):
+    """QA P2: while searching, the table of contents linked to hidden topics."""
+    with login(people[key], role) as c:
+        html = c.get("/help", params={"q": q}).text
+    toc_t, shown_t, toc_s, shown_s = _toc_vs_topics(html)
+    assert toc_t == shown_t and toc_s == shown_s
+    expected = guide.search(guide.guide_for(role), q)
+    assert len(shown_t) == sum(len(s.topics) for s in expected)
+    if shown_t:
+        assert len(shown_t) < sum(len(s.topics) for s in guide.guide_for(role))      # a real filter, not everything
+
+
+@pytest.mark.parametrize("q", ["", "   ", "\t"])
+def test_empty_search_shows_the_full_toc_and_all_topics(db, people, q):
+    with login(people["qcm"], D.QC_MANAGER) as c:
+        html = c.get("/help", params={"q": q}).text
+    toc_t, shown_t, toc_s, shown_s = _toc_vs_topics(html)
+    everything = guide.guide_for(D.QC_MANAGER)
+    assert toc_t == shown_t and toc_s == shown_s
+    assert len(shown_t) == sum(len(s.topics) for s in everything) and len(shown_s) == len(everything)
+    assert "ნაპოვნია" not in html and "ვერაფერი მოიძებნა" not in html
+
+
+def test_search_without_results_has_no_dangling_toc(db, people):
+    with login(people["sv"], D.SURVEYOR) as c:
+        html = c.get("/help", params={"q": "ზზზზზ-არარსებული"}).text
+    toc_t, shown_t, toc_s, shown_s = _toc_vs_topics(html)
+    assert toc_t == shown_t == toc_s == shown_s == []
+    assert '<nav class="guide-toc' not in html and 'href="/help">ყველა თემის ნახვა' in html
+
+
 def test_search_never_reaches_other_roles():
     sv = guide.search(guide.guide_for(D.SURVEYOR), "ტოკენ")
     assert sv == ()
@@ -141,17 +182,40 @@ NOT_UI = {"Save as PDF", "PDF-ად შენახვა", "კომენტ
 DYNAMIC = {"✓ გასწორდა — დადასტურება (M)", "✓ გათვალისწინებულია — დადასტურება (M)"}
 
 
-def test_every_quoted_label_exists_in_the_application():
-    corpus = "\n".join(p.read_text(encoding="utf-8") for p in
-                       [*ROOT.glob("app/templates/**/*.html"), ROOT / "app/domain.py", ROOT / "app/templating.py",
-                        *ROOT.glob("app/routes/*.py")]
-                       if "help" not in p.parts and p.name != "help.py")
+def corpus_files(root):
+    """The application's UI sources, judged by their path RELATIVE to the project root — the guide's own files are
+    excluded, whatever the folders above the project are called (a snapshot under …\\help\\ must not hide templates)."""
+    own = {("app", "templates", "help"), ("app", "routes", "help.py")}
+    files = [*root.glob("app/templates/**/*.html"), root / "app/domain.py", root / "app/templating.py",
+             *root.glob("app/routes/*.py")]
+    return [p for p in files if not any(p.relative_to(root).parts[:len(o)] == o for o in own)]
+
+
+def missing_labels(root):
+    corpus = "\n".join(p.read_text(encoding="utf-8") for p in corpus_files(root))
     quoted = set()
     for role in D.ROLES:
         for s in guide.guide_for(role):
             for t in s.topics:
                 for text in (*t.steps, t.note):
                     quoted |= set(re.findall(r"„([^“]+)“", text))
-    missing = sorted(q for q in quoted - NOT_UI - DYNAMIC if q.strip("✓↩✗?▶ ") not in corpus and q not in corpus)
+    return corpus, sorted(q for q in quoted - NOT_UI - DYNAMIC if q.strip("✓↩✗?▶ ") not in corpus and q not in corpus)
+
+
+def test_every_quoted_label_exists_in_the_application():
+    corpus, missing = missing_labels(ROOT)
     assert missing == []
     assert "'გასწორდა' if item.verdict == D.NEGATIVE else 'გათვალისწინებულია' }} — დადასტურება (M)" in corpus
+
+
+def test_label_check_is_independent_of_the_parent_folder_name(tmp_path):
+    """QA P3: a snapshot whose parent folder is called `help` used to exclude every template (false FAIL)."""
+    snap = tmp_path / "help" / "snapshot"
+    for rel in ("app/templates", "app/routes"):
+        shutil.copytree(ROOT / rel, snap / rel)
+    for rel in ("app/domain.py", "app/templating.py"):
+        shutil.copy2(ROOT / rel, snap / rel)
+    names = {p.relative_to(snap).as_posix() for p in corpus_files(snap)}
+    assert "app/templates/items/detail.html" in names and "app/domain.py" in names
+    assert not any(n.startswith("app/templates/help/") or n == "app/routes/help.py" for n in names)
+    assert missing_labels(snap)[1] == []

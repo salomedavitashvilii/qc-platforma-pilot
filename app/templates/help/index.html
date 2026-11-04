@@ -22,11 +22,16 @@
 </form>
 
 {% if q %}
-<p class="small muted guide-result" role="status">{% if found_n %}„{{ q }}“ — ნაპოვნია {{ found_n }} თემა.{% else %}„{{ q }}“-ზე ვერაფერი მოიძებნა. სცადეთ სხვა სიტყვა ან ნახეთ თემების სია.{% endif %}</p>
+<p class="small muted guide-result" role="status">{% if found_n %}„{{ q }}“ — ნაპოვნია {{ found_n }} თემა.{% else %}„{{ q }}“-ზე ვერაფერი მოიძებნა. სცადეთ სხვა სიტყვა ან გაასუფთავეთ ძებნა.{% endif %}</p>
 {% endif %}
 
+{# სარჩევი და თემები ერთი სიიდან იწყობა — ძებნისას სარჩევში მხოლოდ ნაჩვენები თემებია #}
+{% if sections %}
 <div class="guide-layout">
-  {{ toc(all_sections) }}
-  {% if sections %}{{ sections_list(sections) }}{% else %}<div class="guide-sections"><div class="notice info">შესაბამისი თემა ვერ მოიძებნა.</div></div>{% endif %}
+  {{ toc(sections) }}
+  {{ sections_list(sections) }}
 </div>
+{% else %}
+<div class="notice info guide-empty">შესაბამისი თემა ვერ მოიძებნა. <a href="/help">ყველა თემის ნახვა</a></div>
+{% endif %}
 {% endblock %}
