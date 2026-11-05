@@ -1,7 +1,6 @@
 /* Pre-QC რუკა: preqc.pilot.map.v1 — ნაკვეთი, ზედდებიანი მეზობელი, GAP/overlap პინები; v2 — ასევე მეზობლები, შენობები, საზღვრები, ქარსაფარი.
    ხარვეზთან კავშირი მხოლოდ map.json-ის links-იდანაა. ყველა ტექსტი textContent-ით ჩაიწერება.
-   ვიზუალი Local Validator-ის რუკის მიხედვითაა (map-view.js, map.css). გარე წყარო მხოლოდ ორია: Esri და NAPR WMS (Lead-ის ნებართვა).
-   მათთან მიდის მხოლოდ ფილის ან ხედის კოორდინატი; ოქმი, TAG და საკადასტრო კოდი არა. */
+   ვიზუალი Local Validator-ის რუკის მიხედვითაა (map-view.js, map.css). გარე მოთხოვნა არ არის: რუკა მხოლოდ შენახულ ნახაზს ხატავს ნეიტრალურ ფონზე. */
 (function () {
   'use strict';
   var panel = document.getElementById('pq-map');
@@ -23,9 +22,6 @@
   var codeOf = function (c) { return c.dataset.preqcCode; };
   var bad = function (s) { return s === 'timeout' || s === 'unavailable'; };
   var cardsFor = function (code) { return cards.filter(function (c) { return codeOf(c) === code; }); };
-  var ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-  var NAPR_WMS = 'https://nv.napr.gov.ge/geoserver/wms';
-  var REG_MIN_ZOOM = 15;
   var STATUSES = ['fail', 'warn', 'unknown', 'pass', 'none'];
   var STATUS_NAMES = { fail: 'FAIL', warn: 'WARN', unknown: 'UNKNOWN', pass: 'PASS', none: 'კავშირის გარეშე' };
   var parcelStatus = panel.dataset.resultStatus;
@@ -124,7 +120,7 @@
     var filter = { type: { overlap: true, 'pin-overlap': true, 'pin-gap': true, neighbour: true, building: true, boundary: true, windbreak: true }, status: {} };
     STATUSES.forEach(function (s) { filter.status[s] = true; });
     var groups = { parcel: L.layerGroup(), overlap: L.layerGroup(), pin: L.layerGroup(), neighbour: L.layerGroup(), building: L.layerGroup(), boundary: L.layerGroup(), windbreak: L.layerGroup() };
-    var reg = null, regStatus = 'idle', scrollY = 0;
+    var scrollY = 0;
     /* კავშირის გარეშე ფენის ობიექტი არცერთ სტატუსს არ ეკუთვნის, ამიტომ სტატუსის ფილტრი მას არ მალავს */
     var inStatus = function (o) { return !isContext(o) || o.links.length > 0; };
     var visible = function (o) { return o.role === 'parcel' || (filter.type[typeOf(o)] && (!inStatus(o) || filter.status[o.status])); };
@@ -133,24 +129,15 @@
     var filters = el('div', { class: 'pq-map-filters' });
     var tools = el('div', { class: 'pq-map-tools' });
     var layersBox = el('div', { class: 'pq-map-panel', id: 'pq-map-panel', hidden: 'hidden' }, [filters]);
-    var baseNote = el('div', { class: 'pq-map-base-note', role: 'status', hidden: 'hidden', text: 'ორთოფოტო მიუწვდომელია' });
     var canvas = el('div', { class: 'pq-map-canvas', id: 'pq-map-canvas', role: 'region', 'aria-label': 'ნაკვეთის რუკა. იგივე ობიექტები ჩამოთვლილია რუკის ქვემოთ.' });
     var line = el('div', { class: 'pq-map-sel', 'aria-live': 'polite' });
-    var regLine = el('p', { class: 'pq-map-note', id: 'pq-map-reg-line', role: 'status', hidden: 'hidden' });
-    var stage = el('div', { class: 'pq-map-stage' }, [canvas, tools, layersBox, baseNote]);
-    var foot = el('div', { class: 'pq-map-foot' }, [line, regLine]);
+    var stage = el('div', { class: 'pq-map-stage' }, [canvas, tools, layersBox]);
+    var foot = el('div', { class: 'pq-map-foot' }, [line]);
     [stage, foot].forEach(function (n) { body.appendChild(n); });
 
     /* შეხებაზე ერთი თითი გვერდს გადაახვევს და რუკა მას არ იჭერს; ორი თითი რუკას მართავს. */
     var touch = window.matchMedia('(pointer: coarse)').matches;
-    map = L.map(canvas, { dragging: !touch });
-    /* ორთო Local-ის ორი ფენაა: საბაზისო z18-ზე ჩერდება, დეტალური blankTile=false-ით z19-ს ითხოვს. z20-ს არცერთი არ ითხოვს. */
-    var base = L.tileLayer(ESRI, { maxNativeZoom: 18, maxZoom: 20, attribution: 'Esri World Imagery', referrerPolicy: 'no-referrer' }).addTo(map);
-    L.tileLayer(ESRI + '?blankTile=false', { minZoom: 19, maxNativeZoom: 19, maxZoom: 20, referrerPolicy: 'no-referrer' }).addTo(map);
-    /* 10 წამში ერთი ფილაც თუ არ ჩაიტვირთა: ნეიტრალური ფონი და ჩუმი შენიშვნა. გეომეტრია გამოსადეგი რჩება. */
-    var baseLoaded = false;
-    base.on('tileload', function () { baseLoaded = true; baseNote.hidden = true; canvas.classList.remove('is-nobase'); });
-    setTimeout(function () { if (!baseLoaded) { baseNote.hidden = false; canvas.classList.add('is-nobase'); } }, 10000);
+    map = L.map(canvas, { attributionControl: false, minZoom: 12, maxZoom: 20, dragging: !touch });
 
     var allowed = isV2 ? ROLES.concat(CONTEXT) : ROLES;
     doc.features.filter(function (f) { return allowed.indexOf(f.properties.role) >= 0; }).forEach(function (f) {
@@ -212,8 +199,6 @@
       }
     }
     if (isV2) CONTEXT.forEach(function (role) { fs.appendChild(contextRow(role)); });
-    fs.appendChild(el('label', { class: 'pq-map-layer' }, [el('input', { type: 'checkbox', id: 'pq-map-reg', 'data-layer': 'registered', onchange: function (e) { toggleRegistered(e.target.checked); } }),
-      el('i', { class: 'pq-map-sw registered' }), 'რეგისტრირებული ნაკვეთები']));
     filters.appendChild(fs);
     var present = STATUSES.filter(function (s) { return things.some(function (o) { return inStatus(o) && o.status === s; }); });
     if (present.length) {
@@ -259,28 +244,6 @@
       window.scrollTo({ top: scrollY });
       setTimeout(function () { map.invalidateSize(); expandBtn.focus({ preventScroll: true }); }, 60);
     }
-    /* რეგისტრირებული ნაკვეთები: ნაგულისხმევად გამორთულია და ფენა პირველ ჩართვამდე არ იქმნება. მასშტაბის ზღვარი სერვერისაა. */
-    function toggleRegistered(on) {
-      if (on && !reg) {
-        reg = L.tileLayer.wms(NAPR_WMS, { layers: 'cite:LR_PARCELS_transparent', styles: '', format: 'image/png', transparent: true, version: '1.3.0',
-          tileSize: 512, minZoom: REG_MIN_ZOOM, maxZoom: 20, zIndex: 5, referrerPolicy: 'no-referrer', attribution: 'NAPR', crs: L.CRS.EPSG3857 });
-        var failedTiles = 0;
-        reg.on('loading', function () { failedTiles = 0; });
-        reg.on('tileerror', function () { failedTiles += 1; });
-        reg.on('load', function () { regStatus = failedTiles ? 'error' : 'ok'; describeRegistered(); });
-      }
-      if (on) reg.addTo(map);
-      else if (reg) { map.removeLayer(reg); regStatus = 'idle'; }
-      describeRegistered();
-    }
-    function describeRegistered() {
-      var on = !!reg && map.hasLayer(reg), text = '', warn = false;
-      if (on && map.getZoom() < REG_MIN_ZOOM) text = 'რეგისტრირებული ნაკვეთები ჩანს მხოლოდ მიახლოებისას.';
-      else if (on && regStatus === 'error') { text = 'რეგისტრირებული ნაკვეთები — WMS სერვისი მიუწვდომელია (რუკის დანარჩენი ნაწილი მუშაობს).'; warn = true; }
-      regLine.textContent = text; regLine.hidden = !text; regLine.classList.toggle('is-warn', warn);
-    }
-    map.on('zoomend', describeRegistered);
-
     function clearFilters() {
       inputs.forEach(function (x) { filter[x.group][x.key] = true; });
       apply();
@@ -455,7 +418,7 @@
     }
     drawLegend();
     foot.insertBefore(legend, line);
-    foot.insertBefore(el('p', { class: 'pq-map-live', text: 'ობიექტები ამ შემოწმების შენახული ნახაზია; ორთოფოტო და რეგისტრირებული ნაკვეთები ცოცხალი გარე ფონია.' }), line);
+    foot.insertBefore(el('p', { class: 'pq-map-live', text: 'ნაჩვენებია ამ შემოწმების შენახული ნახაზი. ორთოფოტო ამ ვერსიაში არ ჩანს.' }), line);
 
     var list = el('ul', { class: 'pq-map-objs', 'aria-label': 'ობიექტები რუკაზე' });
     objects.forEach(function (o) {
