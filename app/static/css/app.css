@@ -1295,7 +1295,8 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-verdict-link { flex: 1 1 100%; }
 .pq-about { margin-top: 14px; }
 .pq-about .kv { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
-.pq-official summary { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.preqc-results .pq-official { margin: 2px 0 0; padding: 0; }
+.pq-official summary { font-size: 12px; }
 .pq-official p { margin: 4px 0 0; }
 .kv dd .tag { white-space: normal; }
 @media (max-width: 760px) { .pq-about .kv { grid-template-columns: minmax(0, 1fr); } }

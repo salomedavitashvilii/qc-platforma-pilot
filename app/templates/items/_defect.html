@@ -9,8 +9,10 @@
 <div class="defect pq-finding is-pass" data-preqc-outcome="pass" data-preqc-code="{{ internal_code }}"{{ item_key }}>
   <div class="pq-codes">
     <div class="pq-name">{{ item.title }}{% if item.title_source == 'category_fallback' %} <span class="pq-rule">{{ internal_code }}</span>{% endif %}</div>
-    <div class="pq-pass-meta"><span class="pq-category">{{ item.category.label }}</span>{% if code %}{% if title %}<details class="pq-official"><summary>QC კოდი <span class="code">{{ code }}</span></summary><p class="small muted">ამ კოდის ოფიციალური ხარვეზი: <span class="d-name">{{ title }}</span>. ამ ოქმზე ეს შემოწმება გავლილია.</p></details>{% else %}<span class="code">{{ code }}</span>{% endif %}{% endif %}</div>
+    <div class="pq-pass-meta"><span class="pq-category">{{ item.category.label }}</span>{% if code %}<span class="code">{{ code }}</span>{% endif %}</div>
   </div>
+  {# ოფიციალური დასახელება ხარვეზის ტიპია: PASS-ზე მხოლოდ ტექნიკურ დეტალებშია, წარწერით, რომ ხარვეზი არ დაფიქსირდა. #}
+  {% if item.official and item.official.name %}<details class="edit-box pq-official"><summary>ტექნიკური დეტალები</summary><p class="small muted">{{ item.official.label }}: {{ item.official.code }} · „<span class="d-name">{{ item.official.name }}</span>“</p></details>{% endif %}
 </div>
 {% else -%}
 <div class="defect pq-finding{% if is_critical %} is-critical{% endif %}" data-preqc-outcome="{{ outcome }}" data-preqc-code="{{ internal_code }}"{{ item_key }}>
@@ -18,7 +20,7 @@
 {% if item %}    <div class="pq-name">{{ item.title }}{% if item.title_source == 'category_fallback' %} <span class="pq-rule">{{ internal_code }}</span>{% endif %}</div>
     <div class="pq-category">{{ item.category.label }}</div>
 {% else %}    <div class="pq-name">{% if is_problem and title %}{{ title }}{% elif is_problem %}<span class="muted">დასახელება არ მოჰყვა — შიდა კოდი ტექნიკურ დეტალებშია</span>{% elif outcome == 'unknown' %}ავტომატურად ვერ შემოწმდა{% else %}შემოწმება გავლილია{% endif %}</div>
-{% endif %}    <div class="pq-code-row"{% if item %} aria-label="{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი)"{% endif %}>{% if not item %}<span class="pq-code-label">{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი)</span>{% endif %}
+{% endif %}    <div class="pq-code-row"><span class="pq-code-label">{% if item and item.official %}{{ item.official.label }}{% else %}{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი){% endif %}</span>
       <span class="pq-code-value">{% if code %}<span class="code">{{ code }}</span>{% if title and (item or not is_problem) %} <span class="d-name">{{ title }}</span>{% endif %}{% else %}<span class="muted">არ არის მიკუთვნებული</span>{% endif %}</span></div>
   </div>
   <div class="d-sev">

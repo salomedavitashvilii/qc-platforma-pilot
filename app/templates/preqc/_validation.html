@@ -85,7 +85,7 @@
   </div>
   {% if map %}<div class="pq-facts">{{ map_block(map, p.result.status, PREQC_STATUS[p.result.status]) }}</div>{% endif %}
 </div>
-<details class="edit-box pq-about">
+<div class="pq-about-wrap"><details class="edit-box pq-about">
     <summary>როგორ წავიკითხოთ შედეგი</summary>
     {% if p.result.blocking %}{{ blocking_note() }}{% endif %}
     <p class="small muted">რაოდენობა ჩამოთვლილ კრიტერიუმებს აჩვენებს, ისევე როგორც Validator-ში.</p>
@@ -132,7 +132,7 @@
       {% endif %}
     </details>
     {% endif %}
-</details>
+</details></div>
 {% endmacro %}
 {# რუკა ✓ / F2 ✓ მხოლოდ მაშინ, როცა ამ ვალიდაციას მონაცემი ნამდვილად აქვს. preqc_map/preqc_f2 — მხოლოდ Admin და ჩართული flag, სხვაგან None. #}
 {% macro has_map(vid) %}{{ 'yes' if preqc_map and preqc_map.get(vid, {}).get('status') in ('complete', 'core') }}{% endmacro %}
