@@ -11,7 +11,7 @@
 <span class="tag pq-block" title="{{ blocking_text }}">{% if not short %}Validator-ის {% endif %}ბლოკირება</span>
 {%- endmacro %}
 {% macro blocking_note() -%}
-<p class="small pq-note">{{ blocking_text }}</p>
+<p class="small pq-note">Validator-მა კრიტიკული ხარვეზი იპოვა და ოქმს ბლოკირების ნიშანი დაუსვა. {{ blocking_text }}.</p>
 {%- endmacro %}
 {# ქულა ფერს არ ატარებს. FAIL-ისა ან ბლოკირების გვერდით 100/100 ჩანს ახსნით, რომ კარგ შედეგად არ წაიკითხონ. #}
 {% macro score_value(result, explain=false) -%}

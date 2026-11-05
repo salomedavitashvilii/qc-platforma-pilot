@@ -257,6 +257,8 @@ p:last-child { margin-bottom: 0; }
 .topbar .spacer { flex: 1; }
 .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; }
 /* ვიწრო ზოლში ჯერ მუდმივი წინასიტყვა და სახელი იკუმშება, გვერდის სათაური — ბოლოს (T-025, U-16) */
+.crumbs > a { color: inherit; text-decoration: none; white-space: nowrap; }
+.crumbs > a:hover { color: var(--link); text-decoration: underline; }
 .crumbs > span { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .crumbs b { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 40vw; }
 .env-badge {
@@ -550,7 +552,7 @@ b.v-positive, b.v-negative { font-weight: 650; }
 .kpi::after { content: ""; position: absolute; right: -40px; top: -40px; width: 120px; height: 120px; border-radius: 50%;
   background: radial-gradient(circle, color-mix(in srgb, var(--kc) 14%, transparent), transparent 70%); pointer-events: none; }
 .kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow-2), 0 0 0 1px var(--ring); }
-.kpi .k { font-size: 11.5px; color: var(--muted); font-weight: 650; letter-spacing: .03em; }
+.kpi .k { overflow-wrap: break-word; font-size: 11.5px; color: var(--muted); font-weight: 650; letter-spacing: .03em; }
 .kpi .v { font-size: 29px; font-weight: 680; letter-spacing: -.025em; line-height: 1.12; font-variant-numeric: tabular-nums; margin-top: 7px; white-space: nowrap; color: var(--kv, var(--text)); }
 .kpi .s { font-size: 11.5px; color: var(--muted); margin-top: 5px; line-height: 1.45; }
 .kpi.accent-pos { --kc: var(--pos); --kv: var(--pos-ink); } .kpi.accent-neg { --kc: var(--neg); --kv: var(--neg-ink); }
@@ -562,8 +564,8 @@ b.v-positive, b.v-negative { font-weight: 650; }
 .kpi-groups { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 16px; margin-bottom: 26px; }
 .kpi-group { border-radius: 18px; padding: 14px; background: color-mix(in srgb, var(--card) 55%, transparent);
   box-shadow: inset 0 0 0 1px var(--hairline); }
-.kpi-group > h3 { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; color: var(--brass-ink); margin: 2px 4px 10px; display: flex; align-items: center; gap: 8px; }
-.kpi-group > h3::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
+.kpi-group > h2 { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; color: var(--brass-ink); margin: 2px 4px 10px; display: flex; align-items: center; gap: 8px; }
+.kpi-group > h2::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
 .kpi-group .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 10px; }
 .kpi-group .kpi.hero { grid-column: span 2; padding: 18px 20px 18px 22px; }
 .kpi-group .kpi.hero .v { font-size: 44px; font-weight: 600; letter-spacing: -.035em; }
@@ -845,7 +847,7 @@ tr:hover .peek, .peek:focus-visible { opacity: 1; }
 .tname { color: var(--text-2); font-size: 12.5px; display: block; margin-top: 3px; line-height: 1.45; }
 .mapgrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: stretch; }
 .mappanel { padding: 16px 18px; max-height: 520px; overflow-y: auto; }
-.mappanel h4 { margin: 0 0 3px; font-size: 15px; font-weight: 680; }
+.mappanel h3, .mappanel h4 { margin: 0 0 3px; font-size: 15px; font-weight: 680; }
 .mappanel .sub { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
 .rank-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 6px; font-size: 12.5px; border-radius: 7px; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; font: inherit; color: var(--text); }
 .rank-row:hover, .rank-row:focus-visible { background: var(--accent-soft); }
@@ -1485,6 +1487,42 @@ a.pq-act { text-decoration: none; }
 .pq-note { margin: 6px 0 0; color: var(--crit-ink); }
 .pq-note-check { color: var(--warn-ink); }
 .pq-unlinked { background: var(--warn-soft); color: var(--warn-ink); border: 1px dashed currentColor; white-space: normal; }
+/* Pre-QC სია: შეჯამება ფილტრიც არის, სვეტებში ჯერ შედეგია */
+.kpis-compact { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpis-compact .kpi { padding: 10px 12px 10px 15px; }
+.kpis-compact .kpi .v { font-size: 22px; margin-top: 3px; }
+.kpis-compact .kpi { display: flex; flex-direction: column; }
+.kpis-compact .kpi .v { margin-top: auto; padding-top: 3px; }
+.kpis-compact .kpi[aria-current="true"] { box-shadow: var(--shadow), 0 0 0 2px var(--accent); }
+.pq-kpi-note { margin: -4px 0 14px; }
+.pq-help { margin-bottom: 14px; }
+.pq-help ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.pq-result { display: grid; gap: 5px; justify-items: start; min-width: 0; }
+.pq-result-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.pq-result .counters .tag:not(.pq-status) { padding-inline: 0 6px; color: var(--muted); background: transparent; }
+tr.pq-row-fail > td:first-child { box-shadow: inset 3px 0 0 var(--crit); }
+tr.pq-row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--major); }
+tr.pq-row-review > td:first-child { box-shadow: inset 3px 0 0 var(--info-ink); }
+#validator-results .filters { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; }
+@media (min-width: 1101px) { #validator-results .filters { grid-template-columns: repeat(4, minmax(140px, 1fr)) auto; } }
+#validator-results .filters-actions { flex-wrap: nowrap; }
+.card-body > #preqc-validation { border-bottom: 0; padding-bottom: 0; }
+@media (max-width: 760px), (pointer: coarse) { td.empty a { display: inline-flex; align-items: center; min-height: 44px; } }
+@media (min-width: 761px) and (max-width: 1500px) { table.data th, table.data td { padding-inline: 8px; } }
+#validator-results .filter-form { margin-top: 0; }
+#validator-results .filters-actions { grid-column: auto; }
+.kpis-compact .kpi .v strong { font-weight: inherit; }
+.pq-demo-line { margin: 14px 0 8px; }
+.pq-demo-line:first-child { margin-top: 0; }
+.pq-demo-filter { display: flex; align-items: center; gap: 8px; }
+@media (min-width: 1101px) and (max-width: 1500px) {
+  .kpi-groups { grid-template-columns: 1fr 1fr; }
+  .kpi-groups .kpi-group:first-child { grid-column: span 2; }
+  .kpi-groups .kpi-group:first-child .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .page-head .small a, .head-links a, .kpi .s a, main dl.kv dd > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 .filter-form { margin-top: 16px; }
 #import-preview, #sp-preview, #preview { scroll-margin-top: calc(var(--header-h) + 10px); }
 .filter-form > .filters { align-items: start; }

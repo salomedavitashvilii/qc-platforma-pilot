@@ -6,10 +6,11 @@
 <div class="page-head">
   <div>
     <h1>Pre-QC შემოწმებები</h1>
-    <div class="sub">პროგრამის ავტომატური წინასწარი შემოწმება — ხარვეზი ჩანს მანამ, სანამ ოქმი კონტროლში მივა</div>
+    <div class="sub">Validator-ის ავტომატური შედეგი: ხარვეზი ჩანს მანამ, სანამ ოქმი კონტროლში მივა. ოფიციალურ QC გადაწყვეტილებას არ ცვლის.</div>
   </div>
 </div>
 {% include "preqc/_validator_list.html" %}
+{% if n or p.status or p.code or p.surveyor or p.day %}
 <details class="edit-box preqc-demo"{% if p.status or p.code or p.surveyor or p.day or p.page %} open{% endif %}>
 <summary>არსებული სადემონსტრაციო წყარო · {{ n|num }} ოქმი</summary>
 <div class="notice demo"><b>სადემონსტრაციო წყარო.</b> ქვემოთ მოცემული გრაფიკი, სტატისტიკა და ოქმები არსებული გამოგონილი მონაცემებია. ისინი არ ერთიანდება ზემოთ მოცემულ Validator API-ის შედეგებთან. წვდომა აქვთ ადმინისტრატორს, ამზომველსა და საველე მენეჯერს შესაბამისი უფლებებით.</div>
@@ -18,12 +19,12 @@
   <div class="card-head"><h2>ავტომატური შემოწმების გრაფიკი</h2><span class="muted small">წესი: მივლინების მე-3 დღიდან — ყოველ დღეს მოწმდება {{ lag }} დღის წინანდელი ოქმები</span></div>
   <div class="card-body">
     {% if current %}
-    <p style="margin:0 0 8px"><b>მიმდინარე მივლინება {{ current.n }}</b> ({{ current.start|date }} – {{ current.end|date }}) · დღეს მე-{{ cur_day }} დღეა.
+    <p class="pq-demo-line"><b>მიმდინარე მივლინება {{ current.n }}</b> ({{ current.start|date }} – {{ current.end|date }}) · დღეს მე-{{ cur_day }} დღეა.
       {% if cur_day > lag %}დღეს მოწმდება მე-{{ cur_day - lag }} დღის ოქმები.{% else %}Pre-QC დაიწყება {{ (current.start)|date }}-დან მე-{{ lag + 1 }} დღეს.{% endif %}</p>
     <div class="steps">{% for s in sched_cur %}<div class="step {{ s.status }} {% if s.after_end %}after{% endif %}"><b>{{ s.date.strftime('%d.%m') }}</b>{% if s.checks_day %}დღე {{ s.checks_day }}-ის ოქმები{% else %}<span class="muted">—</span>{% endif %}</div>{% endfor %}</div>
     {% endif %}
     {% if demo_mission %}
-    <p style="margin:14px 0 8px"><b>სადემონსტრაციო მონაცემის მივლინება {{ demo_mission.n }}</b> ({{ demo_mission.start|date }} – {{ demo_mission.end|date }})</p>
+    <p class="pq-demo-line"><b>სადემონსტრაციო მონაცემის მივლინება {{ demo_mission.n }}</b> ({{ demo_mission.start|date }} – {{ demo_mission.end|date }})</p>
     <div class="steps">{% for s in sched_demo %}<div class="step {{ s.status }} {% if s.after_end %}after{% endif %}"><b>{{ s.date.strftime('%d.%m') }}</b>{% if s.checks_day %}{{ s.target_date.strftime('%d.%m') }}-ის ოქმები · {{ by_day.get(s.target_date, 0) }}{% else %}<span class="muted">—</span>{% endif %}</div>{% endfor %}</div>
     {% endif %}
   </div>
@@ -61,7 +62,7 @@
 
 <div class="card">
   <div class="card-head"><h2>შემოწმებული ოქმები</h2>
-    <form method="get" action="/preqc" style="display:flex;gap:8px;align-items:center">
+    <form method="get" action="/preqc" class="pq-demo-filter">
       <select name="status" onchange="this.form.submit()" aria-label="სტატუსი"><option value="">ყველა სტატუსი</option>{% for k in ['fail','warn','review','pass'] %}<option value="{{ k }}" {% if p.status == k %}selected{% endif %}>{{ PREQC_STATUS[k] }} ({{ k|upper }})</option>{% endfor %}</select>
       {% if p.code or p.surveyor or p.day %}<a class="btn btn-ghost btn-sm" href="/preqc">ფილტრის მოხსნა</a>{% endif %}
     </form>
@@ -87,4 +88,5 @@
   {{ pager(page, pages, total, qs) }}
 </div>
 </details>
+{% endif %}
 {% endblock %}
