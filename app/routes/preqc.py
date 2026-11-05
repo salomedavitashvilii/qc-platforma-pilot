@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 from .. import config
 from .. import domain as D
 from .. import scope
-from ..services import preqc_f2, preqc_map
+from ..services import preqc_f2, preqc_map, preqc_present
 from ..db import get_db
 from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
 from ..services.preqc_ingest import (history as validation_history, link_status, link_statuses, payload_protocol,
@@ -172,6 +172,7 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   item=item, protocol_number=item.protocol_number, preqc_history=snapshots,
                   preqc_latest_id=snapshots[0].validation_id, preqc_selected_is_latest=True,
+                  preqc_present=preqc_present.present_all(snapshots),
                   preqc_link=link_status(db, item.protocol_number) if ctx.role == D.ADMIN else None,
                   preqc_map=_map_summaries(db, ctx, snapshots), preqc_f2=_f2_summaries(db, ctx, snapshots))
 
@@ -207,6 +208,7 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   protocol_number=protocol, preqc_history=history, received=received,
                   preqc_latest_id=latest_id, preqc_selected_is_latest=latest_id == validation_id,
+                  preqc_present=preqc_present.present_all(history),
                   preqc_link=link_status(db, protocol), preqc_map=_map_summaries(db, ctx, history),
                   preqc_f2=_f2_summaries(db, ctx, history))
 
