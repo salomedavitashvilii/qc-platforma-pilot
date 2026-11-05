@@ -96,3 +96,19 @@ def test_internal_links_are_not_external_by_accident():
         for h in LINK.findall(path.read_text(encoding="utf-8")):
             host = urlparse(h).netloc
             assert not host or "{{" in h, (path.name, h)
+
+
+def test_blocked_row_says_why_without_guessing(db, people, item):
+    from test_preqc_ui_marks import payload, receive_all
+    p = payload(1, "9990777", "fail", 40, True, (1, 0, 0))
+    p["findings"] = [{"code": "SIG_001", "severity": "fail", "critical": True, "advisory": False, "official_code": "DOC-04", "official_title": None},
+                     {"code": "X_ADVISORY", "severity": "fail", "critical": True, "advisory": True, "official_code": "ATR-99", "official_title": None}]
+    q = payload(2, "9990778", "fail", 40, True, (0, 0, 0))
+    q["findings"] = []
+    receive_all(db, p, q)
+    with login(people["admin"], D.ADMIN) as c:
+        rows = c.get("/preqc").text.split("<tbody>", 1)[1].split("</tbody>", 1)[0].split("<tr")[1:]
+    named = next(r for r in rows if "9990777" in r)
+    bare = next(r for r in rows if "9990778" in r)
+    assert "ბლოკირების მიზეზი" in named and "DOC-04" in named and "ATR-99" not in named   # advisory is never the reason
+    assert "ბლოკირების მიზეზი" not in bare and 'class="tag pq-block"' in bare

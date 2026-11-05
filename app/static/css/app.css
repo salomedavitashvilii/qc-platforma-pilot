@@ -1491,6 +1491,9 @@ a.pq-act { text-decoration: none; }
 .kpis-compact { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .kpis-compact .kpi { padding: 10px 12px 10px 15px; }
 .kpis-compact .kpi .v { font-size: 22px; margin-top: 3px; }
+@media (max-width: 480px) { .kpi-group .kpi { padding-inline: 12px 6px; } .kpi-group .kpis { gap: 8px; } }
+.flow-name { overflow-wrap: break-word; }
+.flow-legend { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .kpis-compact .kpi { display: flex; flex-direction: column; }
 .kpis-compact .kpi .v { margin-top: auto; padding-top: 3px; }
 .kpis-compact .kpi[aria-current="true"] { box-shadow: var(--shadow), 0 0 0 2px var(--accent); }

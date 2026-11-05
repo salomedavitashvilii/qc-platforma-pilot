@@ -55,7 +55,7 @@ PAGE_CHECK = r"""() => {
   out.crushed = [];
   for (const e of document.querySelectorAll('main *')) {
     const nodes = [...e.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim().length >= 5);
-    if (nodes.length !== 1 || !vis(e) || e.closest('.leaflet-container')) continue;
+    if (nodes.length !== 1 || !vis(e) || e.closest('.leaflet-container') || /\S{28,}/.test(nodes[0].textContent)) continue;   // a long id may wrap
     const words = nodes[0].textContent.trim().split(/\s+/).length, range = document.createRange(); range.selectNodeContents(nodes[0]);
     const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
     if (lines > words) out.crushed.push(lines + ' lines, ' + Math.round(e.getBoundingClientRect().width) + 'px: ' + nodes[0].textContent.trim().slice(0, 40));
