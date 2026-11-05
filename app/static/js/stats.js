@@ -146,7 +146,7 @@
   function renderKpi(k) {
     const posRate = k.checked ? 100 * k.positive / k.checked : 0;
     const recRate = k.checked ? 100 * k.recommendation / k.checked : 0;
-    const group = (title, tiles) => `<section class="kpi-group"><h3>${title}</h3><div class="kpis">${tiles.join('')}</div></section>`;
+    const group = (title, tiles) => `<section class="kpi-group"><h2>${title}</h2><div class="kpis">${tiles.join('')}</div></section>`;
     document.getElementById('kpis').innerHTML = '<div class="kpi-groups">' + [
       group('მოცულობა', [
         tile('შემოწმებული ოქმები', fmt(k.checked), `${fmt(k.sporadic)} სპორადული · ${fmt(k.pending)} ჯერ გასავლელი`, 'accent-info', 'hero'),
@@ -307,7 +307,7 @@
     const panel = document.getElementById('zone-rank');
     if (panel) {
       const tc = z.reduce((a, d) => a + d.checked, 0), tn = z.reduce((a, d) => a + d.negative, 0);
-      panel.innerHTML = `<h4>ზონების რეიტინგი</h4><div class="sub">ხარვეზის % · მხოლოდ ≥${MIN_ZONE} შემოწმებით · საშუალო <b>${tc ? p1(100 * tn / tc) : 0}%</b></div>` +
+      panel.innerHTML = `<h3>ზონების რეიტინგი</h3><div class="sub">ხარვეზის % · მხოლოდ ≥${MIN_ZONE} შემოწმებით · საშუალო <b>${tc ? p1(100 * tn / tc) : 0}%</b></div>` +
         reliable.slice(0, 14).map((d, i) => `<button type="button" class="rank-row" data-zone="${esc(d.zone)}"><span class="pos">${i + 1}</span><span class="zn">${esc(d.zone)} · ${esc(d.name || '')}</span><span class="rt" style="color:${d.defect_rate > (tc ? 100 * tn / tc : 0) ? C.neg : C.ink}">${p1(d.defect_rate)}%</span><span class="qt">${fmt(d.checked)}</span></button>`).join('') +
         (reliable.length ? '' : '<div class="empty">საკმარისი მონაცემი არ არის.</div>');
     }

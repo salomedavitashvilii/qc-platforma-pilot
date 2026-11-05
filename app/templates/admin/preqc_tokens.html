@@ -26,7 +26,7 @@
     <form method="post" action="/admin/preqc-tokens" autocomplete="off">
       <input type="hidden" name="once" value="{{ once }}">
       <div class="form-row"><label class="label" for="tok-label">კომპიუტერის სახელი</label>
-        <input id="tok-label" name="label" required maxlength="64" placeholder="მაგ. workpc-1" style="max-width:320px"></div>
+        <input id="tok-label" type="text" name="label" required maxlength="64" placeholder="მაგ. workpc-1" style="max-width:320px"></div>
       <p class="hint">სახელი მხოლოდ ამოსაცნობადაა — პირადი მონაცემი არ ჩაწეროთ. ერთი კომპიუტერი — ერთი ტოკენი.</p>
       <div class="form-actions"><button class="btn btn-primary" type="submit">შექმნა</button></div>
     </form>

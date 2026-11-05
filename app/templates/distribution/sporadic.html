@@ -18,7 +18,7 @@
     <div class="card-body">
       <div class="form-row"><label class="label" for="sp-file">სია (sporaduli_datvaliereba.xlsx)</label><input id="sp-file" type="file" name="file" accept=".xlsx" required></div>
       <div class="form-row">
-        <span class="label">ადგილზე დათვალიერების დღე (SURVEY_DAY)</span>
+        <span class="label">ადგილზე დათვალიერების დღე</span>
         <label class="check"><input type="radio" name="survey_day_mode" value="yesterday" {% if defaults.survey_day_mode == 'yesterday' %}checked{% endif %}> მხოლოდ გუშინ</label>
         <label class="check"><input type="radio" name="survey_day_mode" value="upto_yesterday" {% if defaults.survey_day_mode != 'yesterday' %}checked{% endif %}> გუშინ და ადრე — ჯერ გაუნაწილებელი (უქმეების შემდეგ)</label>
         <div style="display:flex;gap:8px;align-items:center;margin-top:4px"><label class="small" for="lb">რამდენი დღით უკან</label><input id="lb" type="number" name="lookback_days" min="1" max="60" value="7" style="width:80px"></div>
@@ -44,7 +44,7 @@
       </table>
     </div>
     <div class="table-foot"><div class="form-actions">
-      <label class="small" for="sp-seed">seed</label><input id="sp-seed" type="text" name="seed" placeholder="შემთხვევითი" style="width:110px" inputmode="numeric">
+      <label class="small" for="sp-seed">შემთხვევითობის კოდი (seed)</label><input id="sp-seed" type="text" name="seed" placeholder="შემთხვევითი" style="width:110px" inputmode="numeric">
       <button class="btn btn-primary" type="submit">გადახედვა (ჩაწერის გარეშე)</button>
       <span id="sp-spin" class="htmx-indicator muted small">ფაილი მუშავდება (≈20 წმ)…</span>
     </div></div>

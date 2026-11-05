@@ -4,9 +4,9 @@
 {% block content %}
 <div class="page-head"><div><h1>ადმინისტრირება</h1><div class="sub">წვდომა ელფოსტით — მენეჯერები აგროვებენ სახელს, გვარს და პირად Gmail-ს, ადმინი ანიჭებს როლს</div></div></div>
 {% include "admin/_nav.html" %}
-<div class="kpis">
+<div class="kpis kpis-compact">
   <div class="kpi accent-info"><div class="k">აქტიური მომხმარებელი</div><div class="v">{{ stats.active|num }}</div></div>
-  <div class="kpi accent-warn"><div class="k">ელფოსტის გარეშე</div><div class="v">{{ stats.no_email|num }}</div><div class="s"><a href="/admin?email=missing">სიის ნახვა</a> — ვერ შევლენ, სანამ ელფოსტა არ ექნებათ</div></div>
+  <div class="kpi accent-warn"><div class="k">ელფოსტის გარეშე</div><div class="v">{{ stats.no_email|num }}</div>{% if stats.no_email %}<div class="s"><a href="/admin?email=missing">სიის ნახვა</a> — ვერ შევლენ, სანამ ელფოსტა არ ექნებათ</div>{% endif %}</div>
   {% for r in D.ROLES %}<div class="kpi"><div class="k">{{ ROLE_SHORT[r] }}</div><div class="v">{{ stats.by_role.get(r, 0)|num }}</div><a class="stretch" href="/admin?role={{ r }}" aria-label="{{ ROLE_LABELS[r] }}"></a></div>{% endfor %}
 </div>
 <div class="card"><div class="card-body">

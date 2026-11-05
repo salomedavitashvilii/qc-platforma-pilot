@@ -41,7 +41,7 @@
         <label class="label" for="ez">გამოსარიცხი ზონები</label>
         <select id="ez" name="exclude_zones" multiple size="4">{% for z, n in zones %}<option value="{{ z }}" {% if z in form.exclude_zones %}selected{% endif %}>{{ z }} — {{ n }}</option>{% endfor %}</select>
       </div>
-      <p class="hint">მენეჯერი — ოქმის ამზომველების <b>დღევანდელი</b> გუნდით (FIELD_GROUP_272); სხვადასხვა გუნდის ამზომველებზე ოქმი ყველა მენეჯერს ეკუთვნის, პასუხისმგებელია შემდგენის მენეჯერი. წასული ამზომველის ოქმი „დაუჯგუფებელში“ გადადის.</p>
+      <p class="hint">მენეჯერი — ოქმის ამზომველების <b>დღევანდელი</b> გუნდით; სხვადასხვა გუნდის ამზომველებზე ოქმი ყველა მენეჯერს ეკუთვნის, პასუხისმგებელია შემდგენის მენეჯერი. წასული ამზომველის ოქმი „დაუჯგუფებელში“ გადადის.</p>
     </div>
   </div>
 
@@ -66,7 +66,7 @@
         <button class="btn btn-secondary btn-sm" type="button" data-add-rule="sector">+ სექტორი (მაგ. ბაზალეთი)</button>
         <button class="btn btn-secondary btn-sm" type="button" data-add-rule="manager">+ მენეჯერის ჯგუფი</button>
       </div>
-      <p class="hint" style="margin-top:8px">მაგ.: ბაზალეთი (71.56) — 100%, დიმიტრი ბოქოლიშვილის ჯგუფი — 100%, თელავი (53) — 70%, დანარჩენი — ნაგულისხმევით.</p>
+      <p class="hint" style="margin-top:8px">მაგ.: ბაზალეთი (71.56) — 100%, მენეჯერი ა-ს ჯგუფი — 100%, თელავი (53) — 70%, დანარჩენი — ნაგულისხმევით.</p>
       <datalist id="zone-list">{% for z, n in zones %}<option value="{{ z }}">{{ z }} — {{ n }}</option>{% endfor %}</datalist>
       <datalist id="sector-list">{% for k, lbl in sectors %}<option value="{{ k }}">{{ lbl }}</option>{% endfor %}</datalist>
       <select id="manager-src" hidden>{% for i, n in managers %}<option value="{{ i }}">{{ n }}</option>{% endfor %}</select>
@@ -94,7 +94,7 @@
   <div class="table-foot">
     <span class="hint">პროცენტით შერჩეული ოქმები ნაწილდება ოპერატორებზე რაოდენობის პროპორციით; რაც არ ჩაეტია, შემდეგ განაწილებაზე პირველი შევა.</span>
     <div class="form-actions">
-      <label class="small" for="seed">seed</label><input id="seed" type="text" name="seed" placeholder="შემთხვევითი" style="width:120px" inputmode="numeric">
+      <label class="small" for="seed">შემთხვევითობის კოდი (seed)</label><input id="seed" type="text" name="seed" placeholder="შემთხვევითი" style="width:120px" inputmode="numeric">
       <button class="btn btn-primary" type="submit">გადახედვა (ჩაწერის გარეშე)</button>
       <span id="dist-spin" class="htmx-indicator muted small">ითვლება…</span>
     </div>
@@ -111,11 +111,11 @@
       <button class="btn btn-secondary" type="submit" formaction="/distribution/presets" hx-post="/distribution/presets" hx-target="#preview" formnovalidate>მიმდინარე პარამეტრების შენახვა</button>
     </div>
     {% if presets %}
-    <table class="data compact" style="margin-top:12px"><thead><tr><th>წესი</th><th>პერიოდი</th><th>ოპერატორი</th><th>პროცენტები</th><th></th></tr></thead><tbody>
+    <div class="table-wrap pq-demo-line"><table class="data compact"><thead><tr><th>წესი</th><th>პერიოდი</th><th>ოპერატორი</th><th>პროცენტები</th><th></th></tr></thead><tbody>
       {% for pr in presets %}<tr><td>{{ pr.name }}</td><td>{{ pr.valid_from|date or '—' }} – {{ pr.valid_to|date or '—' }}</td><td>{{ pr.params.operators|length }}</td>
         <td class="small">ნაგულისხმევი {{ (pr.params.default_pct or 70)|int }}%{% for r in pr.params.rules or [] %} · {{ r.key }} {{ r.pct|int }}%{% endfor %}</td>
         <td><a class="btn btn-ghost btn-sm" href="/distribution?preset={{ pr.id }}">ჩატვირთვა</a></td></tr>{% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     {% endif %}
   </div>
 </div>
@@ -164,7 +164,7 @@
       el.setAttribute('list', kind === 'zone' ? 'zone-list' : 'sector-list');
       el.placeholder = kind === 'zone' ? 'მაგ. 53' : 'მაგ. 71.56';
     }
-    el.name = 'rule_key'; el.required = true;
+    el.name = 'rule_key'; el.required = true; el.setAttribute('aria-label', 'რომელი');
     cell.innerHTML = ''; cell.appendChild(el);
     tr.querySelector('.rule-label').textContent = {zone: 'ზონა', sector: 'სექტორი', manager: 'მენეჯერის ჯგუფი'}[kind];
   }
