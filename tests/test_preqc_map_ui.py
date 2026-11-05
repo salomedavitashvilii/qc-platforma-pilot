@@ -1,6 +1,7 @@
 """Pre-QC map M2.0 on the detail page: which state renders what, for whom; the page carries no geometry.
 Synthetic data only. Browser behaviour stays in QA's Playwright run."""
 import datetime as dt
+import re
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,8 @@ from test_preqc_ingest import field_client, sent_case
 from test_preqc_map_summary import OLDER, VID, enabled, fixture, put_map, token  # noqa: F401 — fixtures
 
 ROOT = Path(__file__).parents[1]
+APPROVED_SOURCES = ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", "https://nv.napr.gov.ge/geoserver/wms")
+SVG_NAMESPACE = "http://www.w3.org/2000/svg"                 # an XML identifier, never requested
 BLOCK = 'id="pq-map"'
 ASSETS = ("vendor/leaflet/leaflet.js", "vendor/leaflet/leaflet.css", "js/preqc-map.js")
 REASONS = {"no_tag": "ოქმს TAG არ აქვს", "not_found": "ნაკვეთი GIS-ში ვერ მოიძებნა", "timeout": "GIS-მა დროულად არ უპასუხა",
@@ -85,6 +88,9 @@ def test_cards_expose_their_code_and_official_card_stays_clean():
 
 def test_script_writes_text_only_and_stays_on_the_site():
     js = (ROOT / "app/static/js/preqc-map.js").read_text(encoding="utf-8")
+    assert sorted(re.findall(r"https?://[^'\"\s]+", js)) == sorted(APPROVED_SOURCES + (SVG_NAMESPACE,))   # any other address fails here
+    for source in APPROVED_SOURCES + (SVG_NAMESPACE,):
+        js = js.replace(source, "")
     for banned in ("innerHTML", "insertAdjacentHTML", "bindPopup", "document.write", "eval(", "http://", "https://", "localStorage", "console."):
         assert banned not in js
     assert "preqc.pilot.map.v1" in js and "credentials: 'same-origin'" in js
@@ -96,8 +102,22 @@ def test_contract_wording_and_scope():
                  "ნაჩვენებია ნაკვეთი და ზედდებები; ზუსტი პინები ვერ მივიღეთ", "ზედდებიანი მეზობელი", "'GAP'"):
         assert text in js
     assert "ნაპრალი" not in js and "კონტექსტური" not in js
-    for out_of_scope in ("preqc_f2", "/f2", "neighbour", "windbreak", "tileLayer"):
+    for out_of_scope in ("preqc_f2", "/f2", "neighbour", "windbreak"):
         assert out_of_scope not in js
+
+
+def test_external_layers_are_only_the_approved_esri_and_napr_ones():
+    """Lead approved exactly these two sources. A new tile, WMS or image source, here or in any other page script, fails."""
+    js = (ROOT / "app/static/js/preqc-map.js").read_text(encoding="utf-8")
+    assert re.findall(r"L\.(tileLayer(?:\.wms)?|imageOverlay|videoOverlay|svgOverlay)\(([^,]+),", js) == [
+        ("tileLayer", "ESRI"), ("tileLayer", "ESRI + '?blankTile=false'"), ("tileLayer.wms", "NAPR_WMS")]
+    assert "layers: 'cite:LR_PARCELS_transparent'" in js and js.count("referrerPolicy: 'no-referrer'") == 3
+    assert "maxNativeZoom: 18, maxZoom: 20" in js and "minZoom: 19, maxNativeZoom: 19, maxZoom: 20" in js
+    assert "reg.addTo(map)" in js and "checked: true" not in js.split("id: 'pq-map-reg'")[1].split("onchange")[0]   # WMS: off until asked for
+    others = [p for p in (ROOT / "app/static/js").glob("*.js") if p.name != "preqc-map.js"]
+    for path in others + list((ROOT / "app/templates").rglob("*.html")):
+        text = path.read_text(encoding="utf-8")
+        assert not any(mark in text for mark in ("arcgisonline", "nv.napr.gov.ge", "tileLayer", "imageOverlay")), path.name
 
 
 def test_touch_targets_cover_every_touch_screen():
