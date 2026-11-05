@@ -4,9 +4,9 @@
 <div class="page-head">
   <div>
     <h1>სისტემის შესახებ</h1>
-    <div class="sub">ხარისხის კონტროლის ერთიანი პლატფორმა — პროტოტიპი ხელმძღვანელობისა და IT-სთვის</div>
+    <div class="sub">ხარისხის კონტროლის ერთიანი პლატფორმა — საპილოტო ვერსია ხელმძღვანელობისა და IT-სთვის</div>
   </div>
-  <a class="btn btn-secondary" href="/docs" target="_blank">API დოკუმენტაცია (OpenAPI) ↗</a>
+  {% if API_DOCS %}<a class="btn btn-secondary" href="/docs" target="_blank">API დოკუმენტაცია (OpenAPI) ↗</a>{% endif %}
 </div>
 
 <div class="grid-3">
@@ -15,7 +15,7 @@
       <li>QC ჩანაწერები — <b>{{ counts.legacy|num }}</b>, კონტროლის ცხრილიდან (წამოღებულია მხოლოდ კითხვით{% if imp %}, {{ imp.report.fetched_at|dt }}{% endif %})</li>
       <li>ამზომველები, მენეჯერები, გუნდები — Field Group</li>
       <li>განაწილება — არსებული პროგრამის ალგორითმი, REGFIELDALL-ის ასლზე{% if source.ok %} ({{ source.rows|num }} ჩანაწერი){% endif %}</li>
-      <li>ხარვეზის 27 კოდი, ავტომატური კოდირება (rules.gs)</li>
+      <li>ხარვეზის 27 კოდი, ავტომატური კოდირება</li>
       <li>სამუშაო პროცესი, ისტორია, უფლებები, სტატისტიკა</li>
     </ul></div></div>
   <div class="card"><div class="card-head"><h2>რა არის სადემონსტრაციო</h2></div><div class="card-body small">

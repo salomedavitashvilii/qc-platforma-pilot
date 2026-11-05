@@ -8,7 +8,7 @@ from markupsafe import Markup
 
 from . import __version__
 from . import domain as D
-from .config import APP_DIR
+from .config import API_DOCS, APP_DIR
 
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
 env = templates.env
@@ -93,7 +93,7 @@ def tojson_attr(v):
 env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, num=num, mask_pid=mask_pid, ago=ago,
                    tojson_attr=tojson_attr)
 env.globals.update(
-    D=D, VERSION=__version__, ASSET_V=_asset_version(),
+    D=D, API_DOCS=API_DOCS, VERSION=__version__, ASSET_V=_asset_version(),
     ROLE_LABELS=D.ROLE_LABELS, ROLE_SHORT=D.ROLE_SHORT,
     VERDICT_LABELS=D.VERDICT_LABELS, STATE_LABELS=D.STATE_LABELS,
     RESPONSE_LABELS=D.RESPONSE_LABELS, CLOSE_REASON_LABELS=D.CLOSE_REASON_LABELS,

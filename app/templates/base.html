@@ -1,3 +1,4 @@
+{% set env_local = request and request.url.hostname in ('127.0.0.1', 'localhost', '::1') %}{% set env_label = 'ლოკალური გარემო' if env_local else 'საპილოტო ვერსია' %}{% set env_note = env_label ~ ' — ცვლილებები Google ცხრილებში არ იწერება' %}
 <!doctype html>
 <html lang="ka">
 <head>
@@ -26,12 +27,12 @@
     {% for href, label, key in nav_items(ctx.role) %}
       {% set g = 'მართვა და ანალიზი' if key in ('distribution', 'stats', 'admin') else ('ცნობარი' if key in ('help', 'about') else 'სამუშაო') %}
       {% if g != ns.group %}<div class="nav-group">{{ g }}</div>{% set ns.group = g %}{% endif %}
-      {% if active == key %}{% set ns.eyebrow = g ~ ' · ' ~ label %}{% endif %}
+      {% if active == key %}{% set ns.eyebrow = g %}{% endif %}
       <a href="{{ href }}" class="nav-item{% if active == key %} active{% endif %}"{% if active == key %} aria-current="page"{% endif %} title="{{ label }}">{{ icon(key, 18) }}<span class="nav-label">{{ label }}</span></a>
     {% endfor %}
   </nav>
   <div class="rail-foot">
-    <div class="rail-source" title="ლოკალური პროტოტიპი — ცვლილებები Google ცხრილებში არ იწერება"><span class="pulse-dot" aria-hidden="true"></span><span class="nav-label">პროტოტიპი · <b>localhost</b></span></div>
+    <div class="rail-source" title="{{ env_note }}"><span class="pulse-dot" aria-hidden="true"></span><span class="nav-label">{{ env_label }}</span></div>
     <button class="nav-item rail-collapse" type="button" id="rail-collapse" aria-label="მენიუს აკეცვა / გაშლა" title="მენიუს აკეცვა">{{ icon('sidebar', 18) }}<span class="nav-label">აკეცვა</span></button>
   </div>
 </aside>
@@ -41,11 +42,11 @@
 <header class="topbar">
   {% if ctx %}
   <button class="icon-btn menu-toggle" type="button" id="menu-toggle" aria-label="მენიუ" aria-controls="rail" aria-expanded="false">{{ icon('menu', 20) }}</button>
-  <nav class="crumbs" aria-label="მდებარეობა"><span>ხარისხის კონტროლი</span>{{ icon('chevron', 14) }}<b title="{{ self.title() }}">{{ self.title() }}</b></nav>
+  <nav class="crumbs" aria-label="მდებარეობა">{% if active != 'home' %}<a href="/">მთავარი</a>{{ icon('chevron', 14) }}{% endif %}<b title="{{ self.title() }}">{{ self.title() }}</b></nav>
   {% else %}
   <a class="brand brand-plain" href="/">{{ brand_mark(30) }}<span class="brand-text"><span class="brand-name">ხარისხი</span><span class="brand-sub">NAPR · QC პლატფორმა</span></span></a>
   {% endif %}
-  <span class="env-badge" title="ლოკალური პროტოტიპი — ცვლილებები Google ცხრილებში არ იწერება">პროტოტიპი · localhost</span>
+  <span class="env-badge" title="{{ env_note }}">{{ env_label }}</span>
   <span class="spacer"></span>
   {% if ctx %}
   <form class="role-form" method="post" action="/role">
@@ -70,8 +71,8 @@
   {% block content %}{% endblock %}
 </main>
 <footer class="foot">
-  პროტოტიპი v{{ VERSION }} · QC მონაცემი: კონტროლის ცხრილი{% if data_info %} (წამოღებულია {{ data_info|dt }}){% endif %} ·
-  ცვლილებები მხოლოდ ლოკალურ ბაზაში ინახება
+  {{ env_label }} v{{ VERSION }} · QC მონაცემი: კონტროლის ცხრილი{% if data_info %} (წამოღებულია {{ data_info|dt }}){% endif %} ·
+  ცვლილებები Google ცხრილებში არ იწერება
 </footer>
 </div>
 </div>
