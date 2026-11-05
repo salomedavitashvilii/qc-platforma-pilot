@@ -58,7 +58,7 @@
       if (problem(r)) return;
       if (!r.ok) { numberOnly(info, 'რუკის მონაცემი ვერ წავიკითხეთ და ნაკვეთი ვერ დადასტურდა,'); return; }
       return r.json().then(function (doc) {
-        var parcels = doc.schema_version === 'preqc.pilot.map.v1' ? doc.features.filter(function (f) { return f.properties.role === 'parcel'; }) : [];
+        var parcels = /^preqc\.pilot\.map\.v[12]$/.test(doc.schema_version) ? doc.features.filter(function (f) { return f.properties.role === 'parcel'; }) : [];
         if (parcels.length !== 1) numberOnly(info, 'რუკის მონაცემი ვერ წავიკითხეთ და ნაკვეთი ვერ დადასტურდა,');
         else if (!box.dataset.cadcode) numberOnly(info, 'ჩანაწერს საკადასტრო კოდი არ აქვს,');
         else if (parcels[0].properties.cadcode === box.dataset.cadcode) confirmed(info, f2);

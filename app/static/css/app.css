@@ -1331,7 +1331,7 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 /* Pre-QC რუკა (M2.0): ფონი თემის ფერია; ახალი ფერის ტოკენი არ არის. */
 @media (min-width: 1101px) { .pq-layout.has-map { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 /* რუკის ფერები Local Validator-ისაა და თემაზე არ იცვლება: ორთოფოტოზე ან მუქ ნეიტრალურ ფონზე იხატება. */
-:root { --map-base: #3B4654; --map-halo: #101820; --map-parcel: #FFFFFF; --map-red: #E5484D; --map-gap: #2F6FED; --map-sw: #2F3A47; --map-sw-overlap: #5A3236; --map-note: rgba(16, 24, 32, .78); }
+:root { --map-base: #3B4654; --map-halo: #101820; --map-parcel: #FFFFFF; --map-red: #E5484D; --map-gap: #2F6FED; --map-sw: #2F3A47; --map-sw-overlap: #5A3236; --map-note: rgba(16, 24, 32, .78); --map-building: #A9D6F5; --map-boundary: #D7DEE8; --map-point: #8A94A3; --map-windbreak: #46A758; --map-windbreak-overlap: #F5A524; --map-sw-building: #36505F; --map-sw-windbreak: #2C4A33; --map-sw-windbreak-overlap: #5A4524; }
 .pq-map { margin: 0 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); scroll-margin-top: calc(var(--header-h) + 10px); }
 .pq-map-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 8px; }
 .pq-map-head .label { margin: 0; }
@@ -1375,6 +1375,13 @@ body.pq-map-lock .page { animation: none; transform: none; }   /* transform-ი 
 .pq-map-sw { flex: none; display: inline-block; width: 16px; height: 11px; box-sizing: border-box; border-radius: 2px; background: var(--map-sw); }
 .pq-map-sw.parcel { border: 2px solid var(--map-parcel); box-shadow: 0 0 0 1px var(--map-halo); }
 .pq-map-sw.overlap { border: 2px solid var(--map-red); background: var(--map-sw-overlap); }
+.pq-map-sw.neighbour { border: 1px dashed var(--map-parcel); box-shadow: 0 0 0 1px var(--map-sw); }
+.pq-map-sw.building { border: 2px solid var(--map-building); background: var(--map-sw-building); }
+.pq-map-sw.boundary { height: 2px; background: repeating-linear-gradient(90deg, var(--map-boundary) 0 2px, transparent 2px 6px); box-shadow: 0 0 0 1px var(--map-sw); }
+.pq-map-sw.windbreak { border: 1.5px dashed var(--map-windbreak); background: var(--map-sw-windbreak); box-shadow: 0 0 0 1px var(--map-sw-windbreak); }
+.pq-map-sw.windbreak-overlap { border: 2px solid var(--map-windbreak-overlap); background: var(--map-sw-windbreak-overlap); }
+.pq-map-canvas .leaflet-pane > svg path.pq-parcel-outline.leaflet-interactive { pointer-events: visibleStroke; }
+.pq-map-missing { display: block; margin-top: 2px; }
 .pq-map-sw.registered { border: 1px solid var(--map-parcel); }
 .pq-map-sw.pin-overlap, .pq-map-sw.pin-gap { width: 10px; height: 10px; margin: 0 3px; border: 1.5px solid var(--map-parcel); border-radius: 50% 50% 50% 0; box-shadow: 0 0 0 1px var(--map-note); transform: rotate(-45deg); }
 .pq-map-sw.pin-overlap { background: var(--map-red); }
