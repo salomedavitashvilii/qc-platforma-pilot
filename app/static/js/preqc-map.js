@@ -455,7 +455,7 @@
     }
     drawLegend();
     foot.insertBefore(legend, line);
-    foot.insertBefore(el('p', { class: 'pq-map-live', text: (isV2 ? 'ნაკვეთი, ზედდებები, პინები, მეზობლები, შენობები, საზღვრები და ქარსაფარი' : 'ნაკვეთი, ზედდებები და პინები') + ' ამ შემოწმების შენახული ნახაზია. ორთოფოტო და რეგისტრირებული ნაკვეთები ცოცხალი გარე ფონია და შეიძლება მიმდინარე მდგომარეობას აჩვენებდეს.' }), line);
+    foot.insertBefore(el('p', { class: 'pq-map-live', text: 'ობიექტები ამ შემოწმების შენახული ნახაზია; ორთოფოტო და რეგისტრირებული ნაკვეთები ცოცხალი ფონია.' }), line);
 
     var list = el('ul', { class: 'pq-map-objs', 'aria-label': 'ობიექტები რუკაზე' });
     objects.forEach(function (o) {

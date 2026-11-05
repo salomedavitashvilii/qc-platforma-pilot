@@ -41,14 +41,13 @@
 {% set unknown_n = [p.result.counts.unknown, unknowns|length]|max %}
 {% set gis_incomplete = p.gis.status in ('partial', 'unavailable') %}
 <div class="pq-summary">
-  <div class="pq-verdict">{{ status_tag(p.result.status) }}{% if p.result.blocking %} {{ blocking_tag() }}{% endif %}{% if blockers %} <span class="tag pq-status pq-fail">კრიტიკული FAIL: {{ blockers|length|num }}</span>{% endif %}</div>
+  <div class="pq-verdict">{{ status_tag(p.result.status) }}{% if p.result.blocking %} {{ blocking_tag() }}{% endif %}{% if blockers %} <span class="tag pq-status pq-fail">კრიტიკული FAIL: {{ blockers|length|num }}</span>{% endif %} <span class="pq-verdict-score small muted">ქულა {{ score_value(p.result) }}</span>{% if link %} <span class="pq-verdict-link">{{ link_state(link) }}</span>{% endif %}</div>
   <ul class="pq-tally" aria-label="შედეგების რაოდენობა">
     {{ tally_item('fail', pr.counts.fail) }}
     {{ tally_item('warn', pr.counts.warn) }}
     {{ tally_item('unknown', pr.counts.unknown) }}
     {{ tally_item('pass', pr.counts.pass) }}
   </ul>
-  <p class="small muted pq-tally-note">რაოდენობა ქვემოთ ჩამოთვლილ კრიტერიუმებს აჩვენებს, ისევე როგორც Validator-ში.{% if is_admin and pr.hidden %} ტექნიკური ჩანაწერი, რომელიც კრიტერიუმად არ ითვლება: {{ pr.hidden|length|num }}.{% endif %}</p>
   {# მონაცემის მთლიანობა: შენახული ჩამონათვალი (დამალულებითაც) Validator-ის რაოდენობას ადარდება #}
   {% set stored = pr['items'] %}
   {% set stored_fail = stored|selectattr('severity', 'equalto', 'fail')|list|length %}{% set stored_warn = stored|selectattr('severity', 'equalto', 'warn')|list|length %}{% set stored_unknown = stored|selectattr('severity', 'equalto', 'unknown')|list|length %}
@@ -62,9 +61,9 @@
     </ul>
   </div>
   {% endif %}
-  {% if p.result.blocking %}{{ blocking_note() }}{% endif %}
+  {% if p.result.blocking %}<p class="small pq-note">ბლოკირება ინფორმაციულია: ოფიციალურ QC პროცესს არ აჩერებს.</p>{% endif %}
 </div>
-<div class="split pq-layout{% if map and map.status in ('complete', 'core') %} has-map{% endif %}">
+<div class="pq-layout{% if map %} split{% endif %}{% if map and map.status in ('complete', 'core') %} has-map{% endif %}">
   <div class="pq-results">
     {# F2 რუკის გვერდითაა: ტექსტი ღილაკზე მოდის, ამიტომ შეკეცილი ბლოკი ბარათებს ბევრად ქვემოთ არ სწევს. #}
     {% if f2 %}{{ f2_block(f2, validation_id) }}{% endif %}
@@ -84,9 +83,12 @@
     {% endif %}
     {% if not pr.total %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
   </div>
-  <div class="pq-facts">
-    {% if map %}{{ map_block(map, p.result.status, PREQC_STATUS[p.result.status]) }}{% endif %}
-    <h4 class="label">როგორ წავიკითხოთ შედეგი</h4>
+  {% if map %}<div class="pq-facts">{{ map_block(map, p.result.status, PREQC_STATUS[p.result.status]) }}</div>{% endif %}
+</div>
+<details class="edit-box pq-about">
+    <summary>როგორ წავიკითხოთ შედეგი</summary>
+    {% if p.result.blocking %}{{ blocking_note() }}{% endif %}
+    <p class="small muted">რაოდენობა ჩამოთვლილ კრიტერიუმებს აჩვენებს, ისევე როგორც Validator-ში.</p>
     <dl class="kv">
       <dt>ოფიციალური QC გადაწყვეტილება</dt><dd>აქ არ ჩანს. Pre-QC · ავტომატური შემოწმება ოფიციალურ QC შეფასებას არ ცვლის.</dd>
       {% if link %}<dt>პლატფორმის შემთხვევა</dt><dd>{{ link_state(link) }}</dd>{% endif %}
@@ -130,8 +132,7 @@
       {% endif %}
     </details>
     {% endif %}
-  </div>
-</div>
+</details>
 {% endmacro %}
 {# რუკა ✓ / F2 ✓ მხოლოდ მაშინ, როცა ამ ვალიდაციას მონაცემი ნამდვილად აქვს. preqc_map/preqc_f2 — მხოლოდ Admin და ჩართული flag, სხვაგან None. #}
 {% macro has_map(vid) %}{{ 'yes' if preqc_map and preqc_map.get(vid, {}).get('status') in ('complete', 'core') }}{% endmacro %}

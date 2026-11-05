@@ -1276,8 +1276,8 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-summary .pq-note { margin: 0; }
 .pq-verdict { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pq-tally { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.pq-tally-item { display: grid; gap: 4px; justify-items: start; align-content: start; min-width: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card); box-shadow: inset 0 0 0 1px var(--hairline); overflow-wrap: anywhere; }
-.pq-tally-n { font-size: 22px; font-weight: 650; line-height: 1.2; }
+.pq-tally-item { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; min-width: 0; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--card); box-shadow: inset 0 0 0 1px var(--hairline); overflow-wrap: anywhere; }
+.pq-tally-n { font-size: 20px; font-weight: 650; line-height: 1.2; }
 .pq-tally-note { margin: 0; }
 .pq-incomplete { padding: 10px 12px; border: 1px dashed currentColor; border-radius: var(--radius-sm); background: var(--info-soft); color: var(--info-ink); font-size: 13px; overflow-wrap: anywhere; }
 .pq-incomplete b { font-weight: 650; }
@@ -1285,6 +1285,21 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-layout { margin-top: 8px; }
 .pq-layout > div { min-width: 0; }
 .pq-facts { padding: 14px; border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--hairline); }
+/* ბარათის სათაური და სტატუსი ერთ ხაზზეა; კოდი და ღილაკები მთელ სიგანეს იყენებს. */
+@media (min-width: 761px) {
+  .preqc-results .pq-finding:not(.is-pass) > .pq-codes { display: contents; }
+  .preqc-results .pq-finding:not(.is-pass) > .d-sev { grid-row: 1; }
+  .preqc-results .pq-finding:not(.is-pass) .pq-code-row, .preqc-results .pq-finding:not(.is-pass) .pq-card-acts { grid-column: 1 / -1; }
+}
+.pq-verdict-score { margin-left: 4px; }
+.pq-verdict-link { flex: 1 1 100%; }
+.pq-about { margin-top: 14px; }
+.pq-about .kv { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
+.pq-official summary { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.pq-official p { margin: 4px 0 0; }
+.kv dd .tag { white-space: normal; }
+@media (max-width: 760px) { .pq-about .kv { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px), (pointer: coarse) { .pq-official summary { min-height: 44px; } }
 .pq-facts .label { margin-top: 0; }
 .pq-facts .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .pq-facts .kv dd + dt { margin-top: 10px; }
@@ -1329,7 +1344,14 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 }
 
 /* Pre-QC რუკა (M2.0): ფონი თემის ფერია; ახალი ფერის ტოკენი არ არის. */
-@media (min-width: 1101px) { .pq-layout.has-map { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* ტელეფონზე და ვიწრო ეკრანზე რუკა ჯერ ჩანს, შემდეგ F2 და ბარათები. */
+@media (max-width: 1100px) { .pq-layout.has-map > .pq-facts { order: -1; } }
+/* დესკტოპზე რუკა შედეგების გვერდით რჩება: ბარათის დაჭერისას მისი ობიექტი ეკრანიდან არ გადის. */
+@media (min-width: 1101px) {
+  .pq-layout.has-map { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pq-layout.has-map > .pq-facts { position: sticky; top: calc(var(--header-h) + 12px); max-height: calc(100vh - var(--header-h) - 24px); overflow-y: auto; }
+  .pq-layout.has-map > .pq-facts:has(.pq-map.is-focused) { position: static; max-height: none; overflow: visible; }
+}
 /* რუკის ფერები Local Validator-ისაა და თემაზე არ იცვლება: ორთოფოტოზე ან მუქ ნეიტრალურ ფონზე იხატება. */
 :root { --map-base: #3B4654; --map-halo: #101820; --map-parcel: #FFFFFF; --map-red: #E5484D; --map-gap: #2F6FED; --map-sw: #2F3A47; --map-sw-overlap: #5A3236; --map-note: rgba(16, 24, 32, .78); --map-building: #A9D6F5; --map-boundary: #D7DEE8; --map-point: #8A94A3; --map-windbreak: #46A758; --map-windbreak-overlap: #F5A524; --map-sw-building: #36505F; --map-sw-windbreak: #2C4A33; --map-sw-windbreak-overlap: #5A4524; }
 .pq-map { margin: 0 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); scroll-margin-top: calc(var(--header-h) + 10px); }
