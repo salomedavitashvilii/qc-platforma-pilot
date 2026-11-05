@@ -73,13 +73,14 @@ def test_api_docs_link_follows_the_flag(db, people, item, monkeypatch):
 
 def test_screens_carry_no_internal_names_or_people():
     """Field names and file names belong in docs; a surname in a hint is someone's personal data."""
-    banned = re.compile(r"FIELD_GROUP_|SURVEY_DAY|rules\.gs|[ა-ჰ]{3,}შვილ")
+    person = re.compile(r"[ა-ჰ]{3,}შვილ")
+    internal = re.compile(r"FIELD_GROUP_|SURVEY_DAY|rules\.gs")                  # Admin pages may name a source to explain it
     for path in (ROOT / "app/templates").rglob("*.html"):
         text = re.sub(r"\{#.*?#\}", "", path.read_text(encoding="utf-8"), flags=re.S)
         text = re.sub(r"<script\b.*?</script>", "", text, flags=re.S)
         if path.name == "login.html":                                # the administrators' contact names: deliberate, Lead decides
             text = re.sub(r"'not_registered':[^,]*,", "", text)
-        found = banned.search(text)
+        found = person.search(text) or ("admin" not in path.parts and internal.search(text))
         assert not found, (path.name, found and found.group(0))
 
 
