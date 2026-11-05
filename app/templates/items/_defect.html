@@ -1,12 +1,25 @@
-{% macro defect_card(code, title, severity_label='', severity_class='', source_label='', outcome='', internal_code='', critical=none, advisory=none) -%}
+{% macro defect_card(code, title, severity_label='', severity_class='', source_label='', outcome='', internal_code='', critical=none, advisory=none, item=none, expose_uid=false) -%}
 {% if outcome -%}
 {% set is_problem = outcome in ('fail', 'warn') -%}
 {% set is_critical = outcome == 'fail' and critical and not advisory -%}
-<div class="defect pq-finding{% if is_critical %} is-critical{% endif %}" data-preqc-outcome="{{ outcome }}" data-preqc-code="{{ internal_code }}">
+{# item = preqc_present-ის ჩანაწერი. სათაური და კატეგორია Validator-ის კატალოგიდანაა; ოფიციალური კოდი მხოლოდ ნიშანია და სათაურს არ ცვლის.
+   uid შეიცავს validation_id-ს, რომელიც მხოლოდ Admin-ისაა; სხვა როლს რიგითი ნომერი ჰყოფნის. #}
+{% set item_key %}{% if item %} data-preqc-index="{{ item.index }}"{% if expose_uid %} data-preqc-uid="{{ item.uid }}"{% endif %}{% endif %}{% endset %}
+{% if item and outcome == 'pass' -%}
+<div class="defect pq-finding is-pass" data-preqc-outcome="pass" data-preqc-code="{{ internal_code }}"{{ item_key }}>
   <div class="pq-codes">
-    <div class="pq-name">{% if is_problem and title %}{{ title }}{% elif is_problem %}<span class="muted">დასახელება არ მოჰყვა — შიდა კოდი ტექნიკურ დეტალებშია</span>{% elif outcome == 'unknown' %}ავტომატურად ვერ შემოწმდა{% else %}შემოწმება გავლილია{% endif %}</div>
-    <div class="pq-code-row"><span class="pq-code-label">{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი)</span>
-      <span class="pq-code-value">{% if code %}<span class="code">{{ code }}</span>{% if title and not is_problem %} <span class="d-name">{{ title }}</span>{% endif %}{% else %}<span class="muted">არ არის მიკუთვნებული</span>{% endif %}</span></div>
+    <div class="pq-name">{{ item.title }}{% if item.title_source == 'category_fallback' %} <span class="pq-rule">{{ internal_code }}</span>{% endif %}</div>
+    <div class="pq-pass-meta"><span class="pq-category">{{ item.category.label }}</span>{% if code %}<span class="code">{{ code }}</span>{% if title %} <span class="d-name">{{ title }}</span>{% endif %}{% endif %}</div>
+  </div>
+</div>
+{% else -%}
+<div class="defect pq-finding{% if is_critical %} is-critical{% endif %}" data-preqc-outcome="{{ outcome }}" data-preqc-code="{{ internal_code }}"{{ item_key }}>
+  <div class="pq-codes">
+{% if item %}    <div class="pq-name">{{ item.title }}{% if item.title_source == 'category_fallback' %} <span class="pq-rule">{{ internal_code }}</span>{% endif %}</div>
+    <div class="pq-category">{{ item.category.label }}</div>
+{% else %}    <div class="pq-name">{% if is_problem and title %}{{ title }}{% elif is_problem %}<span class="muted">დასახელება არ მოჰყვა — შიდა კოდი ტექნიკურ დეტალებშია</span>{% elif outcome == 'unknown' %}ავტომატურად ვერ შემოწმდა{% else %}შემოწმება გავლილია{% endif %}</div>
+{% endif %}    <div class="pq-code-row"><span class="pq-code-label">{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი)</span>
+      <span class="pq-code-value">{% if code %}<span class="code">{{ code }}</span>{% if title and (item or not is_problem) %} <span class="d-name">{{ title }}</span>{% endif %}{% else %}<span class="muted">არ არის მიკუთვნებული</span>{% endif %}</span></div>
   </div>
   <div class="d-sev">
     <span class="tag{% if outcome == 'fail' %} tag-bad{% elif outcome == 'warn' %} tag-warn{% endif %}">{{ severity_label }}</span>{% if is_critical %} <span class="pq-crit-mark">კრიტიკული</span>{% endif %}{% if outcome == 'unknown' %} <span class="small">არა ხარვეზი</span>{% endif %}
@@ -22,6 +35,7 @@
     <p class="small muted">ეს მხოლოდ Validator-ის გამოგზავნილი ნიშნებია. ხარვეზის დეტალური აღწერა ამ შედეგს არ მოჰყვება.</p>
   </details>
 </div>
+{%- endif %}
 {%- else -%}
 <div class="defect{% if severity_class %} sev-{{ severity_class }}{% endif %}">
   <span class="code{% if severity_class %} sev-{{ severity_class }}{% endif %}" title="{{ title }}">{{ code }}</span>

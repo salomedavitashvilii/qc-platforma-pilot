@@ -1258,10 +1258,15 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-code-row { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
 .pq-code-label { color: var(--muted); font-size: 12px; }
 .pq-code-value { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.pq-category { color: var(--muted); font-size: 12px; }
+.pq-pass-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.pq-tech-head { margin: 10px 0 4px; font-size: 12.5px; font-weight: 600; }
+.pq-tech-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; overflow-wrap: anywhere; }
 .pq-rule { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; padding: 0 5px; border: 1px dashed var(--border); border-radius: var(--radius-sm); }
 .preqc-results .d-sev { grid-column: 2; font-weight: 550; letter-spacing: 0; }
 .pq-finding .edit-box { grid-column: 1 / -1; margin-top: 0; padding-top: 2px; }
 .pq-group-head { margin: 16px 0 8px; font-size: 12px; font-weight: 550; }
+.preqc-results .pq-finding.is-pass { display: block; padding: 6px 12px; }
 .pq-crit-mark { color: var(--crit-ink); font-size: 12px; font-weight: 700; }
 .defect.is-critical[data-preqc-outcome="fail"] { box-shadow: inset 5px 0 0 var(--crit), inset 0 0 0 1px var(--hairline); }
 .pq-scope { margin: 0; padding: 8px 12px; border: 1px dashed var(--border); border-radius: var(--radius-sm); font-size: 13.5px; overflow-wrap: anywhere; }

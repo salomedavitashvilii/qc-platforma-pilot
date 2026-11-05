@@ -12,10 +12,11 @@
 {{ defect_card(f.official_code, f.official_title,
                PREQC_STATUS[outcome] ~ ' · ' ~ outcome|upper,
                source_label='Pre-QC · ავტომატური შემოწმება', outcome=outcome,
-               internal_code=f.code, critical=f.critical, advisory=f.advisory) }}
+               internal_code=f.code, critical=f.critical, advisory=f.advisory, item=f, expose_uid=is_admin) }}
 {% endfor %}
 </div>
 {% endmacro %}
+{% set hidden_reasons = {'context': 'კონტექსტური ჩანაწერია და Validator-ში კრიტერიუმად არ ჩანს', 'hidden_when_pass': 'PASS-ის დროს Validator-ში არ ჩანს'} %}
 {% macro tally_item(key, n) %}
 <li class="pq-tally-item">
   <span class="pq-tally-n">{{ n|num }}</span>
@@ -27,26 +28,31 @@
 <h5 class="pq-group-head"><span class="tag pq-status pq-{{ key }}">{{ prefix }}{{ PREQC_STATUS[key] }} · {{ key|upper }}: {{ n|num }}</span></h5>
 {% endmacro %}
 {% macro snapshot(p, link=none, map=none, f2=none, validation_id=none) %}
-{% set fails = p.findings|selectattr('severity', 'equalto', 'fail')|list %}
+{# კრიტერიუმები preqc_present-იდანაა: Validator-ის სათაურები, რიგი და დათვლა. შენახული შედეგი არ იცვლება. #}
+{% set pr = preqc_present[validation_id] %}
+{% set fails = pr.shown.fail %}
 {# Hard Gate = კრიტიკული და არა-advisory FAIL (Validator v7 rules._is_critical); advisory მიზეზად არასოდეს ჩანს #}
-{% set blockers = fails|selectattr('critical')|rejectattr('advisory')|list %}
-{% set other_fails = (fails|rejectattr('critical')|list) + (fails|selectattr('critical')|selectattr('advisory')|list) %}
-{% set warns = p.findings|selectattr('severity', 'equalto', 'warn')|list %}
-{% set unknowns = p.findings|selectattr('severity', 'equalto', 'unknown')|list %}
-{% set passes = p.findings|selectattr('severity', 'equalto', 'pass')|list %}
+{% set blockers = fails|selectattr('blocking')|list %}
+{% set other_fails = fails|rejectattr('blocking')|list %}
+{% set warns = pr.shown.warn %}
+{% set unknowns = pr.shown.unknown %}
+{% set passes = pr.shown.pass %}
 {# არასრულია UNKNOWN-ისა და GIS partial/unavailable-ის გამო. ეს ხარვეზი არ არის და სტატუსს არ ცვლის. #}
 {% set unknown_n = [p.result.counts.unknown, unknowns|length]|max %}
 {% set gis_incomplete = p.gis.status in ('partial', 'unavailable') %}
 <div class="pq-summary">
   <div class="pq-verdict">{{ status_tag(p.result.status) }}{% if p.result.blocking %} {{ blocking_tag() }}{% endif %}{% if blockers %} <span class="tag pq-status pq-fail">კრიტიკული FAIL: {{ blockers|length|num }}</span>{% endif %}</div>
   <ul class="pq-tally" aria-label="შედეგების რაოდენობა">
-    {{ tally_item('fail', p.result.counts.fail) }}
-    {{ tally_item('warn', p.result.counts.warn) }}
-    {{ tally_item('unknown', p.result.counts.unknown) }}
-    {{ tally_item('pass', passes|length) }}
+    {{ tally_item('fail', pr.counts.fail) }}
+    {{ tally_item('warn', pr.counts.warn) }}
+    {{ tally_item('unknown', pr.counts.unknown) }}
+    {{ tally_item('pass', pr.counts.pass) }}
   </ul>
-  <p class="small muted pq-tally-note">FAIL, WARN და UNKNOWN Validator-ის რაოდენობაა. PASS ქვემოთ მოცემული ჩამონათვალიდან ითვლება.</p>
-  {% if fails|length != p.result.counts.fail or warns|length != p.result.counts.warn or unknowns|length != p.result.counts.unknown %}<p class="small pq-note pq-note-check">Validator-ის რაოდენობა ქვემოთ მოცემულ ჩამონათვალს არ ემთხვევა (ჩამონათვალში: FAIL {{ fails|length }}, WARN {{ warns|length }}, UNKNOWN {{ unknowns|length }}).</p>{% endif %}
+  <p class="small muted pq-tally-note">რაოდენობა ქვემოთ ჩამოთვლილ კრიტერიუმებს აჩვენებს, ისევე როგორც Validator-ში.{% if is_admin and pr.hidden %} ტექნიკური ჩანაწერი, რომელიც კრიტერიუმად არ ითვლება: {{ pr.hidden|length|num }}.{% endif %}</p>
+  {# მონაცემის მთლიანობა: შენახული ჩამონათვალი (დამალულებითაც) Validator-ის რაოდენობას ადარდება #}
+  {% set stored = pr['items'] %}
+  {% set stored_fail = stored|selectattr('severity', 'equalto', 'fail')|list|length %}{% set stored_warn = stored|selectattr('severity', 'equalto', 'warn')|list|length %}{% set stored_unknown = stored|selectattr('severity', 'equalto', 'unknown')|list|length %}
+  {% if stored_fail != p.result.counts.fail or stored_warn != p.result.counts.warn or stored_unknown != p.result.counts.unknown %}<p class="small pq-note pq-note-check">Validator-ის რაოდენობა ქვემოთ მოცემულ ჩამონათვალს არ ემთხვევა (ჩამონათვალში: FAIL {{ stored_fail }}, WARN {{ stored_warn }}, UNKNOWN {{ stored_unknown }}).</p>{% endif %}
   {% if unknown_n or gis_incomplete %}
   <div class="pq-incomplete">
     <b>არასრული შემოწმება.</b> ეს ხარვეზს არ ადასტურებს: ზოგი პუნქტის შედეგი უცნობია.
@@ -72,11 +78,11 @@
     {{ finding_cards(unknowns, 'unknown') }}{% endif %}
     {% if passes %}
     <details class="edit-box pq-group">
-      <summary>{{ status_tag('pass', passes|length) }}</summary>
+      <summary>წარმატებით შემოწმდა {{ pr.counts.pass|num }}</summary>
       {{ finding_cards(passes, 'pass') }}
     </details>
     {% endif %}
-    {% if not p.findings %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
+    {% if not pr.total %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
   </div>
   <div class="pq-facts">
     {% if map %}{{ map_block(map, p.result.status, PREQC_STATUS[p.result.status]) }}{% endif %}
@@ -105,7 +111,23 @@
         <dt>ვალიდაციის ID</dt><dd class="mono">{{ p.validation_id }}</dd>
         <dt>წესების ვერსია</dt><dd>{{ p.source.ruleset_version if p.source.ruleset_version is not none else '—' }}</dd>
         <dt>წყაროს ნიშანი</dt><dd class="mono">{{ p.source.source_id or '—' }}</dd>
+        <dt>კატალოგის ვერსია</dt><dd class="mono">{{ pr.catalog_version }}</dd>
+        <dt>შენახული ჩანაწერი</dt><dd>{{ pr.total|num }}, აქედან კრიტერიუმად ჩანს {{ (pr.total - pr.hidden|length)|num }}</dd>
       </dl>
+      {% if pr.hidden %}
+      <h5 class="pq-tech-head">კრიტერიუმად არ ჩანს ({{ pr.hidden|length|num }})</h5>
+      <ul class="pq-tech-list" id="pq-hidden-{{ validation_id }}">
+        {% for f in pr.hidden %}<li data-preqc-uid="{{ f.uid }}"><span class="pq-rule">{{ f.code }}</span> <span class="tag">{{ f.severity|upper }}</span> <span class="small muted">{{ hidden_reasons[f.hidden] }}</span></li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% if pr.total %}
+      <details class="edit-box">
+        <summary>ყველა შენახული ჩანაწერი ({{ pr.total|num }})</summary>
+        <ul class="pq-tech-list">
+          {% for f in pr['items'] %}<li data-preqc-uid="{{ f.uid }}"><span class="pq-rule">{{ f.code }}</span> <span class="tag">{{ f.severity|upper }}</span> {{ f.title }}</li>{% endfor %}
+        </ul>
+      </details>
+      {% endif %}
     </details>
     {% endif %}
   </div>
@@ -158,7 +180,7 @@
     {% set p = validation.payload %}
     <details class="edit-box">
       <summary><time class="mono" datetime="{{ p.checked_at }}">{{ p.checked_at|tbilisi_dt }}</time> · {{ PREQC_STATUS[p.result.status] }} · {{ p.result.score }}/100</summary>
-      {{ snapshot(p) }}
+      {{ snapshot(p, validation_id=validation.validation_id) }}
     </details>
     {% endfor %}
   </details>
