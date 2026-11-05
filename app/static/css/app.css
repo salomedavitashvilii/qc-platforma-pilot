@@ -1450,6 +1450,8 @@ body.pq-map-lock .page { animation: none; transform: none; }   /* transform-ი 
   .pq-map-stage { margin-inline: -22px; }
   .pq-map-canvas { height: 56vh; border-radius: 0; }
   .pq-map-panel { top: auto; right: 0; bottom: 0; left: 0; max-width: none; max-height: 80%; padding: 12px 16px; border-radius: var(--radius) var(--radius) 0 0; }
+  /* სია გრძელია: ბოლო მწკრივის ჩაქრობა აჩვენებს, რომ ქვემოთ კიდევ არის ფენები. */
+  .pq-map-panel::after { content: ""; position: sticky; bottom: -12px; display: block; height: 36px; margin: -36px -16px -12px; background: linear-gradient(transparent, var(--card)); pointer-events: none; }
   .pq-map.is-focused { inset: 0; padding: 8px 12px; border: 0; border-radius: 0; }
 }
 @media (max-width: 760px), (pointer: coarse) {
