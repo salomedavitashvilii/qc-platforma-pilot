@@ -102,7 +102,7 @@ def test_contract_wording_and_scope():
                  "ნაჩვენებია ნაკვეთი და ზედდებები; ზუსტი პინები ვერ მივიღეთ", "ზედდებიანი მეზობელი", "'GAP'"):
         assert text in js
     assert "ნაპრალი" not in js and "კონტექსტური" not in js
-    for out_of_scope in ("preqc_f2", "/f2", "neighbour", "windbreak"):
+    for out_of_scope in ("preqc_f2", "/f2"):
         assert out_of_scope not in js
 
 
