@@ -8,7 +8,12 @@ categories and hide rules are the Validator's own static catalogue (`preqc_catal
 🔒 No finding is merged or dropped: every finding keeps its own position (`uid` = validation_id#index). The ones the
    Validator does not list (a PASS of GIS_CORNER, the TRANSACTION_SCOPE context) go to `hidden`, with the reason.
 🔒 Nothing is invented: no catalogue label → the Validator's own fallback (`<category> — შემოწმება`), title_source says so.
-   The finding's dynamic headline / message never reach the platform (contract), so they are never shown."""
+   The finding's dynamic headline / message never reach the platform (contract), so they are never shown.
+🔒 A title never contradicts its status. Where the Validator has no wording for that status and its fallback would claim
+   the opposite (UNKNOWN → „TAG აკლია“, PASS → „სერვიტუტი შენიშვნაში არ არის“), a neutral platform text from
+   `preqc_wording.json` is used instead; title_source = "platform_pending" until Lead approves those texts.
+🔒 The official QC code keeps its exact name, but that name is a defect type: it is secondary detail (`official`), never
+   the title, and its label says whether the defect was found (FAIL/WARN) or not (PASS/UNKNOWN)."""
 import json
 import re
 from functools import lru_cache
@@ -26,6 +31,11 @@ def catalog():
     return doc
 
 
+@lru_cache(maxsize=1)
+def wording():
+    return json.loads((Path(__file__).with_name("preqc_wording.json")).read_text(encoding="utf-8"))
+
+
 def _clean(s):
     return re.sub(r"\s{2,}", " ", _PICTO.sub("", str(s or ""))).strip()       # = ui-kit.js clean()
 
@@ -39,8 +49,19 @@ def _label(code, severity):
     return by_sev.get(severity) or c["code_label"].get(code) or code
 
 
+def _own_label(code, severity):
+    """The Validator's wording written for exactly this status, or None."""
+    c = catalog()
+    if severity == "pass" and c["code_label_ok"].get(code):
+        return c["code_label_ok"][code]
+    return (c["code_label_by_sev"].get(code) or {}).get(severity)
+
+
 def title(code, severity):
-    """(title, source) — = index.html humanLabel(); source: catalog | category_fallback."""
+    """(title, source) — = index.html humanLabel(); source: catalog | platform_pending | category_fallback."""
+    neutral = (wording().get(severity) or {}).get(code)
+    if neutral and not _own_label(code, severity):
+        return neutral, "platform_pending"
     t = _clean(_label(code, severity))
     if t and not _CODE_LIKE.match(t):
         return t, "catalog"
@@ -51,6 +72,15 @@ def category(code):
     c = catalog()
     found = c["category_of"].get(code) or c["other"]
     return {"key": found["key"], "label": found["label"]}
+
+
+def official(code, name, severity):
+    """Secondary detail: the exact official code and name, with a label that says what the status means for it.
+    defect_found = the name describes what was found (FAIL/WARN); otherwise it only names the criterion checked."""
+    if not code:
+        return None
+    return {"code": code, "name": name, "label": wording()["official_label"][severity],
+            "defect_found": severity in ("fail", "warn")}
 
 
 def _hidden_reason(f):
@@ -72,6 +102,7 @@ def present(validation_id, payload):
         items.append({"uid": f"{validation_id}#{i}", "index": i, "code": f.get("code") or "", "severity": sev,
                       "critical": f.get("critical"), "advisory": f.get("advisory"),
                       "official_code": f.get("official_code"), "official_title": f.get("official_title"),
+                      "official": official(f.get("official_code"), f.get("official_title"), sev),
                       "title": t, "title_source": source, "category": category(f.get("code") or ""),
                       "location": catalog()["code_location"].get(f.get("code") or ""),
                       "blocking": sev == "fail" and bool(f.get("critical")) and not f.get("advisory"),
