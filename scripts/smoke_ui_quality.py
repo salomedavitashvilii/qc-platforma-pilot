@@ -51,12 +51,14 @@ PAGE_CHECK = r"""() => {
     if (r.right > de.clientWidth + 1) out.cut.push('past edge: ' + e.innerText.slice(0, 40));
     else if (s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && s.webkitLineClamp === 'none' && e.scrollWidth > e.clientWidth + 1) out.cut.push('clipped: ' + e.innerText.slice(0, 40));
   }
-  // A word broken into a thin column: no overflow, yet unreadable. Georgian words wrap letter by letter when a grid collapses.
+  // A word broken into a thin column: no overflow, yet unreadable. More lines than words means a word was split.
   out.crushed = [];
   for (const e of document.querySelectorAll('main *')) {
-    if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim().length >= 8) || !vis(e) || e.closest('.leaflet-container')) continue;
-    const r = e.getBoundingClientRect(), lh = parseFloat(getComputedStyle(e).lineHeight) || 16;
-    if (r.width < 80 && r.height / lh >= 3) out.crushed.push(Math.round(r.width) + 'px: ' + e.innerText.slice(0, 40));
+    const nodes = [...e.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim().length >= 5);
+    if (nodes.length !== 1 || !vis(e) || e.closest('.leaflet-container')) continue;
+    const words = nodes[0].textContent.trim().split(/\s+/).length, range = document.createRange(); range.selectNodeContents(nodes[0]);
+    const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+    if (lines > words) out.crushed.push(lines + ' lines, ' + Math.round(e.getBoundingClientRect().width) + 'px: ' + nodes[0].textContent.trim().slice(0, 40));
   }
   function rgb(c) { const k = c.startsWith('color(') ? 255 : 1; const m = c.replace(/^color\(\w+/, '').match(/[\d.]+/g).map(Number); return m.length < 3 ? null : { r: m[0] * k, g: m[1] * k, b: m[2] * k, a: m[3] === undefined ? 1 : m[3] }; }
   function L(c) { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(c.r) + .7152 * f(c.g) + .0722 * f(c.b); }

@@ -1509,19 +1509,21 @@ tr.pq-row-review > td:first-child { box-shadow: inset 3px 0 0 var(--info-ink); }
 .card-body > #preqc-validation { border-bottom: 0; padding-bottom: 0; }
 @media (max-width: 760px), (pointer: coarse) { td.empty a { display: inline-flex; align-items: center; min-height: 44px; } }
 @media (min-width: 761px) and (max-width: 1500px) { table.data th, table.data td { padding-inline: 8px; } }
+table.data th { overflow-wrap: normal; }
 #validator-results .filter-form { margin-top: 0; }
 #validator-results .filters-actions { grid-column: auto; }
 .kpis-compact .kpi .v strong { font-weight: inherit; }
 .pq-demo-line { margin: 14px 0 8px; }
 .pq-demo-line:first-child { margin-top: 0; }
 .pq-demo-filter { display: flex; align-items: center; gap: 8px; }
-@media (min-width: 1101px) and (max-width: 1500px) {
+@media (min-width: 761px) and (max-width: 900px) { .kpi-groups { grid-template-columns: minmax(0, 1fr); } .kpi-groups .kpi-group:first-child { grid-column: auto; } }
+@media (min-width: 1101px) and (max-width: 1700px) {
   .kpi-groups { grid-template-columns: 1fr 1fr; }
   .kpi-groups .kpi-group:first-child { grid-column: span 2; }
   .kpi-groups .kpi-group:first-child .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 760px), (pointer: coarse) {
-  .page-head .small a, .head-links a, .kpi .s a, main dl.kv dd > a { display: inline-flex; align-items: center; min-height: 44px; }
+  .crumbs > a, .page-head .small a, .head-links a, .kpi .s a, main dl.kv dd > a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .filter-form { margin-top: 16px; }
 #import-preview, #sp-preview, #preview { scroll-margin-top: calc(var(--header-h) + 10px); }
