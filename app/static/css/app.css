@@ -1501,6 +1501,7 @@ a.pq-act { text-decoration: none; }
 .pq-help { margin-bottom: 14px; }
 .pq-help ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
 .pq-result { display: grid; gap: 5px; justify-items: start; min-width: 0; }
+.pq-why code { white-space: nowrap; }
 .pq-result-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .pq-result .counters .tag:not(.pq-status) { padding-inline: 0 6px; color: var(--muted); background: transparent; }
 tr.pq-row-fail > td:first-child { box-shadow: inset 3px 0 0 var(--crit); }
