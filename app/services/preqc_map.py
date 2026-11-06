@@ -49,6 +49,9 @@ LINK_ROLE_V2 = {**LINK_ROLE, ("GIS_BLD_OUT", "building"): None,
 PROPS = {"parcel": ("role", "cadcode"), "overlap": ("role", "cadcode", "area"), "pin": ("role", "kind", "cadcode", "value"),
          "neighbour": ("role", "cadcode"), "building": ("role", "id", "number"), "boundary": ("role", "type"),
          "windbreak": ("role", "object_id", "alt_code", "overlap_m2")}
+# v2, optional (an older v2 Sender omits them): the GIS attributes the QML symbology styles by —
+# GFLD_PARCELS.FUNCTION, GFLD_BUILDINGS.CONDITION / TYPE (a boundary's TYPE is already `type`). Free labels, same rules.
+OPTIONAL_PROPS = {"parcel": ("function",), "neighbour": ("function",), "building": ("condition", "type")}
 
 
 def canonical(doc) -> str:
@@ -180,8 +183,8 @@ def _check_v2(doc):
         raise HTTPException(422, "Polygon rings must be closed")
     cads = [f["properties"]["cadcode"] for f in feats if f["properties"].get("cadcode") is not None]
     ids = [v for f in feats for k in ("id", "object_id", "alt_code") if (v := f["properties"].get(k)) is not None]
-    labels = [v for f in feats for k in ("type", "number") if f["properties"]["role"] in ("boundary", "building")
-              and (v := f["properties"].get(k)) is not None]
+    labels = [v for f in feats for k in ("type", "number", "function", "condition")
+              if (v := f["properties"].get(k)) is not None]           # only boundary / building / parcel / neighbour
     if not all(CADCODE_RE.fullmatch(c) for c in cads) or not all(ID_RE.fullmatch(i) for i in ids) or \
             not all(LABEL_RE.fullmatch(v) and not LONG_DIGITS.search(v) for v in labels) or \
             not VALIDATION_ID_RE.fullmatch(doc["validation_id"]):
@@ -252,7 +255,9 @@ def read(db, validation_id):
     if not validator.is_valid(body):                     # stored rows were checked on receipt; never echo a bad one
         raise HTTPException(500, "Stored map is not readable")
     features = [{"type": "Feature",
-                 "properties": {k: f["properties"][k] for k in PROPS[f["properties"]["role"]]},
+                 "properties": {**{k: f["properties"][k] for k in PROPS[f["properties"]["role"]]},
+                                **{k: f["properties"][k] for k in OPTIONAL_PROPS.get(f["properties"]["role"], ())
+                                   if k in f["properties"]}},
                  "geometry": {"type": f["geometry"]["type"], "coordinates": f["geometry"]["coordinates"]}}
                 for f in body["features"]]
     return {"schema_version": body["schema_version"], "validation_id": row.validation_id,
