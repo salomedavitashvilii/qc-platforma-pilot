@@ -287,31 +287,23 @@ def _token_owner_candidates(db):
 
 @router.post(PREQC_TOKENS + "/{token_id}/owner")
 async def preqc_token_owner(token_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
-    """ამ ტოკენით მიღებული Pre-QC QC-მდეც უჩანს მფლობელ ამზომველს და მისი გუნდის მენეჯერს. ცარიელი — მხოლოდ Admin."""
+    """🔐 მფლობელის მინიჭება გამორთულია: ერთი Desktop რამდენიმე ამზომველის ოქმს აგზავნის და მფლობელი ხილვადობას აღარ
+    განსაზღვრავს (`preqc_ingest.visible_validations`). დაშვებულია მხოლოდ ძველი მინიჭების მოხსნა."""
     same_origin(request)
     token = db.get(PreqcApiToken, token_id)
     if token is None:
         raise HTTPException(404, "ტოკენი ვერ მოიძებნა.")
-    raw = str((await request.form()).get("user_id") or "").strip()
-    user = None
-    if raw:
-        user = db.get(User, int(raw)) if raw.isdigit() else None
-        if user is None or user not in _token_owner_candidates(db):
-            return _preqc_tokens_page(request, ctx, db, status_code=422, err="მფლობელი უნდა იყოს აქტიური ამზომველი.")
+    if str((await request.form()).get("user_id") or "").strip():
+        return _preqc_tokens_page(request, ctx, db, status_code=409,
+                                  err="ტოკენს მფლობელი აღარ ენიჭება: ერთი კომპიუტერი რამდენიმე ამზომველის ოქმს "
+                                      "აგზავნის. QC-მდე შედეგს მხოლოდ Admin ხედავს.")
     row = db.get(PreqcTokenOwner, token.id)
-    before = row.user_id if row else None
-    if user is None and row is not None:
-        db.delete(row)
-    elif user is not None and row is None:
-        db.add(PreqcTokenOwner(token_id=token.id, user_id=user.id))
-    elif user is not None:
-        row.user_id = user.id
-    after = user.id if user else None
-    if before != after:
+    if row is not None:
         audit(db, ctx.user, "preqc_token_owner", "preqc_token", token.id,
-              {"label": token.label, "from": before, "to": after}, request)
-    db.commit()
-    return redirect(PREQC_TOKENS, ok=f"ტოკენი #{token.id}: მფლობელი " + (user.full_name if user else "მოხსნილია") + ".")
+              {"label": token.label, "from": row.user_id, "to": None}, request)
+        db.delete(row)
+        db.commit()
+    return redirect(PREQC_TOKENS, ok=f"ტოკენი #{token.id}: მფლობელი მოხსნილია.")
 
 
 @router.post(PREQC_TOKENS + "/{token_id}/revoke")

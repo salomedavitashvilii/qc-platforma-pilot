@@ -1,5 +1,5 @@
-"""Map v2 neighbours = a real common boundary (7 m candidates, 0.5 m tolerance, >= 1 m shared); Pre-QC team scope:
-surveyor own, field manager own + team, Admin all; F2 text stays Admin-only. Synthetic data only."""
+"""Map v2 neighbours = a real common boundary (7 m candidates, 0.15 m tolerance, >= 1 m shared); Pre-QC team scope:
+surveyor own, field manager own + team (by QC case only), Admin all; F2 text stays Admin-only. Synthetic data only."""
 import datetime as dt
 import math
 
@@ -45,7 +45,9 @@ def kept(neighbour, links=()):
     ("corner, 0.4 m apart", box(40.4, 30.4, 60, 50), False),            # no round caps: a corner is not a boundary
     ("diagonal corner overlap 0.3 m", box(39.7, 29.7, 60, 50), False),
     ("0.1 m gap (digitising)", box(40.1, 0, 70, 30), True),
-    ("0.45 m gap", box(40.45, 0, 70, 30), True),                         # within Luka's 0.5 m
+    ("0.14 m gap", box(40.14, 0, 70, 30), True),                         # within 0.15 m
+    ("0.2 m gap", box(40.2, 0, 70, 30), False),
+    ("0.45 m gap", box(40.45, 0, 70, 30), False),
     ("0.6 m gap", box(40.6, 0, 70, 30), False),
     ("5 m away (candidate, not adjacent)", box(45, 0, 70, 30), False),
     ("30 m away", box(70, 0, 90, 30), False),
@@ -146,7 +148,7 @@ def test_unsent_team_case_stays_hidden(db, people, team_case):
     assert not sees(db, people, "mgr2", D.FIELD_MANAGER, team_case)
 
 
-# ── before QC: a validation is visible through its token's owner (surveyor) and the owner's team ─────────────
+# ── before QC: a token's owner never opens a validation (one Desktop sends several surveyors' protocols) ─────
 from app.models import PreqcTokenOwner, PreqcValidation  # noqa: E402
 from app.services import preqc_ingest  # noqa: E402
 from test_preqc_ingest import send  # noqa: E402
@@ -162,7 +164,7 @@ def payload(protocol):
 
 @pytest.fixture()
 def pre_qc(db, people, monkeypatch):
-    """A validation of a protocol that QC does not know yet, sent with a token whose owner is surveyor `other`."""
+    """A validation of a protocol that QC does not know yet, sent with a token that still has an (old) owner row."""
     monkeypatch.setattr(preqc_ingest, "PREQC_FIELD_VISIBLE", True)
     ident, raw = preqc_ingest.issue_token(db, "workpc-other")
     db.add(PreqcTokenOwner(token_id=ident, user_id=people["other"].id))
@@ -173,43 +175,35 @@ def pre_qc(db, people, monkeypatch):
     return body["validation_id"]
 
 
-@pytest.mark.parametrize("key,role,setup,visible", [
-    ("other", D.SURVEYOR, None, True),                                      # the owner
-    ("sv", D.SURVEYOR, None, False),                                        # another surveyor
-    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"]), True),       # owner's manager
-    ("mgr", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"]), False),       # another team
-    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"], active=False), False),
-    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"], valid_to=dt.date(2020, 1, 1)), False),
-    ("qcm", D.QC_MANAGER, None, False), ("op", D.QC_OPERATOR, None, False),
-    ("admin", D.ADMIN, None, True),
-])
-def test_pre_qc_visibility_by_token_owner(db, people, pre_qc, key, role, setup, visible):
-    if setup:
-        setup(db, people)
-    ctx = Ctx(people[key], role)
-    assert bool(db.scalars(preqc_ingest.visible_validations(ctx).where(PreqcValidation.validation_id == pre_qc)).all())         is visible
+def visible(db, ctx, vid):
+    return bool(db.scalars(preqc_ingest.visible_validations(ctx).where(PreqcValidation.validation_id == vid)).all())
 
 
-def test_pre_qc_pages_for_the_owner_and_the_team_only(db, people, pre_qc):
+@pytest.mark.parametrize("key,role", [("other", D.SURVEYOR), ("sv", D.SURVEYOR), ("mgr2", D.FIELD_MANAGER),
+                                      ("mgr", D.FIELD_MANAGER), ("qcm", D.QC_MANAGER), ("op", D.QC_OPERATOR)])
+def test_pre_qc_is_admin_only_even_with_a_token_owner(db, people, pre_qc, key, role):
     team(db, people["mgr2"], people["other"])
-    for key, ok in (("other", True), ("mgr2", True), ("sv", False), ("mgr", False)):
+    assert not visible(db, Ctx(people[key], role), pre_qc)
+    assert visible(db, Ctx(people["admin"], D.ADMIN), pre_qc)
+
+
+def test_pre_qc_pages_and_api_for_field_roles_are_404(db, people, pre_qc):
+    team(db, people["mgr2"], people["other"])
+    for key in ("other", "mgr2", "sv", "mgr"):
         with field_client(people, key) as c:
-            page = c.get("/preqc")
-            detail = c.get(f"/preqc/received/{pre_qc}")
-            f2 = c.post(f"/preqc/received/{pre_qc}/f2", headers={"origin": "http://testserver"})
-        assert (f"/preqc/received/{pre_qc}" in page.text) is ok, key
-        assert detail.status_code == (200 if ok else 404), key
-        assert f2.status_code in (403, 404)                                 # F2 text: never a field role
+            assert f"/preqc/received/{pre_qc}" not in c.get("/preqc").text, key
+            assert c.get(f"/preqc/received/{pre_qc}").status_code == 404, key
+            assert c.get(f"/preqc/received/{pre_qc}/map.json").status_code in (403, 404), key
+            assert c.post(f"/preqc/received/{pre_qc}/f2", headers={"origin": "http://testserver"}).status_code in (403, 404)
 
 
-def test_pre_qc_without_owner_is_admin_only(db, people, monkeypatch):
-    monkeypatch.setattr(preqc_ingest, "PREQC_FIELD_VISIBLE", True)
-    ident, raw = preqc_ingest.issue_token(db, "workpc-shared")
-    body = payload(protocol="7700002")
-    assert send(body, raw).status_code == 201
-    for key, role in (("other", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
-        assert not db.scalars(preqc_ingest.visible_validations(Ctx(people[key], role))
-                              .where(PreqcValidation.validation_id == body["validation_id"])).all()
+def test_once_in_qc_the_case_decides_not_the_token(db, people, pre_qc):
+    """The same validation becomes visible through the QC case of surveyor `sv` — the token's owner `other` does not
+    see it, and only the case's manager does."""
+    case = make_item(db, people, protocol="7700001", surveyors=("sv",))
+    sent_case(db, case)
+    assert visible(db, Ctx(people["sv"], D.SURVEYOR), pre_qc)
+    assert not visible(db, Ctx(people["other"], D.SURVEYOR), pre_qc)
 
 
 def test_pre_qc_hidden_when_field_visibility_is_off(db, people, pre_qc, monkeypatch):
@@ -217,18 +211,17 @@ def test_pre_qc_hidden_when_field_visibility_is_off(db, people, pre_qc, monkeypa
     assert not db.scalars(preqc_ingest.visible_validations(Ctx(people["other"], D.SURVEYOR))).all()
 
 
-def test_admin_assigns_and_removes_the_owner(db, people):
+def test_admin_can_no_longer_assign_an_owner_but_can_remove_an_old_one(db, people):
     from test_preqc_access import login
     ident, _ = preqc_ingest.issue_token(db, "workpc-x")
+    db.add(PreqcTokenOwner(token_id=ident, user_id=people["other"].id))
+    db.commit()
     origin = {"origin": "http://testserver"}
     with login(people["admin"], D.ADMIN) as c:
-        assert people["other"].full_name in c.get("/admin/preqc-tokens").text
-        assert c.post(f"/admin/preqc-tokens/{ident}/owner", data={"user_id": people["other"].id}, headers=origin,
-                      follow_redirects=False).status_code == 303
+        assert c.post(f"/admin/preqc-tokens/{ident}/owner", data={"user_id": people["sv"].id}, headers=origin,
+                      follow_redirects=False).status_code == 409
         db.expire_all()
         assert db.get(PreqcTokenOwner, ident).user_id == people["other"].id
-        assert c.post(f"/admin/preqc-tokens/{ident}/owner", data={"user_id": people["mgr"].id}, headers=origin,
-                      follow_redirects=False).status_code == 422                  # not a surveyor
         assert c.post(f"/admin/preqc-tokens/{ident}/owner", data={"user_id": ""}, headers=origin,
                       follow_redirects=False).status_code == 303
         db.expire_all()
