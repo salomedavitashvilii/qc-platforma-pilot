@@ -242,14 +242,16 @@ def test_admin_reads_the_map_and_reading_writes_nothing(db, people, enabled, val
     assert (maps(db), db.scalar(select(func.count()).select_from(PreqcValidation))) == before
 
 
-@pytest.mark.parametrize("key,role", [("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER), ("sv", D.SURVEYOR),
-                                      ("mgr", D.FIELD_MANAGER), ("coord", D.COORDINATOR), ("head", D.HEAD_OF_SERVICE)])
-def test_non_admin_roles_cannot_read_the_map(db, people, enabled, validation, monkeypatch, key, role):
+@pytest.mark.parametrize("key,role,status", [("op", D.QC_OPERATOR, 403), ("qcm", D.QC_MANAGER, 403),
+                                             ("coord", D.COORDINATOR, 403), ("head", D.HEAD_OF_SERVICE, 403),
+                                             ("sv", D.SURVEYOR, 404), ("mgr", D.FIELD_MANAGER, 404)])
+def test_non_admin_roles_cannot_read_a_map_outside_their_scope(db, people, enabled, validation, monkeypatch, key, role, status):
+    """QC roles have no Pre-QC at all (403); a field role reads only a map of its own sent case - here none (404)."""
     monkeypatch.setattr(config, "PREQC_FIELD_VISIBLE", True)
     assert put(fixture.build(), validation).status_code == 201
     with login(people[key], role) as c:
         r = c.get(READ_URL)
-    assert r.status_code == 403 and "000.00" not in r.text
+    assert r.status_code == status and "000.00" not in r.text
 
 
 def test_missing_map_and_anonymous_read(db, people, enabled, validation):

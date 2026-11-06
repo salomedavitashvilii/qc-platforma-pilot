@@ -70,12 +70,12 @@ def test_only_the_latest_validation_gets_the_map_block(db, people, item, token, 
     assert f"{OLDER}/map.json" not in html
 
 
-def test_field_role_gets_no_map_markup_or_assets(db, people, item, token, enabled):
+def test_field_role_of_the_case_gets_the_map_markup_and_assets(db, people, item, token, enabled):
     assert put_map(fixture.build(), token).status_code == 201
     sent_case(db, item)
     with field_client(people) as c:
         r = c.get(f"/preqc/validator/{item.id}")
-    assert r.status_code == 200 and BLOCK not in r.text and not any(a in r.text for a in ASSETS)
+    assert r.status_code == 200 and BLOCK in r.text and all(a in r.text for a in ASSETS)
     assert "data-preqc-code" in r.text                                              # the card attribute alone reveals nothing new
 
 

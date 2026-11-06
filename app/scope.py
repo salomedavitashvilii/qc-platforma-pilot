@@ -10,13 +10,15 @@ API ამ ფუნქციებს გადის; სხვისი ჩ�
   ამზომველი         — სადაც ის ოქმის ამზომველია ან შემდგენია
   კოორდინატორი      — კონტროლის გავლილი ოქმები, მხოლოდ ნახვით + სტატისტიკა
   სამსახურის უფროსი — მხოლოდ ხარვეზების სტატისტიკა (ოქმის ბარათი — არა)
-  Pre-QC            - Admin all; field roles scoped; QC roles denied.
+  Pre-QC            - Admin all; surveyor own; field manager own + team; QC roles denied. F2 text — Admin only.
 """
+import datetime as dt
+
 from sqlalchemy import and_, exists, false, or_, true, select
 from sqlalchemy.orm import aliased
 
 from . import domain as D
-from .models import ItemPerson, QcEvent, QcItem
+from .models import ItemPerson, QcEvent, QcItem, Team, TeamMember
 
 
 def _person(kind, user_id):
@@ -100,8 +102,22 @@ def can_see_preqc(ctx) -> bool:
     return ctx.role == D.ADMIN or ctx.role in D.FIELD_ROLES
 
 
+def _team_cases(manager_id):
+    """საველე მენეჯერის გუნდი: ოქმის შემდგენი ან ამზომველი მისი აქტიური გუნდის მოქმედი წევრია (დღევანდელი თარიღით)."""
+    today = dt.date.today()
+    members = select(TeamMember.user_id).join(Team, Team.id == TeamMember.team_id).where(
+        Team.manager_id == manager_id, Team.active.is_(True),
+        or_(TeamMember.valid_from.is_(None), TeamMember.valid_from <= today),
+        or_(TeamMember.valid_to.is_(None), TeamMember.valid_to >= today))
+    ip = aliased(ItemPerson)
+    return or_(QcItem.protocol_creator_id.in_(members),
+               exists().where(ip.item_id == QcItem.id, ip.kind == D.P_SURVEYOR,
+                              ip.user_id.in_(members)).correlate(QcItem))
+
+
 def preqc_items_query(ctx):
-    """Admin sees all cases; field readers require existing scope and unique identity."""
+    """Admin — ყველა; ამზომველი — საკუთარი (შემდგენი/ამზომველი); საველე მენეჯერი — მისი ოქმები და მისი გუნდის.
+    ველის წესი (field_visible: გაგზავნილი, არა დადებითი) და ორაზროვანი ნომრის აკრძალვა უცვლელია."""
     if ctx.role == D.ADMIN:
         return select(QcItem)
     if not can_see_preqc(ctx):
@@ -109,7 +125,10 @@ def preqc_items_query(ctx):
     other = aliased(QcItem)
     ambiguous = exists().where(other.protocol_number == QcItem.protocol_number,
                                other.id != QcItem.id).correlate(QcItem)
-    return items_query(ctx).where(~ambiguous)
+    own = item_filter(ctx)
+    if ctx.role == D.FIELD_MANAGER:
+        own = or_(own, _team_cases(ctx.user.id))
+    return select(QcItem).where(own, field_visible(), ~ambiguous)
 
 
 def can_see_restricted_stats(ctx) -> bool:

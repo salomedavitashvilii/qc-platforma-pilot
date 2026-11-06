@@ -178,8 +178,8 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
 
 
 def _map_summaries(db, ctx, snapshots):
-    # 🗺 Admin only; None hides the map block (flag off or another role) — no geometry on the page itself
-    return preqc_map.summaries(db, snapshots) if config.PREQC_MAP and ctx.role == D.ADMIN else None
+    # 🗺 the snapshots are already scoped (visible_validations); None hides the map block (flag off) — no geometry on the page
+    return preqc_map.summaries(db, snapshots) if config.PREQC_MAP and scope.can_see_preqc(ctx) else None
 
 
 def _f2_summaries(db, ctx, snapshots):
@@ -230,13 +230,17 @@ def received_f2(validation_id: str, request: Request, db=Depends(get_db)):
 
 @router.get("/preqc/received/{validation_id}/map.json")
 def received_map(validation_id: str, request: Request, db=Depends(get_db)):
-    # 🗺 Admin-only, read-only; switched off → 404 as if the route did not exist — for everyone, anonymous
-    #    visitors included, so the flag check runs before authentication (not as Depends(current)).
+    # 🗺 read-only; Admin — any map, field roles — only a validation they may see (else 404, existence not revealed).
+    #    Switched off → 404 as if the route did not exist — for everyone, anonymous visitors included,
+    #    so the flag check runs before authentication (not as Depends(current)).
     if not config.PREQC_MAP:
         raise HTTPException(404, "Not Found")
     ctx = current(request)
-    if ctx.role != D.ADMIN:
-        raise HTTPException(403, "Administrator access required")
+    if not scope.can_see_preqc(ctx):
+        raise HTTPException(403, "Pre-QC access required")
+    if ctx.role != D.ADMIN and db.scalar(visible_validations(ctx).with_only_columns(PreqcValidation.validation_id)
+                                         .where(PreqcValidation.validation_id == validation_id)) is None:
+        raise HTTPException(404, "Map not found")
     doc = preqc_map.read(db, validation_id)
     if doc is None:
         raise HTTPException(404, "Map not found")

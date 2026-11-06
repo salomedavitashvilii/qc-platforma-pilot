@@ -83,14 +83,22 @@ def test_switched_off_gives_none_on_both_pages(db, people, item, token, captured
     assert admin_pages(people, item, captured) == [None, None]
 
 
-def test_field_role_never_gets_the_summary(db, people, item, token, enabled, captured):
+def test_field_role_gets_the_summary_of_its_own_case(db, people, item, token, enabled, captured):
     assert put_map(fixture.build(), token).status_code == 201
     sent_case(db, item)
     captured.clear()
     with field_client(people) as c:
         r = c.get(f"/preqc/validator/{item.id}")
-    assert r.status_code == 200 and captured and captured[0]["preqc_map"] is None
-    assert "map.json" not in r.text and "000.00.00.00.000.00" not in r.text
+    assert r.status_code == 200 and captured and captured[0]["preqc_map"][VID]["status"] == "complete"
+    assert "map.json" in r.text and "000.00.00.00.000.00" not in r.text          # geometry only through map.json
+
+
+def test_field_role_of_another_team_gets_no_summary(db, people, item, token, enabled, captured):
+    assert put_map(fixture.build(), token).status_code == 201
+    sent_case(db, item)
+    with field_client(people, "mgr2") as c:
+        assert c.get(f"/preqc/validator/{item.id}").status_code == 404
+        assert c.get(f"/preqc/received/{VID}/map.json").status_code == 404
 
 
 @pytest.mark.parametrize("key,role", [("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER)])

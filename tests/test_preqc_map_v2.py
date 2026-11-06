@@ -163,12 +163,15 @@ def test_unavailable_v2(db, token, enabled):
     assert put_map(doc, token).status_code == 201
 
 
-def test_admin_only(db, people, item, token, enabled):
+def test_field_role_reads_the_map_of_its_own_case_only(db, people, item, token, enabled):
     assert put_map(v2(), token).status_code == 201
     sent_case(db, item)
     with field_client(people) as c:
         r = c.get(f"/preqc/received/{VID}/map.json")
-    assert r.status_code == 403 and "WB-7" not in r.text
+    assert r.status_code == 200 and "WB-7" in r.text
+    with field_client(people, "mgr2") as c:
+        r = c.get(f"/preqc/received/{VID}/map.json")
+    assert r.status_code == 404 and "WB-7" not in r.text
 
 
 def test_older_x_keeps_its_v2_map_and_newer_y_has_none(db, people, item, token, enabled):

@@ -13,7 +13,7 @@
   var CONTEXT = ['neighbour', 'building', 'boundary', 'windbreak'];
   /* ქვემოდან ზემოთ, Local-ის რიგით: ნაკვეთი და მონიშნული ზემოთ რჩება */
   var LAYER_ORDER = ['windbreak', 'neighbour', 'boundary', 'building', 'overlap', 'halo', 'parcel'];
-  var LAYER_NAMES = { neighbour: 'ნაკვეთები რადიუსში', building: 'შენობები', boundary: 'საზღვრები', windbreak: 'ქარსაფარი' };
+  var LAYER_NAMES = { neighbour: 'მომიჯნავე ნაკვეთები', building: 'შენობები', boundary: 'საზღვრები', windbreak: 'ქარსაფარი' };
   var LAYER_STATES = { timeout: 'დროულად ვერ ჩაიტვირთა', unavailable: 'მიუწვდომელია' };
   var CODE_TITLES = { GIS_GAP: 'GAP', GIS_OVERLAP: 'ზედდება', GIS_BLD_OUT: 'შენობა საზღვარს გარეთ', GIS_BOUNDARY_TYPE: 'საზღვრის ტიპი — მეზობელი', GIS_ADJ_SAME_PERSON: 'მეზობელი ნაკვეთი' };
   /* v2-ზე ამ კოდების პრობლემურ ბარათს რუკის ობიექტი შეიძლება ჰქონდეს; თუ არ აქვს, ბარათი ამას პირდაპირ ამბობს */
@@ -47,12 +47,18 @@
                        '2': { name: 'არაფიქსირებული', color: 'rgb(166,206,227)', width: 1.25, dash: [3, 2] },
                        '3': { name: 'დამხმარე ხაზი', arrows: true } };
   var QML_CROSS = 'rgb(60,43,214)';
-  /* FUNCTION და CONDITION Map v2-ში არ მოდის: ნაკვეთსა და შენობას QML-ის ცარიელი კატეგორია აქვს. TYPE მოდის როგორც `type`. */
+  /* QML-ის კლასი Map v2-ის ველიდან: ნაკვეთი/მეზობელი — `function` (FUNCTION), შენობა — `condition` (CONDITION), საზღვარი — `type` (TYPE).
+     `function` და `condition` არასავალდებულოა (ძველი Sender არ აგზავნის): მაშინ QML-ის ცარიელი კატეგორიაა. მნიშვნელობა — კოდი ან QML-ის სახელი. */
+  function classOf(table, value, unknown) {
+    var t = value == null ? '' : String(value).trim();
+    if (t && table[t]) return t;
+    return Object.keys(table).filter(function (k) { return k && table[k].name === t; })[0] || unknown;
+  }
   function qmlClass(p) {
-    if (p.role !== 'boundary') return '';
-    var t = p.type == null ? '' : String(p.type).trim();
-    if (QML_BOUNDARY[t]) return t;
-    return Object.keys(QML_BOUNDARY).filter(function (k) { return QML_BOUNDARY[k].name === t; })[0] || null;
+    if (p.role === 'boundary') return classOf(QML_BOUNDARY, p.type, null);
+    if (p.role === 'parcel' || p.role === 'neighbour') return classOf(QML_PARCEL, p['function'], '');
+    if (p.role === 'building') return classOf(QML_BUILDING, p.condition, '');
+    return '';
   }
   /* ხაზები და რგოლები [lon, lat]-ით */
   function partsOf(g) {
@@ -463,9 +469,11 @@
       if (p.role === 'parcel') return [['საკადასტრო კოდი', p.cadcode, true], ['შემოწმების სტატუსი', panel.dataset.resultLabel || '—'],
         ['ობიექტები რუკაზე', 'ზედდებიანი მეზობელი: ' + countOf('overlap') + ' · პინი: ' + (countOf('pin-overlap') + countOf('pin-gap'))]];
       if (p.role === 'overlap') return [['მეზობელი ნაკვეთი', p.cadcode, true], ['ზედდების ფართობი', p.area + ' მ²']];
-      if (p.role === 'neighbour') return [[o.links.length ? 'მეზობელი ნაკვეთი' : 'ნაკვეთი რადიუსში', p.cadcode || '—', true],
-        ['მეზობლობა', o.links.length ? 'ხარვეზს უკავშირდება; მეზობლობის ნიშანი რუკის მონაცემში არ მოდის' : 'დადასტურებული არ არის']];
-      if (p.role === 'building') return [['შენობის ნომერი', p.number || '—'], ['შენობის ID', p.id, true]];
+      if (p.role === 'neighbour') return [['მომიჯნავე ნაკვეთი', p.cadcode || '—', true],
+        ['მეზობლობა', o.links.length ? 'ხარვეზს უკავშირდება' : 'საერთო საზღვარი დადასტურებულია']]
+        .concat(o.qml ? [['დანიშნულება', QML_PARCEL[o.qml].name]] : []);
+      if (p.role === 'building') return [['შენობის ნომერი', p.number || '—'], ['შენობის ID', p.id, true]]
+        .concat(o.qml ? [['მდგომარეობა', QML_BUILDING[o.qml].name]] : []).concat(p.type ? [['ტიპი', String(p.type)]] : []);
       if (p.role === 'boundary') {
         var q = QML_BOUNDARY[o.qml];
         return [['საზღვრის ტიპი', q ? q.name : 'უცნობია'], ['მნიშვნელობა ნახაზში', p.type == null ? '—' : String(p.type), true]];
@@ -591,12 +599,11 @@
     foot.insertBefore(legend, line);
     foot.insertBefore(el('p', { class: 'pq-map-live', text: 'ნაჩვენებია ამ შემოწმების შენახული ნახაზი. ორთოფოტო ამ ვერსიაში არ ჩანს.' }), line);
 
-    /* სია: ოქმის ნაკვეთი, მეზობლები, შენობები. მეზობლად ითვლება ზედდებიანი ნაკვეთი და ის, რომელსაც ხარვეზი უკავშირდება;
-       მეზობლობის ნიშანი Map v2-ში არ მოდის, ამიტომ დანარჩენი ნაკვეთები და საზღვრის ხაზები მხოლოდ რუკაზეა და ერთ შეჯამებაში ჩანს. */
+    /* სია: ოქმის ნაკვეთი, მეზობლები, შენობები. `neighbour` — მხოლოდ საერთო საზღვრის მქონე ან ხარვეზთან დაკავშირებული ნაკვეთი
+       (Receiver ფილტრავს, preqc_adjacency); საზღვრის ხაზები მხოლოდ რუკაზეა და ერთ შეჯამებაში ჩანს. */
     var list = el('ul', { class: 'pq-map-objs', 'aria-label': 'ობიექტები რუკაზე' });
-    var linked = function (o) { return o.links.length > 0; };
     var sections = [['ოქმის ნაკვეთი', function (o) { return o.role === 'parcel'; }],
-                    ['მეზობლები', function (o) { return o.role === 'overlap' || o.role === 'pin' || (o.role === 'neighbour' && linked(o)); }],
+                    ['მეზობლები', function (o) { return o.role === 'overlap' || o.role === 'pin' || o.role === 'neighbour'; }],
                     ['შენობები', function (o) { return o.role === 'building'; }],
                     ['ქარსაფარი', function (o) { return o.role === 'windbreak' && o.p.overlap_m2 != null; }]];
     sections.forEach(function (s) {
@@ -617,8 +624,6 @@
     foot.appendChild(list);
     /* რაც სიაში არ არის: ერთი მოკლე შეჯამება. ხაზის ან ნაკვეთის დეტალი რუკაზე მისი არჩევისას ჩანს. */
     var summary = [];
-    var nearby = objects.filter(function (o) { return o.role === 'neighbour' && !linked(o); }).length;
-    if (nearby) summary.push('რადიუსში კიდევ ' + nearby + ' ნაკვეთია; მეზობლობა დადასტურებული არ არის');
     var lines = objects.filter(function (o) { return o.role === 'boundary'; });
     if (lines.length) {
       var byType = Object.keys(QML_BOUNDARY).concat([null]).map(function (k) {

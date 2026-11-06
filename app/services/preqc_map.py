@@ -2,7 +2,8 @@
 
 v1 roles: parcel, overlap, pin. v2 adds the Local Validator's context layers: neighbour (non-overlapping neighbours;
 an overlapping one stays `overlap`), building, boundary, windbreak — each with its own allowlist, geometry types,
-layer status and cap. Stored v1 rows are never rewritten; the Sender computes everything, nothing is derived here.
+layer status and cap. Stored rows are never rewritten; the Sender computes everything, except one read-time view:
+v2 neighbours without a common boundary with our parcel are left out (preqc_adjacency).
 🔐 No neighbour TAG, owner or raw WFS field exists in either schema.
 🔐 Strict allowlist per role (schema `additionalProperties: false`) — unknown fields are rejected, never filtered.
 🔐 Hosted never calls WFS; geometry arrives from the Local Validator through the Sender.
@@ -20,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .. import config
 from ..models import PreqcMap, PreqcValidation
+from . import preqc_adjacency
 
 _SCHEMAS = Path(__file__).parents[1] / "schemas"
 SCHEMA = json.loads((_SCHEMAS / "preqc_pilot_map_v1.schema.json").read_text(encoding="utf-8"))
@@ -245,6 +247,21 @@ def receive(db, doc, path_id, key, token_id):
     return False
 
 
+def adjacent_view(body):
+    """v2: `neighbour` = a parcel sharing a boundary with ours (preqc_adjacency); the layer count follows.
+    Neighbours the Sender did not send (limited) stay in `total` — their adjacency is unknown."""
+    if body["schema_version"] != V2:
+        return body
+    features, removed = preqc_adjacency.neighbours(body["features"], body["links"])
+    if not removed:
+        return body
+    layer = dict(body["layers"]["neighbour"])
+    layer["count"] -= removed
+    if "total" in layer:
+        layer["total"] -= removed
+    return {**body, "features": features, "layers": {**body["layers"], "neighbour": layer}}
+
+
 def read(db, validation_id):
     """Admin view of a stored map, rebuilt through the same allowlist (defence in depth)."""
     row = db.get(PreqcMap, validation_id)
@@ -254,6 +271,7 @@ def read(db, validation_id):
     validator = VALIDATOR_V2 if body.get("schema_version") == V2 else VALIDATOR
     if not validator.is_valid(body):                     # stored rows were checked on receipt; never echo a bad one
         raise HTTPException(500, "Stored map is not readable")
+    body = adjacent_view(body)
     features = [{"type": "Feature",
                  "properties": {**{k: f["properties"][k] for k in PROPS[f["properties"]["role"]]},
                                 **{k: f["properties"][k] for k in OPTIONAL_PROPS.get(f["properties"]["role"], ())
@@ -280,7 +298,7 @@ def summaries(db, validations):
     for v in validations:
         r = rows.get(v.validation_id)
         if r is not None:
-            roles = [f["properties"]["role"] for f in r.body["features"]]
+            roles = [f["properties"]["role"] for f in adjacent_view(r.body)["features"]]
             out[v.validation_id] = {"status": r.status, "reason": r.reason, "captured_at": r.body["captured_at"],
                                     "received_at": r.received_at.isoformat() + "Z",
                                     "counts": {k: roles.count(k) for k in ("overlap", "pin")

@@ -110,17 +110,17 @@ def test_map_and_f2_together_for_admin(db, people, item, token, all_on, captured
     assert "preqc-map.js" in received.text                                           # M2.0 map block is rendered
 
 
-def test_field_role_gets_neither_map_nor_f2(db, people, item, token, all_on, captured):
+def test_field_role_gets_the_map_of_its_case_but_never_f2(db, people, item, token, all_on, captured):
     assert put(token, "map", MAP_FX.build()).status_code == 201
     assert put(token, "f2", F2_FX.build(text=MARKER)).status_code == 201
     sent_case(db, item)
     with field_client(people) as c:
         page = c.get(f"/preqc/validator/{item.id}")
-        assert c.get(f"/preqc/received/{VID}/map.json").status_code == 403
+        assert c.get(f"/preqc/received/{VID}/map.json").status_code == 200
         assert c.post(f"/preqc/received/{VID}/f2", headers=ORIGIN).status_code == 403
         assert c.get("/help").status_code == 200
-    assert page.status_code == 200 and captured[0]["preqc_map"] is None and captured[0]["preqc_f2"] is None
-    assert MARKER not in page.text and "preqc-map.js" not in page.text
+    assert page.status_code == 200 and captured[0]["preqc_map"] is not None and captured[0]["preqc_f2"] is None
+    assert MARKER not in page.text and "preqc-map.js" in page.text
 
 
 @pytest.mark.parametrize("key,role", [("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER), ("coord", D.COORDINATOR),
