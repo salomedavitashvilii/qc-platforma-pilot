@@ -3,7 +3,7 @@
 The Local Validator sends every parcel within its radius (50 m) as `neighbour`. Hosted keeps one when
   1. it is a candidate: its boundary comes within CANDIDATE_M of the protocol parcel's boundary, and
   2. the common boundary is confirmed: at least SHARED_MIN_M of its edges lie within TOLERANCE_M of the parcel's edges,
-or when a link points at it (the Validator itself tied a finding to that neighbour).
+A non-adjacent one a finding links to is kept apart as `adjacent: false` (never listed among the neighbours).
 Tolerance 0.15 m (= the Validator's SHARED_TOLERANCE_M, final rule 2026-11-06); the stored map is never rewritten (read-time view only, old maps included).
 Coordinates are lon/lat (6 decimals ≈ 0.1 m); distances use a local equirectangular projection — at a few hundred
 metres its error is far below the tolerance."""
@@ -116,7 +116,9 @@ def is_adjacent(geometry, parcel_segs, parcel_box, project):
 
 
 def neighbours(features, links):
-    """The features with non-adjacent, unlinked `neighbour`s removed, and how many were removed."""
+    """(features, not adjacent): a non-adjacent `neighbour` is removed — unless a finding's link points at it; then it
+    stays as `adjacent: false` (its own category on the page, never among the neighbours) so the link is not lost.
+    `not adjacent` counts both kinds; the adjacency rule itself has no exception."""
     linked = {l["ref"] for l in links if l["role"] == "neighbour"}
     parcel = next((f for f in features if f["properties"]["role"] == "parcel"), None)
     parcel_segs = []
@@ -128,12 +130,13 @@ def neighbours(features, links):
             return ((p[0] - lon0) * _M_PER_DEG * k, (p[1] - lat0) * _M_PER_DEG)
         parcel_segs = _segments(parcel["geometry"], project)
     parcel_box = _box(parcel_segs) if parcel_segs else None
-    kept, removed = [], 0
+    kept, apart = [], 0
     for f in features:
         p = f["properties"]
-        if p["role"] == "neighbour" and not (p["cadcode"] is not None and p["cadcode"] in linked) and \
-                not (parcel_segs and is_adjacent(f["geometry"], parcel_segs, parcel_box, project)):
-            removed += 1
+        if p["role"] != "neighbour" or (parcel_segs and is_adjacent(f["geometry"], parcel_segs, parcel_box, project)):
+            kept.append(f)
             continue
-        kept.append(f)
-    return kept, removed
+        apart += 1
+        if p["cadcode"] is not None and p["cadcode"] in linked:
+            kept.append({**f, "properties": {**p, "adjacent": False}})
+    return kept, apart

@@ -180,6 +180,8 @@
     return on ? { color: red, weight: 3.5, opacity: 1, fillColor: red, fillOpacity: 0.28 } : { color: red, weight: 1.5, opacity: 0.85, fillColor: red, fillOpacity: 0.12 };
   }
   function typeOf(o) { return o.role === 'pin' ? 'pin-' + o.p.kind : o.role; }
+  /* Receiver: არამომიჯნავე ნაკვეთი, რომელსაც ხარვეზი უკავშირდება (`adjacent: false`) — მეზობლებში არასოდეს ჩანს */
+  function apart(o) { return o.role === 'neighbour' && o.p.adjacent === false; }
   /* ლეგენდის, სიისა და პანელის ნიშანი იმავე QML-ის კატეგორიიდან */
   function swatchOf(o) {
     if (o.role === 'parcel') return 'parcel qp-f' + (o.qml || '0');
@@ -305,7 +307,7 @@
       objects.push(o);
     });
     var things = objects.filter(function (o) { return o.role !== 'parcel'; });
-    var countOf = function (type) { return things.filter(function (o) { return typeOf(o) === type; }).length; };
+    var countOf = function (type) { return things.filter(function (o) { return typeOf(o) === type && !apart(o); }).length; };
     var ol = layers.overlap || {}, pl = layers.pin || {};
 
     /* ფილტრები: ფენა და სტატუსი. ნაკვეთი ყოველთვის ჩანს. */
@@ -477,8 +479,9 @@
       if (p.role === 'parcel') return [['საკადასტრო კოდი', p.cadcode, true], ['შემოწმების სტატუსი', panel.dataset.resultLabel || '—'],
         ['ობიექტები რუკაზე', 'ზედდებიანი მეზობელი: ' + countOf('overlap') + ' · პინი: ' + (countOf('pin-overlap') + countOf('pin-gap'))]];
       if (p.role === 'overlap') return [['მეზობელი ნაკვეთი', p.cadcode, true], ['ზედდების ფართობი', p.area + ' მ²']];
-      if (p.role === 'neighbour') return [['მომიჯნავე ნაკვეთი', p.cadcode || '—', true],
-        ['მეზობლობა', o.links.length ? 'ხარვეზს უკავშირდება' : 'საერთო საზღვარი დადასტურებულია']]
+      if (p.role === 'neighbour') return [[apart(o) ? 'ხარვეზთან დაკავშირებული ნაკვეთი' : 'მომიჯნავე ნაკვეთი', p.cadcode || '—', true],
+        ['მეზობლობა', apart(o) ? 'საერთო საზღვარი არ დადასტურდა — მომიჯნავე არ არის' :
+          'საერთო საზღვარი დადასტურებულია' + (o.links.length ? ' · ხარვეზს უკავშირდება' : '')]]
         .concat(o.qml ? [['დანიშნულება', QML_PARCEL[o.qml].name]] : []);
       if (p.role === 'building') return [['შენობის ნომერი', p.number || '—'], ['შენობის ID', p.id, true]]
         .concat(o.qml ? [['მდგომარეობა', QML_BUILDING[o.qml].name]] : []).concat(p.type ? [['ტიპი', String(p.type)]] : []);
@@ -611,7 +614,8 @@
        (Receiver ფილტრავს, preqc_adjacency); საზღვრის ხაზები მხოლოდ რუკაზეა და ერთ შეჯამებაში ჩანს. */
     var list = el('ul', { class: 'pq-map-objs', 'aria-label': 'ობიექტები რუკაზე' });
     var sections = [['ოქმის ნაკვეთი', function (o) { return o.role === 'parcel'; }],
-                    ['მეზობლები', function (o) { return o.role === 'overlap' || o.role === 'pin' || o.role === 'neighbour'; }],
+                    ['მეზობლები', function (o) { return o.role === 'overlap' || o.role === 'pin' || (o.role === 'neighbour' && !apart(o)); }],
+                    ['ხარვეზთან დაკავშირებული (არამომიჯნავე)', apart],
                     ['შენობები', function (o) { return o.role === 'building'; }],
                     ['ქარსაფარი', function (o) { return o.role === 'windbreak' && o.p.overlap_m2 != null; }]];
     sections.forEach(function (s) {

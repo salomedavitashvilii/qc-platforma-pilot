@@ -61,9 +61,23 @@ def test_common_boundary(name, geometry, adjacent):
     assert kept(geometry) is adjacent, name
 
 
-def test_a_linked_neighbour_is_kept_even_without_a_common_boundary():
+def test_a_link_never_makes_a_far_parcel_a_neighbour():
+    """QA P2 (1fe1466): 30 m away + a finding link -> not adjacent; kept apart (`adjacent: false`) so the link stays."""
     link = {"code": "GIS_ADJ_SAME_PERSON", "role": "neighbour", "ref": "000.00.00.00.000.090"}
-    assert kept(box(70, 0, 90, 30), [link])
+    assert not kept(box(70, 0, 90, 30), [link])
+    features = [feat({"role": "parcel", "cadcode": "000.00.00.00.000.001"}, PARCEL),
+                feat({"role": "neighbour", "cadcode": "000.00.00.00.000.090"}, box(70, 0, 90, 30))]
+    out, apart = adj.neighbours(features, [link])
+    assert apart == 1 and out[1]["properties"] == {"role": "neighbour", "cadcode": "000.00.00.00.000.090", "adjacent": False}
+    assert "adjacent" not in features[1]["properties"]                           # the stored feature is not touched
+
+
+def test_a_linked_adjacent_neighbour_is_a_plain_neighbour():
+    link = {"code": "GIS_BOUNDARY_TYPE", "role": "neighbour", "ref": "000.00.00.00.000.090"}
+    features = [feat({"role": "parcel", "cadcode": "000.00.00.00.000.001"}, PARCEL),
+                feat({"role": "neighbour", "cadcode": "000.00.00.00.000.090"}, box(40, 0, 70, 30))]
+    out, apart = adj.neighbours(features, [link])
+    assert apart == 0 and "adjacent" not in out[1]["properties"]
 
 
 def test_without_the_parcel_only_linked_neighbours_stay():
@@ -236,3 +250,116 @@ def test_admin_can_no_longer_assign_an_owner_but_can_remove_an_old_one(db, peopl
                       follow_redirects=False).status_code in (303, 403)
     db.expire_all()
     assert db.get(PreqcTokenOwner, ident) is None
+
+
+def test_read_keeps_a_linked_far_parcel_apart_and_out_of_the_neighbour_count(db, people, item, token, enabled):
+    """QA P2 (1fe1466) through the Receiver: listed apart (`adjacent: false`), not a neighbour, link kept."""
+    doc = far_map()
+    doc["links"].append({"code": "GIS_BOUNDARY_TYPE", "role": "neighbour", "ref": "000.00.00.00.000.082"})
+    assert put_map(doc, token).status_code == 201
+    body = get_map(people).json()
+    nb = {f["properties"]["cadcode"]: f["properties"] for f in body["features"] if f["properties"]["role"] == "neighbour"}
+    assert nb["000.00.00.00.000.081"] == {"role": "neighbour", "cadcode": "000.00.00.00.000.081"}
+    assert nb["000.00.00.00.000.082"] == {"role": "neighbour", "cadcode": "000.00.00.00.000.082", "adjacent": False}
+    assert body["layers"]["neighbour"] == {"status": "limited", "count": 1, "total": 4}
+    assert {"code": "GIS_BOUNDARY_TYPE", "role": "neighbour", "ref": "000.00.00.00.000.082"} in body["links"]
+    assert preqc_map.summaries(db, [db.get(preqc_map.PreqcValidation, VID)])[VID]["counts"]["neighbour"] == 1
+
+
+# ── before QC: trusted surveyor reference (protocol.surveyor_ref), never the token ─────────────────────────────
+from app import config  # noqa: E402
+from app.services import preqc_identity  # noqa: E402
+
+KEY = "synthetic-test-key-" + "k" * 24
+PIDS = {"other": "00000000011", "sv": "00000000012", "sv2": "00000000013", "mgr2": "00000000014"}
+
+
+@pytest.fixture()
+def refs_on(db, people, monkeypatch):
+    monkeypatch.setattr(preqc_ingest, "PREQC_FIELD_VISIBLE", True)
+    monkeypatch.setattr(config, "PREQC_SURVEYOR_KEY", KEY)
+    for key, pid in PIDS.items():
+        people[key].personal_id = pid
+    db.commit()
+
+
+def send_ref(db, protocol, surveyor_key, token_label="shared-desktop"):
+    """One shared Desktop token sends protocols of several surveyors, each with its own surveyor_ref."""
+    _, raw = preqc_ingest.issue_token(db, token_label)
+    body = payload(protocol)
+    body["validation_id"] = "pqv1-" + format(int(protocol), "040x")
+    body["protocol"]["surveyor_ref"] = preqc_identity.surveyor_ref(PIDS[surveyor_key], KEY) if surveyor_key else None
+    assert send(body, raw).status_code == 201
+    return body["validation_id"]
+
+
+@pytest.mark.parametrize("key,role,setup,expected", [
+    ("other", D.SURVEYOR, None, True),                                                          # the surveyor
+    ("sv", D.SURVEYOR, None, False),                                                            # another surveyor
+    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"]), True),             # his manager
+    ("mgr", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"]), False),             # another team
+    ("mgr", D.FIELD_MANAGER, lambda db, p: (team(db, p["mgr2"], p["other"]), team(db, p["mgr"], p["sv"])), False),
+    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"], active=False), False),
+    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"], valid_to=dt.date(2020, 1, 1)), False),
+    ("qcm", D.QC_MANAGER, None, False), ("op", D.QC_OPERATOR, None, False), ("admin", D.ADMIN, None, True),
+])
+def test_pre_qc_by_surveyor_ref(db, people, refs_on, key, role, setup, expected):
+    vid = send_ref(db, "7700101", "other")
+    if setup:
+        setup(db, people)
+    assert visible(db, Ctx(people[key], role), vid) is expected
+
+
+def test_shared_token_never_decides(db, people, refs_on):
+    """P1 (1fe1466) shape: one Desktop token, protocols of two teams — each reaches only its own team."""
+    team(db, people["mgr2"], people["other"])
+    team(db, people["mgr"], people["sv"])
+    a, b = send_ref(db, "7700201", "other"), send_ref(db, "7700202", "sv")
+    assert visible(db, Ctx(people["mgr2"], D.FIELD_MANAGER), a) and not visible(db, Ctx(people["mgr2"], D.FIELD_MANAGER), b)
+    assert visible(db, Ctx(people["mgr"], D.FIELD_MANAGER), b) and not visible(db, Ctx(people["mgr"], D.FIELD_MANAGER), a)
+    assert not visible(db, Ctx(people["other"], D.SURVEYOR), b) and not visible(db, Ctx(people["sv"], D.SURVEYOR), a)
+
+
+@pytest.mark.parametrize("case", ["no ref", "unknown ref", "no key", "shared personal id", "no personal id"])
+def test_pre_qc_fails_closed(db, people, refs_on, monkeypatch, case):
+    vid = send_ref(db, "7700301", None if case == "no ref" else "other")
+    if case == "unknown ref":
+        people["other"].personal_id = "00000000099"
+    elif case == "shared personal id":
+        people["sv"].personal_id = PIDS["other"]
+    elif case == "no personal id":
+        people["other"].personal_id = None
+    db.commit()
+    if case == "no key":
+        monkeypatch.setattr(config, "PREQC_SURVEYOR_KEY", "")
+    assert not visible(db, Ctx(people["other"], D.SURVEYOR), vid)
+
+
+def test_once_in_qc_the_case_decides_not_the_ref(db, people, refs_on):
+    """A ref that claims `other` for a protocol QC gives to sv/mgr: only the case's people see it."""
+    vid = send_ref(db, "7700401", "other")
+    case = make_item(db, people, protocol="7700401", surveyors=("sv",))
+    sent_case(db, case)
+    assert not visible(db, Ctx(people["other"], D.SURVEYOR), vid)
+    assert visible(db, Ctx(people["sv"], D.SURVEYOR), vid) and visible(db, Ctx(people["mgr"], D.FIELD_MANAGER), vid)
+
+
+def test_pre_qc_pages_by_ref_and_f2_stays_admin_only(db, people, refs_on):
+    team(db, people["mgr2"], people["other"])
+    vid = send_ref(db, "7700501", "other")
+    for key, ok in (("other", True), ("mgr2", True), ("sv", False), ("mgr", False)):
+        with field_client(people, key) as c:
+            listing = c.get("/preqc").text
+            detail = c.get(f"/preqc/received/{vid}")
+            f2 = c.post(f"/preqc/received/{vid}/f2", headers={"origin": "http://testserver"})
+        assert (f"/preqc/received/{vid}" in listing) is ok, key
+        assert detail.status_code == (200 if ok else 404), key
+        assert f2.status_code in (403, 404), key
+
+
+def test_ref_matches_the_documented_formula():
+    import hashlib
+    import hmac
+    want = "hs1-" + hmac.new(b"k", b"qcp-surveyor-v1:00000000011", hashlib.sha256).hexdigest()
+    assert preqc_identity.surveyor_ref("000 000 000 11", "k") == want
+    assert preqc_identity.surveyor_ref("123", "k") is None and preqc_identity.surveyor_ref("00000000011", "") is None

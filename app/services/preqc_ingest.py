@@ -7,9 +7,10 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from jsonschema import Draft202012Validator, FormatChecker
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import and_, exists, false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from .. import scope
+from . import preqc_identity
 from .. import domain as D
 from ..config import PREQC_FIELD_VISIBLE, SESSION_COOKIE
 from ..db import SessionLocal
@@ -102,12 +103,23 @@ def visible_validations(ctx):
         return select(PreqcValidation)
     if not PREQC_FIELD_VISIBLE or not scope.can_see_preqc(ctx):
         return select(PreqcValidation).where(false())
-    # მხოლოდ QC-ის შემთხვევით (ოქმის ზუსტი ნომრით; შემთხვევის ამზომველი / გუნდი განაწილებიდან მოდის).
-    # 🔐 ტოკენის მფლობელით — არა: ერთი Desktop რამდენიმე ამზომველის ოქმს აგზავნის, payload-ში კი ამზომველის სანდო
-    #    იდენტიფიკატორი არ არის. QC-მდე (შემთხვევის გარეშე) შედეგს მხოლოდ Admin ხედავს.
+    # 1) QC-ის შემთხვევით (ოქმის ზუსტი ნომრით; შემთხვევის ამზომველი / გუნდი განაწილებიდან მოდის).
+    # 🔐 ტოკენის მფლობელით — არა: ერთი Desktop რამდენიმე ამზომველის ოქმს აგზავნის.
     by_case = select(PreqcValidation.validation_id).join(QcItem, QcItem.protocol_number == payload_protocol()) \
         .where(QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)))
-    return select(PreqcValidation).where(PreqcValidation.validation_id.in_(by_case))
+    # 2) QC-მდე — მხოლოდ სანდო ამზომველის ანაბეჭდით (payload `protocol.surveyor_ref`) და მხოლოდ სანამ ამ ნომრით QC-ის
+    #    შემთხვევა არ არსებობს (შემდეგ 1-ლი წესი წყვეტს, ორი წყარო ერთმანეთს ვერ ეწინააღმდეგება).
+    #    ანაბეჭდის გარეშე, უცნობზე ან გასაღების გარეშე → მხოლოდ Admin.
+    refs = preqc_identity.visible_refs(ctx)
+    if not refs:
+        return select(PreqcValidation).where(PreqcValidation.validation_id.in_(by_case))
+    in_qc = exists().where(QcItem.protocol_number == payload_protocol())
+    return select(PreqcValidation).where(or_(PreqcValidation.validation_id.in_(by_case),
+                                             and_(payload_surveyor_ref().in_(refs), ~in_qc)))
+
+
+def payload_surveyor_ref():
+    return PreqcValidation.payload["protocol"]["surveyor_ref"].as_string()
 
 
 LINK_NONE, LINK_UNIQUE, LINK_AMBIGUOUS = "none", "unique", "ambiguous"

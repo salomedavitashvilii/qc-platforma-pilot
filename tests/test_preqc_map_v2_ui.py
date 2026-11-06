@@ -13,7 +13,7 @@ def test_only_fields_the_contract_sends_are_read():
     """A feature's properties are read as p.<field>: any other name would be a field the Receiver never allows."""
     fields = set(re.findall(r"\bp\.([a-z_0-9]+)\b", JS))
     assert fields <= {"role", "cadcode", "area", "kind", "value", "id", "number", "type", "object_id", "alt_code", "overlap_m2",
-                      "condition"}, fields                                       # `function` is read as p['function']
+                      "condition", "adjacent"}, fields                                       # `function` is read as p['function']
 
 
 def test_no_private_field_is_named():

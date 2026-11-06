@@ -248,7 +248,8 @@ def receive(db, doc, path_id, key, token_id):
 
 
 def adjacent_view(body):
-    """v2: `neighbour` = a parcel sharing a boundary with ours (preqc_adjacency); the layer count follows.
+    """v2: `neighbour` = a parcel sharing a boundary with ours (preqc_adjacency); the layer count follows (adjacent only).
+    A non-adjacent one a finding links to stays, marked `adjacent: false`, outside the count.
     Neighbours the Sender did not send (limited) stay in `total` — their adjacency is unknown."""
     if body["schema_version"] != V2:
         return body
@@ -275,7 +276,8 @@ def read(db, validation_id):
     features = [{"type": "Feature",
                  "properties": {**{k: f["properties"][k] for k in PROPS[f["properties"]["role"]]},
                                 **{k: f["properties"][k] for k in OPTIONAL_PROPS.get(f["properties"]["role"], ())
-                                   if k in f["properties"]}},
+                                   if k in f["properties"]},
+                                **({"adjacent": False} if f["properties"].get("adjacent") is False else {})},
                  "geometry": {"type": f["geometry"]["type"], "coordinates": f["geometry"]["coordinates"]}}
                 for f in body["features"]]
     return {"schema_version": body["schema_version"], "validation_id": row.validation_id,
@@ -298,7 +300,8 @@ def summaries(db, validations):
     for v in validations:
         r = rows.get(v.validation_id)
         if r is not None:
-            roles = [f["properties"]["role"] for f in adjacent_view(r.body)["features"]]
+            roles = [f["properties"]["role"] for f in adjacent_view(r.body)["features"]
+                     if f["properties"].get("adjacent") is not False]
             out[v.validation_id] = {"status": r.status, "reason": r.reason, "captured_at": r.body["captured_at"],
                                     "received_at": r.received_at.isoformat() + "Z",
                                     "counts": {k: roles.count(k) for k in ("overlap", "pin")

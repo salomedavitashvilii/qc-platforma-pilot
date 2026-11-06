@@ -133,6 +133,9 @@ COOKIE_SECURE = os.environ.get(
 # 🔐 Pre-QC Validator-ის მიღებული შედეგები ველის როლებს (ამზომველი, მენეჯერი): ნაგულისხმევად — არა,
 #    მხოლოდ Admin. ოქმის ნომრით მიბმა ნამდვილ მფლობელს არ ამტკიცებს (payload-ში cadcode არ არის).
 PREQC_FIELD_VISIBLE = os.environ.get("QCP_PREQC_FIELD_VISIBLE", "0") == "1"
+# 🔐 QC-მდე მფლობელი: Sender-ი ოქმის ამზომველის პირადი ნომრის HMAC-ს აგზავნის (`protocol.surveyor_ref`), ამ საერთო
+#    საიდუმლოთი. ცარიელი → QC-მდე შედეგს მხოლოდ Admin ხედავს. პირადი ნომერი არასოდეს გადაიცემა და არ ინახება payload-ში.
+PREQC_SURVEYOR_KEY = os.environ.get("QCP_PREQC_SURVEYOR_KEY", "")
 # 🗺 Pre-QC რუკა (map v1): მიღება და Admin-ის წაკითხვა. ნაგულისხმევად გამორთულია → ორივე endpoint 404.
 #    QCP_PREQC_MAP_SINCE — ISO დრო ზონით; რუკა მიიღება მხოლოდ ამ დროის შემდეგ შემოწმებულ ვალიდაციაზე
 #    (ისტორიული backfill არ ხდება). ცარიელი/არასწორი → არცერთი რუკა არ მიიღება.
