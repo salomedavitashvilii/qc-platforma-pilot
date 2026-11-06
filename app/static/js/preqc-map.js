@@ -51,7 +51,7 @@
      `function` და `condition` არასავალდებულოა (ძველი Sender არ აგზავნის): მაშინ QML-ის ცარიელი კატეგორიაა. მნიშვნელობა — კოდი ან QML-ის სახელი. */
   function classOf(table, value, unknown) {
     var t = value == null ? '' : String(value).trim();
-    if (t && table[t]) return t;
+    if (t && Object.prototype.hasOwnProperty.call(table, t)) return t;     // "constructor", "toString" — არა კლასი
     return Object.keys(table).filter(function (k) { return k && table[k].name === t; })[0] || unknown;
   }
   function qmlClass(p) {

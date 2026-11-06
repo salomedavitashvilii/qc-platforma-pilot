@@ -41,3 +41,8 @@ def test_qc_link_understands_both_versions():
 def test_windbreak_card_targets_the_parcel_without_inventing_a_link():
     body = JS.split("function pickWindbreak(card)", 1)[1].split("\n    }\n", 1)[0]
     assert "objects: [parcel]" in body and "filter.type.windbreak = true" in body
+
+
+def test_qml_class_lookup_uses_own_keys_only():
+    """QA P2 (b2d7d02): "constructor" / "toString" as FUNCTION or CONDITION must fall back to the empty QML class."""
+    assert "Object.prototype.hasOwnProperty.call(table, t)" in JS and "table[t])" not in JS
