@@ -4,13 +4,13 @@ The Local Validator sends every parcel within its radius (50 m) as `neighbour`. 
   1. it is a candidate: its boundary comes within CANDIDATE_M of the protocol parcel's boundary, and
   2. the common boundary is confirmed: at least SHARED_MIN_M of its edges lie within TOLERANCE_M of the parcel's edges,
 or when a link points at it (the Validator itself tied a finding to that neighbour).
-Tolerance = Luka's Desktop rule (a975cbb: 0.15 m); the stored map is never rewritten (read-time view only, old maps included).
+Tolerance 0.15 m (= the Validator's SHARED_TOLERANCE_M, final rule 2026-11-06); the stored map is never rewritten (read-time view only, old maps included).
 Coordinates are lon/lat (6 decimals ≈ 0.1 m); distances use a local equirectangular projection — at a few hundred
 metres its error is far below the tolerance."""
 import math
 
 CANDIDATE_M = 7.0
-TOLERANCE_M = 0.15           # Luka's Desktop rule a975cbb (2026-11-06)
+TOLERANCE_M = 0.15           # final rule (2026-11-06): 7 m candidates, 0.15 m tolerance, >= 1 m shared
 SHARED_MIN_M = 1.0
 SIN_MAX_ANGLE = math.sin(math.radians(30))      # a common boundary runs along the parcel's edge, not across it
 _M_PER_DEG = math.pi / 180 * 6371008.8

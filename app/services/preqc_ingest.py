@@ -13,7 +13,7 @@ from .. import scope
 from .. import domain as D
 from ..config import PREQC_FIELD_VISIBLE, SESSION_COOKIE
 from ..db import SessionLocal
-from ..models import PreqcApiToken, PreqcTokenOwner, PreqcValidation, QcEvent, QcItem
+from ..models import PreqcApiToken, PreqcValidation, QcEvent, QcItem
 
 SCHEMA = json.loads((Path(__file__).parents[1] / "schemas/preqc_pilot_validation_v1.schema.json").read_text(encoding="utf-8"))
 VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
@@ -102,12 +102,12 @@ def visible_validations(ctx):
         return select(PreqcValidation)
     if not PREQC_FIELD_VISIBLE or not scope.can_see_preqc(ctx):
         return select(PreqcValidation).where(false())
-    # 1) QC-ის შემთხვევით (ოქმის ზუსტი ნომრით, როგორც აქამდე); 2) QC-მდეც — ტოკენის მფლობელით (ამზომველი / მისი გუნდი)
+    # მხოლოდ QC-ის შემთხვევით (ოქმის ზუსტი ნომრით; შემთხვევის ამზომველი / გუნდი განაწილებიდან მოდის).
+    # 🔐 ტოკენის მფლობელით — არა: ერთი Desktop რამდენიმე ამზომველის ოქმს აგზავნის, payload-ში კი ამზომველის სანდო
+    #    იდენტიფიკატორი არ არის. QC-მდე (შემთხვევის გარეშე) შედეგს მხოლოდ Admin ხედავს.
     by_case = select(PreqcValidation.validation_id).join(QcItem, QcItem.protocol_number == payload_protocol()) \
         .where(QcItem.id.in_(scope.preqc_items_query(ctx).with_only_columns(QcItem.id)))
-    by_owner = select(PreqcTokenOwner.token_id).where(scope.preqc_owner_filter(ctx, PreqcTokenOwner.user_id))
-    return select(PreqcValidation).where(or_(PreqcValidation.validation_id.in_(by_case),
-                                             PreqcValidation.token_id.in_(by_owner)))
+    return select(PreqcValidation).where(PreqcValidation.validation_id.in_(by_case))
 
 
 LINK_NONE, LINK_UNIQUE, LINK_AMBIGUOUS = "none", "unique", "ambiguous"
