@@ -363,3 +363,50 @@ def test_ref_matches_the_documented_formula():
     want = "hs1-" + hmac.new(b"k", b"qcp-surveyor-v1:00000000011", hashlib.sha256).hexdigest()
     assert preqc_identity.surveyor_ref("000 000 000 11", "k") == want
     assert preqc_identity.surveyor_ref("123", "k") is None and preqc_identity.surveyor_ref("00000000011", "") is None
+
+
+# ── hotfix (Production 500 on /preqc/received/{id}): a neighbour whose box reaches our parcel but no edge does ─────
+def split_neighbour_map():
+    doc = fixture.build()
+    doc["schema_version"] = preqc_map.V2
+    lon, lat = doc["features"][0]["geometry"]["coordinates"][0][0]
+    sq = lambda x, y: [[[lon + x, lat + y], [lon + x + 0.0001, lat + y], [lon + x + 0.0001, lat + y + 0.0001],  # noqa: E731
+                        [lon + x, lat + y + 0.0001], [lon + x, lat + y]]]
+    doc["features"].append(feat({"role": "neighbour", "cadcode": "000.00.00.00.000.083", "function": "1"},
+                                {"type": "MultiPolygon", "coordinates": [sq(0.0012, 0.0006), sq(-0.0008, -0.0006)]}))
+    for role in preqc_map.CONTEXT_ROLES:
+        doc["layers"][role] = {"status": "ok", "count": sum(f["properties"]["role"] == role for f in doc["features"])}
+    return doc
+
+
+def test_split_multipolygon_neighbour_is_not_adjacent_and_never_raises():
+    doc = split_neighbour_map()
+    out, apart = adj.neighbours(doc["features"], doc["links"])
+    assert apart == 1 and all(f["properties"]["role"] != "neighbour" for f in out)
+
+
+def test_received_page_map_and_f2_open_for_admin_with_such_a_map(db, people, item, token, enabled, monkeypatch):
+    import importlib.util
+    import json
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.services.preqc_ingest import ENDPOINT
+    from test_preqc_access import login
+    monkeypatch.setattr(config, "PREQC_F2", True)
+    monkeypatch.setattr(config, "PREQC_F2_SINCE", dt.datetime(2026, 11, 1))
+    spec = importlib.util.spec_from_file_location("f2fx", Path(__file__).parents[1] / "scripts/preqc_f2_fixture.py")
+    f2 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(f2)
+    assert put_map(split_neighbour_map(), token).status_code == 201
+    with TestClient(app) as c:
+        assert c.put(f"{ENDPOINT}/{VID}/f2", content=json.dumps(f2.build(VID), ensure_ascii=True),
+                     headers={"Authorization": "Bearer " + token, "Idempotency-Key": VID,
+                              "Content-Type": "application/json"}).status_code == 201
+    with login(people["admin"], D.ADMIN) as c:
+        page = c.get(f"/preqc/received/{VID}")
+        assert page.status_code == 200 and f"/preqc/received/{VID}/map.json" in page.text
+        m = c.get(f"/preqc/received/{VID}/map.json")
+        assert m.status_code == 200 and m.json()["layers"]["neighbour"]["count"] == 0
+        f = c.post(f"/preqc/received/{VID}/f2", headers={"origin": "http://testserver"})
+        assert f.status_code == 200 and f.json()

@@ -7,7 +7,10 @@ A non-adjacent one a finding links to is kept apart as `adjacent: false` (never 
 Tolerance 0.15 m (= the Validator's SHARED_TOLERANCE_M, final rule 2026-11-06); the stored map is never rewritten (read-time view only, old maps included).
 Coordinates are lon/lat (6 decimals ≈ 0.1 m); distances use a local equirectangular projection — at a few hundred
 metres its error is far below the tolerance."""
+import logging
 import math
+
+log = logging.getLogger(__name__)
 
 CANDIDATE_M = 7.0
 TOLERANCE_M = 0.15           # final rule (2026-11-06): 7 m candidates, 0.15 m tolerance, >= 1 m shared
@@ -108,6 +111,8 @@ def is_adjacent(geometry, parcel_segs, parcel_box, project):
     if not segs or _apart(_box(segs, CANDIDATE_M), parcel_box):
         return False
     near = [s for s in segs if not _apart(_box([s], CANDIDATE_M), parcel_box)]
+    if not near:                                       # e.g. a MultiPolygon around ours: the box reaches, no edge does
+        return False
     reach = _box(near, CANDIDATE_M)
     facing = [s for s in parcel_segs if not _apart(_box([s]), reach)]
     if not facing or min(_seg_seg(a, b, c, d) for a, b in near for c, d in facing) > CANDIDATE_M:
@@ -131,9 +136,18 @@ def neighbours(features, links):
         parcel_segs = _segments(parcel["geometry"], project)
     parcel_box = _box(parcel_segs) if parcel_segs else None
     kept, apart = [], 0
+
+    def adjacent(geometry):
+        """A read-time view never breaks the page: unexpected geometry → not adjacent (logged), never a 500."""
+        try:
+            return bool(parcel_segs) and is_adjacent(geometry, parcel_segs, parcel_box, project)
+        except (ArithmeticError, ValueError, TypeError, IndexError, KeyError):
+            log.warning("preqc adjacency: neighbour geometry not measurable; treated as not adjacent", exc_info=True)
+            return False
+
     for f in features:
         p = f["properties"]
-        if p["role"] != "neighbour" or (parcel_segs and is_adjacent(f["geometry"], parcel_segs, parcel_box, project)):
+        if p["role"] != "neighbour" or adjacent(f["geometry"]):
             kept.append(f)
             continue
         apart += 1
