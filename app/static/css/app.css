@@ -1369,6 +1369,7 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .pq-map-panel { position: absolute; top: 8px; right: 48px; z-index: 950; box-sizing: border-box; min-width: 180px; max-width: min(320px, calc(100% - 64px)); max-height: calc(100% - 16px); overflow: auto; padding: 8px 12px; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .pq-map-panel .pq-map-layers { display: grid; }
 .pq-map-panel #pq-map-clear { margin-top: 8px; }
+.pq-map-base-note { position: absolute; left: 8px; bottom: 8px; z-index: 900; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--map-note); color: var(--map-parcel); font-size: 12px; }
 .pq-map-foot { margin-top: 8px; }
 .pq-map-live { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
 .pq-map-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); }
@@ -1416,6 +1417,8 @@ body.pq-map-lock .page { animation: none; transform: none; }   /* transform-ი 
 .pq-map-sw.windbreak-overlap { border: 2px solid var(--map-windbreak-overlap); background: var(--map-sw-windbreak-overlap); }
 .pq-map-canvas .leaflet-pane > svg path.pq-parcel-outline.leaflet-interactive { pointer-events: visibleStroke; }
 .pq-map-missing { display: block; margin-top: 2px; }
+.pq-map-sw.registered { border: 1px solid var(--map-parcel); }
+.pq-map-sw.ortho { background: linear-gradient(135deg, #6b7d5a, #a39a7c); }
 .pq-map-sw.pin-overlap, .pq-map-sw.pin-gap { width: 10px; height: 10px; margin: 0 3px; border: 1.5px solid var(--map-parcel); border-radius: 50% 50% 50% 0; box-shadow: 0 0 0 1px var(--map-note); transform: rotate(-45deg); }
 .pq-map-sw.pin-overlap { background: var(--map-red); }
 .pq-map-sw.pin-gap { background: var(--map-gap); }
@@ -1429,7 +1432,7 @@ body.pq-map-lock .page { animation: none; transform: none; }   /* transform-ი 
 .leaflet-marker-icon.pq-pin:focus-visible { outline: 2px solid var(--map-parcel); outline-offset: -8px; border-radius: 50%; }
 .pq-map-filters { display: grid; gap: 6px; margin-bottom: 8px; }
 .pq-map-filters .pq-map-layers { margin: 0; }
-.pq-act[hidden], .pq-map-state[hidden], .pq-map-objs li[hidden], .pq-map-panel[hidden], .pq-map-backdrop[hidden], .pq-map-note[hidden] { display: none; }
+.pq-act[hidden], .pq-map-state[hidden], .pq-map-objs li[hidden], .pq-map-panel[hidden], .pq-map-base-note[hidden], .pq-map-backdrop[hidden], .pq-map-note[hidden] { display: none; }
 .pq-map-sel { margin: 8px 0 0; font-size: 13px; scroll-margin: calc(var(--header-h) + 10px) 0 10px; }
 .pq-map-detail { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card-2); box-shadow: inset 0 0 0 1px var(--hairline); }
 .pq-map-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
