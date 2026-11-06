@@ -27,7 +27,7 @@
       <input type="hidden" name="once" value="{{ once }}">
       <div class="form-row"><label class="label" for="tok-label">კომპიუტერის სახელი</label>
         <input id="tok-label" type="text" name="label" required maxlength="64" placeholder="მაგ. workpc-1" style="max-width:320px"></div>
-      <p class="hint">სახელი მხოლოდ ამოსაცნობადაა — პირადი მონაცემი არ ჩაწეროთ. ერთი კომპიუტერი — ერთი ტოკენი.</p>
+      <p class="hint">სახელი მხოლოდ ამოსაცნობადაა — პირადი მონაცემი არ ჩაწეროთ. ერთი კომპიუტერი — ერთი ტოკენი. მფლობელი ამზომველი (ცხრილში) — მისი და მისი გუნდის მენეჯერის Pre-QC QC-მდეც ჩანს; მიანიჭეთ მხოლოდ მაშინ, როცა კომპიუტერს ერთი ამზომველი იყენებს.</p>
       <div class="form-actions"><button class="btn btn-primary" type="submit">შექმნა</button></div>
     </form>
   </div>
@@ -37,7 +37,7 @@
   <div class="card-head"><h2 id="tok-list-h">ტოკენები</h2></div>
   <div class="card-body flush table-wrap">
     <table class="data cards">
-      <thead><tr><th scope="col" class="num">ID</th><th scope="col">სახელი</th><th scope="col">შექმნა</th><th scope="col">სტატუსი</th><th scope="col"></th></tr></thead>
+      <thead><tr><th scope="col" class="num">ID</th><th scope="col">სახელი</th><th scope="col">შექმნა</th><th scope="col">სტატუსი</th><th scope="col">მფლობელი ამზომველი</th><th scope="col"></th></tr></thead>
       <tbody>
       {% for t in tokens %}{% set log = issued_log.get(t.id) %}
         <tr>
@@ -45,12 +45,21 @@
           <td data-label="სახელი">{{ t.label }}</td>
           <td data-label="შექმნა">{% if log %}{{ log.at|dt }}{% if log.actor %} · {{ log.actor.full_name }}{% endif %}{% else %}<span class="muted">სკრიპტით</span>{% endif %}</td>
           <td data-label="სტატუსი">{% if t.revoked %}<span class="tag">გაუქმებულია</span>{% else %}<span class="tag">აქტიური</span>{% endif %}</td>
+          <td data-label="მფლობელი ამზომველი">{% if not t.revoked %}
+            <form method="post" action="/admin/preqc-tokens/{{ t.id }}/owner" class="inline">
+              <label class="sr-only" for="tok-owner-{{ t.id }}">ტოკენი #{{ t.id }} — მფლობელი ამზომველი</label>
+              <select id="tok-owner-{{ t.id }}" name="user_id">
+                <option value="">— არავინ (მხოლოდ Admin) —</option>
+                {% for u in surveyors %}<option value="{{ u.id }}"{% if owners.get(t.id) == u.id %} selected{% endif %}>{{ u.full_name }}</option>{% endfor %}
+              </select>
+              <button class="btn btn-ghost btn-sm" type="submit">შენახვა</button>
+            </form>{% elif owners.get(t.id) %}<span class="muted">მინიჭებული</span>{% endif %}</td>
           <td data-label="">{% if not t.revoked %}
             <form method="post" action="/admin/preqc-tokens/{{ t.id }}/revoke">
               <button class="btn btn-ghost btn-sm" type="submit" data-confirm="გაუქმდეს ტოკენი #{{ t.id }} ({{ t.label }})? ამ კომპიუტერიდან გაგზავნა მაშინვე შეწყდება.">გაუქმება</button>
             </form>{% endif %}</td>
         </tr>
-      {% else %}<tr><td colspan="5" class="empty">ტოკენი ჯერ არ შექმნილა.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="6" class="empty">ტოკენი ჯერ არ შექმნილა.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

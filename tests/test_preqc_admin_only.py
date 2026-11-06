@@ -47,7 +47,7 @@ def test_field_roles_see_nothing(db, people, item, received, key):
         section = listing.text.split('<section id="validator-results"', 1)[1].split("</section>", 1)[0]
         assert "/preqc/validator/" not in section and "40/100" not in section
         assert c.get(f"/preqc/validator/{item.id}").status_code == 404
-        assert c.get(f"/preqc/received/{p['validation_id']}").status_code == 403
+        assert c.get(f"/preqc/received/{p['validation_id']}").status_code == 404     # existence not revealed
         api = c.get(f"/api/items/{item.id}")
         assert p["validation_id"] not in api.text and "preqc" not in api.text.lower()
     role = D.SURVEYOR if key.startswith("sv") or key == "other" else D.FIELD_MANAGER

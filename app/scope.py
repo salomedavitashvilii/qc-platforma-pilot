@@ -102,13 +102,28 @@ def can_see_preqc(ctx) -> bool:
     return ctx.role == D.ADMIN or ctx.role in D.FIELD_ROLES
 
 
-def _team_cases(manager_id):
-    """საველე მენეჯერის გუნდი: ოქმის შემდგენი ან ამზომველი მისი აქტიური გუნდის მოქმედი წევრია (დღევანდელი თარიღით)."""
+def _team_members(manager_id):
+    """საველე მენეჯერის აქტიური გუნდის მოქმედი წევრები (დღევანდელი თარიღით)."""
     today = dt.date.today()
-    members = select(TeamMember.user_id).join(Team, Team.id == TeamMember.team_id).where(
+    return select(TeamMember.user_id).join(Team, Team.id == TeamMember.team_id).where(
         Team.manager_id == manager_id, Team.active.is_(True),
         or_(TeamMember.valid_from.is_(None), TeamMember.valid_from <= today),
         or_(TeamMember.valid_to.is_(None), TeamMember.valid_to >= today))
+
+
+def preqc_owner_filter(ctx, owner_id):
+    """ვისი ტოკენით მიღებულ Pre-QC-ს ხედავს როლი QC-მდეც: ამზომველი — საკუთარს; საველე მენეჯერი — საკუთარს და
+    გუნდის წევრებისას. სხვა როლი — არავისას (Admin ყველაფერს ისედაც ხედავს)."""
+    if ctx.role == D.SURVEYOR:
+        return owner_id == ctx.user.id
+    if ctx.role == D.FIELD_MANAGER:
+        return or_(owner_id == ctx.user.id, owner_id.in_(_team_members(ctx.user.id)))
+    return false()
+
+
+def _team_cases(manager_id):
+    """საველე მენეჯერის გუნდი: ოქმის შემდგენი ან ამზომველი მისი აქტიური გუნდის მოქმედი წევრია (დღევანდელი თარიღით)."""
+    members = _team_members(manager_id)
     ip = aliased(ItemPerson)
     return or_(QcItem.protocol_creator_id.in_(members),
                exists().where(ip.item_id == QcItem.id, ip.kind == D.P_SURVEYOR,

@@ -106,8 +106,10 @@ def test_other_roles_open_neither_the_page_nor_the_data(db, people, item, token,
     attach(token, X)
     sent_case(db, item)
     with field_client(people) as c:
-        for r in (c.get(f"/preqc/received/{X}"), c.post(f"/preqc/received/{X}/f2", headers=ORIGIN)):
-            assert r.status_code == 403 and '"coordinates"' not in r.text and f2_fixture.SAMPLE not in r.text
+        r = c.post(f"/preqc/received/{X}/f2", headers=ORIGIN)
+        assert r.status_code == 403 and f2_fixture.SAMPLE not in r.text
+        r = c.get(f"/preqc/received/{X}")                                       # its own record: yes, without F2 text
+        assert r.status_code == 200 and f2_fixture.SAMPLE not in r.text and 'id="pq-f2"' not in r.text
         assert c.get(f"/preqc/received/{X}/map.json").status_code == 200       # the map of its own case: yes
         page = c.get(f"/preqc/validator/{item.id}").text
     assert f2_url(X) not in page and 'id="pq-f2"' not in page and f2_fixture.SAMPLE not in page

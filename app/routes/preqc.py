@@ -126,8 +126,12 @@ def _validator_context(db, ctx, p):
         rows = [_Matched(r, links[r.payload["protocol"]["protocol_number"]]["item_id"],
                          links[r.payload["protocol"]["protocol_number"]]) for r in received]
     else:
-        rows = [_Matched(row, item_id) for row, item_id in
-                db.execute(visible_validations(ctx).add_columns(QcItem.id).where(latest).order_by(*order)).all()]
+        # QC-ის შემთხვევა (თუ ხილულია) → /preqc/validator/{item}; QC-მდე მიღებული (ტოკენის მფლობელით) → /preqc/received/{id}
+        received = db.scalars(visible_validations(ctx).where(latest).order_by(*order)).all()
+        numbers = {r.payload["protocol"]["protocol_number"] for r in received}
+        cases = dict(db.execute(scope.preqc_items_query(ctx).with_only_columns(QcItem.protocol_number, QcItem.id)
+                                .where(QcItem.protocol_number.in_(numbers))).all()) if numbers else {}
+        rows = [_Matched(r, cases.get(r.payload["protocol"]["protocol_number"])) for r in received]
     counts = Counter(row.payload["result"]["status"] for row in rows)
     average = round(sum(row.payload["result"]["score"] for row in rows)/len(rows)) if rows else None
     blocking = sum(row.payload["result"]["blocking"] for row in rows)
@@ -190,11 +194,11 @@ def _f2_summaries(db, ctx, snapshots):
 
 @router.get("/preqc/received/{validation_id}")
 def received_detail(validation_id: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
-    # Admin can inspect every received snapshot, including unlinked/ambiguous ones.
+    # Admin can inspect every received snapshot, including unlinked/ambiguous ones; a field role only one it may see
+    # (its own / its team's, also before QC) — otherwise 404, existence not revealed.
     # Group history by the supplied protocol number without inventing a QC-case link.
-    if ctx.role != D.ADMIN:
-        raise HTTPException(403, "Administrator access required")
-    received = db.get(PreqcValidation, validation_id)
+    _guard(ctx)
+    received = db.scalar(visible_validations(ctx).where(PreqcValidation.validation_id == validation_id))
     if received is None:
         raise HTTPException(404, "Validation not found")
     protocol = received.payload["protocol"]["protocol_number"]
@@ -209,7 +213,8 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
                   protocol_number=protocol, preqc_history=history, received=received,
                   preqc_latest_id=latest_id, preqc_selected_is_latest=latest_id == validation_id,
                   preqc_present=preqc_present.present_all(history),
-                  preqc_link=link_status(db, protocol), preqc_map=_map_summaries(db, ctx, history),
+                  preqc_link=link_status(db, protocol) if ctx.role == D.ADMIN else None,
+                  preqc_map=_map_summaries(db, ctx, history),
                   preqc_f2=_f2_summaries(db, ctx, history))
 
 

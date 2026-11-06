@@ -54,8 +54,16 @@
     if (t && Object.prototype.hasOwnProperty.call(table, t)) return t;     // "constructor", "toString" — არა კლასი
     return Object.keys(table).filter(function (k) { return k && table[k].name === t; })[0] || unknown;
   }
+  /* sazRvari.qml TYPE: კოდი (1/2/3) ან ქართული მნიშვნელობა — მხოლოდ ზუსტი ჩამონათვალი (ჰარეები გასწორებული).
+     „არაფიქსირებული“ შეიცავს „ფიქსირებულს“, ამიტომ ნაწილობრივი დამთხვევა არ გამოიყენება. სხვა → „ტიპი უცნობია“. */
+  var BOUNDARY_TYPES = { '1': '1', 'ფიქსირებული': '1', 'ფიქსირებული საზღვარი': '1',
+                         '2': '2', 'არაფიქსირებული': '2', 'არა ფიქსირებული': '2', 'არაფიქსირებული საზღვარი': '2',
+                         '3': '3', 'დამხმარე ხაზი': '3', 'დამხმარე': '3' };
   function qmlClass(p) {
-    if (p.role === 'boundary') return classOf(QML_BOUNDARY, p.type, null);
+    if (p.role === 'boundary') {
+      var t = p.type == null ? '' : String(p.type).replace(/\s+/g, ' ').trim();
+      return Object.prototype.hasOwnProperty.call(BOUNDARY_TYPES, t) ? BOUNDARY_TYPES[t] : null;
+    }
     if (p.role === 'parcel' || p.role === 'neighbour') return classOf(QML_PARCEL, p['function'], '');
     if (p.role === 'building') return classOf(QML_BUILDING, p.condition, '');
     return '';

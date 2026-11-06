@@ -205,12 +205,22 @@ def test_admin_all_received_records_without_case_restrictions(db,people,item,pri
         assert c.get(f'/preqc/received/{payload["validation_id"]}').status_code==403
 
 
-@pytest.mark.parametrize("key",["op","qcm","mgr","sv","coord","head"])
-def test_admin_all_record_route_not_an_ownership_bypass(db,people,private_result,key):
+@pytest.mark.parametrize("key,role,status",[("op",D.QC_OPERATOR,403),("qcm",D.QC_MANAGER,403),("coord",D.COORDINATOR,403),
+                                            ("head",D.HEAD_OF_SERVICE,403),("mgr2",D.FIELD_MANAGER,404),("other",D.SURVEYOR,404)])
+def test_admin_all_record_route_not_an_ownership_bypass(db,people,private_result,key,role,status):
+    """The record route serves a field role only its own record (case or token owner); others: 403 / 404."""
     payload,_=private_result
-    with login(people[key]) as c:
+    with login(people[key],role) as c:
         response=c.get(f'/preqc/received/{payload["validation_id"]}')
-        assert response.status_code==403 and MARKER not in response.text
+        assert response.status_code==status and MARKER not in response.text
+
+
+@pytest.mark.parametrize("key,role",[("mgr",D.FIELD_MANAGER),("sv",D.SURVEYOR)])
+def test_record_route_serves_the_owner_without_admin_details(db,people,private_result,key,role):
+    payload,_=private_result
+    with login(people[key],role) as c:
+        response=c.get(f'/preqc/received/{payload["validation_id"]}')
+    assert response.status_code==200 and "data-link-kind" not in response.text
 
 
 def test_admin_unlinked_statistics_and_protocol_history(db,people,item,private_result):

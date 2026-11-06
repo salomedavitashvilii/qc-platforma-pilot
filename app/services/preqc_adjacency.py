@@ -4,14 +4,15 @@ The Local Validator sends every parcel within its radius (50 m) as `neighbour`. 
   1. it is a candidate: its boundary comes within CANDIDATE_M of the protocol parcel's boundary, and
   2. the common boundary is confirmed: at least SHARED_MIN_M of its edges lie within TOLERANCE_M of the parcel's edges,
 or when a link points at it (the Validator itself tied a finding to that neighbour).
-Working parameters, to be confirmed by Luka's GIS check. The stored map is never rewritten (read-time view only).
+Tolerance = Luka's Desktop rule (0.5 m); the stored map is never rewritten (read-time view only, old maps included).
 Coordinates are lon/lat (6 decimals ≈ 0.1 m); distances use a local equirectangular projection — at a few hundred
 metres its error is far below the tolerance."""
 import math
 
 CANDIDATE_M = 7.0
-TOLERANCE_M = 0.15
+TOLERANCE_M = 0.5            # Luka's Desktop rule (2026-11-06); 0.15 before
 SHARED_MIN_M = 1.0
+SIN_MAX_ANGLE = math.sin(math.radians(30))      # a common boundary runs along the parcel's edge, not across it
 _M_PER_DEG = math.pi / 180 * 6371008.8
 
 
@@ -68,29 +69,20 @@ def _clip(f0, f1, lo, hi, t0, t1):
 
 
 def _near(a, b, c, d, tol):
-    """t-interval of segment a→b that lies within `tol` of segment c→d (a capsule — convex, so one interval)."""
+    """t-interval of segment a→b inside the strip along c→d: its foot falls on c→d and it is within `tol` of it.
+    No round caps at c and d: a parcel that only touches at a corner gets nothing (with caps, 2 × tol at every
+    corner would already reach SHARED_MIN_M at tol = 0.5 m). Only a roughly parallel edge (<= MAX_ANGLE) counts:
+    an edge that merely crosses the strip is not a common boundary."""
     ux, uy = b[0] - a[0], b[1] - a[1]
-    parts = []
-    for q in (c, d):                                      # the capsule's two end discs
-        A = ux * ux + uy * uy
-        B = 2 * (ux * (a[0] - q[0]) + uy * (a[1] - q[1]))
-        C = (a[0] - q[0]) ** 2 + (a[1] - q[1]) ** 2 - tol * tol
-        disc = B * B - 4 * A * C
-        if disc >= 0:
-            r = math.sqrt(disc)
-            lo, hi = max(0.0, (-B - r) / (2 * A)), min(1.0, (-B + r) / (2 * A))
-            if lo <= hi:
-                parts.append((lo, hi))
     ex, ey = d[0] - c[0], d[1] - c[1]
     length = math.hypot(ex, ey)
-    ex, ey = ex / length, ey / length                       # the capsule's rectangle, in c→d's frame
+    ex, ey = ex / length, ey / length                       # c→d's frame
     s0, s1 = (a[0] - c[0]) * ex + (a[1] - c[1]) * ey, ux * ex + uy * ey
     h0, h1 = -(a[0] - c[0]) * ey + (a[1] - c[1]) * ex, -ux * ey + uy * ex
+    if abs(h1) > SIN_MAX_ANGLE * math.hypot(ux, uy):
+        return None
     span = _clip(s0, s1, 0.0, length, 0.0, 1.0)
-    span = span and _clip(h0, h1, -tol, tol, *span)
-    if span:
-        parts.append(span)
-    return (min(p[0] for p in parts), max(p[1] for p in parts)) if parts else None
+    return span and _clip(h0, h1, -tol, tol, *span)
 
 
 def shared_length(segs, parcel_segs, tol=TOLERANCE_M):

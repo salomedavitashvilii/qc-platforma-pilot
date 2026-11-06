@@ -12,8 +12,8 @@ from ..db import get_db
 from fastapi.responses import HTMLResponse
 
 from ..config import SMTP_HOST
-from ..models import (AuditLog, DefectCode, EmailMessage, ImportRun, PreqcApiToken, Setting, Team, TeamMember,
-                      User, UserRole)
+from ..models import (AuditLog, DefectCode, EmailMessage, ImportRun, PreqcApiToken, PreqcTokenOwner, Setting, Team,
+                      TeamMember, User, UserRole)
 from ..security import audit, require, same_origin
 from ..services.people import name_key
 from ..services.preqc_ingest import issue_token
@@ -242,8 +242,10 @@ def _preqc_tokens_page(request, ctx, db, issued=None, err=None, status_code=200)
     issued_log = {a.entity_id: a for a in db.scalars(
         select(AuditLog).options(selectinload(AuditLog.actor))
         .where(AuditLog.entity == "preqc_token", AuditLog.action == "preqc_token_issued"))}
+    owners = {o.token_id: o.user_id for o in db.scalars(select(PreqcTokenOwner))}
     resp = render(request, ctx, "admin/preqc_tokens.html", status_code=status_code, active="admin",
-                  tokens=tokens, issued_log=issued_log, issued=issued, err=err, once=secrets.token_urlsafe(18))
+                  tokens=tokens, issued_log=issued_log, issued=issued, err=err, once=secrets.token_urlsafe(18),
+                  owners=owners, surveyors=_token_owner_candidates(db))
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -275,6 +277,41 @@ async def preqc_token_issue(request: Request, ctx=Depends(ADMIN), db=Depends(get
         db.rollback()
         return _preqc_tokens_page(request, ctx, db, status_code=422, err="გვერდი განაახლეთ და სცადეთ ხელახლა.")
     return _preqc_tokens_page(request, ctx, db, issued={"id": ident, "label": label, "secret": raw})
+
+
+def _token_owner_candidates(db):
+    """ტოკენის მფლობელი — მხოლოდ აქტიური ამზომველი (ერთი კომპიუტერი — ერთი ამზომველი)."""
+    return db.scalars(select(User).join(UserRole).where(UserRole.role == D.SURVEYOR, User.active.is_(True))
+                      .order_by(User.full_name)).all()
+
+
+@router.post(PREQC_TOKENS + "/{token_id}/owner")
+async def preqc_token_owner(token_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    """ამ ტოკენით მიღებული Pre-QC QC-მდეც უჩანს მფლობელ ამზომველს და მისი გუნდის მენეჯერს. ცარიელი — მხოლოდ Admin."""
+    same_origin(request)
+    token = db.get(PreqcApiToken, token_id)
+    if token is None:
+        raise HTTPException(404, "ტოკენი ვერ მოიძებნა.")
+    raw = str((await request.form()).get("user_id") or "").strip()
+    user = None
+    if raw:
+        user = db.get(User, int(raw)) if raw.isdigit() else None
+        if user is None or user not in _token_owner_candidates(db):
+            return _preqc_tokens_page(request, ctx, db, status_code=422, err="მფლობელი უნდა იყოს აქტიური ამზომველი.")
+    row = db.get(PreqcTokenOwner, token.id)
+    before = row.user_id if row else None
+    if user is None and row is not None:
+        db.delete(row)
+    elif user is not None and row is None:
+        db.add(PreqcTokenOwner(token_id=token.id, user_id=user.id))
+    elif user is not None:
+        row.user_id = user.id
+    after = user.id if user else None
+    if before != after:
+        audit(db, ctx.user, "preqc_token_owner", "preqc_token", token.id,
+              {"label": token.label, "from": before, "to": after}, request)
+    db.commit()
+    return redirect(PREQC_TOKENS, ok=f"ტოკენი #{token.id}: მფლობელი " + (user.full_name if user else "მოხსნილია") + ".")
 
 
 @router.post(PREQC_TOKENS + "/{token_id}/revoke")

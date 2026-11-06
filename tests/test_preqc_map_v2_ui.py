@@ -46,3 +46,13 @@ def test_windbreak_card_targets_the_parcel_without_inventing_a_link():
 def test_qml_class_lookup_uses_own_keys_only():
     """QA P2 (b2d7d02): "constructor" / "toString" as FUNCTION or CONDITION must fall back to the empty QML class."""
     assert "Object.prototype.hasOwnProperty.call(table, t)" in JS and "table[t])" not in JS
+
+
+def test_boundary_type_maps_exactly_to_the_three_qml_categories():
+    """sazRvari.qml TYPE: 1 ფიქსირებული, 2 არაფიქსირებული, 3 დამხმარე ხაზი — code or Georgian value, exact match only."""
+    table = re.search(r"var BOUNDARY_TYPES = \{(.*?)\};", JS, re.S).group(1)
+    pairs = dict(re.findall(r"'([^']+)': '([123])'", table))
+    assert pairs["1"] == pairs["ფიქსირებული"] == "1"
+    assert pairs["2"] == pairs["არაფიქსირებული"] == "2"                # contains "ფიქსირებული" — must not become 1
+    assert pairs["3"] == pairs["დამხმარე ხაზი"] == "3"
+    assert "indexOf(" not in table and "Object.prototype.hasOwnProperty.call(BOUNDARY_TYPES, t)" in JS

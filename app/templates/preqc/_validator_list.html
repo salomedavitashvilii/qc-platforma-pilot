@@ -45,7 +45,7 @@
       <thead><tr><th>ოქმი</th><th>შედეგი</th><th>ქულა</th><th>შემოწმდა (თბილისის დროით)</th><th><span class="sr">მოქმედება</span></th></tr></thead>
       <tbody>
         {% for row in validator_rows %}{% set payload = row.payload %}
-        {% set result_url = "/preqc/received/" ~ row.validation_id if ctx.role == D.ADMIN else "/preqc/validator/" ~ row.item_id %}
+        {% set result_url = "/preqc/received/" ~ row.validation_id if ctx.role == D.ADMIN or row.item_id is none else "/preqc/validator/" ~ row.item_id %}
         <tr class="clickable pq-row-{{ payload.result.status }}" data-href="{{ result_url }}">
           <td data-label="ოქმი" class="mono"><div class="pq-proto"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a>{% if ctx.role == D.ADMIN and row.item_id is none %} {{ unlinked_tag() }}{{ link_reason(row.link) }}{% endif %}</div></td>
           <td data-label="შედეგი"><div class="pq-result"><div class="pq-result-marks">{{ status_tag(payload.result.status) }}{% if payload.result.blocking %}{{ blocking_tag(short=true) }}{% endif %}</div>{% set counts = payload.result.counts %}{% if counts %}<div class="counters">{{ count_tag('fail', counts.fail) }}{{ count_tag('warn', counts.warn) }}{{ count_tag('unknown', counts.unknown) }}</div>{% endif %}{% if payload.result.blocking %}{% set why = payload.findings|selectattr('severity', 'equalto', 'fail')|selectattr('critical')|rejectattr('advisory')|list %}{% if why %}<div class="small pq-why">ბლოკირების მიზეზი: {% for f in why[:3] %}<code>{{ f.official_code or f.code }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if why|length > 3 %} და კიდევ {{ why|length - 3 }}{% endif %}</div>{% endif %}{% endif %}</div></td>

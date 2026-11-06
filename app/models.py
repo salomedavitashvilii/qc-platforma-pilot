@@ -648,6 +648,14 @@ class PreqcApiToken(Base):
     revoked: Mapped[bool] = mapped_column(default=False)
 
 
+class PreqcTokenOwner(Base):
+    """ტოკენის (კომპიუტერის) მფლობელი ამზომველი — Admin ანიჭებს. ამ ტოკენით მიღებულ შედეგებს QC-ში გადაგზავნამდეც
+    ხედავს ეს ამზომველი და მისი გუნდის მენეჯერი. ახალი ცხრილია — `create_all` არსებულ ბაზაშიც ქმნის."""
+    __tablename__ = "preqc_token_owners"
+    token_id: Mapped[int] = mapped_column(ForeignKey("preqc_api_tokens.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+
+
 class PreqcValidation(Base):
     """Append-only received snapshots, with a conservative optional case link."""
     __tablename__ = "preqc_validations"
