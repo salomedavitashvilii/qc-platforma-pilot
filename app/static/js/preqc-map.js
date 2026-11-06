@@ -1,6 +1,7 @@
 /* Pre-QC რუკა: preqc.pilot.map.v1 — ნაკვეთი, ზედდებიანი მეზობელი, GAP/overlap პინები; v2 — ასევე მეზობლები, შენობები, საზღვრები, ქარსაფარი.
    ხარვეზთან კავშირი მხოლოდ map.json-ის links-იდანაა. ყველა ტექსტი textContent-ით ჩაიწერება.
-   ვიზუალი Local Validator-ის რუკის მიხედვითაა (map-view.js, map.css). გარე მოთხოვნა არ არის: რუკა მხოლოდ შენახულ ნახაზს ხატავს ნეიტრალურ ფონზე. */
+   ნაკვეთის, შენობისა და საზღვრის სიმბოლოები QML-ისაა (layer QML.zip: nakveTi, Senoba, sazRvari). ზედდება, პინი, ქარსაფარი და მონიშვნა
+   Local Validator-ის რუკის მიხედვითაა (map-view.js, map.css). გარე მოთხოვნა არ არის: რუკა მხოლოდ შენახულ ნახაზს ხატავს ნეიტრალურ ფონზე. */
 (function () {
   'use strict';
   var panel = document.getElementById('pq-map');
@@ -12,8 +13,8 @@
   var CONTEXT = ['neighbour', 'building', 'boundary', 'windbreak'];
   /* ქვემოდან ზემოთ, Local-ის რიგით: ნაკვეთი და მონიშნული ზემოთ რჩება */
   var LAYER_ORDER = ['windbreak', 'neighbour', 'boundary', 'building', 'overlap', 'halo', 'parcel'];
-  var LAYER_NAMES = { neighbour: 'მეზობელი ნაკვეთები', building: 'შენობები', boundary: 'საზღვრები', windbreak: 'ქარსაფარი' };
-  var LAYER_STATES = { timeout: 'დროულად ვერ ჩაიტვირთა', unavailable: 'მიუწვდომელია', no_data: 'მონაცემი არ არის' };
+  var LAYER_NAMES = { neighbour: 'ნაკვეთები რადიუსში', building: 'შენობები', boundary: 'საზღვრები', windbreak: 'ქარსაფარი' };
+  var LAYER_STATES = { timeout: 'დროულად ვერ ჩაიტვირთა', unavailable: 'მიუწვდომელია' };
   var CODE_TITLES = { GIS_GAP: 'GAP', GIS_OVERLAP: 'ზედდება', GIS_BLD_OUT: 'შენობა საზღვარს გარეთ', GIS_BOUNDARY_TYPE: 'საზღვრის ტიპი — მეზობელი', GIS_ADJ_SAME_PERSON: 'მეზობელი ნაკვეთი' };
   /* v2-ზე ამ კოდების პრობლემურ ბარათს რუკის ობიექტი შეიძლება ჰქონდეს; თუ არ აქვს, ბარათი ამას პირდაპირ ამბობს */
   var MAP_CODES = ['GIS_OVERLAP', 'GIS_GAP', 'GIS_BLD_OUT', 'GIS_BOUNDARY_TYPE', 'GIS_ADJ_SAME_PERSON'];
@@ -30,6 +31,51 @@
     layers: [['path', { d: 'M12 3 2 8l10 5 10-5-10-5z' }], ['path', { d: 'm2 13 10 5 10-5' }]],
     expand: [['path', { d: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7' }]]
   };
+  /* QML-ის ზომები მილიმეტრშია; ეკრანზე QGIS-ის მსგავსად 96 dpi */
+  var mm = function (v) { return Math.round(v * 9600 / 25.4) / 100; };
+  /* nakveTi.qml, FUNCTION: შევსება არ აქვს, კონტური 0.5 მმ. 1 და 2 წვეროებზე 3 მმ-იან ლურჯ ჯვარსაც ხატავს. */
+  var QML_PARCEL = { '1': { name: 'სასოფლო-სამეურნეო', color: 'rgb(222,238,74)', cross: true },
+                     '2': { name: 'არასასოფლო-სამეურნეო', color: 'rgb(68,239,237)', cross: true },
+                     '': { name: '', color: 'rgb(179,190,209)' } };
+  /* Senoba.qml, CONDITION: აშენებული — შავი 45° დაშტრიხვა (0.3 მმ ყოველ 2 მმ-ზე) და კონტური; მშენებარე — კონტური; დანგრეული — წერტილოვანი */
+  var QML_BUILDING = { aSenebuli: { name: 'აშენებული', color: 'rgb(0,0,0)', width: 0.5, hatch: true },
+                       mSenebare: { name: 'მშენებარე', color: 'rgb(0,0,0)', width: 0.5 },
+                       dangreuli: { name: 'დანგრეული', color: 'rgb(0,0,0)', width: 0.5, dot: true },
+                       '': { name: '', color: 'rgb(203,203,203)', width: 0.26 } };
+  /* sazRvari.qml, TYPE: ცარიელი კატეგორია არ აქვს — სხვა მნიშვნელობა QML-ში არ იხატება, აქ „ტიპი უცნობია“ ჩანს */
+  var QML_BOUNDARY = { '1': { name: 'ფიქსირებული', color: 'rgb(223,22,6)', width: 0.5 },
+                       '2': { name: 'არაფიქსირებული', color: 'rgb(166,206,227)', width: 1.25, dash: [3, 2] },
+                       '3': { name: 'დამხმარე ხაზი', arrows: true } };
+  var QML_CROSS = 'rgb(60,43,214)';
+  /* FUNCTION და CONDITION Map v2-ში არ მოდის: ნაკვეთსა და შენობას QML-ის ცარიელი კატეგორია აქვს. TYPE მოდის როგორც `type`. */
+  function qmlClass(p) {
+    if (p.role !== 'boundary') return '';
+    var t = p.type == null ? '' : String(p.type).trim();
+    if (QML_BOUNDARY[t]) return t;
+    return Object.keys(QML_BOUNDARY).filter(function (k) { return QML_BOUNDARY[k].name === t; })[0] || null;
+  }
+  /* ხაზები და რგოლები [lon, lat]-ით */
+  function partsOf(g) {
+    if (g.type === 'LineString') return [g.coordinates];
+    if (g.type === 'MultiLineString' || g.type === 'Polygon') return g.coordinates;
+    if (g.type === 'MultiPolygon') return [].concat.apply([], g.coordinates);
+    return [];
+  }
+  /* წარწერის წერტილი: უდიდესი გარე რგოლის ცენტროიდი (QML: „ცენტროიდის გარშემო“) */
+  function centroidOf(g) {
+    var best = null;
+    (g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates]).forEach(function (poly) {
+      var r = poly[0], a = 0, x = 0, y = 0;
+      for (var i = 0; i < r.length - 1; i++) {
+        var k = r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1];
+        a += k; x += (r[i][0] + r[i + 1][0]) * k; y += (r[i][1] + r[i + 1][1]) * k;
+      }
+      if (a && (!best || Math.abs(a) > best.a)) best = { a: Math.abs(a), at: [y / (3 * a), x / (3 * a)] };
+    });
+    return best ? best.at : [g.coordinates[0][0][1], g.coordinates[0][0][0]];
+  }
+  /* QML-ის მასშტაბის ზღვარი (1:N) Leaflet-ის მასშტაბიდან, 96 dpi */
+  function scaleOf(map) { return 156543.03392 * Math.cos(map.getCenter().lat * Math.PI / 180) / Math.pow(2, map.getZoom()) * 96 / 0.0254; }
 
   function el(tag, attrs, kids) {
     var e = document.createElement(tag);
@@ -81,9 +127,9 @@
   function refOf(p) { return p.role === 'building' ? p.id : p.cadcode; }
   function isContext(o) { return CONTEXT.indexOf(o.role) >= 0; }
   function labelOf(p) {
-    if (p.role === 'neighbour') return ['მეზობელი', p.cadcode || ''];
+    if (p.role === 'neighbour') return ['ნაკვეთი', p.cadcode || ''];
     if (p.role === 'building') return ['შენობა', p.number ? '№' + p.number : ''];
-    if (p.role === 'boundary') return ['საზღვარი', p.type || ''];
+    if (p.role === 'boundary') { var q = QML_BOUNDARY[qmlClass(p)]; return ['საზღვარი', q ? q.name : 'ტიპი უცნობია']; }
     if (p.role === 'windbreak') return ['ქარსაფარი', (p.alt_code || p.object_id) + (p.overlap_m2 != null ? ' · ზედდება ' + p.overlap_m2 + ' კვ.მ' : '')];
     if (p.role === 'parcel') return ['ოქმის ნაკვეთი', p.cadcode];
     if (p.role === 'overlap') return ['ზედდებიანი მეზობელი', p.cadcode + ' · ზედდება ' + p.area + ' მ²'];
@@ -94,27 +140,43 @@
     links.forEach(function (l) { cardsFor(l.code).forEach(function (c) { found.push(c.dataset.preqcOutcome); }); });
     return STATUSES.filter(function (s) { return found.indexOf(s) >= 0; })[0] || 'none';
   }
-  /* სისქე, გამჭვირვალობა და ფერები Local-ისაა: ნაკვეთი თეთრია, ზედდება და მონიშვნა წითელი. სტატუსი ტექსტით ჩანს სიასა და დეტალებში. */
+  /* ნაკვეთი, მეზობელი, შენობა და საზღვარი — QML-ის ფერი, სისქე და ტირე. ზედდება, ქარსაფარი და მონიშვნა Local-ისაა (მონიშვნა წითელი).
+     სტატუსი ტექსტით ჩანს სიასა და დეტალებში. შეუვსებელი პოლიგონი fillOpacity 0-ით რჩება, რომ შიგნით დაწკაპება იმუშაოს. */
   function styleOf(o, on) {
     var white = token('--map-parcel'), red = token('--map-red');
     if (on && o.role !== 'parcel') return { color: red, weight: 3.5, opacity: 1, fill: o.fillable, fillColor: red, fillOpacity: 0.28, dashArray: null };
-    if (o.role === 'neighbour') return { color: white, weight: 1, opacity: 0.6, dashArray: '4 3', fill: false };
-    if (o.role === 'boundary') { var bc = token('--map-boundary'); return { color: bc, weight: 1.25, opacity: 0.75, dashArray: '2 4', fill: false }; }
+    if (o.role === 'neighbour') return { color: QML_PARCEL[o.qml].color, weight: mm(0.5), opacity: 1, lineJoin: 'bevel', dashArray: null, fill: false };
+    if (o.role === 'boundary') {
+      var q = QML_BOUNDARY[o.qml];
+      if (!q) return { color: token('--map-boundary'), weight: 1.25, opacity: 0.75, lineCap: 'round', lineJoin: 'round', dashArray: '2 4', fill: false };
+      if (q.arrows) return { opacity: 0, weight: mm(0.3), dashArray: null, fill: false };   // ხაზი თავად არ იხატება, მხოლოდ ისრები
+      return { color: q.color, weight: mm(q.width), opacity: 1, lineCap: 'square', lineJoin: 'bevel', dashArray: q.dash ? q.dash.map(mm).join(' ') : null, fill: false };
+    }
     if (o.role === 'building') {
       if (o.isPoint) return { radius: 3, color: token('--map-boundary'), weight: 1, opacity: 0.9, fill: true, fillColor: token('--map-point'), fillOpacity: 0.9 };
-      var bl = token('--map-building'); return { color: bl, weight: 1.5, opacity: 0.95, fill: true, fillColor: bl, fillOpacity: 0.16 };
+      var b = QML_BUILDING[o.qml], w = mm(b.width);
+      return { color: b.color, weight: w, opacity: 1, lineCap: 'square', lineJoin: 'bevel', dashArray: b.dot ? w + ' ' + 2 * w : null,
+               fill: true, fillColor: b.hatch ? 'url(#pq-qml-hatch)' : b.color, fillOpacity: b.hatch ? 1 : 0 };
     }
     if (o.role === 'windbreak') {
       if (o.p.overlap_m2 != null) { var wo = token('--map-windbreak-overlap'); return { color: wo, weight: 2, opacity: 0.95, fill: o.fillable, fillColor: wo, fillOpacity: 0.22, dashArray: null }; }
       var wb = token('--map-windbreak'); return { color: wb, weight: 1.5, opacity: 0.9, fill: o.fillable, fillColor: wb, fillOpacity: 0.16, dashArray: '5 3' };
     }
-    if (o.role === 'parcel') return { color: white, weight: on ? 3.5 : 2.75, opacity: 1, fillColor: white, fillOpacity: on ? 0.14 : 0.07 };
+    if (o.role === 'parcel') return { color: QML_PARCEL[o.qml].color, weight: on ? 2 * mm(0.5) : mm(0.5), opacity: 1, lineJoin: 'bevel', dashArray: null, fillColor: white, fillOpacity: on ? 0.12 : 0 };
     return on ? { color: red, weight: 3.5, opacity: 1, fillColor: red, fillOpacity: 0.28 } : { color: red, weight: 1.5, opacity: 0.85, fillColor: red, fillOpacity: 0.12 };
   }
   function typeOf(o) { return o.role === 'pin' ? 'pin-' + o.p.kind : o.role; }
+  /* ლეგენდის, სიისა და პანელის ნიშანი იმავე QML-ის კატეგორიიდან */
+  function swatchOf(o) {
+    if (o.role === 'parcel') return 'parcel qp-f' + (o.qml || '0');
+    if (o.role === 'neighbour') return 'qp-f' + (o.qml || '0');
+    if (o.role === 'building') return o.isPoint ? 'building-point' : 'qb-' + (o.qml || '0');
+    if (o.role === 'boundary') return 'qd-t' + (o.qml || 'x');
+    return typeOf(o);
+  }
 
   function render(doc) {
-    var map, sel = null, origin = null, objects = [], objButtons = [], inputs = [], emptyBox = null;
+    var map, sel = null, origin = null, objects = [], objButtons = [], objHeads = [], inputs = [], emptyBox = null;
     var layers = doc.layers;
     var isV2 = doc.schema_version === 'preqc.pilot.map.v2';
     var filter = { type: { overlap: true, 'pin-overlap': true, 'pin-gap': true, neighbour: true, building: true, boundary: true, windbreak: true }, status: {} };
@@ -139,12 +201,53 @@
     var touch = window.matchMedia('(pointer: coarse)').matches;
     map = L.map(canvas, { attributionControl: false, minZoom: 12, maxZoom: 20, dragging: !touch });
 
+    /* QML-ის მარკერები ეკრანის მილიმეტრებშია, ამიტომ ყოველ მასშტაბზე თავიდან ითვლება */
+    function decoLatLngs(o) {
+      var out = [], ll = function (x, y) { return map.layerPointToLatLng(L.point(x, y)); };
+      partsOf(o.geometry).forEach(function (line) {
+        var pts = line.map(function (c) { return map.latLngToLayerPoint([c[1], c[0]]); });
+        if (o.deco === 'arrows') {
+          /* sazRvari 3: arrowhead 1 მმ ყოველ 2.2 მმ-ზე ხაზის დასაწყისიდან, ხაზის მიმართულებით */
+          var step = mm(2.2), h = mm(1) / 2, at = 0;
+          for (var i = 1; i < pts.length; i++) {
+            var a = pts[i - 1], b = pts[i], d = a.distanceTo(b);
+            if (!d) continue;
+            var ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
+            for (; at <= d; at += step) {
+              var x = a.x + ux * at, y = a.y + uy * at;
+              out.push([ll(x - h * ux - h * uy, y - h * uy + h * ux), ll(x, y), ll(x - h * ux + h * uy, y - h * uy - h * ux)]);
+            }
+            at -= d;
+          }
+        } else {
+          /* nakveTi 1/2: cross_fill 3 მმ ყოველ წვეროზე, კიდის კუთხით */
+          var r = mm(1.5), n = pts.length - (pts.length > 1 && pts[0].equals(pts[pts.length - 1]) ? 1 : 0);
+          for (var j = 0; j < n; j++) {
+            var p0 = pts[j - 1] || pts[j], p1 = pts[j + 1] || pts[j], dx = p1.x - p0.x, dy = p1.y - p0.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+            var cx = dx / len * r, cy = dy / len * r, c = pts[j];
+            out.push([ll(c.x - cx, c.y - cy), ll(c.x + cx, c.y + cy)], [ll(c.x + cy, c.y - cx), ll(c.x - cy, c.y + cx)]);
+          }
+        }
+      });
+      return out;
+    }
+    /* Senoba.qml-ის დაშტრიხვა: SVG-ის pattern ეკრანის პიქსელებშია, ამიტომ მასშტაბით არ იცვლება */
+    function hatchDefs() {
+      var svg = canvas.querySelector('.leaflet-overlay-pane svg');
+      if (!svg || svg.querySelector('#pq-qml-hatch')) return;
+      var NS = svg.namespaceURI, mk = function (tag, a) { var e = document.createElementNS(NS, tag); Object.keys(a).forEach(function (k) { e.setAttribute(k, a[k]); }); return e; };
+      var pat = mk('pattern', { id: 'pq-qml-hatch', patternUnits: 'userSpaceOnUse', width: mm(2), height: mm(2), patternTransform: 'rotate(45)' });
+      pat.appendChild(mk('line', { x1: 0, y1: 0, x2: 0, y2: mm(2), stroke: 'rgb(0,0,0)', 'stroke-width': mm(0.3) }));
+      var defs = mk('defs', {}); defs.appendChild(pat); svg.insertBefore(defs, svg.firstChild);
+    }
+
     var allowed = isV2 ? ROLES.concat(CONTEXT) : ROLES;
     doc.features.filter(function (f) { return allowed.indexOf(f.properties.role) >= 0; }).forEach(function (f) {
       var p = f.properties, t = labelOf(p);
       /* კავშირი: role, ref და პინზე kind ზუსტად უნდა დაემთხვეს */
       var links = refOf(p) ? doc.links.filter(function (l) { return l.role === p.role && l.ref === refOf(p) && (p.role !== 'pin' || (l.code === 'GIS_GAP') === (p.kind === 'gap')); }) : [];
-      var o = { role: p.role, p: p, links: links, status: statusOf(links), isPoint: f.geometry.type === 'Point', fillable: /Polygon$/.test(f.geometry.type) };
+      var o = { role: p.role, p: p, links: links, status: statusOf(links), isPoint: f.geometry.type === 'Point', fillable: /Polygon$/.test(f.geometry.type),
+                geometry: f.geometry, qml: qmlClass(p), extras: [] };
       if (p.role === 'pin') {
         var c = f.geometry.coordinates, name = t[0] + ' · ' + t[1] + ' · ' + STATUS_NAMES[o.status];
         o.layer = L.marker([c[1], c[0]], { keyboard: true, title: name, alt: name,
@@ -160,10 +263,31 @@
         o.layer = L.geoJSON(f.geometry, { style: styleOf(o, false), className: isV2 && p.role === 'parcel' ? 'pq-parcel-outline' : '',
           pointToLayer: function (feature, at) { return L.circleMarker(at, styleOf(o, false)); } });
       }
+      /* საზღვრის ხაზი 2 პიქსელზე წვრილია: დაწკაპებას უხილავი ფართო ხაზი იჭერს */
+      var hit = p.role === 'boundary' ? L.geoJSON(f.geometry, { style: { weight: 14, opacity: 0, fill: false } }) : null;
+      if (hit) { o.hit = hit; o.extras.push(hit); }
+      if (p.role === 'boundary' && QML_BOUNDARY[o.qml] && QML_BOUNDARY[o.qml].arrows) o.deco = 'arrows';
+      if ((p.role === 'parcel' || p.role === 'neighbour') && QML_PARCEL[o.qml].cross) o.deco = 'cross';
+      if (o.deco) {
+        /* შავი ისარი მუქ ფონზე 2.2:1-ია; ქვეშ ღია ნათება QML-ის არაა და მხოლოდ კითხვადობისთვისაა */
+        if (o.deco === 'arrows') { o.casing = L.polyline([], { interactive: false, color: token('--map-parcel'), weight: mm(0.3) + 1, opacity: 0.35, lineCap: 'square', lineJoin: 'bevel' }); o.extras.push(o.casing); }
+        o.decoLayer = L.polyline([], o.deco === 'arrows' ?{ interactive: false, color: 'rgb(0,0,0)', weight: mm(0.3), opacity: 1, lineCap: 'square', lineJoin: 'bevel' }
+                                                         : { interactive: false, color: QML_CROSS, weight: mm(1), opacity: 1, lineCap: 'butt' });
+        o.extras.push(o.decoLayer);
+      }
+      /* QML-ის წარწერა: CADCODE (SHAPE_AREA Map v2-ში არ მოდის), 1:3000-ზე ახლოს */
+      if ((p.role === 'parcel' || p.role === 'neighbour' || p.role === 'overlap') && p.cadcode && o.fillable) {
+        o.label = L.marker(centroidOf(f.geometry), { interactive: false, keyboard: false,
+          icon: L.divIcon({ className: 'pq-qml-label', html: el('span', { text: p.cadcode }), iconSize: null }) });
+      }
       /* შეხებაზე tooltip ვიწრო რუკაზე იჭრება; იგივე ტექსტი რუკის ქვემოთ ჩანს */
-      if (!touch) o.layer.bindTooltip(el('span', {}, t[1] ? [t[0], ' · ', t[1]] : [t[0]]), { sticky: true, className: 'pq-map-tip' });
-      o.layer.on('click', function () { pick(o); });
+      [o.layer, hit].forEach(function (l) {
+        if (!l) return;
+        if (!touch) l.bindTooltip(el('span', {}, t[1] ? [t[0], ' · ', t[1]] : [t[0]]), { sticky: true, className: 'pq-map-tip' });
+        l.on('click', function () { pick(o); });
+      });
       groups[p.role].addLayer(o.layer);
+      o.extras.forEach(function (l) { groups[p.role].addLayer(l); });
       objects.push(o);
     });
     var things = objects.filter(function (o) { return o.role !== 'parcel'; });
@@ -177,28 +301,32 @@
       if (!off) inputs.push({ i: i, group: group, key: key });
       return i;
     }
+    /* ცარიელი ფენა პანელში არ ჩანს; ჩავარდნილი ფენა მიზეზით ჩანს */
     function layerRow(key, swatch, text, n, state) {
+      if (!n && !state) return null;
       return el('label', { class: 'pq-map-layer' + (state || !n ? ' is-off' : '') }, [filterInput('type', key, !n), el('i', { class: 'pq-map-sw ' + swatch }), text,
         state ? el('span', { class: 'st', text: state }) : el('span', { class: 'n', text: String(n) })]);
     }
     /* v2-ის ფენა: რაოდენობა და, საჭიროებისას, მიზეზი. ნაწილობრივი ფენა ისევ ჩართვადია. */
     function contextRow(role) {
-      var lay = layers[role] || {}, n = countOf(role), state = LAYER_STATES[lay.status] || '';
-      if (lay.status === 'limited') return el('label', { class: 'pq-map-layer', 'data-layer-status': 'limited' }, [filterInput('type', role, !n), el('i', { class: 'pq-map-sw ' + role }), LAYER_NAMES[role],
+      var lay = layers[role] || {}, n = countOf(role), state = bad(lay.status) ? LAYER_STATES[lay.status] : '';
+      var first = objects.filter(function (o) { return o.role === role; })[0], sw = first ? swatchOf(first) : role;
+      if (lay.status === 'limited' && n) return el('label', { class: 'pq-map-layer', 'data-layer-status': 'limited' }, [filterInput('type', role, false), el('i', { class: 'pq-map-sw ' + sw }), LAYER_NAMES[role],
         el('span', { class: 'n', text: n + ' (' + lay.total + '-დან)' })]);
-      return layerRow(role, role, LAYER_NAMES[role], n, n ? '' : state);
+      return layerRow(role, sw, LAYER_NAMES[role], n, n ? '' : state);
     }
     var fs = el('fieldset', { class: 'pq-map-layers' }, [el('legend', { text: 'ფენები' }),
       el('label', { class: 'pq-map-layer' }, [el('input', { type: 'checkbox', checked: true, disabled: true }), el('i', { class: 'pq-map-sw parcel' }), 'ოქმის ნაკვეთი'])]);
-    if (ol.status && ol.status !== 'not_sent') fs.appendChild(layerRow('overlap', 'overlap', 'ზედდებიანი მეზობლები', countOf('overlap'), !countOf('overlap') && bad(ol.status) ? 'ვერ ჩაიტვირთა' : ''));
+    var add = function (row) { if (row) fs.appendChild(row); };
+    if (ol.status && ol.status !== 'not_sent') add(layerRow('overlap', 'overlap', 'ზედდებიანი მეზობლები', countOf('overlap'), !countOf('overlap') && bad(ol.status) ? 'ვერ ჩაიტვირთა' : ''));
     if (pl.status && pl.status !== 'not_sent') {
-      if (bad(pl.status) && !countOf('pin-overlap') && !countOf('pin-gap')) fs.appendChild(layerRow('pin', 'pin-overlap', 'პინები', 0, 'ვერ ჩაიტვირთა'));
+      if (bad(pl.status) && !countOf('pin-overlap') && !countOf('pin-gap')) add(layerRow('pin', 'pin-overlap', 'პინები', 0, 'ვერ ჩაიტვირთა'));
       else {
-        fs.appendChild(layerRow('pin-overlap', 'pin-overlap', 'ზედდების პინები', countOf('pin-overlap')));
-        fs.appendChild(layerRow('pin-gap', 'pin-gap', 'GAP-ის პინები', countOf('pin-gap')));
+        add(layerRow('pin-overlap', 'pin-overlap', 'ზედდების პინები', countOf('pin-overlap')));
+        add(layerRow('pin-gap', 'pin-gap', 'GAP-ის პინები', countOf('pin-gap')));
       }
     }
-    if (isV2) CONTEXT.forEach(function (role) { fs.appendChild(contextRow(role)); });
+    if (isV2) CONTEXT.forEach(function (role) { add(contextRow(role)); });
     filters.appendChild(fs);
     var present = STATUSES.filter(function (s) { return things.some(function (o) { return inStatus(o) && o.status === s; }); });
     if (present.length) {
@@ -252,14 +380,9 @@
       inputs.forEach(function (x) { x.i.checked = filter[x.group][x.key]; });
       clearBtn.hidden = inputs.every(function (x) { return x.i.checked; });
       layersBtn.classList.toggle('is-filtered', !clearBtn.hidden);
-      objects.forEach(function (o) {
-        var g = groups[o.role], v = visible(o), has = g.hasLayer(o.layer);
-        if (v && !has) g.addLayer(o.layer);
-        if (!v && has) g.removeLayer(o.layer);
-      });
-      order();
-      drawLegend();
+      sync();
       objButtons.forEach(function (b) { b.el.parentNode.hidden = !visible(b.o); });
+      objHeads.forEach(function (h) { h.el.hidden = !h.items.some(visible); });
       emptyBox.hidden = !things.length || things.some(visible);
       if (sel) {
         sel.objects = sel.objects.filter(visible);
@@ -273,11 +396,46 @@
       apply();
     }
 
+    /* რუკაზე: ფილტრი და QML-ის მასშტაბი. Senoba 1:10 000-ზე შორს არ ჩანს, წარწერა 1:3000-ზე შორს. */
+    /* QML: displayAll=0 — გადაფარული წარწერა არ იხატება. რიგი: ოქმის ნაკვეთი, ზედდებიანი, დანარჩენი. */
+    function declutter() {
+      var taken = [], rank = { parcel: 0, overlap: 1, neighbour: 2 };
+      objects.filter(function (o) { return o.label && labels.hasLayer(o.label); })
+        .sort(function (a, b) { return rank[a.role] - rank[b.role]; })
+        .forEach(function (o) {
+          var e = o.label.getElement(), s = e && e.firstChild;
+          if (!s) return;
+          s.style.visibility = '';
+          var r = s.getBoundingClientRect();
+          var hit = taken.some(function (t) { return r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; });
+          if (hit) s.style.visibility = 'hidden'; else taken.push(r);
+        });
+    }
+    function drawn(o) { return visible(o) && (o.role !== 'building' || scaleOf(map) <= 10000); }
+    function sync() {
+      var near = scaleOf(map) <= 3000;
+      objects.forEach(function (o) {
+        var g = groups[o.role], v = drawn(o);
+        [o.layer].concat(o.extras).forEach(function (l) {
+          var has = g.hasLayer(l);
+          if (v && !has) g.addLayer(l);
+          if (!v && has) g.removeLayer(l);
+        });
+        if (v && o.decoLayer) { var d = decoLatLngs(o); o.decoLayer.setLatLngs(d); if (o.casing) o.casing.setLatLngs(d); }
+        if (o.label) { var on = v && near; if (on && !labels.hasLayer(o.label)) labels.addLayer(o.label); if (!on && labels.hasLayer(o.label)) labels.removeLayer(o.label); }
+      });
+      hatchDefs();
+      declutter();
+      order();
+      drawLegend();
+    }
     function order() {
       LAYER_ORDER.forEach(function (role) {
         if (role === 'halo') { halo.eachLayer(function (l) { l.bringToFront(); }); return; }
         groups[role].eachLayer(function (l) { if (l.bringToFront) l.bringToFront(); });
       });
+      /* საზღვარი ხშირად ნაკვეთის კიდეზეა: ხაზის დაწკაპება ნაკვეთის კონტურს სჯობს. ნაკვეთი სიიდან ირჩევა. */
+      objects.forEach(function (o) { if (o.hit && groups.boundary.hasLayer(o.hit)) o.hit.bringToFront(); });
     }
     function isOn(o) { return !!sel && sel.objects.indexOf(o) >= 0; }
     function paint() {
@@ -305,9 +463,13 @@
       if (p.role === 'parcel') return [['საკადასტრო კოდი', p.cadcode, true], ['შემოწმების სტატუსი', panel.dataset.resultLabel || '—'],
         ['ობიექტები რუკაზე', 'ზედდებიანი მეზობელი: ' + countOf('overlap') + ' · პინი: ' + (countOf('pin-overlap') + countOf('pin-gap'))]];
       if (p.role === 'overlap') return [['მეზობელი ნაკვეთი', p.cadcode, true], ['ზედდების ფართობი', p.area + ' მ²']];
-      if (p.role === 'neighbour') return [['მეზობელი ნაკვეთი', p.cadcode || '—', true]];
+      if (p.role === 'neighbour') return [[o.links.length ? 'მეზობელი ნაკვეთი' : 'ნაკვეთი რადიუსში', p.cadcode || '—', true],
+        ['მეზობლობა', o.links.length ? 'ხარვეზს უკავშირდება; მეზობლობის ნიშანი რუკის მონაცემში არ მოდის' : 'დადასტურებული არ არის']];
       if (p.role === 'building') return [['შენობის ნომერი', p.number || '—'], ['შენობის ID', p.id, true]];
-      if (p.role === 'boundary') return [['საზღვრის ტიპი', p.type || '—']];
+      if (p.role === 'boundary') {
+        var q = QML_BOUNDARY[o.qml];
+        return [['საზღვრის ტიპი', q ? q.name : 'უცნობია'], ['მნიშვნელობა ნახაზში', p.type == null ? '—' : String(p.type), true]];
+      }
       if (p.role === 'windbreak') return [['ქარსაფარი', p.alt_code || p.object_id, true]].concat(p.overlap_m2 != null ? [['ზედდება', p.overlap_m2 + ' კვ.მ']] : []);
       return p.kind === 'gap' ? [['მეზობელი ნაკვეთი', p.cadcode, true], ['GAP', p.value + ' სმ']] : [['მეზობელი ნაკვეთი', p.cadcode, true], ['ზედდების ფართობი', p.value + ' მ²']];
     }
@@ -393,44 +555,81 @@
       panel.scrollIntoView({ block: 'nearest', behavior: reduce() ? 'auto' : 'smooth' });
     }
 
-    /* halo ნაკვეთის ქვეშაა და კლიკს არ იჭერს */
-    var halo = L.layerGroup();
+    /* ოქმის ნაკვეთის ნათება QML-ის არაა: ის ნაკვეთს მეზობლებისგან არჩევს. ნაკვეთის ქვეშაა და კლიკს არ იჭერს. */
+    var halo = L.layerGroup(), labels = L.layerGroup();
     objects.filter(function (o) { return o.role === 'parcel'; }).forEach(function (o) {
-      L.geoJSON(o.layer.toGeoJSON(), { interactive: false, style: { color: token('--map-halo'), weight: 6, opacity: 0.45, fill: false } }).addTo(halo);
+      L.geoJSON(o.layer.toGeoJSON(), { interactive: false, style: { color: token('--map-parcel'), weight: 7, opacity: 0.3, lineJoin: 'bevel', fill: false } }).addTo(halo);
     });
+    map.fitBounds(doc.bounds, { padding: [25, 25], maxZoom: 19, animate: false });
     ['windbreak', 'neighbour', 'boundary', 'building', 'overlap'].forEach(function (role) { groups[role].addTo(map); });
     halo.addTo(map);
     groups.parcel.addTo(map);
     groups.pin.addTo(map);
-    map.fitBounds(doc.bounds, { padding: [25, 25], maxZoom: 19, animate: false });
+    labels.addTo(map);
+    map.on('zoomend', sync);
 
     var legend = el('div', { class: 'pq-map-legend' });
     /* ლეგენდაში მხოლოდ ის, რაც ახლა რუკაზე მართლა ჩანს */
     function drawLegend() {
-      var seen = function (type, test) { return objects.some(function (o) { return typeOf(o) === type && visible(o) && (!test || test(o)); }); };
+      var seen = function (type, test) { return objects.some(function (o) { return typeOf(o) === type && drawn(o) && (!test || test(o)); }); };
+      var qml = function (k) { return function (o) { return o.qml === k && !o.isPoint; }; };
+      var named = function (text, name) { return name ? text + ' · ' + name : text; };
+      var parcel = objects.filter(function (o) { return o.role === 'parcel'; })[0];
+      var rows = [['parcel qp-f' + (parcel ? parcel.qml || '0' : '0'), named('ოქმის ნაკვეთი', parcel && QML_PARCEL[parcel.qml].name), true]];
+      Object.keys(QML_PARCEL).forEach(function (k) { rows.push(['qp-f' + (k || '0'), named('ნაკვეთი', QML_PARCEL[k].name), seen('neighbour', qml(k))]); });
+      rows.push(['overlap', 'ზედდებიანი მეზობელი', seen('overlap')]);
+      Object.keys(QML_BUILDING).forEach(function (k) { rows.push(['qb-' + (k || '0'), named('შენობა', QML_BUILDING[k].name), seen('building', qml(k))]); });
+      rows.push(['building-point', 'შენობა (წერტილი)', seen('building', function (o) { return o.isPoint; })]);
+      Object.keys(QML_BOUNDARY).forEach(function (k) { rows.push(['qd-t' + k, named('საზღვარი', QML_BOUNDARY[k].name), seen('boundary', qml(k))]); });
+      rows.push(['qd-tx', 'საზღვარი · ტიპი უცნობია', seen('boundary', function (o) { return !o.qml; })]);
+      rows.push(['windbreak', 'ქარსაფარი', seen('windbreak', function (o) { return o.p.overlap_m2 == null; })], ['windbreak-overlap', 'ქარსაფართან ზედდება', seen('windbreak', function (o) { return o.p.overlap_m2 != null; })],
+                ['pin-overlap', 'ზედდების ადგილი', seen('pin-overlap')], ['pin-gap', 'GAP-ის ადგილი', seen('pin-gap')]);
       legend.textContent = '';
-      [['parcel', 'ოქმის ნაკვეთი', true], ['neighbour', 'მეზობელი', seen('neighbour')], ['overlap', 'ზედდებიანი მეზობელი', seen('overlap')],
-       ['building', 'შენობა', seen('building')], ['boundary', 'საზღვარი', seen('boundary')],
-       ['windbreak', 'ქარსაფარი', seen('windbreak', function (o) { return o.p.overlap_m2 == null; })], ['windbreak-overlap', 'ქარსაფართან ზედდება', seen('windbreak', function (o) { return o.p.overlap_m2 != null; })],
-       ['pin-overlap', 'ზედდების ადგილი', seen('pin-overlap')], ['pin-gap', 'GAP-ის ადგილი', seen('pin-gap')]].forEach(function (x) {
-        if (x[2]) legend.appendChild(el('span', {}, [el('i', { class: 'pq-map-sw ' + x[0] }), x[1]]));
-      });
+      rows.forEach(function (x) { if (x[2]) legend.appendChild(el('span', {}, [el('i', { class: 'pq-map-sw ' + x[0] }), x[1]])); });
     }
-    drawLegend();
+    sync();
     foot.insertBefore(legend, line);
     foot.insertBefore(el('p', { class: 'pq-map-live', text: 'ნაჩვენებია ამ შემოწმების შენახული ნახაზი. ორთოფოტო ამ ვერსიაში არ ჩანს.' }), line);
 
+    /* სია: ოქმის ნაკვეთი, მეზობლები, შენობები. მეზობლად ითვლება ზედდებიანი ნაკვეთი და ის, რომელსაც ხარვეზი უკავშირდება;
+       მეზობლობის ნიშანი Map v2-ში არ მოდის, ამიტომ დანარჩენი ნაკვეთები და საზღვრის ხაზები მხოლოდ რუკაზეა და ერთ შეჯამებაში ჩანს. */
     var list = el('ul', { class: 'pq-map-objs', 'aria-label': 'ობიექტები რუკაზე' });
-    objects.forEach(function (o) {
-      var t = labelOf(o.p), sw = o.role === 'pin' ? 'pin-' + o.p.kind : o.role;
-      var b = el('button', { type: 'button', class: 'pq-map-obj', 'aria-pressed': 'false', onclick: function () { pick(o); } }, [
-        el('i', { class: 'pq-map-sw ' + sw }),
-        el('span', {}, t[1] ? [t[0] + ' · ', el('span', { class: 'mono', text: t[1] })] : [t[0]]),
-        o.role === 'parcel' || !inStatus(o) ? null : el('span', { class: 'pq-map-obj-st', text: STATUS_NAMES[o.status] })]);
-      objButtons.push({ el: b, o: o });
-      list.appendChild(el('li', {}, [b]));
+    var linked = function (o) { return o.links.length > 0; };
+    var sections = [['ოქმის ნაკვეთი', function (o) { return o.role === 'parcel'; }],
+                    ['მეზობლები', function (o) { return o.role === 'overlap' || o.role === 'pin' || (o.role === 'neighbour' && linked(o)); }],
+                    ['შენობები', function (o) { return o.role === 'building'; }],
+                    ['ქარსაფარი', function (o) { return o.role === 'windbreak' && o.p.overlap_m2 != null; }]];
+    sections.forEach(function (s) {
+      var items = objects.filter(s[1]);
+      if (!items.length) return;
+      var head = el('li', { class: 'pq-map-objs-h', text: s[0] + (items.length > 1 ? ' · ' + items.length : '') });
+      list.appendChild(head); objHeads.push({ el: head, items: items });
+      items.forEach(function (o) {
+        var t = labelOf(o.p);
+        var b = el('button', { type: 'button', class: 'pq-map-obj', 'aria-pressed': 'false', onclick: function () { pick(o); } }, [
+          el('i', { class: 'pq-map-sw ' + swatchOf(o) }),
+          el('span', {}, t[1] ? [t[0] + ' · ', el('span', { class: 'mono', text: t[1] })] : [t[0]]),
+          o.role === 'parcel' || !inStatus(o) ? null : el('span', { class: 'pq-map-obj-st', text: STATUS_NAMES[o.status] })]);
+        objButtons.push({ el: b, o: o });
+        list.appendChild(el('li', {}, [b]));
+      });
     });
     foot.appendChild(list);
+    /* რაც სიაში არ არის: ერთი მოკლე შეჯამება. ხაზის ან ნაკვეთის დეტალი რუკაზე მისი არჩევისას ჩანს. */
+    var summary = [];
+    var nearby = objects.filter(function (o) { return o.role === 'neighbour' && !linked(o); }).length;
+    if (nearby) summary.push('რადიუსში კიდევ ' + nearby + ' ნაკვეთია; მეზობლობა დადასტურებული არ არის');
+    var lines = objects.filter(function (o) { return o.role === 'boundary'; });
+    if (lines.length) {
+      var byType = Object.keys(QML_BOUNDARY).concat([null]).map(function (k) {
+        var n = lines.filter(function (o) { return o.qml === k; }).length;
+        return n ? (k ? QML_BOUNDARY[k].name : 'ტიპი უცნობია') + ' ' + n : '';
+      }).filter(Boolean);
+      summary.push('საზღვრის ხაზი ' + lines.length + ': ' + byType.join(' · '));
+    }
+    var trees = objects.filter(function (o) { return o.role === 'windbreak' && o.p.overlap_m2 == null; }).length;
+    if (trees) summary.push('ქარსაფარი ' + trees + ' — ნაკვეთთან ზედდების გარეშე');
+    if (summary.length) foot.appendChild(el('p', { class: 'pq-map-note pq-map-summary', text: summary.join('. ') + '. დეტალი რუკაზე არჩევისას ჩანს.' }));
     emptyBox = el('div', { class: 'pq-map-state pq-map-empty', role: 'status', hidden: 'hidden' }, [el('b', { text: 'ამ ფილტრით ობიექტი არ არის' }), el('span', { text: 'ოქმის ნაკვეთი რუკაზე რჩება.' }),
       el('button', { type: 'button', class: 'pq-act', text: 'ფილტრების გასუფთავება', onclick: clearFilters })]);
     foot.appendChild(emptyBox);
@@ -448,12 +647,15 @@
     }
     if ((layers.overlap || {}).status === 'limited') note('ნაჩვენებია უახლოესი ' + layers.overlap.count + ' ზედდებიანი მეზობელი (' + layers.overlap.total + '-დან).');
     if ((layers.pin || {}).status === 'limited') note('ნაჩვენებია ' + layers.pin.count + ' პინი (' + layers.pin.total + '-დან).');
+    /* ცარიელი ფენები ერთ ხაზში; ნაწილობრივი და ჩავარდნილი — თითო ხაზი */
+    var empty = [];
     if (isV2) CONTEXT.forEach(function (role) {
       var lay = layers[role] || {};
       if (lay.status === 'limited') note(LAYER_NAMES[role] + ': ნაჩვენებია ' + lay.count + ' (' + lay.total + '-დან).');
-      else if (lay.status === 'no_data') note(LAYER_NAMES[role] + ' — ' + LAYER_STATES.no_data + '.');
-      else if (LAYER_STATES[lay.status]) note(LAYER_NAMES[role] + ' — ' + LAYER_STATES[lay.status] + '. ეს ავტომატურ FAIL-ს არ ნიშნავს.', true);
+      else if (bad(lay.status)) note(LAYER_NAMES[role] + ' — ' + LAYER_STATES[lay.status] + '. ეს ავტომატურ FAIL-ს არ ნიშნავს.', true);
+      else if (!countOf(role)) empty.push(LAYER_NAMES[role]);
     });
+    if (empty.length) note('ამ ნახაზში არ არის: ' + empty.join(', ') + '.');
 
     /* ღილაკი: კოდი links-შია და მისი ობიექტი მართლა არსებობს. სხვა შემთხვევაში არ ჩანს. */
     cards.forEach(function (c) {
