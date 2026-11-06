@@ -1,4 +1,4 @@
-"""Map v2 neighbours = a real common boundary (7 m candidates, 0.5 m tolerance, >= 1 m shared); Pre-QC team scope:
+"""Map v2 neighbours = a real common boundary (7 m candidates, 0.15 m tolerance, >= 1 m shared); Pre-QC team scope:
 surveyor own, field manager own + team, Admin all; F2 text stays Admin-only. Synthetic data only."""
 import datetime as dt
 import math
@@ -44,9 +44,14 @@ def kept(neighbour, links=()):
     ("only a corner", box(40, 30, 60, 50), False),
     ("corner, 0.4 m apart", box(40.4, 30.4, 60, 50), False),            # no round caps: a corner is not a boundary
     ("diagonal corner overlap 0.3 m", box(39.7, 29.7, 60, 50), False),
-    ("0.1 m gap (digitising)", box(40.1, 0, 70, 30), True),
-    ("0.45 m gap", box(40.45, 0, 70, 30), True),                         # within Luka's 0.5 m
-    ("0.6 m gap", box(40.6, 0, 70, 30), False),
+    ("0.1 m gap (digitising)", box(40.1, 0, 70, 30), True),              # within Luka's 0.15 m (a975cbb)
+    ("0.14 m gap", box(40.14, 0, 70, 30), True),
+    ("0.2 m gap", box(40.2, 0, 70, 30), False),
+    ("0.3 m gap", box(40.3, 0, 70, 30), False),
+    ("0.4 m gap", box(40.4, 0, 70, 30), False),
+    ("0.5 m gap", box(40.5, 0, 70, 30), False),
+    ("0.1 m gap, 1.5 m common", box(40.1, 28.5, 60, 50), True),
+    ("0.1 m gap, 0.8 m common", box(40.1, 29.2, 60, 50), False),      # < 1 m shared
     ("5 m away (candidate, not adjacent)", box(45, 0, 70, 30), False),
     ("30 m away", box(70, 0, 90, 30), False),
 ])
