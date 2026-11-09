@@ -53,7 +53,8 @@ def test_surveyor_locked_until_strict_identity(db, people, two, monkeypatch):
     mine, _ = two
     monkeypatch.setattr(I, "PREQC_REQUIRE_SURVEYOR", False)              # ხილვადობა ჩართულია, მკაცრი რეჟიმი — არა
     sv = login(people["sv"], D.SURVEYOR)
-    assert sv.get("/notes/preqc").json() == {"allowed": False, "items": []}
+    r = sv.get("/notes/preqc").json()
+    assert (r["allowed"], r["items"], r["more"]) == (False, [], False)
     assert sv.get(f"/notes/preqc/{mine}").status_code == 404
     assert "err=" in note(sv, validation_id=mine).headers["location"]
     assert "Pre-QC შედეგები ამ ეტაპზე ჯერ არ არის ხელმისაწვდომი" in sv.get("/notes").text

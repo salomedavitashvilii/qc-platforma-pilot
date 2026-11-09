@@ -33,59 +33,62 @@
     if (pq && vidIn.value === '' && idIn.value !== '') clearTarget();
     if (!pq && vidIn.value !== '') clearTarget();
     if (pq) loadPreqc();
+    else if (!itemsLoaded) { itemsLoaded = true; loadItems(false); }      // ბოლო 10 ხელმისაწვდომი ოქმი
   }
   $$('[data-fb-section]').forEach((r) => r.addEventListener('change', onSection));
 
   // ── ოქმის ძებნა (QC და სხვა თემები) ──
-  const q = $('[data-fb-q]'), results = $('[data-fb-results]');
-  let t1 = null, seq1 = 0;
-  q.addEventListener('input', function () {
-    clearTimeout(t1);
-    const v = q.value.trim();
-    if (v.replace(/\D/g, '').length < 3) { results.hidden = true; return; }
-    t1 = setTimeout(function () {
-      const my = ++seq1;
-      fetch('/notes/items?q=' + encodeURIComponent(v), { credentials: 'same-origin' })
+  // სერვერის გვერდებით ჩატვირთვა: ბოლო 10, „მეტის ნახვა“ — ძებნა/ფილტრი მთელ ნებადართულ ნაკრებზე
+  function pager(ul, url, render, empty) {
+    let seq = 0;
+    function load(append, offset) {
+      const my = ++seq;
+      return fetch(url() + '&offset=' + (offset || 0), { credentials: 'same-origin' })
         .then((r) => (r.ok ? r.json() : { items: [] }))
         .then((d) => {
-          if (my !== seq1) return;
-          results.innerHTML = d.items.length ? '' : '<li class="muted small">ვერ მოიძებნა</li>';
-          d.items.forEach((it) => {
-            const li = document.createElement('li'), b = document.createElement('button');
-            b.type = 'button'; b.textContent = '№' + it.protocol + ' · ' + it.cadcode;
-            b.addEventListener('click', () => { vidIn.value = ''; idIn.value = it.id; setTarget('ოქმი №' + it.protocol + ' · ' + it.cadcode); results.hidden = true; });
-            li.appendChild(b); results.appendChild(li);
-          });
-          results.hidden = false;
-        }).catch(() => { results.hidden = true; });
-    }, 250);
-  });
+          if (my !== seq) return;
+          if (!append) ul.innerHTML = '';
+          const old = ul.querySelector('.fb-more'); if (old) old.remove();
+          if (!append && !d.items.length) { ul.innerHTML = '<li class="fb-empty-state small muted">' + empty + '</li>'; }
+          d.items.forEach((x) => ul.appendChild(render(x)));
+          if (d.more) {
+            const li = document.createElement('li'); li.className = 'fb-more';
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm btn-ghost'; b.textContent = 'მეტის ნახვა';
+            b.addEventListener('click', () => load(true, d.next));
+            li.appendChild(b); ul.appendChild(li);
+          }
+          ul.hidden = false;
+        }).catch(() => { ul.innerHTML = '<li class="small muted">ვერ ჩაიტვირთა.</li>'; });
+    }
+    return load;
+  }
+  const q = $('[data-fb-q]'), results = $('[data-fb-results]');
+  const loadItems = pager(results, () => '/notes/items?q=' + encodeURIComponent(q.value.trim()), (it) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button';
+    b.innerHTML = '<span class="mono">№' + esc(it.protocol) + ' · ' + esc(it.cadcode) + '</span><span class="small muted">' + esc(it.state) + '</span>';
+    b.addEventListener('click', () => { vidIn.value = ''; idIn.value = it.id; setTarget('ოქმი №' + it.protocol + ' · ' + it.cadcode); });
+    li.appendChild(b); return li;
+  }, 'ხელმისაწვდომი ოქმი ვერ მოიძებნა. შეცვალეთ ძებნა ან დატოვეთ ზოგადი შენიშვნა.');
+  let t1 = null, itemsLoaded = false;
+  q.addEventListener('input', () => { clearTimeout(t1); t1 = setTimeout(() => loadItems(false), 250); });
 
   // ── Pre-QC: სია → დეტალები (drawer) → წესები ──
   const pqList = $('[data-fb-pq-list]'), drawer = $('[data-fb-drawer]'), rulesUl = $('[data-fb-rules]');
   const pqQ = $('[data-fb-pq-q]');
-  let pqStatus = '', t2 = null, seq2 = 0;
+  let pqStatus = '', t2 = null;
   const SEV = { fail: 'FAIL', warn: 'WARN', unknown: 'UNKNOWN' };
-  function loadPreqc() {
-    if (!pqList) return;
-    const my = ++seq2;
-    fetch('/notes/preqc?q=' + encodeURIComponent(pqQ.value.trim()) + '&status=' + pqStatus, { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.json() : { items: [] }))
-      .then((d) => {
-        if (my !== seq2) return;
-        pqList.innerHTML = d.items.length ? '' : '<li class="muted small">შემოწმება ვერ მოიძებნა.</li>';
-        d.items.forEach((v) => {
-          const c = v.counts || {};
-          const li = document.createElement('li');
-          li.innerHTML = '<button type="button" class="fb-pq st-' + esc(v.status) + '">' +
-            '<span class="fb-pq-badge">' + esc((v.status || '').toUpperCase()) + '</span>' +
-            '<span class="fb-pq-main"><b>№' + esc(v.protocol) + '</b><span class="small muted">' + esc(v.checked_at) + '</span></span>' +
-            '<span class="fb-pq-counts small">' + (c.fail || 0) + ' FAIL · ' + (c.warn || 0) + ' WARN · ' + (c.unknown || 0) + ' UNKNOWN</span></button>';
-          li.firstChild.addEventListener('click', () => openDrawer(v.id));
-          pqList.appendChild(li);
-        });
-      }).catch(() => { pqList.innerHTML = '<li class="muted small">ვერ ჩაიტვირთა.</li>'; });
-  }
+  const loadPq = pqList ? pager(pqList, () => '/notes/preqc?q=' + encodeURIComponent(pqQ.value.trim()) + '&status=' + pqStatus, (v) => {
+    const c = v.counts || {};
+    const li = document.createElement('li');
+    li.innerHTML = '<button type="button" class="fb-pq st-' + esc(v.status) + '">' +
+      '<span class="fb-pq-badge">' + esc((v.status || '').toUpperCase()) + '</span>' +
+      '<span class="fb-pq-main"><b>№' + esc(v.protocol) + '</b><span class="small muted">' + esc(v.checked_at) + '</span></span>' +
+      '<span class="fb-pq-counts small">' + (c.fail || 0) + ' FAIL · ' + (c.warn || 0) + ' WARN · ' + (c.unknown || 0) + ' UNKNOWN</span></button>';
+    li.firstChild.addEventListener('click', () => openDrawer(v.id));
+    return li;
+  }, 'Pre-QC შემოწმება ვერ მოიძებნა.') : null;
+  function loadPreqc() { if (loadPq) loadPq(false); }
   function openDrawer(id, preRule) {
     fetch('/notes/preqc/' + encodeURIComponent(id), { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))

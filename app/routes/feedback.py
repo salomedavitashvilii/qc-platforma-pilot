@@ -35,14 +35,14 @@ def notes_page(request: Request, item: str = "", status: str = "", section: str 
 
 
 @router.get("/notes/items")
-def notes_items(q: str = "", ctx=Depends(_ctx), db=Depends(get_db)):
-    return JSONResponse({"items": F.search_items(db, ctx, q)}, headers=NO_STORE)
+def notes_items(q: str = "", offset: int = 0, ctx=Depends(_ctx), db=Depends(get_db)):
+    return JSONResponse(F.search_items(db, ctx, q, offset), headers=NO_STORE)
 
 
 @router.get("/notes/preqc")
-def notes_preqc(q: str = "", status: str = "", ctx=Depends(_ctx), db=Depends(get_db)):
+def notes_preqc(q: str = "", status: str = "", offset: int = 0, ctx=Depends(_ctx), db=Depends(get_db)):
     """🔐 ველის როლებს — მხოლოდ სანდო იდენტიფიკაციით (preqc_allowed); სხვაგვარად ცარიელი სია."""
-    return JSONResponse({"allowed": F.preqc_allowed(ctx), "items": F.preqc_list(db, ctx, q, status)}, headers=NO_STORE)
+    return JSONResponse({"allowed": F.preqc_allowed(ctx), **F.preqc_list(db, ctx, q, status, offset)}, headers=NO_STORE)
 
 
 @router.get("/notes/preqc/{validation_id}")

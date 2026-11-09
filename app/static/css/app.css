@@ -1671,6 +1671,10 @@ table.data th { overflow-wrap: normal; }
 .fb-results button { width: 100%; text-align: left; padding: 9px 11px; border: 0; border-radius: 10px; background: var(--card); cursor: pointer;
   font-family: var(--font-mono); font-size: 13px; color: var(--text); box-shadow: inset 0 0 0 1px var(--hairline); }
 .fb-results button:hover, .fb-results button:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); background: var(--sunk); }
+.fb-results button { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.fb-more { display: flex; justify-content: center; }
+.fb-more .btn { width: auto; }
+.fb-empty-state { padding: 14px; border-radius: 12px; background: var(--sunk); text-align: center; }
 .fb-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .fb-filters select { width: auto; flex: 1 1 150px; min-width: 0; }
 .fb-notes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }

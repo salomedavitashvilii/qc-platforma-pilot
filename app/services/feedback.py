@@ -65,14 +65,28 @@ def item_for(db, ctx, item_id):
     return it if it is not None and scope.can_view(ctx, it) else None
 
 
-def search_items(db, ctx, q: str, limit: int = 8):
-    """ოქმის ძებნა ნომრით ან საკადასტრო კოდით — მხოლოდ ხელმისაწვდომ ოქმებში."""
+PAGE = 10                                # კონტექსტის სიები — ბოლო 10, „მეტის ნახვა“ სერვერიდან
+
+
+def _page(offset):
+    try:
+        return max(0, min(int(offset or 0), 10_000))
+    except (TypeError, ValueError):
+        return 0
+
+
+def search_items(db, ctx, q: str = "", offset=0, limit: int = PAGE) -> dict:
+    """ხელმისაწვდომი QC ოქმები (scope.items_query — არსებული წვდომა), უახლესი ზემოთ. ცარიელი q → ბოლო ოქმები;
+    q → ძებნა ოქმის ნომრით ან საკადასტრო კოდით მთელ ხელმისაწვდომ ნაკრებზე."""
     q = "".join((q or "").split())[:64]
-    if len(q) < 3 or not any(ch.isdigit() for ch in q):
-        return []
-    stmt = scope.items_query(ctx).where(or_(QcItem.protocol_number.like(f"{q}%"), QcItem.cadcode.like(f"{q}%")))
-    return [{"id": it.id, "protocol": it.protocol_number, "cadcode": it.cadcode}
-            for it in db.scalars(stmt.order_by(QcItem.id.desc()).limit(limit))]
+    stmt = scope.items_query(ctx)
+    if q:
+        stmt = stmt.where(or_(QcItem.protocol_number.like(f"{q}%"), QcItem.cadcode.like(f"{q}%")))
+    off = _page(offset)
+    rows = db.scalars(stmt.order_by(QcItem.id.desc()).offset(off).limit(limit + 1)).all()
+    return {"items": [{"id": it.id, "protocol": it.protocol_number, "cadcode": it.cadcode,
+                       "state": D.STATE_LABELS.get(it.state, it.state)} for it in rows[:limit]],
+            "more": len(rows) > limit, "next": off + limit}
 
 
 # ── Pre-QC კონტექსტი ─────────────────────────────────────────────────────
@@ -90,22 +104,26 @@ def _validation(db, ctx, vid):
     return db.scalar(preqc_ingest.visible_validations(ctx).where(PreqcValidation.validation_id == str(vid)[:45]))
 
 
-def preqc_list(db, ctx, q: str = "", status: str = "", limit: int = 40):
+def preqc_list(db, ctx, q: str = "", status: str = "", offset=0, limit: int = PAGE) -> dict:
+    """ბოლო 10 ხელმისაწვდომი ვალიდაცია (უახლესი ზემოთ); ძებნა/სტატუსი — სერვერზე, მთელ ნებადართულ ნაკრებზე."""
     if not preqc_allowed(ctx):
-        return []
-    stmt = preqc_ingest.visible_validations(ctx).order_by(PreqcValidation.checked_at.desc())
+        return {"items": [], "more": False, "next": 0}
+    stmt = preqc_ingest.visible_validations(ctx).order_by(PreqcValidation.checked_at.desc(),
+                                                          PreqcValidation.validation_id.desc())
     q = "".join((q or "").split())[:12]
     if q.isdigit():
         stmt = stmt.where(preqc_ingest.payload_protocol().like(f"{q}%"))
     if status in ("pass", "warn", "review", "fail"):
         stmt = stmt.where(PreqcValidation.payload["result"]["status"].as_string() == status)
+    off = _page(offset)
+    rows = db.scalars(stmt.offset(off).limit(limit + 1)).all()
     out = []
-    for v in db.scalars(stmt.limit(limit)):
+    for v in rows[:limit]:
         r = v.payload.get("result") or {}
         out.append({"id": v.validation_id, "protocol": v.payload["protocol"]["protocol_number"],
                     "checked_at": v.checked_at.strftime("%d.%m.%Y %H:%M"), "status": r.get("status"),
                     "score": r.get("score"), "counts": r.get("counts") or {}})
-    return out
+    return {"items": out, "more": len(rows) > limit, "next": off + limit}
 
 
 def preqc_detail(db, ctx, vid):
