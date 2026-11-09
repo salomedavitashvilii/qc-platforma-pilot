@@ -4,11 +4,12 @@
 {% block head %}{% if preqc_map_live %}<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">{% endif %}{% endblock %}
 {% set preqc_f2_live = preqc_f2 and preqc_history and preqc_f2.get(preqc_history[0].validation_id, {}).get('state') == 'present' %}
 {% block scripts %}{% if preqc_map_live %}<script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/js/preqc-map.js?v={{ ASSET_V }}"></script>{% endif %}{% if preqc_f2_live %}<script src="/static/js/preqc-f2.js?v={{ ASSET_V }}"></script>{% endif %}{% endblock %}
+<script src="/static/js/preqc-map.js?v={{ ASSET_V }}"></script>{% endif %}{% if preqc_f2_live %}<script src="/static/js/preqc-f2.js?v={{ ASSET_V }}"></script>{% endif %}{% if note_ok %}<script src="/static/js/preqc-note.js?v={{ ASSET_V }}"></script>{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><div class="small"><a class="pq-back" href="/preqc#validator-results">← Pre-QC შემოწმებები</a></div>
   <h1 class="mono">ოქმი {{ protocol_number }}</h1></div>
+  {% if note_ok %}<a class="btn btn-secondary" href="/notes?{{ {'validation': received.validation_id}|urlencode }}" data-note-vid="{{ received.validation_id }}" data-note-label="მთლიანი შემოწმება">✎ შენიშვნის დატოვება</a>{% endif %}
 </div>
 {% if ctx.role == D.ADMIN and preqc_link and preqc_link.kind != 'unique' %}
 <div class="notice warn"><b>დაუკავშირებელი ოქმი.</b> ეს ნომერი ახლა პლატფორმის ერთ შემთხვევას ვერ უკავშირდება; მიზეზი ქვემოთაა, „პლატფორმის შემთხვევის“ ველში. ასეთი შედეგი მხოლოდ ადმინისტრატორს უჩანს; ამზომველი და საველე მენეჯერი მას ვერ ხედავენ.</div>
@@ -17,4 +18,26 @@
   <div class="card-head"><h2>შემოწმების შედეგი და ისტორია</h2></div>
   <div class="card-body">{% include "preqc/_validation.html" %}</div>
 </div>
+{% if note_ok %}
+<div class="note-drawer" data-note-drawer hidden>
+  <div class="note-drawer-backdrop" data-note-close></div>
+  <aside class="note-drawer-panel card" role="dialog" aria-modal="true" aria-labelledby="nd-h">
+    <div class="card-head"><h2 id="nd-h">შენიშვნა · ოქმი {{ protocol_number }}</h2><button type="button" class="icon-btn" data-note-close aria-label="დახურვა">✕</button></div>
+    <form class="card-body" method="post" action="/notes" data-note-form>
+      <input type="hidden" name="section" value="preqc">
+      <input type="hidden" name="validation_id" value="" data-note-vid-in>
+      <input type="hidden" name="rule" value="" data-note-rule-in disabled>
+      <div class="fb-target"><span class="fb-target-ic" aria-hidden="true">◎</span><span class="fb-target-txt" data-note-target></span></div>
+      <fieldset class="fb-group nd-types"><legend>რა გსურთ</legend>
+        <div class="fb-choices">{% for k, v in (('disagree', 'არ ვეთანხმები შედეგს'), ('idea', 'გაუმჯობესების იდეა'), ('clarify', 'განმარტება მჭირდება')) %}<label class="fb-choice fb-intent-{{ k }}"><input type="radio" name="intent" value="{{ k }}" required><span>{{ v }}</span></label>{% endfor %}</div>
+      </fieldset>
+      <div class="fb-group"><label class="label" for="nd-text">შენიშვნა</label>
+        <textarea id="nd-text" name="text" rows="5" maxlength="4000" required placeholder="მოკლედ აღწერეთ, რატომ არ ეთანხმებით ან რა შეიძლება გაუმჯობესდეს."></textarea></div>
+      <div class="note-drawer-msg" data-note-msg role="status" aria-live="polite" hidden></div>
+      <div class="note-drawer-actions"><button class="btn btn-primary" type="submit" data-note-submit>გაგზავნა</button><a class="btn btn-ghost" href="/notes">ჩემი შენიშვნები →</a></div>
+      <p class="small muted">შენიშვნა Pre-QC შედეგს არ ცვლის.</p>
+    </form>
+  </aside>
+</div>
+{% endif %}
 {% endblock %}

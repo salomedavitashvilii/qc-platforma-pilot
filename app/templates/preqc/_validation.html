@@ -6,13 +6,14 @@
 {% set gis_labels = {'checked': 'შემოწმებულია', 'partial': 'ნაწილობრივ შემოწმდა', 'unavailable': 'ვერ შემოწმდა (GIS მიუწვდომელი)', 'not_run': 'არ ჩატარებულა'} %}
 {% set is_admin = ctx.role == D.ADMIN %}
 {% macro codes(list) %}{% for c in list %}<code>{{ c }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endmacro %}
-{% macro finding_cards(findings, outcome) %}
+{% macro finding_cards(findings, outcome, vid=none) %}
 <div class="defects preqc-results">
 {% for f in findings %}
 {{ defect_card(f.official_code, f.official_title,
                PREQC_STATUS[outcome] ~ ' · ' ~ outcome|upper,
                source_label='Pre-QC · ავტომატური შემოწმება', outcome=outcome,
                internal_code=f.code, critical=f.critical, advisory=f.advisory, item=f, expose_uid=is_admin) }}
+{% if note_ok and vid %}<a class="pq-note-btn" href="/notes?{{ {'validation': vid, 'rule': f.code}|urlencode }}" data-note-vid="{{ vid }}" data-note-rule="{{ f.code }}" data-note-label="{{ f.official_code or f.code }} — {{ f.official_title or f.code }}" aria-label="შენიშვნა წესზე {{ f.official_code or f.code }}">✎ შენიშვნა</a>{% endif %}
 {% endfor %}
 </div>
 {% endmacro %}
@@ -69,16 +70,16 @@
     {% if f2 %}{{ f2_block(f2, validation_id) }}{% endif %}
     <h4 class="label">შემოწმების შედეგები</h4>
     <p class="small muted">ოფიციალური კოდი Validator-მა <b>წინასწარ</b> მიაკუთვნა — ეს QC ოპერატორის გადაწყვეტილება არ არის.</p>
-    {% if blockers %}{{ group_head('fail', blockers|length, 'კრიტიკული · ') }}{{ finding_cards(blockers, 'fail') }}{% endif %}
-    {% if other_fails %}{{ group_head('fail', other_fails|length, 'სხვა · ' if blockers else '') }}{{ finding_cards(other_fails, 'fail') }}{% endif %}
-    {% if warns %}{{ group_head('warn', warns|length) }}{{ finding_cards(warns, 'warn') }}{% endif %}
+    {% if blockers %}{{ group_head('fail', blockers|length, 'კრიტიკული · ') }}{{ finding_cards(blockers, 'fail', validation_id) }}{% endif %}
+    {% if other_fails %}{{ group_head('fail', other_fails|length, 'სხვა · ' if blockers else '') }}{{ finding_cards(other_fails, 'fail', validation_id) }}{% endif %}
+    {% if warns %}{{ group_head('warn', warns|length) }}{{ finding_cards(warns, 'warn', validation_id) }}{% endif %}
     {% if unknowns %}{{ group_head('unknown', unknowns|length) }}
     <p class="small muted">ავტომატურმა შემოწმებამ პასუხი ვერ მიიღო. ეს დადასტურებული ხარვეზი არ არის.</p>
-    {{ finding_cards(unknowns, 'unknown') }}{% endif %}
+    {{ finding_cards(unknowns, 'unknown', validation_id) }}{% endif %}
     {% if passes %}
     <details class="edit-box pq-group">
       <summary>წარმატებით შემოწმდა {{ pr.counts.pass|num }}</summary>
-      {{ finding_cards(passes, 'pass') }}
+      {{ finding_cards(passes, 'pass', validation_id) }}
     </details>
     {% endif %}
     {% if not pr.total %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}

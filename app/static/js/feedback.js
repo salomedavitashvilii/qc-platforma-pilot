@@ -86,7 +86,7 @@
         });
       }).catch(() => { pqList.innerHTML = '<li class="muted small">ვერ ჩაიტვირთა.</li>'; });
   }
-  function openDrawer(id) {
+  function openDrawer(id, preRule) {
     fetch('/notes/preqc/' + encodeURIComponent(id), { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -100,13 +100,16 @@
             '<span class="fb-rule-sev">' + esc(SEV[r.severity] || r.severity) + '</span>' +
             '<span class="fb-rule-txt"><b>' + esc(r.title) + '</b><span class="small muted mono">' + esc(r.official_code || r.code) +
             (r.critical ? ' · კრიტიკული' : '') + (r.advisory ? ' · რეკომენდაციული' : '') + '</span></span></label>';
-          li.querySelector('input').addEventListener('change', updateRules);
+          const cb = li.querySelector('input');
+          if (preRule && r.code === preRule) cb.checked = true;
+          cb.addEventListener('change', updateRules);
           rulesUl.appendChild(li);
         });
         vidIn.value = d.id; idIn.value = '';
         setTarget('Pre-QC №' + d.protocol);
         drawer.hidden = false; pqList.hidden = true;
         requestAnimationFrame(() => drawer.classList.add('open'));
+        if (preRule) updateRules();
       });
   }
   function updateRules() {
@@ -123,4 +126,5 @@
     pqQ.addEventListener('input', () => { clearTimeout(t2); t2 = setTimeout(loadPreqc, 250); });
   }
   onSection();
+  if (form.dataset.preVid && drawer) openDrawer(form.dataset.preVid, form.dataset.preRule);   // Pre-QC გვერდიდან
 })();

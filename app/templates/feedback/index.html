@@ -10,9 +10,9 @@
 <div class="fb-top">
   <section class="card fb-compose" aria-labelledby="fb-new">
     <div class="card-head"><h2 id="fb-new">ახალი შენიშვნა</h2></div>
-    <form class="card-body" id="fb-form" method="post" action="/notes">
+    <form class="card-body" id="fb-form" method="post" action="/notes" data-pre-vid="{{ pre_vid }}" data-pre-rule="{{ pre_rule }}">
       <fieldset class="fb-group"><legend><span class="fb-step">1</span>თემა</legend>
-        <div class="fb-choices">{% for k, v in S.items() %}<label class="fb-choice"><input type="radio" name="section" value="{{ k }}" required data-fb-section {% if (pre and k == 'qc') or (not pre and k == 'preqc' and preqc_allowed) %}checked{% endif %}><span>{{ v }}</span></label>{% endfor %}</div>
+        <div class="fb-choices">{% for k, v in S.items() %}<label class="fb-choice"><input type="radio" name="section" value="{{ k }}" required data-fb-section {% if (pre_vid and k == 'preqc') or (not pre_vid and pre and k == 'qc') or (not pre_vid and not pre and k == 'preqc' and preqc_allowed) %}checked{% endif %}><span>{{ v }}</span></label>{% endfor %}</div>
       </fieldset>
       <fieldset class="fb-group" data-fb-types="preqc" hidden><legend><span class="fb-step">2</span>რა გსურთ</legend>
         <div class="fb-choices">{% for k, v in INTENTS.items() %}<label class="fb-choice fb-intent-{{ k }}"><input type="radio" name="intent" value="{{ k }}" required disabled><span>{{ v }}</span></label>{% endfor %}</div>

@@ -1673,7 +1673,8 @@ table.data th { overflow-wrap: normal; }
 .fb-results button:hover, .fb-results button:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); background: var(--sunk); }
 .fb-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .fb-filters select { width: auto; flex: 1 1 150px; min-width: 0; }
-.fb-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fb-notes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.fb-note, .fb-note summary { min-width: 0; }
 .fb-note { border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--hairline); transition: box-shadow var(--t-fast); }
 .fb-note:hover { box-shadow: inset 0 0 0 1px var(--ring); }
 .fb-note summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 11px 14px; cursor: pointer; list-style: none; }
@@ -1689,6 +1690,23 @@ table.data th { overflow-wrap: normal; }
 .fb-status { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .fb-empty { padding: 10px 2px; }
 @media (max-width: 960px) { .fb-top { grid-template-columns: minmax(0, 1fr); } }
+/* Pre-QC → შენიშვნა (წესის ბარათთან + გვერდითა პანელი) */
+.pq-note-btn { display: flex; align-items: center; gap: 4px; margin: -4px 0 10px auto; padding: 3px 10px; width: max-content;
+  border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text-2); text-decoration: none; background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--hairline); transition: color var(--t-fast), box-shadow var(--t-fast); }
+.pq-note-btn:hover, .pq-note-btn:focus-visible { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); text-decoration: none; }
+.note-drawer { position: fixed; inset: 0; z-index: 60; }
+.note-drawer-backdrop { position: absolute; inset: 0; background: rgba(15, 20, 30, .35); opacity: 0; transition: opacity .18s ease; }
+.note-drawer-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); margin: 0; border-radius: 16px 0 0 16px;
+  overflow-y: auto; transform: translateX(100%); transition: transform .2s ease; box-shadow: var(--shadow-2); }
+.note-drawer.open .note-drawer-backdrop { opacity: 1; }
+.note-drawer.open .note-drawer-panel { transform: none; }
+.note-drawer .nd-types { margin-top: 14px; }
+.note-drawer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.note-drawer-msg { margin: 0 0 8px; }
+@media (max-width: 600px) { .note-drawer-panel { width: 100vw; border-radius: 0; } }
+@media (prefers-reduced-motion: reduce) { .note-drawer-panel, .note-drawer-backdrop { transition: none; } }
+@media (pointer: coarse) { .pq-note-btn { min-height: 44px; padding: 8px 14px; } }
 @media (pointer: coarse) { .fb-choice span, .fb-results button, .fb-pq, .fb-rule { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .fb-drawer, .fb-pq, .fb-choice span { transition: none; } }
 .guide-pdf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }

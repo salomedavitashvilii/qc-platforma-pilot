@@ -89,6 +89,12 @@ def preqc(request: Request, page: int = 1, ctx=Depends(current), db=Depends(get_
                   demo_mission=demo_mission, by_day=by_day, **_validator_context(db, ctx, p))
 
 
+def _note_ok(ctx) -> bool:
+    """„შენიშვნა“ ღილაკები — იგივე ჩამკეტი, რაც /notes-ის Pre-QC კონტექსტს (სერვერი შენახვისას ისევ ამოწმებს)."""
+    from ..services import feedback
+    return feedback.can_use(ctx) and feedback.preqc_allowed(ctx)
+
+
 @router.get("/preqc/stats")
 def preqc_stats_page(request: Request, date_from: str = "", date_to: str = "", surveyor: str = "", manager: str = "",
                      ctx=Depends(current), db=Depends(get_db)):
@@ -223,6 +229,7 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   protocol_number=protocol, preqc_history=history, received=received,
                   preqc_latest_id=latest_id, preqc_selected_is_latest=latest_id == validation_id,
+                  note_ok=_note_ok(ctx),
                   preqc_present=preqc_present.present_all(history),
                   preqc_link=link_status(db, protocol) if ctx.role == D.ADMIN else None,
                   preqc_map=_map_summaries(db, ctx, history),
