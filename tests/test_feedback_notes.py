@@ -80,7 +80,7 @@ def test_visibility_and_status_rights(db, people, team):
     assert sees(people["mgr"], D.FIELD_MANAGER) == {"ამზომველი F — გუნდში"}
     assert sees(people["qcm"], D.QC_MANAGER) == set(notes)
     assert sees(people["admin"], D.ADMIN) == set(notes)
-    assert login(people["coord"], D.COORDINATOR).get("/notes").status_code == 403
+    assert sees(people["coord"], D.COORDINATOR) == set()                 # გვერდი ღიაა, სხვისი შენიშვნა — არა
 
     team_note, foreign = notes["ამზომველი F — გუნდში"], notes["სხვა ამზომველი — გუნდის გარეთ"]
     st = lambda c, n, s="in_review": c.post(f"/notes/{n.id}/status", data={"status": s}, headers=SAME,

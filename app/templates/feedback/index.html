@@ -79,6 +79,8 @@
       <select name="status" aria-label="სტატუსი"><option value="">ყველა სტატუსი</option>{% for k, v in ST.items() %}<option value="{{ k }}" {% if f.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
       <select name="section" aria-label="თემა"><option value="">ყველა თემა</option>{% for k, v in S.items() %}<option value="{{ k }}" {% if f.section == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
       <select name="kind" aria-label="ტიპი"><option value="">ყველა ტიპი</option>{% for k, v in K.items() %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+      {% if opts.teams %}<select name="team" aria-label="სამენეჯერო"><option value="">ყველა სამენეჯერო</option>{% for t in opts.teams %}<option value="{{ t.id }}" {% if f.team == t.id|string %}selected{% endif %}>{{ t.full_name }}</option>{% endfor %}</select>{% endif %}
+      {% if opts.authors %}<select name="author" aria-label="ავტორი"><option value="">ყველა ავტორი</option>{% for a in opts.authors %}<option value="{{ a.id }}" {% if f.author == a.id|string %}selected{% endif %}>{{ a.full_name }}</option>{% endfor %}</select>{% endif %}
       {% if managerial %}<label class="check small"><input type="checkbox" name="mine" value="1" {% if f.mine %}checked{% endif %}> მხოლოდ ჩემი</label>{% endif %}
       <button class="btn btn-sm">ფილტრი</button>
     </form>

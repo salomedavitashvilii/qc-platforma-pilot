@@ -21,14 +21,15 @@ def _ctx(ctx=Depends(current)):
 
 @router.get("/notes")
 def notes_page(request: Request, item: str = "", status: str = "", section: str = "", kind: str = "",
-               mine: str = "", validation: str = "", rule: str = "", ctx=Depends(_ctx), db=Depends(get_db)):
+               mine: str = "", validation: str = "", rule: str = "", author: str = "", team: str = "",
+               ctx=Depends(_ctx), db=Depends(get_db)):
     pre = F.item_for(db, ctx, item) if item else None
     # 🔐 წინასწარი Pre-QC კონტექსტი — მხოლოდ ხელმისაწვდომი ვალიდაცია და მისი წესი (სხვა შემთხვევაში იგნორირდება)
     pre_v = F.preqc_detail(db, ctx, validation) if validation else None
     pre_rule = rule if pre_v and rule in {r["code"] for r in pre_v["rules"]} else ""
-    f = {"status": status, "section": section, "kind": kind, "mine": mine == "1"}
+    f = {"status": status, "section": section, "kind": kind, "mine": mine == "1", "author": author, "team": team}
     return render(request, ctx, "feedback/index.html", active="notes", pre=pre, f=f,
-                  pre_vid=pre_v["id"] if pre_v else "", pre_rule=pre_rule,
+                  pre_vid=pre_v["id"] if pre_v else "", pre_rule=pre_rule, opts=F.filter_options(db, ctx),
                   rows=F.listing(db, ctx, f), S=F.SECTIONS, K=F.KINDS, INTENTS=F.INTENTS, ST=F.STATUSES,
                   preqc_allowed=F.preqc_allowed(ctx), managerial=ctx.role in (*F.ALL_VIEW, "field_manager"))
 

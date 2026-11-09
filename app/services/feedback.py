@@ -24,8 +24,8 @@ KINDS = {"bug": "შეცდომა", "wrong_check": "არ ვეთან�
 INTENTS = {"disagree": "არ ვეთანხმები შედეგს", "idea": "გაუმჯობესების იდეა", "clarify": "განმარტება მჭირდება"}
 INTENT_KIND = {"disagree": "wrong_check", "idea": "idea", "clarify": "other"}    # feedback_notes.kind (CHECK) უცვლელია
 STATUSES = {"new": "ახალი", "in_review": "განხილვაშია", "done": "გათვალისწინებულია", "declined": "არ მიიღება"}
-WRITERS = (D.SURVEYOR, D.QC_OPERATOR, D.FIELD_MANAGER, D.QC_MANAGER, D.ADMIN)
-ALL_VIEW = (D.QC_MANAGER, D.ADMIN)
+WRITERS = tuple(D.ROLES)                 # ზოგადი გვერდი — ყველა ავტორიზებული როლი (თითო — საკუთარი შენიშვნები)
+ALL_VIEW = (D.QC_MANAGER, D.ADMIN)       # ყველა შენიშვნა (არსებული წესი; სტატუსის უფლებაც უცვლელია)
 TEXT_MAX = 4000
 RULES_MAX = 20
 
@@ -170,6 +170,19 @@ def set_status(db, ctx, note, status) -> None:
     note.status, note.status_by_id, note.status_at = status, ctx.user.id, dt.datetime.now()
 
 
+def filter_options(db, ctx) -> dict:
+    """ავტორები — მხოლოდ ხილვადი შენიშვნებიდან; სამენეჯეროები (აქტიური გუნდის მენეჯერები) — მხოლოდ ყველას მნახველს."""
+    from ..models import Team, User
+    if ctx.role not in (*ALL_VIEW, D.FIELD_MANAGER):
+        return {"authors": [], "teams": []}
+    vis = visible_q(ctx).with_only_columns(FeedbackNote.author_id).distinct()
+    authors = db.execute(select(User.id, User.full_name).where(User.id.in_(vis)).order_by(User.full_name)).all()
+    teams = db.execute(select(User.id, User.full_name).join(Team, Team.manager_id == User.id)
+                       .where(Team.active.is_(True)).distinct().order_by(User.full_name)).all() \
+        if ctx.role in ALL_VIEW else []
+    return {"authors": authors, "teams": teams}
+
+
 def listing(db, ctx, f: dict, limit: int = 200):
     q = visible_q(ctx)
     for key, col, allowed in (("status", FeedbackNote.status, STATUSES), ("section", FeedbackNote.section, SECTIONS),
@@ -178,6 +191,12 @@ def listing(db, ctx, f: dict, limit: int = 200):
             q = q.where(col == f[key])
     if f.get("mine"):
         q = q.where(FeedbackNote.author_id == ctx.user.id)
+    # ავტორი / სამენეჯერო — მხოლოდ ხილვადის შიგნით (visible_q უკვე ზღუდავს; ფილტრი უფლებას ვერ აფართოებს)
+    if str(f.get("author", "")).isdigit():
+        q = q.where(FeedbackNote.author_id == int(f["author"]))
+    if str(f.get("team", "")).isdigit() and ctx.role in ALL_VIEW:
+        mid = int(f["team"])
+        q = q.where(or_(FeedbackNote.author_id == mid, FeedbackNote.author_id.in_(scope._team_members(mid))))
     notes = db.scalars(q.order_by(FeedbackNote.id.desc()).limit(limit)).all()
     ctxs = {c.note_id: c for c in db.scalars(select(FeedbackNoteContext).where(
         FeedbackNoteContext.note_id.in_([n.id for n in notes])))} if notes else {}
