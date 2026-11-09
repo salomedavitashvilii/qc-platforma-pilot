@@ -56,4 +56,38 @@
     <div class="card-body">{{ rep.samples(report.get('samples') or {}, c) }}</div>
   </section>
 </div>
+
+{% if rb %}
+<section class="card rb-card" aria-labelledby="rb-h" id="rollback">
+  <div class="card-head"><h2 id="rb-h">იმპორტის გაუქმება — #{{ run.id }}</h2><span class="tag">მხოლოდ ადმინი</span></div>
+  <div class="card-body">
+    <div class="notice warn">იშლება <b>მხოლოდ ამ იმპორტის მიერ შექმნილი ოქმები</b> მათი QC ისტორიით, მიკუთვნებებით (ამზომველებთანაც), კოდებით და შეფასებებით. შენიშვნები და Pre-QC შედეგები რჩება — მხოლოდ ოქმის ბმული ცარიელდება. ოპერაცია შეუქცევადია (აღდგენა — მხოლოდ ბაზის სარეზერვო ასლიდან).</div>
+    <div class="kpis kpis-compact">
+      <div class="kpi"><div class="k">ამ იმპორტის ოქმი</div><div class="v">{{ rb['items']|length }}</div></div>
+      <div class="kpi accent-neg"><div class="k">წაიშლება</div><div class="v">{{ rb.delete_ids|length }}</div></div>
+      <div class="kpi accent-warn"><div class="k">რჩება — მასზე უკვე იმუშავეს</div><div class="v">{{ rb.keep|length }}</div></div>
+      <div class="kpi accent-pos"><div class="k">სხვა იმპორტები — ხელუხლებელი</div><div class="v">{% for k, v in rb.others.items() %}#{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% else %}—{% endfor %}</div></div>
+    </div>
+    {% if rb.shared %}<div class="notice err">ზოგ ოქმს სხვა იმპორტის ნიშანიც აქვს — გაუქმება დაბლოკილია: {{ rb.shared|join(', ') }}</div>{% endif %}
+    {% if rb.busy %}
+    <details class="rb-list"><summary><b>{{ rb.busy|length }}</b> ოქმზე პლატფორმაში უკვე იმუშავეს — {% if rb.include_touched %}<b>ესენიც წაიშლება</b>{% else %}ნაგულისხმევად <b>რჩება</b>{% endif %}</summary>
+      <ul class="small">{% for r in rb['items'] if r.id in rb.busy %}<li><span class="mono">{{ r.protocol_number }}</span> — {{ rb.busy[r.id]|join('; ') }}</li>{% endfor %}</ul>
+    </details>
+    <p class="small">{% if rb.include_touched %}<a href="?#rollback">← მხოლოდ ხელუხლებელი ოქმები</a>{% else %}<a href="?touched=1#rollback">გეგმა, რომელშიც ესენიც წაიშლება →</a>{% endif %}</p>
+    {% endif %}
+    <details class="rb-list"><summary>წასაშლელი ოქმები ({{ rb.delete_ids|length }})</summary>
+      <p class="small mono">{% for r in rb['items'] if r.id in rb.delete_ids %}{{ r.protocol_number }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    </details>
+    {% if rb.delete_ids and not rb.shared %}
+    <form method="post" action="/distribution/import/runs/{{ run.id }}/rollback" class="rb-form">
+      <input type="hidden" name="plan" value="{{ rb.hash }}"><input type="hidden" name="expected" value="{{ rb.delete_ids|length }}">
+      <input type="hidden" name="touched" value="{{ '1' if rb.include_touched else '' }}">
+      <label class="label" for="rb-confirm">დასადასტურებლად ჩაწერეთ: <b>წაშლა #{{ run.id }}</b></label>
+      <input id="rb-confirm" name="confirm" autocomplete="off" required placeholder="წაშლა #{{ run.id }}">
+      <button class="btn btn-danger" type="submit">{{ rb.delete_ids|length }} ოქმის წაშლა</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

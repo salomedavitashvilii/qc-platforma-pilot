@@ -6,9 +6,16 @@
     <h1>ხარისხის კონტროლი</h1>
     <div class="sub">{% if ctx.role == D.QC_OPERATOR %}ჩემზე დანიშნული ოქმები — რიგით, ღილაკით „შემდეგი ოქმი“{% else %}ყველა ოპერატორის ოქმები{% endif %}</div>
   </div>
-  {% if ctx.role == D.QC_OPERATOR and counts.todo %}
-  <a class="btn btn-primary btn-lg" href="/qc/next">▶ შემდეგი ოქმი</a>
-  {% endif %}
+  <div class="qc-export">
+    <form class="qc-export" method="get" action="/qc/export.xlsx" aria-label="გავლილი ოქმების Excel">
+      <label class="small"><span class="sr">დან</span><input type="date" name="date_from" value="{{ today_iso }}" aria-label="დან"></label>
+      <label class="small"><span class="sr">მდე</span><input type="date" name="date_to" value="{{ today_iso }}" aria-label="მდე"></label>
+      <button class="btn btn-secondary" type="submit" title="გავლილი ოქმები Excel-ად">⤓ Excel — გავლილი</button>
+    </form>
+    {% if ctx.role == D.QC_OPERATOR and counts.todo %}
+    <a class="btn btn-primary btn-lg" href="/qc/next">▶ შემდეგი ოქმი</a>
+    {% endif %}
+  </div>
 </div>
 
 {% if daily %}

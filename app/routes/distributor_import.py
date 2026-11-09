@@ -95,8 +95,32 @@ def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=D
     run = db.get(ImportRun, run_id)
     if run is None or run.kind != D.IMPORT_KIND_DISTRIBUTOR:
         raise HTTPException(404, "იმპორტი ვერ მოიძებნა.")
+    rb = None
+    if ctx.role == D.ADMIN:                     # 🔐 გაუქმების გეგმა (მხოლოდ ნახვა) — ადმინს
+        from ..services import import_rollback as R
+        rb = R.plan(db, run_id, request.query_params.get("touched") == "1")
     return render(request, ctx, "distribution/import_run.html", active="distribution", sub="import",
-                  subnav=_subnav(), run=run, report=run.report or {})
+                  subnav=_subnav(), run=run, report=run.report or {}, rb=rb)
+
+
+@router.post(BASE + "/runs/{run_id}/rollback")
+async def run_rollback(run_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db)):
+    """🔐 ადმინი · CSRF · აკრეფილი დასტური · იგივე გეგმა (hash) და რაოდენობა · ერთი ტრანზაქცია."""
+    from ..services import import_rollback as R
+    same_origin(request)
+    form = await request.form()
+    touched = form.get("touched") == "1"
+    back = f"{BASE}/runs/{run_id}" + ("?touched=1" if touched else "")
+    if (form.get("confirm") or "").strip() != f"წაშლა #{run_id}":
+        return redirect(back, err=f"დასადასტურებლად ზუსტად ჩაწერეთ: წაშლა #{run_id}")
+    try:
+        res = R.execute(db, run_id, ctx.user, include_touched=touched, expected_hash=form.get("plan", ""),
+                        expected_count=int(form.get("expected") or -1), request=request)
+    except (R.RollbackError, ValueError) as e:
+        db.rollback()
+        return redirect(back, err=str(e))
+    msg = f"იმპორტი #{run_id}: წაიშალა {res['deleted']} ოქმი" + (f", დარჩა {res['kept']}." if res["kept"] else ".")
+    return redirect(BASE if res["run_removed"] else back, ok=msg)
 
 
 @router.post(BASE + "/participants")

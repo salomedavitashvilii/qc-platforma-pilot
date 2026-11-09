@@ -53,6 +53,52 @@ def next_pending(db, ctx, after_id=None):
     return db.scalar(stmt.order_by(*QUEUE_ORDER).limit(1))
 
 
+@router.get("/qc/export.xlsx")
+def qc_export(request: Request, date_from: str = "", date_to: str = "",
+              ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
+    """გავლილი (პირველად გაგზავნილი — first_sent_at) ოქმები Excel-ად; ნაგულისხმევად — დღეს.
+    🔐 მხოლოდ არსებული წვდომა (scope.item_filter): ოპერატორი — საკუთარი, QC მენეჯერი / ადმინი — ყველა."""
+    import datetime as dt
+    import io
+    from fastapi.responses import Response
+    from openpyxl import Workbook
+
+    def day(s, default):
+        try:
+            return dt.date.fromisoformat(s)
+        except (TypeError, ValueError):
+            return default
+    d1 = day(date_from, dt.date.today())
+    d2 = max(day(date_to, d1), d1)
+    if (d2 - d1).days > 366:
+        d2 = d1 + dt.timedelta(days=366)
+    rows = db.scalars(select(QcItem).where(
+        scope.item_filter(ctx), QcItem.first_sent_at >= dt.datetime.combine(d1, dt.time.min),
+        QcItem.first_sent_at <= dt.datetime.combine(d2, dt.time.max))
+        .options(selectinload(QcItem.codes), selectinload(QcItem.operator), selectinload(QcItem.field_manager),
+                 selectinload(QcItem.people).selectinload(ItemPerson.user))
+        .order_by(QcItem.first_sent_at, QcItem.id)).all()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "გავლილი"
+    ws.append(["ოქმი", "საკადასტრო კოდი", "სახეობა", "ოპერატორი", "სტატუსი", "ხარვეზის კოდები", "QC კომენტარი",
+               "გაგზავნის დრო", "მდგომარეობა", "საველე მენეჯერი", "ამზომველი"])
+    for it in rows:
+        ws.append([it.protocol_number, it.cadcode, D.KIND_LABELS.get(it.kind, it.kind),
+                   it.operator.full_name if it.operator else "", D.VERDICT_LABELS.get(it.verdict, it.verdict or ""),
+                   ", ".join(c.code for c in it.codes), it.qc_comment or "",
+                   it.first_sent_at.strftime("%d.%m.%Y %H:%M") if it.first_sent_at else "",
+                   D.STATE_LABELS.get(it.state, it.state), it.field_manager.full_name if it.field_manager else "",
+                   ", ".join(it.surveyor_names)])
+    for col, w in zip("ABCDEFGHIJK", (11, 22, 11, 24, 16, 18, 50, 17, 30, 24, 30)):
+        ws.column_dimensions[col].width = w
+    buf = io.BytesIO()
+    wb.save(buf)
+    name = f"gavlili_{d1}" + (f"_{d2}" if d2 != d1 else "") + ".xlsx"
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
 @router.get("/qc")
 def qc_list(request: Request, tab: str = "todo", page: int = 1,
             ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
@@ -86,7 +132,8 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     tpl = "qc/_table.html" if request.headers.get("hx-request") else "qc/list.html"
     return render(request, ctx, tpl, active="qc", rows=rows, total=total, page=page, pages=pages,
                   tab=tab, tabs=TABS, p=p, counts=counts, operators=operators, managers=flt["managers"],
-                  limited=limited, daily=daily, flt=flt, qs=lambda **o: qs(p, **o))
+                  limited=limited, daily=daily, flt=flt, qs=lambda **o: qs(p, **o),
+                  today_iso=__import__("datetime").date.today().isoformat())
 
 
 @router.get("/qc/next")
