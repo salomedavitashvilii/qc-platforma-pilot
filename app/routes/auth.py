@@ -15,7 +15,7 @@ from ..config import (COOKIE_SECURE, DEMO_LOGIN, DEMO_PIN, GOOGLE_CLIENT_ID, SES
                       SESSION_HOURS, SESSION_SECRET)
 from ..db import get_db
 from ..models import User, UserRole
-from ..security import create_session, read_session, revoke, safe_path, same_origin, switch_role
+from ..security import VIEW_AS_COOKIE, create_session, read_session, revoke, safe_path, same_origin, switch_role
 from ..templating import templates
 from .google_auth import enabled as google_enabled
 
@@ -102,6 +102,7 @@ def logout(request: Request, db=Depends(get_db)):
     revoke(db, request)
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie(SESSION_COOKIE)
+    resp.delete_cookie(VIEW_AS_COOKIE)
     return resp
 
 

@@ -48,7 +48,7 @@
   {% endif %}
   <span class="env-badge" title="{{ env_note }}">{{ env_label }}</span>
   <span class="spacer"></span>
-  {% if ctx %}
+  {% if ctx and not ctx.viewer %}
   <form class="role-form" method="post" action="/role">
     <label class="sr" for="role-sel">აქტიური როლი</label>
     {{ icon('users', 15) }}
@@ -66,6 +66,12 @@
   {% endif %}
 </header>
 <main class="page" id="main" tabindex="-1"{% if ctx and ns is defined and ns.eyebrow %} style="--eyebrow: '{{ ns.eyebrow }}'"{% endif %}>
+  {% if ctx and ctx.viewer %}
+  <div class="notice warn view-as-bar" role="status">
+    <span>👁 <b>მომხმარებლის ხედი:</b> {{ ctx.user.full_name }} · {{ ROLE_LABELS[ctx.role] }} — მხოლოდ ნახვა, ცვლილება დაბლოკილია.</span>
+    <form method="post" action="/view-as/stop"><button class="btn btn-sm" type="submit">ადმინისტრატორის ხედზე დაბრუნება</button></form>
+  </div>
+  {% endif %}
   {% if ok %}<div class="notice ok" role="status">✓ {{ ok }}</div>{% endif %}
   {% if err %}<div class="notice err" role="alert">⚠ {{ err }}</div>{% endif %}
   {% block content %}{% endblock %}

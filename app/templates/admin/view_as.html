@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}მომხმარებლის ხედი{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>მომხმარებლის ხედი</h1><div class="sub">ნახეთ საიტი კონკრეტული მომხმარებლის როლით — გვერდები, მენიუ და გზამკვლევი. მხოლოდ ნახვა: ამ რეჟიმში ცვლილება სერვერზე იბლოკება.</div></div></div>
+{% include "admin/_nav.html" %}
+<div class="card"><div class="card-body">
+  <form class="filters" method="get" action="/admin/view-as">
+    <div class="field"><label for="va-q">სახელი / ელფოსტა</label><input id="va-q" type="search" name="q" value="{{ q }}"></div>
+    <div class="field"><label for="va-r">როლი</label><select id="va-r" name="role"><option value="">— ყველა —</option>{% for r in roles %}<option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ ROLE_LABELS[r] }}</option>{% endfor %}</select></div>
+    <div class="filters-actions"><a class="btn btn-ghost" href="/admin/view-as">გასუფთავება</a><button class="btn btn-primary">ძებნა</button></div>
+  </form>
+</div></div>
+{% for r, users in groups %}
+<div class="card">
+  <div class="card-head"><h2>{{ ROLE_LABELS[r] }}</h2><span class="tag">{{ users|length }}</span></div>
+  <div class="card-body flush table-wrap">
+    {% if users %}
+    <table class="data cards">
+      <thead><tr><th>სახელი, გვარი</th><th>ელფოსტა</th><th>როლი</th><th></th></tr></thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td data-label="სახელი">{{ u.full_name }}</td>
+          <td data-label="ელფოსტა">{{ u.email or '—' }}</td>
+          <td data-label="როლი">{{ ROLE_SHORT[r] }}</td>
+          <td><form method="post" action="/view-as/start"><input type="hidden" name="user_id" value="{{ u.id }}"><input type="hidden" name="role" value="{{ r }}"><button class="btn btn-sm" type="submit">ნახვა მისი ხედით</button></form></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted small" style="margin:12px 16px">ამ როლით მომხმარებელი არ მოიძებნა.</p>{% endif %}
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

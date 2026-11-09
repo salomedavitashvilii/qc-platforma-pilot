@@ -3,7 +3,8 @@
 import re
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
@@ -14,7 +15,8 @@ from fastapi.responses import HTMLResponse
 from ..config import SMTP_HOST
 from ..models import (AuditLog, DefectCode, EmailMessage, ImportRun, PreqcApiToken, PreqcTokenOwner, Setting, Team,
                       TeamMember, User, UserRole)
-from ..security import audit, require, same_origin
+from ..security import (VIEW_AS_COOKIE, audit, real_current, require, same_origin, view_as_token)
+from ..config import COOKIE_SECURE, SESSION_HOURS
 from ..services.people import name_key
 from ..services.preqc_ingest import issue_token
 from ..workflow import DuplicateError, WorkflowError, _use_token
@@ -317,3 +319,49 @@ def preqc_token_revoke(token_id: int, request: Request, ctx=Depends(ADMIN), db=D
         audit(db, ctx.user, "preqc_token_revoked", "preqc_token", token.id, {"label": token.label}, request)
         db.commit()
     return redirect(PREQC_TOKENS, ok=f"ტოკენი #{token.id} გაუქმებულია — ამ ტოკენით გაგზავნა აღარ მიიღება.")
+
+
+# ── „მომხმარებლის ხედი“ (View As) — მხოლოდ ნახვა; ჩაწერა იბლოკება main.csrf_guard-ში ──
+VIEW_AS_ROLES = (D.SURVEYOR, D.FIELD_MANAGER, D.QC_OPERATOR, D.QC_MANAGER, D.COORDINATOR, D.HEAD_OF_SERVICE)
+
+
+@router.get("/admin/view-as")
+def view_as_page(request: Request, q: str = "", role: str = "", ctx=Depends(ADMIN), db=Depends(get_db)):
+    stmt = select(User).where(User.active.is_(True)).options(selectinload(User.roles)).order_by(User.full_name)
+    q = q.strip()
+    if q:
+        stmt = stmt.where(or_(User.full_name.like(f"%{q}%"), User.email.like(f"%{q}%")))
+    users = db.scalars(stmt).all()
+    roles = (role,) if role in VIEW_AS_ROLES else VIEW_AS_ROLES
+    groups = [(r, [u for u in users if r in u.role_set]) for r in roles]
+    return render(request, ctx, "admin/view_as.html", active="admin", groups=groups, q=q, role=role,
+                  roles=VIEW_AS_ROLES)
+
+
+@router.post("/view-as/start")
+def view_as_start(request: Request, user_id: int = Form(...), role: str = Form(...), db=Depends(get_db)):
+    same_origin(request)
+    real = real_current(request)
+    if real.role != D.ADMIN:
+        raise HTTPException(403, "მომხმარებლის ხედი მხოლოდ ადმინისტრატორს შეუძლია.")
+    target = db.get(User, user_id)
+    if target is None or not target.active or role not in VIEW_AS_ROLES or role not in target.role_set:
+        return redirect("/admin/view-as", err="მომხმარებელი ან როლი ვერ მოიძებნა.")
+    audit(db, real.user, "view_as_start", "user", target.id, {"role": role}, request)
+    db.commit()
+    resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie(VIEW_AS_COOKIE, view_as_token(request, target.id, role), httponly=True, samesite="lax",
+                    secure=COOKIE_SECURE or request.url.scheme == "https", max_age=SESSION_HOURS * 3600)
+    return resp
+
+
+@router.post("/view-as/stop")
+def view_as_stop(request: Request, db=Depends(get_db)):
+    same_origin(request)
+    real = real_current(request)
+    if VIEW_AS_COOKIE in request.cookies:
+        audit(db, real.user, "view_as_stop", "user", real.user.id, None, request)
+        db.commit()
+    resp = RedirectResponse("/admin/view-as", status_code=303)
+    resp.delete_cookie(VIEW_AS_COOKIE)
+    return resp

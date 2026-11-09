@@ -356,6 +356,16 @@ p:last-child { margin-bottom: 0; }
 .notice.info { background: var(--info-soft); border-color: color-mix(in srgb, var(--info-ink) 22%, transparent); color: var(--info-ink); }
 .notice.demo, .notice.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn-ink) 22%, transparent); color: var(--warn-ink); }
 .notice b { font-weight: 600; }
+.view-as-bar { position: sticky; top: 0; z-index: 20; }
+.copy-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; margin: -4px 2px -4px 4px;
+  vertical-align: middle; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.copy-btn:hover { background: var(--sunk); color: var(--text); }
+.copy-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.copy-btn .i-done, .copy-btn.done .i-copy { display: none; }
+.copy-btn.done .i-done { display: inline; color: var(--good-ink); }
+.copy-msg { color: var(--good-ink); font-family: inherit; }
+.copy-msg:empty { display: none; }
+@media (pointer: coarse) { .copy-btn { width: 44px; height: 44px; margin: -12px 0 -12px 0; } }
 .notice .quote { flex-basis: 100%; color: var(--text); }
 .notice form { flex-basis: 100%; color: var(--text); }
 

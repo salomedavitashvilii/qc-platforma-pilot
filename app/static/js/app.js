@@ -347,3 +347,28 @@
   }
   document.querySelectorAll('.zone-map[data-zone]').forEach(drawZoneMap);
 })();
+
+// კოპირების ღილაკი (data-copy) — ზუსტად ატრიბუტის მნიშვნელობა, ჰარეების გარეშე
+(function () {
+  function fallback(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove(); return ok ? Promise.resolve() : Promise.reject();
+  }
+  document.addEventListener('click', function (e) {
+    const b = e.target.closest('[data-copy]');
+    if (!b) return;
+    const text = (b.dataset.copy || '').trim();
+    const msg = b.nextElementSibling && b.nextElementSibling.classList.contains('copy-msg') ? b.nextElementSibling : null;
+    const done = function (ok) {
+      b.classList.toggle('done', ok);
+      if (msg) msg.textContent = ok ? 'დაკოპირებულია' : 'ვერ დაკოპირდა';
+      clearTimeout(b._t);
+      b._t = setTimeout(function () { b.classList.remove('done'); if (msg) msg.textContent = ''; }, 1800);
+    };
+    const p = navigator.clipboard && window.isSecureContext ? navigator.clipboard.writeText(text) : fallback(text);
+    p.then(function () { done(true); }, function () { fallback(text).then(function () { done(true); }, function () { done(false); }); });
+  });
+})();

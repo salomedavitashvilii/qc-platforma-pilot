@@ -26,7 +26,7 @@ from .routes import preqc_ingest
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
 from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F2_VIEW_PATH
 from .services.preqc_map import PATH_RE as PREQC_MAP_PATH
-from .security import UNSAFE_METHODS, LoginRequired, same_origin
+from .security import UNSAFE_METHODS, LoginRequired, same_origin, view_as_blocks
 from .templating import templates
 
 app = FastAPI(
@@ -70,6 +70,9 @@ async def csrf_guard(request: Request, call_next):
                 raise HTTPException(404, "Not Found")
             else:
                 same_origin(request)
+                if view_as_blocks(request):     # 🔐 „მომხმარებლის ხედი“ — მხოლოდ ნახვა, სერვერზე
+                    raise HTTPException(403, "მომხმარებლის ხედში ცვლილება შეუძლებელია — "
+                                             "დაბრუნდით ადმინისტრატორის ხედზე.")
         except HTTPException as exc:
             return await _http_error(request, exc)
     return await call_next(request)

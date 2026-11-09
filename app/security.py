@@ -13,6 +13,7 @@
    ელფოსტებისთვის, რომლებიც ადმინმა დაარეგისტრირა.
 """
 import datetime as dt
+import hashlib
 import secrets
 from urllib.parse import urlsplit
 
@@ -102,11 +103,13 @@ def switch_role(db, request: Request, role: str):
 
 
 class Ctx:
-    """მიმდინარე მომხმარებელი + აქტიური როლი (ყოველ მოთხოვნაზე ბაზიდან)."""
+    """მიმდინარე მომხმარებელი + აქტიური როლი (ყოველ მოთხოვნაზე ბაზიდან).
+    `viewer` — ადმინი „მომხმარებლის ხედში“ (მხოლოდ ნახვა); მაშინ `user`/`role` ნახვადი მომხმარებლისაა."""
 
-    def __init__(self, user: User, role: str):
+    def __init__(self, user: User, role: str, viewer: User | None = None):
         self.user = user
         self.role = role
+        self.viewer = viewer
 
     @property
     def is_admin(self):
@@ -116,12 +119,76 @@ class Ctx:
         return self.role in roles
 
 
-def current(request: Request) -> Ctx:
+def real_current(request: Request) -> Ctx:
+    """ნამდვილი შესული მომხმარებელი — „მომხმარებლის ხედის“ გარეშე."""
     s, u = read_session(request)
     if u is None:
         raise LoginRequired()
     role = s.active_role if s.active_role in u.role_set else _default_role(u)
     return Ctx(u, role)
+
+
+def current(request: Request) -> Ctx:
+    s, u = read_session(request)
+    if u is None:
+        raise LoginRequired()
+    role = s.active_role if s.active_role in u.role_set else _default_role(u)
+    target = _view_as_target(request, s, u, role)
+    if target is not None:
+        return Ctx(target[0], target[1], viewer=u)
+    return Ctx(u, role)
+
+
+# ── „მომხმარებლის ხედი“ (View As) — მხოლოდ ნახვა ─────────────────────────
+# 🔐 რეალური impersonation არ არის: სესია, ანგარიში და ავტორიზაცია ადმინისაა. ცალკე ხელმოწერილი cookie
+#    ადმინის სესიაზეა მიბმული (sid-ის ანაბეჭდი) და მოქმედებს, სანამ ადმინის როლი აქტიურია. ჩაწერის ყველა
+#    მოთხოვნა (POST/PUT/PATCH/DELETE) ამ რეჟიმში იბლოკება ცენტრალურად — main.csrf_guard → view_as_blocks().
+VIEW_AS_COOKIE = "qcp_view_as"
+VIEW_AS_ALLOWED_PATHS = ("/view-as/stop", "/logout")
+_view_as_signer = URLSafeSerializer(SESSION_SECRET, salt="qcp-view-as")
+
+
+def _sid_tag(sid: str) -> str:
+    return hashlib.sha256(sid.encode()).hexdigest()[:24]
+
+
+def view_as_token(request: Request, user_id: int, role: str) -> str:
+    s, _ = read_session(request)
+    return _view_as_signer.dumps({"s": _sid_tag(s.sid), "u": user_id, "r": role})
+
+
+def _view_as_target(request: Request, s, u, role):
+    raw = request.cookies.get(VIEW_AS_COOKIE)
+    if not raw or s is None or role != D.ADMIN:
+        return None
+    try:
+        data = _view_as_signer.loads(raw)
+    except BadSignature:
+        return None
+    if not isinstance(data, dict) or data.get("s") != _sid_tag(s.sid):
+        return None
+    db = SessionLocal()
+    try:
+        t = db.get(User, data.get("u"))
+        if t is None or not t.active or data.get("r") == D.ADMIN or data.get("r") not in t.role_set:
+            return None
+        db.expunge_all()
+        return t, data["r"]
+    finally:
+        db.close()
+
+
+def view_as_blocks(request: Request) -> bool:
+    """True — ადმინი „მომხმარებლის ხედშია“ და მოთხოვნა ჩაწერისაა (გარდა გამოსვლისა)."""
+    if request.method not in UNSAFE_METHODS or request.url.path in VIEW_AS_ALLOWED_PATHS:
+        return False
+    if VIEW_AS_COOKIE not in request.cookies:
+        return False
+    s, u = read_session(request)
+    if u is None:
+        return False
+    role = s.active_role if s.active_role in u.role_set else _default_role(u)
+    return _view_as_target(request, s, u, role) is not None
 
 
 def require(*roles):

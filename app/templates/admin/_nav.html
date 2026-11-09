@@ -2,6 +2,7 @@
 <div class="wtabs">
   <a class="wtab {% if ap == '/admin' or ap.startswith('/admin/users') %}active{% endif %}" href="/admin">მომხმარებლები და როლები</a>
   <a class="wtab {% if ap.startswith('/admin/teams') %}active{% endif %}" href="/admin/teams">გუნდები</a>
+  <a class="wtab {% if ap.startswith('/admin/view-as') %}active{% endif %}" href="/admin/view-as">მომხმარებლის ხედი</a>
   <a class="wtab {% if ap.startswith('/admin/codes') %}active{% endif %}" href="/admin/codes">ხარვეზის კოდები</a>
   <a class="wtab {% if ap.startswith('/admin/settings') %}active{% endif %}" href="/admin/settings">პარამეტრები</a>
   <a class="wtab {% if ap.startswith('/admin/import') %}active{% endif %}" href="/admin/import">მონაცემების გადმოტანა</a>

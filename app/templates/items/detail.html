@@ -83,7 +83,7 @@
     <div class="card-head"><h2>ოქმის ინფორმაცია <span class="presence inline" data-presence="{{ item.id }}" data-self="1" hidden><i class="presence-dot" aria-hidden="true"></i><span class="presence-who"></span></span></h2></div>
     <div class="card-body">
       <dl class="kv">
-        <dt>საკადასტრო კოდი</dt><dd class="mono">{{ item.cadcode }} <span class="muted small">ბლოკი {{ item.block_key }}</span></dd>
+        <dt>საკადასტრო კოდი</dt><dd class="mono"><span class="cad-code">{{ item.cadcode }}</span><button type="button" class="copy-btn" data-copy="{{ item.cadcode|trim }}" aria-label="საკადასტრო კოდის კოპირება" title="კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span> <span class="muted small">ბლოკი {{ item.block_key }}</span></dd>
         <dt>ზონა / სექტორი</dt><dd>{{ item.zone or '—' }}{% if zone_name %} — {{ zone_name }}{% endif %}{% if item.sector %} · სექტორი {{ item.sector }}{% endif %}</dd>
         <dt>ნახაზის შეტანა</dt><dd>{{ item.drawing_date|dt or '—' }}</dd>
         {% if item.field_status %}<dt>საველე წარმოება</dt><dd>{{ item.field_status }}</dd>{% endif %}
