@@ -18,6 +18,10 @@
   ამზომველი     — ოქმის ყველა ამზომველი იღებს შემთხვევას; მენეჯერები ამ სიაში არ შედიან
   მენეჯერი      — ოქმი ყველა მიკუთვნებულ მენეჯერს ეთვლება (სხვადასხვა გუნდის ამზომველები)
   გავლილი       — ოპერატორის სამუშაო: პირველი გაგზავნა (დაზუსტების კითხვაც) — `first_sent_at`
+  ველის პასუხის გადამოწმება — ველიდან დაბრუნებულ პასუხზე QC ოპერატორის **ქმედება** (`qc_events`):
+                  დადასტურება (`qc_confirmed`), ხელახლა დაბრუნება (`qc_returned`), დაზუსტების პასუხის
+                  გადაწყვეტა (`clarification_resolved` / `clarify_again`). ითვლება მოვლენა (ყოველი ციკლი ცალკე),
+                  შემსრულებელს და მოვლენის თარიღს ეკუთვნის. ნახვა/განაწილება არ ითვლება. „გავლილს“ არ ემატება.
   ოპერატორის შეცდომა / QC მენეჯერის შეფასება / ცრუ გასწორება — მხოლოდ შეზღუდულ ნაწილში
 """
 import datetime as dt
@@ -29,9 +33,38 @@ from sqlalchemy.orm import aliased
 
 from .. import domain as D
 from .. import scope
-from ..models import DefectCode, ItemPerson, QcItem, QcItemCode, QcReview, Team, User, UserRole
+from ..models import DefectCode, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview, Team, User, UserRole
 
 FIELD_OPEN = (D.AWAITING_FIELD, D.AWAITING_MANAGER, D.RETURNED_TO_MANAGER, D.AWAITING_QCM)
+# ველის პასუხის გადამოწმება — workflow-ის მოვლენები (ერთი მოვლენა = ერთი გადამოწმება)
+RECHECK_CONFIRM, RECHECK_RETURN = ("qc_confirmed",), ("qc_returned",)
+RECHECK_CLARIFY = ("clarification_resolved", "clarify_again")
+RECHECK_ACTIONS = RECHECK_CONFIRM + RECHECK_RETURN + RECHECK_CLARIFY
+
+
+def _recheck_q(*where):
+    """QC ოპერატორის მიერ შესრულებული გადამოწმების მოვლენები (ძველი ცხრილის მოვლენები აქ არ ხვდება)."""
+    return (select(QcEvent.actor_id, QcEvent.action, func.count(QcEvent.id))
+            .where(QcEvent.action.in_(RECHECK_ACTIONS), QcEvent.actor_role == D.QC_OPERATOR, *where)
+            .group_by(QcEvent.actor_id, QcEvent.action))
+
+
+def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> dict:
+    """{operator_id: {"rechecked", "confirmed", "returned", "clarified"}} — მოვლენის თარიღით."""
+    where = []
+    if date_from:
+        where.append(QcEvent.at >= date_from)
+    if date_to:
+        where.append(QcEvent.at <= date_to)
+    q = _recheck_q(*where)
+    if item_cond is not None:
+        q = q.join(QcItem, QcItem.id == QcEvent.item_id).where(item_cond)
+    out = defaultdict(lambda: {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0})
+    for uid, action, n in db.execute(q):
+        d = out[uid]
+        d["rechecked"] += n
+        d["confirmed" if action in RECHECK_CONFIRM else "returned" if action in RECHECK_RETURN else "clarified"] += n
+    return dict(out)
 
 
 def parse_filters(q) -> dict:
@@ -163,8 +196,13 @@ def operator_daily(db, operator_id, today=None):
     base = select(func.count(QcItem.id)).where(QcItem.operator_id == operator_id)
     count = lambda a, b: db.scalar(base.where(QcItem.first_sent_at >= a, QcItem.first_sent_at < b)) or 0
     day = dt.timedelta(days=1)
+    rc = lambda a, b: db.scalar(select(func.count(QcEvent.id)).where(
+        QcEvent.actor_id == operator_id, QcEvent.actor_role == D.QC_OPERATOR,
+        QcEvent.action.in_(RECHECK_ACTIONS), QcEvent.at >= a, QcEvent.at < b)) or 0
     return {"today": count(start, start + day), "yesterday": count(start - day, start),
             "week": count(week0, start + day),
+            "recheck_today": rc(start, start + day), "recheck_yesterday": rc(start - day, start),
+            "recheck_week": rc(week0, start + day),
             "pending": db.scalar(select(func.count(QcItem.id)).where(
                 QcItem.operator_id == operator_id, QcItem.state == D.PENDING)) or 0}
 
@@ -224,12 +262,24 @@ def by_operator(db, ctx, f):
         pc.append(QcItem.first_sent_at <= _date(f["date_to"], True))
     passed = dict(db.execute(select(QcItem.operator_id, func.count(QcItem.id)).where(*pc)
                              .group_by(QcItem.operator_id)).all())
+    rc = rechecks_by_operator(
+        db, conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False),
+        _date(f["date_from"]) if f.get("date_from") else None,
+        _date(f["date_to"], True) if f.get("date_to") else None)
+    zero = {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0}
     out = []
     for r in rows:
         d = _row_dict(r)
         d["pending"] = pend.get(r.id, 0)
         d["passed"] = passed.get(r.id, 0)
         d["daily_avg"] = round(d["checked"] / d["active_days"], 1) if d["active_days"] else 0
+        d.update({"recheck_" + k: v for k, v in rc.get(r.id, zero).items()})
+        out.append(d)
+    seen = {r.id for r in rows}
+    for uid, name in db.execute(select(User.id, User.full_name).where(User.id.in_(set(rc) - seen))):
+        d = dict.fromkeys(out[0].keys(), 0) if out else {}         # პერიოდში მხოლოდ გადამოწმება შეასრულა
+        d.update({"id": uid, "name": name, "passed": passed.get(uid, 0), "pending": pend.get(uid, 0)})
+        d.update({"recheck_" + k: v for k, v in rc[uid].items()})
         out.append(d)
     return sorted(out, key=lambda x: -x["checked"])
 

@@ -1621,6 +1621,8 @@ table.data th { overflow-wrap: normal; }
 .guide-steps { margin: 0; padding-left: 22px; line-height: 1.7; }
 .guide-steps li + li { margin-top: 4px; }
 .guide-note { margin: 10px 0 0; line-height: 1.6; }
+.guide-pdf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.guide-pdf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .guide-shot { margin: 12px 0 0; }
 .guide-shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
 .guide-shot figcaption { margin-top: 6px; }

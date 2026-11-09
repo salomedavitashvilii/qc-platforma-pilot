@@ -9,6 +9,15 @@
   </div>
   <a class="btn btn-secondary" href="/help/print">PDF-ად შენახვა</a>
 </div>
+{% if surveyor_pdf %}
+<div class="card"><div class="card-body guide-pdf">
+  <div><b>ილუსტრირებული გზამკვლევი (PDF)</b><div class="small muted">ყველა ნაბიჯი ეკრანის სურათებით — ამზომველისთვის.</div></div>
+  <div class="guide-pdf-actions">
+    <a class="btn btn-primary" href="/help/guide/surveyor.pdf" target="_blank" rel="noopener">გახსნა</a>
+    <a class="btn btn-secondary" href="/help/guide/surveyor.pdf?download=1">ჩამოტვირთვა</a>
+  </div>
+</div></div>
+{% endif %}
 
 <form class="card guide-search-card" method="get" action="/help" role="search">
   <div class="card-body guide-search">

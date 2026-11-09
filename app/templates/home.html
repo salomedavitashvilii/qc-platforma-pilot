@@ -98,7 +98,7 @@
     <section class="section-card">
       <h2><span class="ico qc">Q</span>ხარისხის კონტროლის ხარვეზები</h2>
       {% if r == D.QC_OPERATOR %}
-        <div class="day-mini"><span class="day-num">{{ data.daily.today|num }}</span><span>დღეს გავლილი<br><small class="muted">გუშინ {{ data.daily.yesterday|num }} · ამ კვირაში {{ data.daily.week|num }}</small></span></div>
+        <div class="day-mini"><span class="day-num">{{ data.daily.today|num }}</span><span>დღეს გავლილი<br><small class="muted">გუშინ {{ data.daily.yesterday|num }} · ამ კვირაში {{ data.daily.week|num }}</small><br><small class="muted">ველის პასუხის გადამოწმება: დღეს {{ data.daily.recheck_today|num }} · კვირაში {{ data.daily.recheck_week|num }}</small></span></div>
         <div class="rows">
           <div class="row"><span><span class="sw gray"></span> გასავლელი</span><b>{{ data.colors.gray|num }}</b></div>
           <div class="row"><span><span class="sw draft"></span> შენახული — გასაგზავნი</span><b>{{ data.colors.draft|num }}</b></div>
