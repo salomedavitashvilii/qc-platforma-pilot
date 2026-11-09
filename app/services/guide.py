@@ -11,11 +11,21 @@ from .. import domain as D
 
 
 @dataclass(frozen=True)
+class Shot:
+    """ეკრანის სურათი ნაბიჯების შემდეგ. `file` — `app/static/img/guide/`-ში; `roles` ცარიელია → ყველა როლი,
+    რომელსაც თემა უჩანს. 🔐 მხოლოდ სინთეტიკური დემოდან, ადამიანის მიერ შემოწმებული (AGENTS.md)."""
+    file: str
+    caption: str
+    roles: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Topic:
     key: str
     title: str
     steps: tuple[str, ...]
     note: str = ""
+    shots: tuple[Shot, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -269,7 +279,15 @@ ROLE_SECTIONS: dict[str, tuple[Section, ...]] = {
 
 def guide_for(role: str) -> tuple[Section, ...]:
     """The sections for ONE role — the server-side active role. Unknown role → only the common sections."""
-    return (START,) + ROLE_SECTIONS.get(role, ()) + (HELP,)
+    sections = (START,) + ROLE_SECTIONS.get(role, ()) + (HELP,)
+    return tuple(replace(s, topics=tuple(_shots_for(t, role) for t in s.topics)) for s in sections)
+
+
+def _shots_for(topic: Topic, role: str) -> Topic:
+    """საერთო თემაში — მხოლოდ ამ როლის სურათები (ან როლის გარეშე მითითებული)."""
+    if not topic.shots:
+        return topic
+    return replace(topic, shots=tuple(sh for sh in topic.shots if not sh.roles or role in sh.roles))
 
 
 def _matches(topic: Topic, needle: str) -> bool:

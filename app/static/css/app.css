@@ -1611,6 +1611,9 @@ table.data th { overflow-wrap: normal; }
 .guide-steps { margin: 0; padding-left: 22px; line-height: 1.7; }
 .guide-steps li + li { margin-top: 4px; }
 .guide-note { margin: 10px 0 0; line-height: 1.6; }
+.guide-shot { margin: 12px 0 0; }
+.guide-shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
+.guide-shot figcaption { margin-top: 6px; }
 .guide-print { display: grid; gap: 16px; }
 .guide-print .guide-toc { position: static; max-height: none; }
 .guide-print-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1627,6 +1630,7 @@ table.data th { overflow-wrap: normal; }
   .guide-print, .guide-print * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
   .guide-print .card { border: 1px solid #c8c8c8; }
   .guide-print .guide-toc-sub { display: none; }
+  .guide-print .guide-shot { break-inside: avoid; }
   .guide-topic { break-inside: avoid; }
   .guide-section .card-head { break-after: avoid; }
 }
