@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}ისტორიული ხარვეზები{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>ისტორიული ხარვეზები — წინასწარი შემოწმება</h1><div class="sub">ძველი კონტროლის ცხრილის Excel → Dry Run (ბაზაში ოქმები არ იწერება) → ყოველი პრობლემის გადაწყვეტა → ხელახალი შემოწმება</div></div></div>
+{% include "admin/_nav.html" %}
+<div class="notice warn" role="note"><b>რეალური იმპორტი ამ ეტაპზე გამორთულია.</b> აქ მხოლოდ შემოწმება და გადაწყვეტილებების დაფიქსირება ხდება; ოქმები, ისტორია და მომხმარებლები არ იქმნება.</div>
+
+<div class="card"><div class="card-head"><h2>1. ფაილი</h2>{% if pv %}<span class="tag">{{ pv.filename }}</span>{% endif %}</div><div class="card-body">
+  <form method="post" action="/admin/legacy-import/upload" enctype="multipart/form-data" class="filters always-open">
+    <div class="field"><label for="li-f">ძველი კონტროლის ცხრილი (.xlsx, ≤ 40 MB)</label><input id="li-f" type="file" name="file" accept=".xlsx" required></div>
+    <div class="filters-actions"><button class="btn btn-primary">ატვირთვა</button></div>
+  </form>
+  <p class="small muted">ფაილი ინახება მხოლოდ სერვერის მეხსიერებაში 30 წუთით. გადაწყვეტილებებში სახელი და კომენტარი არ იწერება.</p>
+</div></div>
+
+{% if pv and sheets is defined %}
+<div class="card"><div class="card-head"><h2>2. გუნდები</h2></div><div class="card-body">
+  <form method="post" action="/admin/legacy-import/teams">
+    <input type="hidden" name="t" value="{{ token }}">
+    <p class="small muted">მონიშნეთ გადმოსატანი გუნდების ფურცლები. „სპორადულიდან“ ავტომატურად აიღება მხოლოდ ამ მენეჯერების ხაზები.</p>
+    <div class="check-grid" style="display:flex;flex-wrap:wrap;gap:8px 18px">{% for s in sheets %}<label class="check"><input type="checkbox" name="team" value="{{ s }}"> {{ s }}</label>{% endfor %}</div>
+    <button class="btn btn-primary" style="margin-top:12px">Dry Run — შემოწმება</button>
+  </form>
+</div></div>
+{% endif %}
+
+{% if res is defined %}
+<div class="kpis kpis-compact">
+  <div class="kpi"><div class="k">სულ ჩანაწერი</div><div class="v">{{ res.records|num }}</div></div>
+  <div class="kpi accent-pos"><div class="k">პრობლემის გარეშე</div><div class="v">{{ res.clean|num }}</div></div>
+  <div class="kpi accent-warn"><div class="k">პრობლემური</div><div class="v">{{ (res.records - res.clean)|num }}</div></div>
+  <div class="kpi accent-info"><div class="k">პლატფორმაში უკვე არის</div><div class="v">{{ res.existing|num }}</div></div>
+  <div class="kpi"><div class="k">დასრულებული / დაუსრულებელი</div><div class="v">{{ res.closed|num }} / {{ res.open|num }}</div></div>
+  <div class="kpi {% if rv.ready %}accent-pos{% else %}accent-neg{% endif %}"><div class="k">გადასაწყვეტი / ბლოკავს</div><div class="v">{{ rv.pending|num }} / {{ rv.blocking|num }}</div></div>
+</div>
+<div class="grid-2">
+  <div class="card"><div class="card-head"><h2>გუნდების მიხედვით</h2></div><div class="card-body flush table-wrap"><table class="data">
+    <thead><tr><th>გუნდი</th><th class="num">ჩანაწერი</th></tr></thead>
+    <tbody>{% for t, n in res.teams.items() %}<tr><td>{{ t or '—' }}</td><td class="num">{{ n|num }}</td></tr>{% endfor %}</tbody></table></div></div>
+  <div class="card"><div class="card-head"><h2>მდგომარეობა (შეთანხმებული წესებით)</h2></div><div class="card-body flush table-wrap"><table class="data">
+    <thead><tr><th>მდგომარეობა</th><th class="num">ჩანაწერი</th></tr></thead>
+    <tbody>{% for s, n in res.states.items() %}<tr><td>{{ D.STATE_LABELS.get(s, s) }}</td><td class="num">{{ n|num }}</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+
+<div class="card"><div class="card-head"><h2>3. პრობლემების კატეგორიები</h2><a class="btn" href="/admin/legacy-import/export.xlsx?t={{ token }}">Excel-ად ექსპორტი</a></div>
+<div class="card-body flush table-wrap"><table class="data cards">
+  <thead><tr><th>კატეგორია</th><th class="num">სულ</th><th class="num">გადასაწყვეტი</th><th class="num">ბლოკავს</th><th>საერთო წესი (ყველა ჩანაწერზე, ინდივიდუალური გადაწყვეტილების გარდა)</th></tr></thead>
+  <tbody>{% for c, s in rv.cats.items() %}
+    <tr>
+      <td data-label="კატეგორია"><a href="?{{ {'t': token, 'cat': c}|urlencode }}">{{ CATS[c][0] }}</a></td>
+      <td class="num" data-label="სულ">{{ s.total|num }}</td><td class="num" data-label="გადასაწყვეტი">{{ s.pending|num }}</td><td class="num" data-label="ბლოკავს">{{ s.blocking|num }}</td>
+      <td data-label="წესი"><form method="post" action="/admin/legacy-import/decide" class="inline-form">
+        <input type="hidden" name="t" value="{{ token }}"><input type="hidden" name="rule_cat" value="{{ c }}">
+        <select name="rule_opt" aria-label="საერთო წესი">{% for o in CATS[c][1] %}<option value="{{ o }}" {% if rules.get(c, {}).get('o') == o %}selected{% endif %}>{{ OPT[o][0] }}</option>{% endfor %}</select>
+        <button class="btn btn-sm" name="action" value="rule">დადასტურება</button>
+        {% if rules.get(c) %}<button class="btn btn-sm btn-ghost" name="action" value="clear_rule">მოხსნა</button>{% endif %}
+      </form></td>
+    </tr>{% endfor %}</tbody>
+</table></div></div>
+
+<div class="card"><div class="card-head"><h2>4. ჩანაწერები ({{ total|num }})</h2></div><div class="card-body">
+  <form method="get" action="/admin/legacy-import" class="filters always-open">
+    <input type="hidden" name="t" value="{{ token }}">
+    <div class="field"><label for="li-c">კატეგორია</label><select id="li-c" name="cat"><option value="">— ყველა —</option>{% for c in rv.cats %}<option value="{{ c }}" {% if cat == c %}selected{% endif %}>{{ CATS[c][0] }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="li-s">მდგომარეობა</label><select id="li-s" name="status"><option value="">— ყველა —</option><option value="pending" {% if status == 'pending' %}selected{% endif %}>გადასაწყვეტია</option><option value="decided" {% if status == 'decided' %}selected{% endif %}>დადასტურებულია</option></select></div>
+    <div class="field"><label for="li-q">ძებნა (სახელი, დეტალი, ოქმი)</label><input id="li-q" type="search" name="q" value="{{ q }}"></div>
+    <div class="filters-actions"><button class="btn btn-primary">ფილტრი</button></div>
+  </form>
+  <form method="post" action="/admin/legacy-import/decide">
+    <input type="hidden" name="t" value="{{ token }}"><input type="hidden" name="cat" value="{{ cat }}"><input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="p" value="{{ page }}">
+    {% if cat %}<div class="inline-form" style="margin:8px 0">
+      <label for="li-o" class="small">მონიშნულებზე:</label>
+      <select id="li-o" name="opt">{% for o in CATS[cat][1] %}<option value="{{ o }}">{{ OPT[o][0] }}</option>{% endfor %}</select>
+      <button class="btn btn-sm btn-primary" name="action" value="decide">დადასტურება (მონიშნულები)</button>
+      <button class="btn btn-sm" name="action" value="decide_filtered">დადასტურება ყველა გაფილტრულზე ({{ total|num }})</button>
+      <button class="btn btn-sm btn-ghost" name="action" value="clear">გადაწყვეტილების მოხსნა</button>
+    </div>{% else %}<p class="small muted">ჩანაწერებზე გადაწყვეტილების მისაღებად ჯერ აირჩიეთ კატეგორია.</p>{% endif %}
+    <div class="table-wrap"><table class="data cards">
+      <thead><tr>{% if cat %}<th></th>{% endif %}<th>ფურცელი : სტრიქონი</th><th>ოქმი</th><th>საკადასტრო კოდი</th><th>გუნდი</th><th>ამზომველი</th><th>პრობლემა</th><th>ვარიანტები</th><th>გადაწყვეტილება</th></tr></thead>
+      <tbody>{% for i in items %}<tr>
+        {% if cat %}<td><input type="checkbox" name="key" value="{{ i.key }}" aria-label="მონიშვნა"></td>{% endif %}
+        <td data-label="ფურცელი">{{ i.sheet }} : {{ i.row }}</td><td class="mono" data-label="ოქმი">{{ i.proto }}</td><td class="mono" data-label="საკ. კოდი">{{ i.cad }}</td>
+        <td data-label="გუნდი">{{ i.team }}</td><td data-label="ამზომველი">{{ i.surveyor or '—' }}</td>
+        <td data-label="პრობლემა">{{ CATS[i.cat][0] }}{% if i.detail %} <span class="muted small">— {{ i.detail }}</span>{% endif %}</td>
+        <td data-label="ვარიანტები" class="small">{% for o in CATS[i.cat][1] %}{{ OPT[o][0] }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+        <td data-label="გადაწყვეტილება">{% if i.decision %}<span class="tag">დადასტურებულია</span> <span class="small">{{ OPT[i.decision][0] }} · {{ i.source }}</span>{% else %}<span class="tag warn">გადასაწყვეტია</span>{% endif %}</td>
+      </tr>{% else %}<tr><td colspan="9" class="muted">ჩანაწერი არ არის.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </form>
+  {% if pages > 1 %}<nav class="pager small" aria-label="გვერდები">{% if page > 1 %}<a href="?{{ {'t': token, 'cat': cat, 'status': status, 'q': q, 'p': page - 1}|urlencode }}">‹ წინა</a>{% endif %} გვერდი {{ page }} / {{ pages }} {% if page < pages %}<a href="?{{ {'t': token, 'cat': cat, 'status': status, 'q': q, 'p': page + 1}|urlencode }}">შემდეგი ›</a>{% endif %}</nav>{% endif %}
+</div></div>
+
+<div class="card"><div class="card-head"><h2>5. იმპორტი</h2></div><div class="card-body">
+  {% if rv.ready %}<p>ყველა პრობლემა გადაწყვეტილია. რეალური იმპორტი მაინც <b>გამორთულია</b> — საჭიროა ცალკე ნებართვა და შემდეგი ეტაპის კოდი.</p>
+  {% else %}<p>იმპორტი დაბლოკილია: გადასაწყვეტია <b>{{ rv.pending|num }}</b>, ბლოკავს <b>{{ rv.blocking|num }}</b>.</p>{% endif %}
+  <button class="btn" type="button" disabled aria-disabled="true">იმპორტი (გამორთულია)</button>
+</div></div>
+{% endif %}
+{% endblock %}

@@ -25,6 +25,7 @@ from .routes import (admin, api, auth, distribution, distributor_import, field, 
 from .routes import feedback
 from .routes import preqc_review
 from .routes import preqc_ingest
+from .routes import legacy_review
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
 from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F2_VIEW_PATH
 from .services.preqc_map import PATH_RE as PREQC_MAP_PATH
@@ -48,8 +49,12 @@ app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="stati
 for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api, help):
     app.include_router(r.router)
 app.include_router(preqc_ingest.router)
+<<<<<<< HEAD
 app.include_router(feedback.router)
 app.include_router(preqc_review.router)
+=======
+app.include_router(legacy_review.router)
+>>>>>>> 7292111 (Legacy defects: browser Dry Run and decision review (no import, no writes))
 
 
 @app.middleware("http")
