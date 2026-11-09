@@ -14,15 +14,15 @@
 </nav>
 {% endmacro %}
 
-{% macro sections_list(sections) %}
+{% macro sections_list(sections, prefix='') %}
 <div class="guide-sections">
   {% for s in sections %}
-  <section class="card guide-section" id="s-{{ s.key }}" aria-labelledby="h-{{ s.key }}">
-    <div class="card-head"><h2 id="h-{{ s.key }}">{{ s.title }}</h2></div>
+  <section class="card guide-section" id="{{ prefix }}s-{{ s.key }}" aria-labelledby="{{ prefix }}h-{{ s.key }}">
+    <div class="card-head"><h2 id="{{ prefix }}h-{{ s.key }}">{{ s.title }}</h2></div>
     <div class="card-body">
       {% for t in s.topics %}
-      <article class="guide-topic" id="t-{{ s.key }}-{{ t.key }}" aria-labelledby="h-{{ s.key }}-{{ t.key }}">
-        <h3 id="h-{{ s.key }}-{{ t.key }}">{{ t.title }}</h3>
+      <article class="guide-topic" id="{{ prefix }}t-{{ s.key }}-{{ t.key }}" aria-labelledby="{{ prefix }}h-{{ s.key }}-{{ t.key }}">
+        <h3 id="{{ prefix }}h-{{ s.key }}-{{ t.key }}">{{ t.title }}</h3>
         <ol class="guide-steps">{% for step in t.steps %}<li>{{ step }}</li>{% endfor %}</ol>
         {% for sh in t.shots %}
         <figure class="guide-shot">

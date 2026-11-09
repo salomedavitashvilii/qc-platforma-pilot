@@ -24,14 +24,17 @@ def help_page(request: Request, q: str = "", ctx=Depends(current)):
     found = guide.search(sections, q)                     # the table of contents and the topics use the same list
     return render(request, ctx, "help/index.html", active="help", sections=found,
                   found_n=sum(len(s.topics) for s in found), q=q, role_label=D.ROLE_LABELS.get(ctx.role, ""),
-                  surveyor_pdf=ctx.role == D.SURVEYOR and SURVEYOR_GUIDE.is_file())
+                  surveyor_pdf=ctx.role == D.SURVEYOR and SURVEYOR_GUIDE.is_file(),
+                  # ადმინი — დამატებით ამზომველის ილუსტრირებული გზამკვლევი (ძებნის გარეშე, ჩაკეცილი)
+                  surveyor_sections=guide.guide_for(D.SURVEYOR) if ctx.role == D.ADMIN and not q else None,
+                  admin_pdf=ctx.role == D.ADMIN and SURVEYOR_GUIDE.is_file())
 
 
 @router.get("/help/guide/surveyor.pdf")
 def surveyor_guide_pdf(request: Request, download: int = 0, ctx=Depends(current)):
     """დამტკიცებული ილუსტრირებული გზამკვლევი — მხოლოდ ამზომველის აქტიური როლით (ადმინი — „მომხმარებლის ხედით“).
     🔐 /static-ში არ დევს: ფაილი შესვლის გარეშე არ იხსნება."""
-    if ctx.role != D.SURVEYOR:
+    if ctx.role not in (D.SURVEYOR, D.ADMIN):
         raise HTTPException(404, "Not Found")
     if not SURVEYOR_GUIDE.is_file():
         raise HTTPException(404, "გზამკვლევის ფაილი ჯერ განთავსებული არ არის.")

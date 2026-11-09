@@ -1713,6 +1713,11 @@ table.data th { overflow-wrap: normal; }
 @media (pointer: coarse) { .pq-note-btn { min-height: 44px; padding: 8px 14px; } }
 @media (pointer: coarse) { .fb-choice span, .fb-results button, .fb-pq, .fb-rule { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .fb-drawer, .fb-pq, .fb-choice span { transition: none; } }
+.guide-other-role { margin-top: 18px; }
+.guide-other-role > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.guide-other-role > summary::-webkit-details-marker { display: none; }
+.guide-other-role > summary h2::before { content: "▸ "; color: var(--accent); }
+.guide-other-role[open] > summary h2::before { content: "▾ "; }
 .guide-pdf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .guide-pdf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .guide-shot { margin: 14px 0 0; max-width: 920px; }

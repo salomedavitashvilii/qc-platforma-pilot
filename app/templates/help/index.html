@@ -43,4 +43,17 @@
 {% else %}
 <div class="notice info guide-empty">შესაბამისი თემა ვერ მოიძებნა. <a href="/help">ყველა თემის ნახვა</a></div>
 {% endif %}
+
+{% if surveyor_sections %}
+<details class="card guide-other-role" id="surveyor-guide">
+  <summary class="card-head"><h2>ამზომველის გზამკვლევი (ილუსტრირებული)</h2><span class="small muted">ზუსტად ის, რასაც ამზომველი ხედავს</span></summary>
+  <div class="card-body">
+    {% if admin_pdf %}<div class="guide-pdf-actions" style="margin-bottom:14px">
+      <a class="btn btn-primary" href="/help/guide/surveyor.pdf" target="_blank" rel="noopener">PDF — გახსნა</a>
+      <a class="btn btn-secondary" href="/help/guide/surveyor.pdf?download=1">PDF — ჩამოტვირთვა</a>
+    </div>{% endif %}
+    {{ sections_list(surveyor_sections, 'sv-') }}
+  </div>
+</details>
+{% endif %}
 {% endblock %}

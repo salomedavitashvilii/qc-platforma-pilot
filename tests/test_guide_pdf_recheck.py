@@ -39,10 +39,16 @@ def test_surveyor_pdf_open_download_and_role_limits(db, people, pdf):
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
     assert r.content.startswith(b"%PDF") and r.headers["content-disposition"].startswith("inline")
     assert sv.get("/help/guide/surveyor.pdf?download=1").headers["content-disposition"].startswith("attachment")
-    for user, role in ((people["op"], D.QC_OPERATOR), (people["mgr"], D.FIELD_MANAGER), (people["admin"], D.ADMIN)):
+    for user, role in ((people["op"], D.QC_OPERATOR), (people["mgr"], D.FIELD_MANAGER)):
         c = login(user, role)
         assert c.get("/help/guide/surveyor.pdf").status_code == 404
-        assert "/help/guide/surveyor.pdf" not in c.get("/help").text and c.get("/help").status_code == 200
+        page = c.get("/help").text
+        assert "/help/guide/surveyor.pdf" not in page and 'id="surveyor-guide"' not in page
+    a = login(people["admin"], D.ADMIN)                     # ადმინი — ამზომველის ილუსტრირებული ვერსიაც (ჩაკეცილი)
+    assert a.get("/help/guide/surveyor.pdf").status_code == 200
+    page = a.get("/help").text
+    assert 'id="surveyor-guide"' in page and "/static/img/guide/sv-field_list.png" in page
+    assert 'id="sv-t-field-field-list"' in page and page.count('id="t-start-login"') == 1     # ID-ები არ ემთხვევა
     assert TestClient(app).get("/help/guide/surveyor.pdf", follow_redirects=False).status_code in (302, 303, 401)
 
 
