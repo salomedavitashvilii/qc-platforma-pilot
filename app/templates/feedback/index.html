@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}შენიშვნები და იდეები{% endblock %}
+{% set ST_COLOR = {'new': 'c-blue', 'in_review': 'c-yellow', 'done': 'c-green', 'declined': 'c-gray'} %}
+{% block content %}
+<div class="page-head"><div>
+  <h1>შენიშვნები და იდეები</h1>
+  <div class="sub">შენიშნეთ შეცდომა, არასწორი ხარვეზი ან გაქვთ იდეა? დაწერეთ — განხილვის სტატუსი აქვე გამოჩნდება.</div>
+</div></div>
+
+<div class="fb-layout">
+  <section class="card fb-form" aria-labelledby="fb-new">
+    <div class="card-head"><h2 id="fb-new">ახალი შენიშვნა</h2></div>
+    <form class="card-body" method="post" action="/notes">
+      <fieldset class="fb-group"><legend>რას ეხება</legend>
+        <div class="fb-choices">{% for k, v in S.items() %}<label class="fb-choice"><input type="radio" name="section" value="{{ k }}" required {% if pre and k == 'qc' and ctx.role == 'qc_operator' %}checked{% endif %}><span>{{ v }}</span></label>{% endfor %}</div>
+      </fieldset>
+      <fieldset class="fb-group"><legend>ტიპი</legend>
+        <div class="fb-choices">{% for k, v in K.items() %}<label class="fb-choice"><input type="radio" name="kind" value="{{ k }}" required><span>{{ v }}</span></label>{% endfor %}</div>
+      </fieldset>
+      <div class="fb-group" data-fb-item>
+        <label class="label" for="fb-q">ოქმი <span class="muted small">— სურვილისამებრ</span></label>
+        <input type="hidden" name="item_id" value="{{ pre.id if pre else '' }}" data-fb-id>
+        <div class="fb-picked" data-fb-picked {% if not pre %}hidden{% endif %}>
+          <span class="mono" data-fb-label>{% if pre %}№{{ pre.protocol_number }} · {{ pre.cadcode }}{% endif %}</span>
+          <button type="button" class="btn btn-sm btn-ghost" data-fb-clear aria-label="ოქმის მოხსნა">მოხსნა</button>
+        </div>
+        <div data-fb-searchbox {% if pre %}hidden{% endif %}>
+          <input id="fb-q" type="search" inputmode="numeric" autocomplete="off" placeholder="ოქმის ნომერი ან საკადასტრო კოდი" data-fb-q aria-describedby="fb-q-hint" aria-controls="fb-results">
+          <p id="fb-q-hint" class="small muted">ჩანს მხოლოდ ის ოქმები, რომლებზეც წვდომა გაქვთ (მინ. 3 ციფრი).</p>
+          <ul id="fb-results" class="fb-results" data-fb-results role="listbox" hidden></ul>
+        </div>
+      </div>
+      <div class="fb-group">
+        <label class="label" for="fb-text">შენიშვნა</label>
+        <textarea id="fb-text" name="text" rows="5" maxlength="4000" required placeholder="მაგ.: Pre-QC-მ ხარვეზი დააფიქსირა, თუმცა F2 შენიშვნაში ინფორმაცია უკვე მითითებულია."></textarea>
+      </div>
+      <button class="btn btn-primary" type="submit">გაგზავნა</button>
+      <p class="small muted" style="margin-top:8px">შენიშვნა ოქმს, მის სტატუსს და შემოწმების შედეგებს არ ცვლის.</p>
+    </form>
+  </section>
+
+  <section class="card fb-list" aria-labelledby="fb-list-h">
+    <div class="card-head"><h2 id="fb-list-h">{% if managerial %}შენიშვნები{% else %}ჩემი შენიშვნები{% endif %}</h2><span class="tag">{{ rows|length }}</span></div>
+    <div class="card-body">
+      <form class="fb-filters" method="get" action="/notes">
+        <select name="status" aria-label="სტატუსი"><option value="">ყველა სტატუსი</option>{% for k, v in ST.items() %}<option value="{{ k }}" {% if f.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+        <select name="section" aria-label="სექცია"><option value="">ყველა სექცია</option>{% for k, v in S.items() %}<option value="{{ k }}" {% if f.section == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+        <select name="kind" aria-label="ტიპი"><option value="">ყველა ტიპი</option>{% for k, v in K.items() %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+        {% if managerial %}<label class="check small"><input type="checkbox" name="mine" value="1" {% if f.mine %}checked{% endif %}> მხოლოდ ჩემი</label>{% endif %}
+        <button class="btn btn-sm">ფილტრი</button>
+      </form>
+      <ol class="fb-notes">
+        {% for r in rows %}{% set n = r.note %}
+        <li class="fb-note">
+          <div class="fb-note-top">
+            <span class="chip {{ ST_COLOR[n.status] }}">{{ ST[n.status] }}</span>
+            <span class="tag">{{ S[n.section] }}</span><span class="tag">{{ K[n.kind] }}</span>
+            <span class="muted small fb-when">{{ n.created_at|dt }}</span>
+          </div>
+          <p class="fb-text">{{ n.text }}</p>
+          <div class="fb-note-meta small muted">
+            {% if managerial %}<span>{{ n.author.full_name }} · {{ ROLE_SHORT.get(n.author_role, '') }}</span>{% endif %}
+            {% if r.item_ok %}<a href="/items/{{ n.item_id }}">ოქმი №{{ n.item.protocol_number }} →</a>
+            {% elif r.item_linked %}<span>დაკავშირებულია ოქმთან (წვდომა არ გაქვთ)</span>{% endif %}
+            {% if n.status_at %}<span>სტატუსი: {{ n.status_at|dt }}</span>{% endif %}
+          </div>
+          {% if r.can_status %}
+          <form class="fb-status" method="post" action="/notes/{{ n.id }}/status">
+            <select name="status" aria-label="სტატუსის შეცვლა">{% for k, v in ST.items() %}<option value="{{ k }}" {% if n.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+            <button class="btn btn-sm">შენახვა</button>
+          </form>
+          {% endif %}
+        </li>
+        {% else %}<li class="muted">შენიშვნა ჯერ არ არის.</li>{% endfor %}
+      </ol>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/js/feedback.js?v={{ ASSET_V }}"></script>{% endblock %}

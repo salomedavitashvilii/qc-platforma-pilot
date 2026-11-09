@@ -129,6 +129,15 @@ STATS = Topic("stats", "სტატისტიკა", (
     "„Excel-ად ჩამოტვირთვა“ იმავე შედეგს ფაილად ინახავს.",
 ), "სტატისტიკაში მხოლოდ ის ოქმები ითვლება, რომლებიც თქვენს როლს უჩანს.")
 
+NOTES = Topic("notes", "შენიშვნები და იდეები", (
+    "მენიუში აირჩიეთ „შენიშვნები და იდეები“ (ან ოქმის ბარათზე — „შენიშვნის დატოვება“: ოქმი თავად მოინიშნება).",
+    "აირჩიეთ, რას ეხება (Pre-QC, ხარისხის კონტროლი, სტატისტიკა, სამუშაო პროცესი, სხვა) და ტიპი "
+    "(შეცდომა, არასწორი ხარვეზი / შემოწმების ლოგიკა, გაუმჯობესების იდეა, სხვა).",
+    "სურვილისამებრ მიუთითეთ ოქმი — ჩაწერეთ ნომერი ან საკადასტრო კოდი და აირჩიეთ სიიდან.",
+    "დაწერეთ შენიშვნა და დააჭირეთ „გაგზავნა“. მარჯვნივ ჩანს თქვენი შენიშვნები და მათი განხილვის სტატუსი.",
+), "შენიშვნა ოქმს, მის სტატუსს და შემოწმების შედეგებს არ ცვლის. თქვენს შენიშვნებს სხვა ამზომველები და "
+   "ოპერატორები ვერ ხედავენ — მხოლოდ მათი განმხილველები.")
+
 ABOUT = Topic("about", "სისტემის შესახებ", (
     "მენიუში „სისტემის შესახებ“ მოკლედ აღწერს პლატფორმას: რა მონაცემია რეალური და რა — სადემონსტრაციო.",
 ))
@@ -241,17 +250,17 @@ _QC_WORK = Section("qc", "ხარისხის კონტროლი", (Q
 ROLE_SECTIONS: dict[str, tuple[Section, ...]] = {
     D.SURVEYOR: (
         Section("field", "ველის შემთხვევები", (FIELD_LIST_SURVEYOR, FIELD_RESPOND, FIELD_AFTER, CARD_COMMENT)),
-        Section("tools", "სხვა გვერდები", (PREQC_FIELD, STATS, ABOUT)),
+        Section("tools", "სხვა გვერდები", (PREQC_FIELD, NOTES, STATS, ABOUT)),
     ),
     D.FIELD_MANAGER: (
         Section("field", "ველის შემთხვევები", (FIELD_LIST_MANAGER, FIELD_RESPOND, MANAGER_CONFIRM, MANAGER_RETURNED,
                                                 FIELD_AFTER, CARD_COMMENT)),
-        Section("tools", "სხვა გვერდები", (PREQC_FIELD, STATS, ABOUT)),
+        Section("tools", "სხვა გვერდები", (PREQC_FIELD, NOTES, STATS, ABOUT)),
     ),
     D.QC_OPERATOR: (
         _QC_WORK,
         Section("card", "ოქმის ბარათი", (CARD_COMMENT,)),
-        Section("tools", "სხვა გვერდები", (STATS, ABOUT)),
+        Section("tools", "სხვა გვერდები", (NOTES, STATS, ABOUT)),
     ),
     D.QC_MANAGER: (
         _QC_WORK,

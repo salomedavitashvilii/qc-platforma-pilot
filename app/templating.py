@@ -124,6 +124,8 @@ def nav_items(role):
         items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
         items.append(("/qc/requests", "სტატუსის მოთხოვნები", "requests"))
         items.append(("/distribution", "განაწილება", "distribution"))
+    if role in (D.SURVEYOR, D.QC_OPERATOR, D.FIELD_MANAGER, D.QC_MANAGER, D.ADMIN):
+        items.append(("/notes", "შენიშვნები და იდეები", "notes"))
     items.append(("/stats", "სტატისტიკა", "stats"))
     if role == D.ADMIN:
         items.append(("/admin", "ადმინისტრირება", "admin"))

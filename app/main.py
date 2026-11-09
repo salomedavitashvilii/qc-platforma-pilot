@@ -22,6 +22,7 @@ from .config import APP_DIR, API_DOCS
 from .db import Base, engine, verify_database
 from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, help, items, pages,
                      preqc, qc, stats)
+from .routes import feedback
 from .routes import preqc_ingest
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
 from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F2_VIEW_PATH
@@ -46,6 +47,7 @@ app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="stati
 for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api, help):
     app.include_router(r.router)
 app.include_router(preqc_ingest.router)
+app.include_router(feedback.router)
 
 
 @app.middleware("http")

@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+"""„შენიშვნები და იდეები“ — /notes. 🔐 ყველა უფლება მოწმდება სერვერზე (`services.feedback`)."""
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from ..db import get_db
+from ..models import FeedbackNote
+from ..security import current, same_origin
+from ..services import feedback as F
+from .common import redirect, render
+
+router = APIRouter()
+
+
+def _ctx(ctx=Depends(current)):
+    if not F.can_use(ctx):
+        raise HTTPException(403, "ამ გვერდზე წვდომა თქვენს როლს არ აქვს.")
+    return ctx
+
+
+@router.get("/notes")
+def notes_page(request: Request, item: str = "", status: str = "", section: str = "", kind: str = "",
+               mine: str = "", ctx=Depends(_ctx), db=Depends(get_db)):
+    pre = F.item_for(db, ctx, item) if item else None
+    f = {"status": status, "section": section, "kind": kind, "mine": mine == "1"}
+    return render(request, ctx, "feedback/index.html", active="notes", pre=pre, f=f,
+                  rows=F.listing(db, ctx, f), S=F.SECTIONS, K=F.KINDS, ST=F.STATUSES,
+                  managerial=ctx.role in (*F.ALL_VIEW, "field_manager"))
+
+
+@router.get("/notes/items")
+def notes_items(q: str = "", ctx=Depends(_ctx), db=Depends(get_db)):
+    return JSONResponse({"items": F.search_items(db, ctx, q)}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/notes")
+async def notes_create(request: Request, ctx=Depends(_ctx), db=Depends(get_db)):
+    same_origin(request)
+    form = await request.form()
+    try:
+        F.create(db, ctx, form.get("section"), form.get("kind"), form.get("text"), form.get("item_id") or None)
+        db.commit()
+    except (ValueError, PermissionError) as e:
+        db.rollback()
+        return redirect("/notes", err=str(e))
+    return redirect("/notes", ok="შენიშვნა შენახულია — მადლობა!")
+
+
+@router.post("/notes/{note_id}/status")
+async def notes_status(note_id: int, request: Request, ctx=Depends(_ctx), db=Depends(get_db)):
+    same_origin(request)
+    form = await request.form()
+    note = db.get(FeedbackNote, note_id)
+    if note is None or not F.can_see(db, ctx, note):
+        raise HTTPException(404, "Not Found")                       # არსებობაც არ ჩანს
+    try:
+        F.set_status(db, ctx, note, form.get("status"))
+        db.commit()
+    except PermissionError as e:
+        db.rollback()
+        raise HTTPException(403, str(e)) from e
+    except ValueError as e:
+        db.rollback()
+        return redirect("/notes", err=str(e))
+    return redirect("/notes", ok="სტატუსი განახლდა.")

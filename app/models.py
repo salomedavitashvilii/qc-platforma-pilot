@@ -707,3 +707,28 @@ class PreqcF2Note(Base):
     surrogate_count: Mapped[int] = mapped_column(Integer)
     text_sha256: Mapped[str | None] = mapped_column(String(64))
     received_at: Mapped[dt.datetime] = mapped_column(DateTime)                # UTC
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  შენიშვნები და იდეები (უკუკავშირი პლატფორმაზე) — ახალი ცხრილი, არსებულს არ ცვლის
+# ══════════════════════════════════════════════════════════════════════
+class FeedbackNote(Base):
+    """მომხმარებლის შენიშვნა პლატფორმაზე. ოქმთან კავშირი სურვილისამებრაა (`item_id`) და ოქმს არ ცვლის.
+    ავტორის ტექსტი არ იცვლება — მენეჯერი მხოლოდ სტატუსს ცვლის."""
+    __tablename__ = "feedback_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now, index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    author_role: Mapped[str] = mapped_column(String(32))
+    section: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(16))
+    text: Mapped[str] = mapped_column(Text)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("qc_items.id", ondelete="SET NULL"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="new", index=True)
+    status_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    status_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+
+    author: Mapped[User] = relationship(foreign_keys=[author_id])
+    status_by: Mapped[User | None] = relationship(foreign_keys=[status_by_id])
+    item: Mapped["QcItem | None"] = relationship()
