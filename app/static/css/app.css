@@ -1652,9 +1652,14 @@ table.data th { overflow-wrap: normal; }
 @media (pointer: coarse) { .fb-choice span, .fb-results button { min-height: 44px; } }
 .guide-pdf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .guide-pdf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.guide-shot { margin: 12px 0 0; }
-.guide-shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
-.guide-shot figcaption { margin-top: 6px; }
+.guide-shot { margin: 14px 0 0; max-width: 920px; }
+.guide-shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow-2); background: var(--card); }
+.guide-shot figcaption { margin-top: 8px; }
+.guide-legend { list-style: none; counter-reset: gl; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.guide-legend li { counter-increment: gl; display: flex; gap: 8px; align-items: flex-start; line-height: 1.5; }
+.guide-legend li::before { content: counter(gl); flex: none; width: 20px; height: 20px; border-radius: 50%; margin-top: 1px;
+  background: #d92d20; color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
 .guide-print { display: grid; gap: 16px; }
 .guide-print .guide-toc { position: static; max-height: none; }
 .guide-print-actions { display: flex; flex-wrap: wrap; gap: 8px; }

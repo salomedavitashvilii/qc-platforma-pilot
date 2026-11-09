@@ -28,6 +28,7 @@
         <figure class="guide-shot">
           <img src="/static/img/guide/{{ sh.file }}?v={{ ASSET_V }}" alt="{{ sh.caption }}" loading="lazy">
           <figcaption class="small muted">{{ sh.caption }}</figcaption>
+          {% if sh.legend %}<ol class="guide-legend small">{% for l in sh.legend %}<li>{{ l }}</li>{% endfor %}</ol>{% endif %}
         </figure>
         {% endfor %}
         {% if t.note %}<p class="guide-note small muted"><b>შენიშვნა:</b> {{ t.note }}</p>{% endif %}
