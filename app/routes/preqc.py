@@ -89,6 +89,17 @@ def preqc(request: Request, page: int = 1, ctx=Depends(current), db=Depends(get_
                   demo_mission=demo_mission, by_day=by_day, **_validator_context(db, ctx, p))
 
 
+@router.get("/preqc/stats")
+def preqc_stats_page(request: Request, date_from: str = "", date_to: str = "", surveyor: str = "", manager: str = "",
+                     ctx=Depends(current), db=Depends(get_db)):
+    """რეალური Pre-QC სტატისტიკა (`preqc_validations`); 🔐 წვდომა — visible_validations(ctx)."""
+    _guard(ctx)
+    from ..services import preqc_stats
+    f = {"date_from": date_from, "date_to": date_to, "surveyor": surveyor, "manager": manager}
+    return render(request, ctx, "preqc/stats.html", active="preqc", f=f, st=preqc_stats.compute(db, ctx, f),
+                  LABELS=preqc_stats.LABELS, STATUSES=preqc_stats.STATUSES)
+
+
 @router.get("/preqc/{check_id}")
 def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
     _guard(ctx)

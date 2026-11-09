@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Pre-QC სტატისტიკა{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <h1>Pre-QC სტატისტიკა</h1>
+  <div class="sub">Validator-ის მიღებული შედეგები. ხელახალი სინქრონი ახალ შემოწმებად არ ითვლება. ოფიციალურ QC სტატისტიკას არ ცვლის.</div>
+</div><a class="btn btn-secondary" href="/preqc">← Pre-QC შემოწმებები</a></div>
+
+<div class="card"><div class="card-body">
+  <form class="filters" method="get" action="/preqc/stats">
+    <div class="field"><label for="ps-from">დან</label><input id="ps-from" type="date" name="date_from" value="{{ f.date_from }}"></div>
+    <div class="field"><label for="ps-to">მდე</label><input id="ps-to" type="date" name="date_to" value="{{ f.date_to }}"></div>
+    {% if st.options.surveyors %}<div class="field"><label for="ps-s">ამზომველი</label><select id="ps-s" name="surveyor"><option value="">— ყველა —</option>{% for s in st.options.surveyors %}<option value="{{ s.id }}" {% if st.filters.surveyor == s.id %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}</select></div>{% endif %}
+    {% if st.options.managers %}<div class="field"><label for="ps-m">საველე მენეჯერი</label><select id="ps-m" name="manager"><option value="">— ყველა —</option>{% for m in st.options.managers %}<option value="{{ m.id }}" {% if st.filters.manager == m.id %}selected{% endif %}>{{ m.full_name }}</option>{% endfor %}</select></div>{% endif %}
+    <div class="filters-actions"><a class="btn btn-ghost" href="/preqc/stats">გასუფთავება</a><button class="btn btn-primary">განახლება</button></div>
+  </form>
+</div></div>
+
+<div class="kpis kpis-compact">
+  <div class="kpi accent-info"><div class="k">შემოწმებები</div><div class="v">{{ st.checks|num }}</div></div>
+  <div class="kpi"><div class="k">უნიკალური ოქმი</div><div class="v">{{ st.protocols|num }}</div></div>
+  {% for s in STATUSES %}<div class="kpi {{ {'pass': 'accent-pos', 'warn': 'accent-rec', 'review': 'accent-cla', 'fail': 'accent-neg'}[s] }}"><div class="k">{{ LABELS[s] }}</div><div class="v">{{ st.by_status[s]|num }}</div></div>{% endfor %}
+  <div class="kpi accent-warn"><div class="k">UNKNOWN — ვერ შემოწმდა</div><div class="v">{{ st.unknown_checks|num }}</div><div class="s">შემოწმება ≥1 UNKNOWN პუნქტით · სულ {{ st.unknown_items|num }} პუნქტი</div></div>
+</div>
+
+{% for title, rows in (('ამზომველების მიხედვით', st.surveyors), ('საველე მენეჯერების მიხედვით', st.managers)) if rows or title.startswith('ამზ') %}
+<div class="card"><div class="card-head"><h2>{{ title }}</h2></div><div class="card-body flush table-wrap">
+  <table class="data cards">
+    <thead><tr><th>{{ 'ამზომველი' if title.startswith('ამზ') else 'მენეჯერი' }}</th><th class="num">შემოწმება</th><th class="num">უნიკ. ოქმი</th>{% for s in STATUSES %}<th class="num">{{ s|upper }}</th>{% endfor %}<th class="num">UNKNOWN</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td data-label="სახელი">{{ r.name }}</td><td class="num" data-label="შემოწმება">{{ r.checks|num }}</td><td class="num" data-label="უნიკ. ოქმი">{{ r.protocols|num }}</td>{% for s in STATUSES %}<td class="num" data-label="{{ s|upper }}">{{ r[s]|num }}</td>{% endfor %}<td class="num" data-label="UNKNOWN">{{ r.unknown|num }}</td></tr>
+    {% else %}<tr><td colspan="8" class="muted">D2-ის სახელით დაკავშირებული შედეგი ჯერ არ არის.</td></tr>{% endfor %}</tbody>
+  </table>
+</div></div>
+{% endfor %}
+
+{% if st.unlinked_total %}
+<p class="small muted">ამზომველთან სანდოდ დაუკავშირებელი შედეგი: <b>{{ st.unlinked_total|num }}</b> — ჯამში ითვლება, მაგრამ არავის ეწერება{% if ctx.role == 'admin' %} (სახელის გარეშე {{ st.unlinked.get('no_name', 0)|num }} · ვერ მოიძებნა {{ st.unlinked.get('unresolved', 0)|num }} · ორაზროვანი {{ st.unlinked.get('ambiguous', 0)|num }} · შეუსაბამო შემთხვევასთან {{ st.unlinked.get('conflict', 0)|num }}){% endif %}.</p>
+{% endif %}
+{% endblock %}
