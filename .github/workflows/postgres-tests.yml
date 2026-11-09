@@ -5,7 +5,7 @@ name: PostgreSQL 16 tests
 
 on:
   push:
-    branches: [pilot/integration]
+    branches: [pilot/integration, ci/preqc-hmac-pg]
   workflow_dispatch:
 
 permissions:
