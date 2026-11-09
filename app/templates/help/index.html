@@ -19,6 +19,8 @@
 </div></div>
 {% endif %}
 
+{% if videos %}{% include "help/_videos.html" %}{% endif %}
+
 <form class="card guide-search-card" method="get" action="/help" role="search">
   <div class="card-body guide-search">
     <div class="field">
@@ -57,3 +59,4 @@
 </details>
 {% endif %}
 {% endblock %}
+{% block scripts %}{% if videos %}<script src="/static/js/help-video.js?v={{ ASSET_V }}" defer></script>{% endif %}{% endblock %}

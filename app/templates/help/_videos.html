@@ -1,0 +1,27 @@
+{# ვიდეოინსტრუქციები (ამზომველი, Admin). videos[0] პირველად ჩაიტვირთება; preload=metadata — გვერდს არ ანელებს. JS-ის გარეშე თემის ბმული ვიდეოს პირდაპირ ხსნის. #}
+{% macro mmss(s) %}{{ '%d:%02d'|format((s|int) // 60, (s|int) % 60) }}{% endmacro %}
+{% set v0 = videos[0] %}
+<section class="card hv" id="videos" aria-labelledby="hv-h" data-hv>
+  <div class="card-head"><h2 id="hv-h">ვიდეოინსტრუქციები</h2><span class="small muted">ამზომველისთვის · ხმის გარეშე</span></div>
+  <div class="card-body hv-grid{% if videos|length == 1 %} hv-single{% endif %}">
+    <div class="hv-main">
+      <video class="hv-player" controls preload="metadata" playsinline data-hv-player src="/help/video/{{ v0.file }}.mp4">
+        {% if v0.subtitles %}<track kind="subtitles" srclang="ka" label="ქართული" default src="/help/video/{{ v0.file }}.vtt" data-hv-track>{% endif %}
+        თქვენი ბრაუზერი ვიდეოს ვერ აჩვენებს. <a href="/help/video/{{ v0.file }}.mp4">ჩამოტვირთვა</a>
+      </video>
+      <h3 class="hv-title" data-hv-title>{{ v0.title }}</h3>
+      <p class="small muted hv-desc" data-hv-desc>{{ v0.description }}</p>
+      {% for v in videos %}
+      <ol class="hv-chapters" data-hv-chapters="{{ v.file }}" aria-label="ვიდეოს ნაწილები"{% if not loop.first %} hidden{% endif %}>
+        {% for c in v.chapters %}<li><button type="button" class="hv-chapter" data-hv-seek="{{ c.start }}"><span class="mono">{{ mmss(c.start) }}</span>{{ c.title }}</button></li>{% endfor %}
+      </ol>
+      {% endfor %}
+    </div>
+    {% if videos|length > 1 %}<ol class="hv-list" aria-label="ვიდეოების სია">
+      {% for v in videos %}
+      <li><a class="hv-item" href="/help/video/{{ v.file }}.mp4" data-hv-item data-file="{{ v.file }}" data-title="{{ v.title }}" data-desc="{{ v.description }}"{% if loop.first %} aria-current="true"{% endif %}>
+        <span class="hv-item-title">{{ v.title }}</span><span class="mono small muted">{{ mmss(v.duration) }}</span></a></li>
+      {% endfor %}
+    </ol>{% endif %}
+  </div>
+</section>

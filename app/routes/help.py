@@ -3,6 +3,8 @@
 🔐 შინაარსს ირჩევს მხოლოდ სერვერი, აქტიური როლით (`current()` → `ctx.role`). URL-ში როლის პარამეტრი არ არსებობს —
    ზედმეტი პარამეტრი (`?role=admin`) იგნორირდება, სხვა როლის სექცია პასუხში საერთოდ არ ხვდება.
    ორივე გვერდი იყენებს ერთსა და იმავე `guide.guide_for()`-ს — PDF ზუსტად ვებგვერდის ტექსტია."""
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
@@ -15,6 +17,21 @@ from .common import render
 router = APIRouter()
 QUERY_MAX = 100
 SURVEYOR_GUIDE = APP_DIR / "guides" / "surveyor_guide.pdf"
+VIDEO_DIR = APP_DIR / "guides" / "video"
+VIDEO_ROLES = (D.SURVEYOR, D.ADMIN)
+VIDEO_TYPES = {".mp4": "video/mp4", ".vtt": "text/vtt; charset=utf-8"}
+
+
+def video_guide():
+    """ვიდეოების სია manifest.json-იდან; ნაჩვენებია მხოლოდ ის, რისი MP4 მართლა დევს; სუბტიტრები არჩევითია. ფაილები არ არის → None და ბლოკი არ ჩანს."""
+    try:
+        data = json.loads((VIDEO_DIR / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    ready = [v for v in [data.get("full"), *data.get("videos", [])] if v and (VIDEO_DIR / (v["file"] + ".mp4")).is_file()]
+    for v in ready:
+        v["subtitles"] = (VIDEO_DIR / (v["file"] + ".vtt")).is_file()
+    return ready or None
 
 
 @router.get("/help")
@@ -27,7 +44,8 @@ def help_page(request: Request, q: str = "", ctx=Depends(current)):
                   surveyor_pdf=ctx.role == D.SURVEYOR and SURVEYOR_GUIDE.is_file(),
                   # ადმინი — დამატებით ამზომველის ილუსტრირებული გზამკვლევი (ძებნის გარეშე, ჩაკეცილი)
                   surveyor_sections=guide.guide_for(D.SURVEYOR) if ctx.role == D.ADMIN and not q else None,
-                  admin_pdf=ctx.role == D.ADMIN and SURVEYOR_GUIDE.is_file())
+                  admin_pdf=ctx.role == D.ADMIN and SURVEYOR_GUIDE.is_file(),
+                  videos=video_guide() if ctx.role in VIDEO_ROLES and not q else None)
 
 
 @router.get("/help/guide/surveyor.pdf")
@@ -42,6 +60,15 @@ def surveyor_guide_pdf(request: Request, download: int = 0, ctx=Depends(current)
     return FileResponse(SURVEYOR_GUIDE, media_type="application/pdf",
                         headers={"Content-Disposition": f'{disp}; filename="surveyor-guide.pdf"',
                                  "Cache-Control": "private, no-store"})
+
+
+@router.get("/help/video/{name}")
+def guide_video(name: str, ctx=Depends(current)):
+    """ვიდეო და სუბტიტრები — მხოლოდ manifest-ში ჩამოთვლილი ფაილი, შესული ამზომველისა და ადმინისთვის. FileResponse Range-ს ემსახურება (გადახვევა)."""
+    known = {v["file"] + e for v in video_guide() or [] for e in (".mp4", *([".vtt"] if v["subtitles"] else []))}
+    if ctx.role not in VIDEO_ROLES or name not in known:
+        raise HTTPException(404, "Not Found")
+    return FileResponse(VIDEO_DIR / name, media_type=VIDEO_TYPES["." + name.rsplit(".", 1)[1]], headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/help/print")

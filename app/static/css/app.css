@@ -1753,3 +1753,23 @@ table.data th { overflow-wrap: normal; }
   .guide-topic { break-inside: avoid; }
   .guide-section .card-head { break-after: avoid; }
 }
+
+/* ══ /help — ვიდეოინსტრუქციები (help/_videos.html, help-video.js) ═══════ */
+.hv-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+.hv-player { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: var(--sunk); }
+.hv-player::cue { font-family: var(--font); font-size: 18px; line-height: 1.4; }
+.hv-title { margin: 12px 0 2px; font-size: 16px; font-weight: 650; }
+.hv-desc { margin: 0; }
+.hv-chapters { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.hv-chapters[hidden] { display: none; }
+.hv-chapter { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 10px; font: inherit; font-size: 12.5px; color: var(--text); background: var(--card); border: 1px solid var(--hairline); border-radius: var(--radius-sm); cursor: pointer; }
+.hv-chapter:hover { background: var(--card-2); }
+.hv-chapter .mono { font-size: 12px; color: var(--muted); }
+.hv-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.hv-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 8px 12px; color: var(--text); border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
+.hv-item:hover { text-decoration: none; background: var(--card-2); }
+.hv-item[aria-current] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.hv-item-title { font-size: 13.5px; font-weight: 550; overflow-wrap: anywhere; min-width: 0; }
+.hv-grid.hv-single { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1100px) { .hv-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px), (pointer: coarse) { .hv-chapter { min-height: 44px; } }
