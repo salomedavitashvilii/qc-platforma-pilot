@@ -10,6 +10,7 @@ from ..services import feedback as F
 from .common import redirect, render
 
 router = APIRouter()
+NO_STORE = {"Cache-Control": "no-store"}
 
 
 def _ctx(ctx=Depends(current)):
@@ -24,13 +25,27 @@ def notes_page(request: Request, item: str = "", status: str = "", section: str 
     pre = F.item_for(db, ctx, item) if item else None
     f = {"status": status, "section": section, "kind": kind, "mine": mine == "1"}
     return render(request, ctx, "feedback/index.html", active="notes", pre=pre, f=f,
-                  rows=F.listing(db, ctx, f), S=F.SECTIONS, K=F.KINDS, ST=F.STATUSES,
-                  managerial=ctx.role in (*F.ALL_VIEW, "field_manager"))
+                  rows=F.listing(db, ctx, f), S=F.SECTIONS, K=F.KINDS, INTENTS=F.INTENTS, ST=F.STATUSES,
+                  preqc_allowed=F.preqc_allowed(ctx), managerial=ctx.role in (*F.ALL_VIEW, "field_manager"))
 
 
 @router.get("/notes/items")
 def notes_items(q: str = "", ctx=Depends(_ctx), db=Depends(get_db)):
-    return JSONResponse({"items": F.search_items(db, ctx, q)}, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"items": F.search_items(db, ctx, q)}, headers=NO_STORE)
+
+
+@router.get("/notes/preqc")
+def notes_preqc(q: str = "", status: str = "", ctx=Depends(_ctx), db=Depends(get_db)):
+    """🔐 ველის როლებს — მხოლოდ სანდო იდენტიფიკაციით (preqc_allowed); სხვაგვარად ცარიელი სია."""
+    return JSONResponse({"allowed": F.preqc_allowed(ctx), "items": F.preqc_list(db, ctx, q, status)}, headers=NO_STORE)
+
+
+@router.get("/notes/preqc/{validation_id}")
+def notes_preqc_detail(validation_id: str, ctx=Depends(_ctx), db=Depends(get_db)):
+    d = F.preqc_detail(db, ctx, validation_id)
+    if d is None:
+        raise HTTPException(404, "Not Found")                       # არსებობაც არ ჩანს
+    return JSONResponse(d, headers=NO_STORE)
 
 
 @router.post("/notes")
@@ -38,7 +53,9 @@ async def notes_create(request: Request, ctx=Depends(_ctx), db=Depends(get_db)):
     same_origin(request)
     form = await request.form()
     try:
-        F.create(db, ctx, form.get("section"), form.get("kind"), form.get("text"), form.get("item_id") or None)
+        F.create(db, ctx, form.get("section"), form.get("kind"), form.get("text"), form.get("item_id") or None,
+                 intent=form.get("intent") or None, validation_id=form.get("validation_id") or None,
+                 rules=form.getlist("rule"))
         db.commit()
     except (ValueError, PermissionError) as e:
         db.rollback()
@@ -52,7 +69,7 @@ async def notes_status(note_id: int, request: Request, ctx=Depends(_ctx), db=Dep
     form = await request.form()
     note = db.get(FeedbackNote, note_id)
     if note is None or not F.can_see(db, ctx, note):
-        raise HTTPException(404, "Not Found")                       # არსებობაც არ ჩანს
+        raise HTTPException(404, "Not Found")
     try:
         F.set_status(db, ctx, note, form.get("status"))
         db.commit()

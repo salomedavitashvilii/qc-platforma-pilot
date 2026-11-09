@@ -648,6 +648,22 @@ class PreqcApiToken(Base):
     revoked: Mapped[bool] = mapped_column(default=False)
 
 
+class FeedbackNoteContext(Base):
+    """შენიშვნის კონტექსტი (ახალი ცხრილი; `feedback_notes`-ს არ ცვლის): განზრახვა, Pre-QC ვალიდაცია და მონიშნული
+    წესები (finding `code`-ები). ვალიდაცია/წესები შენახვისას მოწმდება — მხოლოდ ავტორს ხელმისაწვდომი შედეგიდან."""
+    __tablename__ = "feedback_note_context"
+
+    note_id: Mapped[int] = mapped_column(ForeignKey("feedback_notes.id", ondelete="CASCADE"), primary_key=True)
+    intent: Mapped[str | None] = mapped_column(String(16))
+    validation_id: Mapped[str | None] = mapped_column(ForeignKey("preqc_validations.validation_id",
+                                                                 ondelete="SET NULL"), index=True)
+    rules: Mapped[list | None] = mapped_column(JSON)
+
+    __table_args__ = (
+        CheckConstraint("intent IS NULL OR " + _in("intent", ("disagree", "idea", "clarify")), name="ck_note_ctx_intent"),
+    )
+
+
 class PreqcSurveyorLink(Base):
     """Pre-QC შედეგი ↔ რეგისტრირებული ამზომველი — D2-ის სახელიდან (`protocol.surveyor_name`), შემოსვლისას ერთხელ.
     matched — ზუსტად ერთი აქტიური ამზომველი (და QC შემთხვევის ამზომველიც, თუ შემთხვევა არსებობს);
