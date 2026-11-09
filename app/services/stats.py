@@ -19,8 +19,8 @@
   მენეჯერი      — ოქმი ყველა მიკუთვნებულ მენეჯერს ეთვლება (სხვადასხვა გუნდის ამზომველები)
   გავლილი       — ოპერატორის სამუშაო: პირველი გაგზავნა (დაზუსტების კითხვაც) — `first_sent_at`
   ველის პასუხის გადამოწმება — ველიდან დაბრუნებულ პასუხზე QC ოპერატორის **ქმედება** (`qc_events`):
-                  დადასტურება (`qc_confirmed`), ხელახლა დაბრუნება (`qc_returned`), დაზუსტების პასუხის
-                  გადაწყვეტა (`clarification_resolved` / `clarify_again`). ითვლება მოვლენა (ყოველი ციკლი ცალკე),
+                  დადასტურება (`qc_confirmed`), ხელახლა დაბრუნება (`qc_returned`), დაზუსტების რეალური
+                  გადაწყვეტა (`clarification_resolved`; `clarify_again` — ახალი კითხვაა, არ ითვლება). ითვლება მოვლენა (ყოველი ციკლი ცალკე),
                   შემსრულებელს და მოვლენის თარიღს ეკუთვნის. ნახვა/განაწილება არ ითვლება. „გავლილს“ არ ემატება.
   ოპერატორის შეცდომა / QC მენეჯერის შეფასება / ცრუ გასწორება — მხოლოდ შეზღუდულ ნაწილში
 """
@@ -38,7 +38,7 @@ from ..models import DefectCode, ItemPerson, QcEvent, QcItem, QcItemCode, QcRevi
 FIELD_OPEN = (D.AWAITING_FIELD, D.AWAITING_MANAGER, D.RETURNED_TO_MANAGER, D.AWAITING_QCM)
 # ველის პასუხის გადამოწმება — workflow-ის მოვლენები (ერთი მოვლენა = ერთი გადამოწმება)
 RECHECK_CONFIRM, RECHECK_RETURN = ("qc_confirmed",), ("qc_returned",)
-RECHECK_CLARIFY = ("clarification_resolved", "clarify_again")
+RECHECK_CLARIFY = ("clarification_resolved",)      # რეალური გადაწყვეტა; „დამატებითი კითხვა“ არ ითვლება
 RECHECK_ACTIONS = RECHECK_CONFIRM + RECHECK_RETURN + RECHECK_CLARIFY
 
 

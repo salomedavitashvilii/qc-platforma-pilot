@@ -376,6 +376,7 @@
       { key: 'recheck_rechecked', label: 'ველის პასუხის გადამოწმება', num: true, fmt: n },
       { key: 'recheck_confirmed', label: 'მ.შ. დადასტურდა', num: true, fmt: n },
       { key: 'recheck_returned', label: 'მ.შ. ხელახლა დაბრუნდა', num: true, fmt: n },
+      { key: 'recheck_clarified', label: 'მ.შ. დაზუსტება გადაწყდა', num: true, fmt: n },
       { key: 'checked', label: 'შემოწმებული (სტატუსით)', num: true, fmt: n },
       { key: 'positive', label: 'დადებითი', num: true, fmt: n },
       { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },

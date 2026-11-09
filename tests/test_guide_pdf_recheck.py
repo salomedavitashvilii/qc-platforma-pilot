@@ -70,6 +70,7 @@ def test_rechecks_count_actions_not_views_per_actor_and_date(db, people):
     ev(db, a, op, D.QC_OPERATOR, "qc_confirmed", now)                 # ციკლი 2 — დაადასტურა
     ev(db, b, op2, D.QC_OPERATOR, "clarification_resolved", now)      # დაზუსტების პასუხი
     ev(db, b, qcm, D.QC_MANAGER, "qc_confirmed", now)                 # QC მენეჯერი — ოპერატორს არ ეთვლება
+    ev(db, b, op2, D.QC_OPERATOR, "clarify_again", now)               # ახალი კითხვა — გადაწყვეტა არ არის
     for act in ("assigned", "comment", "sent", "reassigned", "legacy_import"):   # ნახვა / განაწილება / სხვა
         ev(db, b, op, D.QC_OPERATOR, act, now)
     db.commit()
