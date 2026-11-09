@@ -13,11 +13,12 @@
 import datetime as dt
 from collections import Counter, defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from .. import domain as D
 from .. import scope
-from ..models import PreqcSurveyorLink, PreqcValidation, Team, TeamMember, User
+from ..models import PreqcSurveyorLink, PreqcSurveyorRef, PreqcValidation, Team, TeamMember, User
+from . import preqc_identity
 from .preqc_ingest import visible_validations
 
 STATUSES = ("pass", "warn", "review", "fail")
@@ -49,11 +50,14 @@ def options(db, ctx) -> dict:
     """ფილტრების არჩევანი — მხოლოდ ის, რაც აქტიურ როლს ეკუთვნის."""
     if ctx.role == D.SURVEYOR:
         return {"surveyors": [], "managers": []}
-    surv = select(User.id, User.full_name).join(PreqcSurveyorLink, PreqcSurveyorLink.surveyor_id == User.id) \
-        .where(PreqcSurveyorLink.status == "matched").distinct().order_by(User.full_name)
+    matched, _ = preqc_identity.resolve_refs(db)
+    used = set(db.scalars(select(PreqcSurveyorRef.surveyor_ref).distinct())) & set(matched)
     if ctx.role == D.FIELD_MANAGER:
-        surv = surv.where(User.id.in_(scope._team_members(ctx.user.id)))
-        return {"surveyors": db.execute(surv).all(), "managers": []}
+        ids = {matched[r] for r in used} & set(db.scalars(scope._team_members(ctx.user.id)))
+        return {"surveyors": db.execute(select(User.id, User.full_name).where(User.id.in_(ids)).order_by(User.full_name)).all(),
+                "managers": []}
+    named = select(PreqcSurveyorLink.surveyor_id).where(PreqcSurveyorLink.status == "matched")
+    surv = select(User.id, User.full_name).where(or_(User.id.in_({matched[r] for r in used}), User.id.in_(named))).order_by(User.full_name)
     mgrs = db.execute(select(User.id, User.full_name).join(Team, Team.manager_id == User.id)
                       .where(Team.active.is_(True)).distinct().order_by(User.full_name)).all()
     return {"surveyors": db.execute(surv).all(), "managers": mgrs}
@@ -78,28 +82,37 @@ def compute(db, ctx, f: dict) -> dict:
     surveyor = int(f["surveyor"]) if str(f.get("surveyor", "")).isdigit() and int(f["surveyor"]) in allowed_s else None
     manager = int(f["manager"]) if str(f.get("manager", "")).isdigit() and int(f["manager"]) in allowed_m else None
     mgr_of = _manager_of(db)
+    # ვინ ჩაეთვალოს: HMAC-ით დადგენილი ყველა ამზომველი. სახელით კავშირი მხოლოდ Admin-ის ძველი ჩანაწერებისთვისაა.
+    matched, ambiguous = preqc_identity.resolve_refs(db)
+    refs_of = defaultdict(list)
+    for vid, ref in db.execute(select(PreqcSurveyorRef.validation_id, PreqcSurveyorRef.surveyor_ref)):
+        refs_of[vid].append(ref)
+    shown = None if ctx.role == D.ADMIN else {ctx.user.id} if ctx.role == D.SURVEYOR else set(db.scalars(scope._team_members(ctx.user.id)))
 
     total, unk_checks, unk_items, protos = Counter(), 0, 0, set()
     per_s = defaultdict(lambda: {"checks": 0, "protocols": set(), **{s: 0 for s in STATUSES}, "unknown": 0})
     per_m = defaultdict(lambda: {"checks": 0, "protocols": set(), **{s: 0 for s in STATUSES}, "unknown": 0})
     unlinked = Counter()
-    for _vid, _at, proto, status, unknown, link_status, sid in db.execute(q):
-        matched = link_status == "matched" and sid is not None
-        if surveyor is not None and not (matched and sid == surveyor):
+    for vid, _at, proto, status, unknown, link_status, sid in db.execute(q):
+        owners = {matched[r] for r in refs_of[vid] if r in matched}
+        if not owners and ctx.role == D.ADMIN and link_status == "matched" and sid is not None:
+            owners = {sid}
+        if shown is not None:
+            owners &= shown
+        if surveyor is not None and surveyor not in owners:
             continue
-        if manager is not None and not (matched and mgr_of.get(sid) == manager):
+        if manager is not None and manager not in {mgr_of.get(o) for o in owners}:
             continue
         unknown = unknown or 0
         total[status] += 1
         protos.add(proto)
         unk_checks += 1 if unknown else 0
         unk_items += unknown
-        if not matched:
-            unlinked[link_status or "no_name"] += 1
+        if not owners:
+            has_ambiguous = any(r in ambiguous for r in refs_of[vid])
+            unlinked["ambiguous" if has_ambiguous else "unresolved" if refs_of[vid] else link_status or "no_name"] += 1
             continue
-        for bucket in (per_s[sid], per_m[mgr_of[sid]] if sid in mgr_of else None):
-            if bucket is None:
-                continue
+        for bucket in [*(per_s[o] for o in sorted(owners)), *(per_m[m] for m in sorted({mgr_of[o] for o in owners if o in mgr_of}))]:
             bucket["checks"] += 1
             bucket["protocols"].add(proto)
             bucket[status] = bucket.get(status, 0) + 1

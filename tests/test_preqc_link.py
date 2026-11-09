@@ -78,7 +78,7 @@ def test_late_case_matches_at_read_time_without_writes(db, people, payload):
     p, t = payload
     assert send(p, t).status_code == 201
     item = case(db, people)
-    assert sees(people, "mgr", item) == (True, 200, True)
+    assert sees(people, "mgr", item) == (False, 404, False)
     assert sees(people, "mgr2", item)[1] == 404
     with TestClient(app):                                   # startup: no backfill
         pass
@@ -103,7 +103,7 @@ def test_two_independent_transactions(db, people, payload, item_first):
         s_item.close(); s_val.close()
     item = db.scalar(select(QcItem).where(QcItem.protocol_number == LATE))
     assert stored(db, p["validation_id"])[0] == (item.id if item_first else None)
-    assert sees(people, "mgr", item) == (True, 200, True)
+    assert sees(people, "mgr", item) == (False, 404, False)
 
 
 def test_concurrent_duplicate_protocol_hidden_from_both_managers(db, people, payload):
@@ -130,11 +130,11 @@ def test_concurrent_duplicate_protocol_hidden_from_both_managers(db, people, pay
 
 
 def test_unique_number_window_is_documented_limitation(db, people, payload):
-    """Only A exists → A's manager sees it, even though the number alone does not prove ownership."""
+    """A unique protocol number proves nothing: without a trusted surveyor ref the case's manager does not see it."""
     p, t = payload
     a = case(db, people, cad="synthetic-a", manager="mgr")
     assert send(p, t).status_code == 201
-    assert sees(people, "mgr", a) == (True, 200, True)
+    assert sees(people, "mgr", a) == (False, 404, False)
     b = case(db, people, cad="synthetic-b", manager="mgr2", surveyor="other")
     assert sees(people, "mgr", a)[1] == 404 and sees(people, "mgr2", b)[1] == 404
 
@@ -157,7 +157,7 @@ def test_stale_stored_link_is_not_trusted(db, people, payload):
     old.protocol_number = "7100009"; db.commit()           # stored link now points at a different protocol
     assert sees(people, "mgr", old) == (False, 404, False)
     new = case(db, people, cad="synthetic-new", manager="mgr2", surveyor="other")
-    assert sees(people, "mgr2", new) == (True, 200, True)
+    assert sees(people, "mgr2", new) == (False, 404, False)
     assert sees(people, "mgr", new)[1] == 404
 
 
@@ -169,7 +169,7 @@ def test_history_lists_all_snapshots_for_matched_case(db, people, payload):
     item = case(db, people)
     assert send(q, t).status_code == 201
     db.execute(update(PreqcValidation).values(item_id=None)); db.commit()   # old NULL rows: shown by read rule only
-    with client(people, "mgr") as c:
+    with client(people, "admin", D.ADMIN) as c:
         html = c.get(f"/preqc/validator/{item.id}").text
         listing = validator_list(c)
     assert "99/100" in html and "40/100" in html and html.index("99/100") < html.index("40/100")
@@ -177,7 +177,7 @@ def test_history_lists_all_snapshots_for_matched_case(db, people, payload):
 
 
 @pytest.mark.parametrize("role,key,allowed", [
-    ("surveyor", "sv", True), ("surveyor", "other", False), ("field_manager", "mgr", True),
+    ("surveyor", "sv", False), ("surveyor", "other", False), ("field_manager", "mgr", False),
     ("field_manager", "mgr2", False), ("qc_operator", "op", False), ("qc_manager", "qcm", False),
     ("admin", "admin", True),
 ])

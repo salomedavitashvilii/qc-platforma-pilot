@@ -142,6 +142,20 @@ PREQC_REQUIRE_SURVEYOR = os.environ.get("QCP_PREQC_REQUIRE_SURVEYOR", "0") == "1
 # 🔐 QC-მდე მფლობელი: Sender-ი ოქმის ამზომველის პირადი ნომრის HMAC-ს აგზავნის (`protocol.surveyor_ref`), ამ საერთო
 #    საიდუმლოთი. ცარიელი → QC-მდე შედეგს მხოლოდ Admin ხედავს. პირადი ნომერი არასოდეს გადაიცემა და არ ინახება payload-ში.
 PREQC_SURVEYOR_KEY = os.environ.get("QCP_PREQC_SURVEYOR_KEY", "")
+# როტაცია: ძველი გასაღებები (მძიმით). მათი ანაბეჭდი ისევ იცნობა; სიიდან ამოღებული გასაღების ჩანაწერები მხოლოდ Admin-ს რჩება.
+PREQC_SURVEYOR_KEYS_PREVIOUS = tuple(k.strip() for k in os.environ.get("QCP_PREQC_SURVEYOR_KEY_PREVIOUS", "").split(",") if k.strip())
+
+
+def _pilot_manager_ids(raw):
+    """ზუსტად ორი განსხვავებული users.id; სხვა ნებისმიერი მნიშვნელობა → () და საველე წვდომა დახურულია."""
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if len(parts) != 2 or not all(p.isascii() and p.isdigit() for p in parts) or len({int(p) for p in parts}) != 2:
+        return ()
+    return tuple(int(p) for p in parts)
+
+
+# 🔐 Pre-QC-ის პილოტი: ორი საველე მენეჯერის users.id. მნიშვნელობა კონფიგურაციაშია და კოდში არ იწერება.
+PREQC_PILOT_MANAGER_IDS = _pilot_manager_ids(os.environ.get("QCP_PREQC_PILOT_MANAGER_IDS", ""))
 # 🗺 Pre-QC რუკა (map v1): მიღება და Admin-ის წაკითხვა. ნაგულისხმევად გამორთულია → ორივე endpoint 404.
 #    QCP_PREQC_MAP_SINCE — ISO დრო ზონით; რუკა მიიღება მხოლოდ ამ დროის შემდეგ შემოწმებულ ვალიდაციაზე
 #    (ისტორიული backfill არ ხდება). ცარიელი/არასწორი → არცერთი რუკა არ მიიღება.

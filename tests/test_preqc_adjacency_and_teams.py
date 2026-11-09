@@ -216,15 +216,6 @@ def test_pre_qc_pages_and_api_for_field_roles_are_404(db, people, pre_qc):
             assert c.post(f"/preqc/received/{pre_qc}/f2", headers={"origin": "http://testserver"}).status_code in (403, 404)
 
 
-def test_once_in_qc_the_case_decides_not_the_token(db, people, pre_qc):
-    """The same validation becomes visible through the QC case of surveyor `sv` — the token's owner `other` does not
-    see it, and only the case's manager does."""
-    case = make_item(db, people, protocol="7700001", surveyors=("sv",))
-    sent_case(db, case)
-    assert visible(db, Ctx(people["sv"], D.SURVEYOR), pre_qc)
-    assert not visible(db, Ctx(people["other"], D.SURVEYOR), pre_qc)
-
-
 def test_pre_qc_hidden_when_field_visibility_is_off(db, people, pre_qc, monkeypatch):
     monkeypatch.setattr(preqc_ingest, "PREQC_FIELD_VISIBLE", False)
     assert not db.scalars(preqc_ingest.visible_validations(Ctx(people["other"], D.SURVEYOR))).all()
@@ -293,33 +284,6 @@ def send_ref(db, protocol, surveyor_key, token_label="shared-desktop"):
     return body["validation_id"]
 
 
-@pytest.mark.parametrize("key,role,setup,expected", [
-    ("other", D.SURVEYOR, None, True),                                                          # the surveyor
-    ("sv", D.SURVEYOR, None, False),                                                            # another surveyor
-    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"]), True),             # his manager
-    ("mgr", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"]), False),             # another team
-    ("mgr", D.FIELD_MANAGER, lambda db, p: (team(db, p["mgr2"], p["other"]), team(db, p["mgr"], p["sv"])), False),
-    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"], active=False), False),
-    ("mgr2", D.FIELD_MANAGER, lambda db, p: team(db, p["mgr2"], p["other"], valid_to=dt.date(2020, 1, 1)), False),
-    ("qcm", D.QC_MANAGER, None, False), ("op", D.QC_OPERATOR, None, False), ("admin", D.ADMIN, None, True),
-])
-def test_pre_qc_by_surveyor_ref(db, people, refs_on, key, role, setup, expected):
-    vid = send_ref(db, "7700101", "other")
-    if setup:
-        setup(db, people)
-    assert visible(db, Ctx(people[key], role), vid) is expected
-
-
-def test_shared_token_never_decides(db, people, refs_on):
-    """P1 (1fe1466) shape: one Desktop token, protocols of two teams — each reaches only its own team."""
-    team(db, people["mgr2"], people["other"])
-    team(db, people["mgr"], people["sv"])
-    a, b = send_ref(db, "7700201", "other"), send_ref(db, "7700202", "sv")
-    assert visible(db, Ctx(people["mgr2"], D.FIELD_MANAGER), a) and not visible(db, Ctx(people["mgr2"], D.FIELD_MANAGER), b)
-    assert visible(db, Ctx(people["mgr"], D.FIELD_MANAGER), b) and not visible(db, Ctx(people["mgr"], D.FIELD_MANAGER), a)
-    assert not visible(db, Ctx(people["other"], D.SURVEYOR), b) and not visible(db, Ctx(people["sv"], D.SURVEYOR), a)
-
-
 @pytest.mark.parametrize("case", ["no ref", "unknown ref", "no key", "shared personal id", "no personal id"])
 def test_pre_qc_fails_closed(db, people, refs_on, monkeypatch, case):
     vid = send_ref(db, "7700301", None if case == "no ref" else "other")
@@ -333,28 +297,6 @@ def test_pre_qc_fails_closed(db, people, refs_on, monkeypatch, case):
     if case == "no key":
         monkeypatch.setattr(config, "PREQC_SURVEYOR_KEY", "")
     assert not visible(db, Ctx(people["other"], D.SURVEYOR), vid)
-
-
-def test_once_in_qc_the_case_decides_not_the_ref(db, people, refs_on):
-    """A ref that claims `other` for a protocol QC gives to sv/mgr: only the case's people see it."""
-    vid = send_ref(db, "7700401", "other")
-    case = make_item(db, people, protocol="7700401", surveyors=("sv",))
-    sent_case(db, case)
-    assert not visible(db, Ctx(people["other"], D.SURVEYOR), vid)
-    assert visible(db, Ctx(people["sv"], D.SURVEYOR), vid) and visible(db, Ctx(people["mgr"], D.FIELD_MANAGER), vid)
-
-
-def test_pre_qc_pages_by_ref_and_f2_stays_admin_only(db, people, refs_on):
-    team(db, people["mgr2"], people["other"])
-    vid = send_ref(db, "7700501", "other")
-    for key, ok in (("other", True), ("mgr2", True), ("sv", False), ("mgr", False)):
-        with field_client(people, key) as c:
-            listing = c.get("/preqc").text
-            detail = c.get(f"/preqc/received/{vid}")
-            f2 = c.post(f"/preqc/received/{vid}/f2", headers={"origin": "http://testserver"})
-        assert (f"/preqc/received/{vid}" in listing) is ok, key
-        assert detail.status_code == (200 if ok else 404), key
-        assert f2.status_code in (403, 404), key
 
 
 def test_ref_matches_the_documented_formula():

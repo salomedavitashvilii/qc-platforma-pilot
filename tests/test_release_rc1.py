@@ -110,6 +110,7 @@ def test_map_and_f2_together_for_admin(db, people, item, token, all_on, captured
     assert "preqc-map.js" in received.text                                           # M2.0 map block is rendered
 
 
+@pytest.mark.usefixtures("preqc_case_refs")
 def test_field_role_gets_the_map_of_its_case_but_never_f2(db, people, item, token, all_on, captured):
     assert put(token, "map", MAP_FX.build()).status_code == 201
     assert put(token, "f2", F2_FX.build(text=MARKER)).status_code == 201

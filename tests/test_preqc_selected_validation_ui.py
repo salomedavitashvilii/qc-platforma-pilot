@@ -16,6 +16,8 @@ from test_preqc_ingest import field_client, sent_case
 from test_preqc_map_summary import put_map, token  # noqa: F401 — fixture
 from test_preqc_selected_validation import X, Y, admin_get, attach, enabled, f2_fixture, map_fixture  # noqa: F401 — fixtures
 
+pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+
 SELECTED = "არჩეული შემოწმება"
 NEWEST = "უახლესი შემოწმება ·"
 BACK = "უახლეს შემოწმებაზე დაბრუნება"

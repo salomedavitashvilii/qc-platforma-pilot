@@ -28,6 +28,8 @@
         "municipality": {"type": ["string", "null"], "maxLength": 100},
         "surveyor_ref": {"type": ["string", "null"], "pattern": "^hs1-[0-9a-f]{64}$",
           "description": "Optional. The protocol's surveyor: 'hs1-' + HMAC-SHA256(QCP_PREQC_SURVEYOR_KEY, 'qcp-surveyor-v1:' + personal ID digits), hex. Never the personal ID itself."},
+        "surveyor_refs": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"type": "string", "pattern": "^hs1-[0-9a-f]{64}$"},
+          "description": "Optional. Every field worker of the protocol (D2 role), each computed like surveyor_ref. Never the personal ID itself."},
         "surveyor_name": {"type": ["string", "null"], "minLength": 1, "maxLength": 200,
           "description": "Optional. The protocol's surveyor (first + last name) as read from the protocol's D2 field. Hosted links it to exactly one registered active surveyor; anything ambiguous stays Admin-only."}
       }
