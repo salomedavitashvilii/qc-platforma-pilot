@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """ისტორიული ხარვეზების (ძველი კონტროლის ცხრილის Excel) **წინასწარი შემოწმება** — Dry Run და გადაწყვეტილებები.
 
-🔐 ამ მოდულში ჩაწერის ფუნქცია არ არსებობს: `qc_items`, `qc_events`, `item_people`, `users` არ იცვლება.
+🔐 ეს მოდული ოქმებს არ წერს (ჩაწერა — `legacy_write`, `IMPORT_ENABLED=False`-ით ბლოკირებული).
    ბაზაში იწერება მხოლოდ ადმინის გადაწყვეტილებები — `settings["legacy_review"]` (პრობლემის გასაღები → არჩევანი).
    რეალური იმპორტი ცალკე ეტაპია და ცალკე ნებართვას საჭიროებს (`IMPORT_ENABLED = False`).
 🔐 ფაილი ინახება მხოლოდ მეხსიერებაში (30 წთ); გადაწყვეტილებაში არ იწერება სახელი ან კომენტარი —
@@ -29,7 +29,7 @@ from .codes import parse_codes
 from .people import clean_name, name_key, split_names
 from .seed import People
 
-IMPORT_ENABLED = False                       # 🔐 რეალური ჩაწერა ამ ეტაპზე გამორთულია — კოდიც არ არსებობს
+IMPORT_ENABLED = False                       # 🔐 რეალური ჩაწერა გამორთულია, სანამ სალომე ცალკე არ დაადასტურებს
 SETTING_KEY = "legacy_review"
 SPORADIC_TAB = L.SPORADIC_TAB
 SIGNATURE = ("ოქმის N", "CADCODE", "QC სპეციალისტი", "დამატების თარიღი", "შემოწმების სტატუსი")
@@ -49,10 +49,12 @@ OPT = {
     "exclude": ("არ გადმოვიდეს", False),
     "as_pending": ("გადმოვიდეს QC შეფასების გარეშე („გასავლელი“)", False),
     "ignore_field_status": ("საველე სტატუსი არ გადმოვიდეს (ნედლად შეინახოს)", False),
-    "use_sync_time": ("თარიღად აიღოს კონტროლის სინქრონის დრო (Q)", False),
-    "no_date": ("გადმოვიდეს თარიღის გარეშე", False),
-    "most_complete_row": ("ერთი ოქმი — ყველაზე სრული ხაზით; დანარჩენი ხაზები ისტორიაში", False),
-    "latest_row": ("ერთი ოქმი — ბოლო ხაზით; დანარჩენი ხაზები ისტორიაში", False),
+    "keep_unknown": ("შემოწმების თარიღი დარჩეს უცნობი (Q/S სინქრონის დრო თარიღად არ გამოიყენება)", False),
+    "sent_at_import_time": ("ველზე გაგზავნის თარიღად ჩაიწეროს იმპორტის დრო, „მიახლოებით“ ნიშნით", False),
+    "merge_identical": ("ერთი ოქმი; ყველა სტრიქონის კვალი წყაროს ინფორმაციაში", False),
+    "merge_progression": ("ერთი ოქმი ბოლო მდგომარეობით; წინა სტრიქონები ისტორიაში (თარიღის გარეშე)", False),
+    "current_row": ("ეს სტრიქონი — ოქმის მიმდინარე მდგომარეობა", False),
+    "history_row": ("ეს სტრიქონი — ისტორიის ჩანაწერი", False),
     "keep_sporadic": ("დარჩეს სპორადულის ჩანაწერი", False),
     "keep_team_sheet": ("დარჩეს მენეჯერის ფურცლის ჩანაწერი", False),
     "skip_existing": ("არსებული ოქმი არ შეიცვალოს, Excel-ის ხაზი გამოტოვდეს", False),
@@ -69,8 +71,14 @@ CATS = {
     "bad_key": ("ოქმის ნომერი ან საკადასტრო კოდი არასწორია / ცარიელია", ("fix_in_excel", "exclude")),
     "status_unknown": ("შემოწმების სტატუსი ცარიელია ან უცნობია", ("as_pending", "fix_in_excel", "exclude")),
     "field_status_unknown": ("საველე სტატუსი უცნობია", ("ignore_field_status", "fix_in_excel", "exclude")),
-    "date_missing": ("შემოწმების თარიღი ცარიელია ან ვერ წაიკითხა", ("use_sync_time", "no_date", "fix_in_excel")),
-    "dup_in_file": ("ერთი ოქმი ფაილში რამდენჯერმე გვხვდება", ("most_complete_row", "latest_row", "fix_in_excel")),
+    "date_missing": ("შემოწმების თარიღი ცარიელია ან ვერ წაიკითხა", ("keep_unknown", "fix_in_excel")),
+    "open_without_date": ("დაუსრულებელი ოქმი უცნობი თარიღით — ველზე გაგზავნის თარიღის გარეშე ამზომველს არ გამოუჩნდება",
+                          ("sent_at_import_time", "fix_in_excel", "exclude")),
+    "dup_identical": ("ერთი ოქმი ფაილში რამდენჯერმე — სტრიქონები სრულიად იდენტურია", ("merge_identical",)),
+    "dup_progression": ("ერთი ოქმი მეზობელ სტრიქონებში — განსხვავდება მხოლოდ საველე პასუხი და ეტაპი თანმიმდევრულია",
+                        ("merge_progression",)),
+    "dup_in_file": ("ერთი ოქმი ფაილში რამდენჯერმე — გაურკვეველი ან წინააღმდეგობრივი (ხელით)",
+                    ("current_row", "history_row", "exclude")),
     "also_in_sporadic": ("ოქმი მენეჯერის ფურცელშიც და სპორადულშიც არის", ("keep_sporadic", "keep_team_sheet")),
     "exists_same": ("ოქმი პლატფორმაში უკვე არის; Excel ახალს არაფერს ამატებს", ("skip_existing", "add_history_note")),
     "exists_differs": ("ოქმი პლატფორმაში უკვე არის; Excel-ში განსხვავებული სტატუსი / კოდი / კომენტარია",
@@ -202,6 +210,37 @@ def _read(content: bytes, teams: list[str]) -> list[dict]:
     return recs
 
 
+_RESP = ("jstatus", "fixed", "kcomment", "returned", "ldate")
+_STAGE = {D.PENDING: 0, D.AWAITING_FIELD: 1, D.AWAITING_QC: 2, D.AWAITING_QCM: 2, D.AWAITING_MANAGER: 2,
+          D.RETURNED_TO_MANAGER: 3, D.CLOSED: 4}
+
+
+def _v(r, k):
+    return str(r.get(k) or "").strip()
+
+
+def dup_kind(group) -> str:
+    """identical | progression | manual — შეთანხმებული წესი (2026-11-09). სინქრონის დრო თარიღად არ ითვლება."""
+    fields = ("status", "codes", "comment", "qc", "p1", "p2", "added") + _RESP + ("qtime", "stime", "manager")
+    if all(len({_v(r, f) for r in group}) == 1 for f in fields):
+        return "identical"
+    rows = sorted(group, key=lambda r: r["_row"])
+    if any(len({_v(r, f) for r in rows}) > 1 for f in ("status", "codes", "comment", "qc", "p1", "p2", "added")):
+        return "manual"
+    if len({r["_sheet"] for r in rows}) > 1 or rows[-1]["_row"] - rows[0]["_row"] >= len(rows):
+        return "manual"                                            # არამეზობელი — შეიძლება ახალი ციკლი იყოს
+    if all(len({_v(r, f) for r in rows}) == 1 for f in _RESP):
+        return "manual"                                            # მხოლოდ სინქრონის დრო ან მენეჯერი განსხვავდება — შეუთანხმებელია
+    stages = [_STAGE.get(L.derive_state(r)[0], 0) for r in rows]
+    if any(a > b for a, b in zip(stages, stages[1:])):
+        return "manual"
+    for a, b in zip(rows, rows[1:]):                               # შევსებული ველი შემდეგ სტრიქონში არ უნდა „დაიკარგოს“
+        for f in _RESP:
+            if _v(a, f) and _v(a, f) not in ("False",) and _v(b, f) != _v(a, f):
+                return "manual"
+    return "progression"
+
+
 def _sig(*parts) -> str:
     return hashlib.sha1("|".join(str(p) for p in parts).encode()).hexdigest()[:16]
 
@@ -255,13 +294,16 @@ def analyze(db, content: bytes, teams: list[str]) -> dict:
         added = (r.get("added") or "").strip()
         if verdict and not L.parse_dt(added):
             add("date_missing", "ცარიელი" if not added else "ფორმატი ვერ წაიკითხა")
+        if state != D.CLOSED and not L.parse_dt(added):
+            add("open_without_date")
         group = by_key[(proto, cad)]
         if len(group) > 1:
             where = ", ".join(f"{g['_sheet']}:{g['_row']}" for g in group if g is not r)
             if {g["_sheet"] for g in group} >= {SPORADIC_TAB} and len({g["_sheet"] for g in group}) > 1:
                 add("also_in_sporadic", where)
             else:
-                add("dup_in_file", where)
+                add("dup_" + {"identical": "identical", "progression": "progression",
+                              "manual": "in_file"}[dup_kind(group)], where)
         ex = existing.get((proto, cad))
         if ex is not None:
             ex_codes = sorted(c.code for c in ex.codes)
@@ -302,6 +344,7 @@ def analyze(db, content: bytes, teams: list[str]) -> dict:
 
         teams_cnt[r["_team"]] += 1
         states_cnt[state] += 1
+        r["_issues"] = found
         row = {"sheet": r["_sheet"], "row": r["_row"], "proto": proto, "cad": cad, "team": r["_team"],
                "surveyor": ", ".join(surveyors), "state": state, "verdict": verdict, "issues": []}
         for cat, detail in found:
@@ -311,7 +354,7 @@ def analyze(db, content: bytes, teams: list[str]) -> dict:
             row["issues"].append(cat)
         rows_out.append(row)
 
-    return {"records": len(recs), "rows": rows_out, "issues": issues,
+    return {"records": len(recs), "rows": rows_out, "issues": issues, "recs": recs, "groups": dict(by_key),
             "teams": dict(teams_cnt), "states": dict(states_cnt),
             "existing": sum(1 for row in rows_out if {"exists_same", "exists_differs"} & set(row["issues"])),
             "clean": sum(1 for row in rows_out if not row["issues"]),
@@ -434,6 +477,7 @@ def export_xlsx(result, data) -> bytes:
     return buf.getvalue()
 
 
-def run_import(*_a, **_k):
-    """🔐 ამ ეტაპზე აკრძალულია — ჩაწერის ლოგიკა შემდეგ ეტაპზე, ცალკე ნებართვით დაიწერება."""
-    raise PermissionError("ისტორიული ხარვეზების რეალური იმპორტი ამ ეტაპზე გამორთულია.")
+def run_import(*a, **k):
+    """🔐 ჩაწერა — `legacy_write.run_import` (IMPORT_ENABLED=False-ით ბლოკირებული)."""
+    from .legacy_write import run_import as _run
+    return _run(*a, **k)

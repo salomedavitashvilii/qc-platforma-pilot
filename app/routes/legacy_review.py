@@ -2,7 +2,7 @@
 """ისტორიული ხარვეზების წინასწარი შემოწმება (ადმინი): ატვირთვა → გუნდები → Dry Run → გადაწყვეტილებები → Excel.
 
 🔐 რეალური იმპორტი ამ ეტაპზე ტექნიკურად დაბლოკილია: `POST …/import` ყოველთვის 403-ს აბრუნებს და
-   `legacy_review` მოდულში ჩაწერის ფუნქცია არ არსებობს."""
+   ჩაწერის მოდული (`legacy_write`) `IMPORT_ENABLED=False`-ით ბლოკირებულია ადმინისთვისაც."""
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request

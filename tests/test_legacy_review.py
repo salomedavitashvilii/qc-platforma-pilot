@@ -78,7 +78,7 @@ def test_dry_run_finds_every_problem_and_writes_nothing(db, setup):
     assert res["records"] == 10                                     # 9 ხაზი + 1 სპორადული (სხვისი არა)
     assert res["teams"] == {MGR: 10}
     cats = {i["cat"] for i in res["issues"]}
-    assert {"status_unknown", "dup_in_file", "surveyor_unmatched", "codes_unknown", "exists_differs",
+    assert {"status_unknown", "dup_identical", "surveyor_unmatched", "codes_unknown", "exists_differs",
             "comment_deleted", "cell_marked", "open_operator_active"} <= cats
     assert not [i for i in res["issues"] if i["cat"] == "date_missing"]       # მიკროწამები წაიკითხა
     clean = [r for r in res["rows"] if not r["issues"]]
@@ -91,8 +91,8 @@ def test_dry_run_finds_every_problem_and_writes_nothing(db, setup):
 def test_decisions_rules_blocking_and_revalidation(db, setup):
     res = LR.analyze(db, workbook(), [MGR])
     by_key = {i["key"]: i for i in res["issues"]}
-    dup = [i["key"] for i in res["issues"] if i["cat"] == "dup_in_file"]
-    assert LR.decide(db, setup["admin"], dup, "most_complete_row", by_key) == 2
+    dup = [i["key"] for i in res["issues"] if i["cat"] == "dup_identical"]
+    assert LR.decide(db, setup["admin"], dup, "merge_identical", by_key) == 2
     assert LR.decide(db, setup["admin"], dup, "keep_sporadic", by_key) == 0        # სხვა კატეგორიის ვარიანტი
     for c in {i["cat"] for i in res["issues"]}:
         LR.set_rule(db, setup["admin"], c, LR.CATS[c][1][0])
@@ -115,10 +115,10 @@ def test_decisions_rules_blocking_and_revalidation(db, setup):
     assert changed["cats"]["surveyor_unmatched"]["pending"] == 1
 
 
-def test_import_is_technically_blocked():
+def test_import_is_technically_blocked(db, setup):
     assert LR.IMPORT_ENABLED is False
     with pytest.raises(PermissionError):
-        LR.run_import()
+        LR.run_import(db, workbook(), [MGR], setup["admin"], expected_sha="x")
 
 
 def login(user, role):
@@ -140,10 +140,10 @@ def test_browser_flow_admin_only(db, setup):
     assert MGR in page.text and "სხვა მენეჯერი" in page.text
     r = c.post("/admin/legacy-import/teams", data={"t": token, "team": MGR}, headers=SAME, follow_redirects=False)
     assert r.status_code == 303
-    page = c.get(f"/admin/legacy-import?t={token}&cat=dup_in_file")
-    assert page.status_code == 200 and "ერთი ოქმი ფაილში რამდენჯერმე" in page.text and "გადასაწყვეტია" in page.text
+    page = c.get(f"/admin/legacy-import?t={token}&cat=dup_identical")
+    assert page.status_code == 200 and "სრულიად იდენტურია" in page.text and "გადასაწყვეტია" in page.text
     r = c.post("/admin/legacy-import/decide", headers=SAME, follow_redirects=False,
-               data={"t": token, "action": "rule", "rule_cat": "dup_in_file", "rule_opt": "latest_row"})
+               data={"t": token, "action": "rule", "rule_cat": "dup_identical", "rule_opt": "merge_identical"})
     assert r.status_code == 303 and "ok=" in r.headers["location"]
     r = c.post("/admin/legacy-import/decide", headers=SAME, follow_redirects=False,
                data={"t": token, "action": "decide_filtered", "cat": "surveyor_unmatched", "q": "უცნობი",
