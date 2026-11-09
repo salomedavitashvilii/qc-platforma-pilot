@@ -36,15 +36,25 @@ def test_admin_sees_buttons_and_prefill(db, people, two):
     assert (c.validation_id, c.rules, c.intent) == (mine, [rule], "clarify")
 
 
-def test_surveyor_no_buttons_until_strict_and_no_foreign_prefill(db, people, two, monkeypatch):
-    mine, other = two
-    monkeypatch.setattr(I, "PREQC_REQUIRE_SURVEYOR", False)
-    sv = login(people["sv"], D.SURVEYOR)
-    assert "pq-note-btn" not in sv.get(f"/preqc/received/{mine}").text                   # ჩაკეტილია
-    assert 'data-pre-vid=""' in sv.get(f"/notes?validation={mine}").text
+def test_surveyor_no_buttons_until_hmac_pilot_and_no_foreign_prefill(db, people, two, monkeypatch):
+    """Field roles: closed until the HMAC pilot gate is complete; then only an own (surveyor_refs) result."""
+    from test_preqc_hmac_pilot import KEY, PIDS, ref, send as send_ref
+    from app import config
+    mine_name, _ = two                                                                   # ძველი წესი (QC/სახელი)
     monkeypatch.setattr(I, "PREQC_REQUIRE_SURVEYOR", True)
-    page = sv.get(f"/preqc/received/{mine}").text
-    assert "pq-note-btn" in page
+    sv = login(people["sv"], D.SURVEYOR)
+    assert "pq-note-btn" not in sv.get(f"/preqc/received/{mine_name}").text              # გასაღების გარეშე — ჩაკეტილი
+    assert 'data-pre-vid=""' in sv.get(f"/notes?validation={mine_name}").text
+    monkeypatch.setattr(config, "PREQC_SURVEYOR_KEY", KEY)
+    monkeypatch.setattr(config, "PREQC_SURVEYOR_KEYS_PREVIOUS", ())
+    monkeypatch.setattr(config, "PREQC_PILOT_MANAGER_IDS", (people["mgr"].id, people["mgr2"].id))
+    for k, pid in PIDS.items():
+        people[k].personal_id = pid
+    db.commit()
+    mine, other = send_ref(db, "6100011", [ref("sv")]), send_ref(db, "6100012", [ref("other")])
+    assert "pq-note-btn" not in sv.get(f"/preqc/received/{mine_name}").text              # ref-ის გარეშე — არა
+    assert "pq-note-btn" in sv.get(f"/preqc/received/{mine}").text
+    assert f'data-pre-vid="{mine}"' in sv.get(f"/notes?validation={mine}").text
     assert 'data-pre-vid=""' in sv.get(f"/notes?validation={other}").text                # სხვისი — იგნორირდება
     r = sv.post("/notes", headers=SAME, follow_redirects=False,
                 data={"section": "preqc", "intent": "disagree", "text": "x", "validation_id": other})

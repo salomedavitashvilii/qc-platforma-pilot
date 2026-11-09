@@ -383,3 +383,18 @@ def test_f2_stays_admin_only_for_a_linked_surveyor(db, pages, monkeypatch):
     with TestClient(app) as c:
         login(c, p["sv"], D.SURVEYOR)
         assert c.post(f"/preqc/received/{mine}/f2", headers={"Origin": "http://testserver"}).status_code in (403, 404)
+
+
+def test_preqc_checks_table_is_no_bypass_for_field_roles(db, pilot):
+    """A non-demo row in the legacy `preqc_checks` table never reaches field roles (list, detail, home, about)."""
+    from app.models import PreqcCheck
+    real = PreqcCheck(protocol_number="6177777", cadcode="202.51.00.00.000", surveyor_id=pilot["sv"].id,
+                      field_manager_id=pilot["mgr"].id, score=10, status="fail", is_demo=False)
+    db.add(real)
+    db.commit()
+    for user, role in ((pilot["sv"], D.SURVEYOR), (pilot["mgr"], D.FIELD_MANAGER)):
+        c = TestClient(app)
+        c.post("/login/demo", data={"user_id": str(user.id), "role": role}, headers={"origin": "http://testserver"})
+        assert "6177777" not in c.get("/preqc").text
+        assert c.get(f"/preqc/{real.id}").status_code == 404
+        assert c.get("/").status_code == 200 and c.get("/about").status_code == 200

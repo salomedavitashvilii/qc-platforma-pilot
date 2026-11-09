@@ -60,8 +60,8 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db)):
                                .group_by(QcItem.state)).all())
         data["field"] = rows
         pq = select(func.count(PreqcCheck.id), func.sum(case((PreqcCheck.status == "fail", 1), else_=0)))
-        pq = pq.where(PreqcCheck.surveyor_id == ctx.user.id) if r == D.SURVEYOR else \
-            pq.where(PreqcCheck.field_manager_id == ctx.user.id)
+        pq = pq.where(PreqcCheck.is_demo.is_(True),                       # 🔐 only the demo table, never a real row
+                      (PreqcCheck.surveyor_id if r == D.SURVEYOR else PreqcCheck.field_manager_id) == ctx.user.id)
         data["preqc"] = db.execute(pq).one()
     data["kpi"] = S.kpi(db, ctx, S.parse_filters({}))
     if r == D.ADMIN:
@@ -89,6 +89,7 @@ def about(request: Request, ctx=Depends(current), db=Depends(get_db)):
     }
     if scope.can_see_preqc(ctx):
         owner = PreqcCheck.surveyor_id if ctx.role == D.SURVEYOR else PreqcCheck.field_manager_id
-        counts["preqc"] = db.scalar(select(func.count(PreqcCheck.id)).where(True if ctx.role == D.ADMIN else owner == ctx.user.id))
+        counts["preqc"] = db.scalar(select(func.count(PreqcCheck.id)).where(
+            True if ctx.role == D.ADMIN else (owner == ctx.user.id) & PreqcCheck.is_demo.is_(True)))
     return render(request, ctx, "about.html", active="about", imp=imp, counts=counts,
                   source=source.source_info())

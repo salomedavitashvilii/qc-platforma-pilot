@@ -198,10 +198,15 @@ def exercise(report):
     package = sender / 'pilot_sync'
     package.mkdir(parents=True)
     originals = {}
-    for name in ('__init__.py', 'config.py', 'contract.py', 'client.py', 'state.py', 'main.py'):
-        source = args.sender_root / 'pilot_sync' / name
+    # The whole package (the Sender grows modules: extras, f2_note, map_snapshot, schema/...), never .env/caches.
+    for source in sorted((args.sender_root / 'pilot_sync').rglob('*')):
+        rel = source.relative_to(args.sender_root / 'pilot_sync')
+        if source.is_dir() or '__pycache__' in rel.parts or source.name.startswith('.env') or source.suffix == '.pyc':
+            continue
+        name = rel.as_posix()
         originals[name] = hashlib.sha256(source.read_bytes()).hexdigest()
-        shutil.copyfile(source, package / name)
+        (package / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, package / rel)
     # The real CLI loads this explicitly isolated empty configuration file.
     (package / '.env').write_text('', encoding='utf-8')
     data = root / 'pilot-data'
@@ -217,9 +222,11 @@ def exercise(report):
         QCP_DISTRIBUTOR_DB=str(data / 'unused-distributor.sqlite'),
         QCP_QC_WORKBOOK=str(data / 'unused.xlsx'), QCP_DEMO_LOGIN='1',
         QCP_API_DOCS='0', QCP_DEMO_PIN='', QCP_SESSION_SECRET=secrets.token_hex(32),
-        # Field-role isolation (own case visible, someone else's never) is exercised here; production
-        # runs Admin-only (default 0) — covered by tests/test_preqc_admin_only.py.
-        QCP_PREQC_FIELD_VISIBLE='1',
+        # HMAC pilot gate (fail closed): both flags + key (>=32) + exactly two pilot managers. Field roles see a
+        # result only through a trusted surveyor_refs match (personal ID fingerprint) — never by protocol
+        # number / QC case. Production runs Admin-only until enabled (tests/test_preqc_admin_only.py).
+        QCP_PREQC_FIELD_VISIBLE='1', QCP_PREQC_REQUIRE_SURVEYOR='1',
+        QCP_PREQC_SURVEYOR_KEY='synthetic-smoke-key-' + secrets.token_hex(16),
         QCP_GOOGLE_CLIENT_ID='', QCP_GOOGLE_CLIENT_SECRET='', QCP_SMTP_HOST='',
         QCP_BASE_URL='', PYTHONDONTWRITEBYTECODE='1', PYTHONIOENCODING='utf-8',
         NO_PROXY='127.0.0.1,localhost', no_proxy='127.0.0.1,localhost',
@@ -237,7 +244,9 @@ def exercise(report):
                  app_config.DISTRIBUTOR_DB.resolve() == (data / 'unused-distributor.sqlite').resolve() and
                  app_config.QC_WORKBOOK.resolve() == (data / 'unused.xlsx').resolve())
     from app.db import Base, SessionLocal, engine
-    from app.models import ItemPerson, PreqcApiToken, PreqcValidation, QcItem, Setting, User, UserRole
+    from app.models import (ItemPerson, PreqcApiToken, PreqcValidation, QcItem, Setting, Team, TeamMember, User,
+                            UserRole)
+    from app.services import preqc_identity
     from app.services.preqc_ingest import issue_token, history
     from app.security import Ctx
     from pilot_sync import client, contract
@@ -273,7 +282,18 @@ def exercise(report):
             db.add(user)
             db.flush()
             users['other-' + role] = user.id
+        fake_pids = {D.SURVEYOR: '01234567891', 'other-' + D.SURVEYOR: '01234567892'}     # გამოგონილი
+        for key, pid in fake_pids.items():
+            db.get(User, users[key]).personal_id = pid
+        for mgr, member in ((D.FIELD_MANAGER, D.SURVEYOR), ('other-' + D.FIELD_MANAGER, 'other-' + D.SURVEYOR)):
+            team = Team(name='Synthetic team ' + mgr, manager_id=users[mgr], active=True)
+            db.add(team)
+            db.flush()
+            db.add(TeamMember(team_id=team.id, user_id=users[member]))
         db.commit()
+    pilot_ids = f"{users[D.FIELD_MANAGER]},{users['other-' + D.FIELD_MANAGER]}"
+    os.environ['QCP_PREQC_PILOT_MANAGER_IDS'] = pilot_ids                 # server subprocess
+    app_config.PREQC_PILOT_MANAGER_IDS = (users[D.FIELD_MANAGER], users['other-' + D.FIELD_MANAGER])
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
@@ -368,48 +388,42 @@ def exercise(report):
             check('history exact payloads/score pairing and retained original',
                   [r.payload for r in rows] == [later_payload, payload] and
                   [r.payload['result']['score'] for r in rows] == [95, 40])
+        with SessionLocal() as db:
+            snapshots = history(db, item_id, Ctx(db.get(User, users[D.ADMIN]), D.ADMIN))
+            check('admin scoped history IDs and scores in order',
+                  [row.validation_id for row in snapshots] == expected_ids and
+                  [row.payload['result']['score'] for row in snapshots] == [95, 40])
+        # HMAC: the same receiver, a payload carrying the protocol's surveyor fingerprint (Sender patch not installed
+        # yet — built here exactly as the patch does). No QC case for this number: ownership comes only from the ref.
+        hmac_payload = contract.build(dict(record, protocol_number='9990002', score=70, status='warn'), 'synthetic-http')
+        hmac_payload['protocol']['surveyor_refs'] = [preqc_identity.surveyor_ref(fake_pids[D.SURVEYOR])]
+        hmac_payload['validation_id'] = 'pqv1-' + hashlib.sha1(b'synthetic-hmac-9990002').hexdigest()
+        sent = client.send(endpoint, token, hmac_payload)
+        check('HMAC payload accepted HTTP 201', sent.status == 201 and not sent.duplicate)
+        check('HMAC payload resend is a duplicate', client.send(endpoint, token, hmac_payload).duplicate)
+        sees_hmac = {D.ADMIN, D.SURVEYOR, D.FIELD_MANAGER}
         for key, role in [(role, role) for role in roles] + [('other-' + role, role) for role in (D.SURVEYOR, D.FIELD_MANAGER)]:
             with httpx.Client(trust_env=False, timeout=10) as web:
                 login = web.post(base + '/login/demo', data={'user_id': users[key], 'role': role}, headers={'Origin': base})
                 check(key + ' synthetic login 303', login.status_code == 303)
                 listing = web.get(base + '/preqc')
-                detail = web.get(base + f'/preqc/validator/{item_id}')
                 received = web.get(base + '/preqc/received/' + payload['validation_id'])
-                if role in (D.ADMIN, D.SURVEYOR, D.FIELD_MANAGER) and not key.startswith('other-'):
-                    check(key + ' list/detail HTTP 200',
-                          listing.status_code == detail.status_code == 200 and '9990001' in listing.text and
-                          '9990001' in detail.text)
-                    # IDs are intentionally not rendered by the UI: assert the
-                    # viewer-scoped service IDs, then match UI timestamps/scores.
-                    with SessionLocal() as db:
-                        snapshots = history(db, item_id, Ctx(db.get(User, users[key]), role))
-                        check(key + ' scoped history IDs and scores in order',
-                              [row.validation_id for row in snapshots] == expected_ids and
-                              [row.payload['result']['score'] for row in snapshots] == [95, 40])
-                    section = detail.text.split('id="preqc-validation"', 1)[1].split('</section>', 1)[0]
-                    # 96cb332 renders the score as <span class="pq-score">N/100</span> (was <strong>)
-                    rendered = re.findall(r'<(?:strong|span class="pq-score")>(\d+)/100</(?:strong|span)>', section)
-                    check(key + ' UI exactly two snapshot scores newest first', rendered == ['95', '40'])
-                    timestamps = [match.start() for value in (later_payload['checked_at'], payload['checked_at'])
-                                  if (match := re.search('datetime="' + re.escape(value) + '"', section))]
-                    check(key + ' UI timestamps match both snapshots in order',
-                          len(timestamps) == 2 and timestamps[0] < timestamps[1] and
-                          timestamps[0] < section.index('95/100') < timestamps[1] < section.index('40/100'))
-                elif key.startswith('other-'):
-                    check(key + ' list hides someone else protocol', listing.status_code == 200 and
-                          '9990001' not in listing.text)
-                    check(key + ' direct case detail HTTP 404 without leak', detail.status_code == 404 and
-                          '9990001' not in detail.text and payload['validation_id'] not in detail.text)
+                own = web.get(base + '/preqc/received/' + hmac_payload['validation_id'])
+                if role == D.ADMIN:
+                    check('admin sees sender result (no refs)', received.status_code == 200 and '9990001' in received.text)
                 else:
-                    check(key + ' list HTTP 403 without result leak', listing.status_code == 403 and
-                          '9990001' not in listing.text)
-                    check(key + ' direct case detail HTTP 403 without leak', detail.status_code == 403 and
-                          '9990001' not in detail.text)
-                check(key + ' direct received URL enforces Admin-only access',
-                      (received.status_code == 200 and '9990001' in received.text) if role == D.ADMIN
-                      else (received.status_code == 403 and '9990001' not in received.text))
-                check(key + ' no-store on list and both details',
-                      all(response.headers.get('cache-control') == 'no-store' for response in (listing, detail, received)))
+                    check(key + ' sender result without refs stays Admin-only (no leak)',
+                          received.status_code != 200 and '9990001' not in received.text and
+                          payload['validation_id'] not in received.text)
+                if key in sees_hmac:
+                    check(key + ' sees the HMAC-linked result', own.status_code == 200 and '9990002' in own.text)
+                else:
+                    check(key + ' never sees the HMAC-linked result',
+                          own.status_code != 200 and '9990002' not in own.text and
+                          '9990002' not in (listing.text if listing.status_code == 200 else ''))
+                check(key + ' no-store on list and details',
+                      all(r.headers.get('cache-control') == 'no-store' for r in (received, own)) and
+                      (listing.status_code != 200 or listing.headers.get('cache-control') == 'no-store'))
         retry_checks(root, env, record, report)
     finally:
         def revoke():

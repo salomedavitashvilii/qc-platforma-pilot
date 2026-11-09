@@ -37,10 +37,12 @@ def _guard(ctx):
 def _scope(stmt, ctx):
     if ctx.role == D.ADMIN:
         return stmt
+    # 🔐 `preqc_checks` is the synthetic demo table; a real result reaches field roles only through
+    # visible_validations (HMAC gate). A non-demo row here is never shown to them.
     if ctx.role == D.SURVEYOR:
-        return stmt.where(PreqcCheck.surveyor_id == ctx.user.id)
+        return stmt.where(PreqcCheck.surveyor_id == ctx.user.id, PreqcCheck.is_demo.is_(True))
     if ctx.role == D.FIELD_MANAGER:
-        return stmt.where(PreqcCheck.field_manager_id == ctx.user.id)
+        return stmt.where(PreqcCheck.field_manager_id == ctx.user.id, PreqcCheck.is_demo.is_(True))
     return stmt.where(false())
 
 

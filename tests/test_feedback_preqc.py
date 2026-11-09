@@ -62,12 +62,23 @@ def test_surveyor_locked_until_strict_identity(db, people, two, monkeypatch):
 
 
 def test_strict_mode_only_own_and_team(db, people, two, monkeypatch):
-    mine, other = two
+    """HMAC pilot: a result is the surveyor's (and the pilot manager's team) only through surveyor_refs."""
+    from app import config
+    from test_preqc_hmac_pilot import KEY, PIDS, ref, send as send_ref
+    by_name, _ = two                                                    # ძველი წესი (QC/სახელი) — აღარ ითვლება
     monkeypatch.setattr(I, "PREQC_REQUIRE_SURVEYOR", True)
+    monkeypatch.setattr(config, "PREQC_SURVEYOR_KEY", KEY)
+    monkeypatch.setattr(config, "PREQC_SURVEYOR_KEYS_PREVIOUS", ())
+    monkeypatch.setattr(config, "PREQC_PILOT_MANAGER_IDS", (people["mgr"].id, people["mgr2"].id))
+    for k, pid in PIDS.items():
+        people[k].personal_id = pid
+    db.commit()
+    mine, other = send_ref(db, "6100021", [ref("sv")]), send_ref(db, "6100022", [ref("other")])
     sv = login(people["sv"], D.SURVEYOR)
     assert [v["id"] for v in sv.get("/notes/preqc").json()["items"]] == [mine]
-    assert sv.get(f"/notes/preqc/{other}").status_code == 404
-    assert "err=" in note(sv, validation_id=other).headers["location"]
+    for vid in (other, by_name):
+        assert sv.get(f"/notes/preqc/{vid}").status_code == 404
+        assert "err=" in note(sv, validation_id=vid).headers["location"]
     assert "ok=" in note(sv, validation_id=mine).headers["location"]
     assert [v["id"] for v in login(people["mgr"], D.FIELD_MANAGER).get("/notes/preqc").json()["items"]] == [mine]
     assert login(people["mgr2"], D.FIELD_MANAGER).get("/notes/preqc").json()["items"] == []
