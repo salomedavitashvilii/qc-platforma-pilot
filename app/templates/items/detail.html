@@ -122,7 +122,7 @@
         </div>
         {% include "items/_codes_field.html" %}
         {% include "items/_surveyors_field.html" %}
-        <div class="form-row"><label class="label" for="files-r">ფოტო / ფაილი <span class="muted small">— ხარვეზის საჩვენებლად (JPG, PNG, PDF; ≤10 MB)</span></label><input id="files-r" type="file" name="files" multiple accept="image/*,application/pdf"></div>
+        {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-r">ფოტო / ფაილი <span class="muted small">— ხარვეზის საჩვენებლად (JPG, PNG, PDF; ≤10 MB)</span></label><input id="files-r" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
         <div class="form-actions">
           <button class="btn btn-secondary" name="action" value="save_review" type="submit">შენახვა (გაგზავნის გარეშე)</button>
           <button class="btn btn-primary" name="action" value="send" type="submit">✓ დადასტურება და გაგზავნა</button>
@@ -146,7 +146,7 @@
             <textarea id="qc_comment" name="qc_comment" data-classify="#codebox">{{ item.qc_comment or '' }}</textarea></div>
           {% include "items/_codes_field.html" %}
           {% include "items/_surveyors_field.html" %}
-          <div class="form-row"><label class="label" for="files-e">ფოტო / ფაილი</label><input id="files-e" type="file" name="files" multiple accept="image/*,application/pdf"></div>
+          {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-e">ფოტო / ფაილი</label><input id="files-e" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
           <button class="btn btn-secondary" name="action" value="edit" type="submit">ცვლილების შენახვა</button>
           <span class="hint">სტატუსი აქ არ იცვლება.</span>
         </form>
@@ -258,7 +258,7 @@
       <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
         <div class="form-row"><label class="label" for="c-q">კომენტარი <span class="muted small">(დაბრუნებისას სავალდებულო — რა დარჩა გასასწორებელი)</span></label><textarea id="c-q" name="comment"></textarea></div>
-        <div class="form-row"><label class="label" for="files-q">ფოტო / ფაილი</label><input id="files-q" type="file" name="files" multiple accept="image/*,application/pdf"></div>
+        {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-q">ფოტო / ფაილი</label><input id="files-q" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
         {% include "items/_return_flags.html" %}
         <div class="form-actions">
           <button class="btn btn-success" name="action" value="qc_confirm" type="submit">✓ {{ 'გასწორდა' if item.verdict == D.NEGATIVE else 'გათვალისწინებულია' }} — დადასტურება (M)</button>
@@ -382,7 +382,7 @@
         <input type="hidden" name="once" value="{{ once }}">
         <div class="form-row"><label class="sr" for="c-c">კომენტარი</label><textarea id="c-c" name="comment" placeholder="დაწერეთ შეტყობინება ამ შემთხვევაზე…" style="min-height:64px"></textarea></div>
         <div class="form-actions">
-          {% if qc_side %}<input type="file" name="files" multiple accept="image/*,application/pdf" aria-label="ფაილი">{% endif %}
+          {% if qc_side and UPLOADS_ENABLED %}<input type="file" name="files" multiple accept="image/*,application/pdf" aria-label="ფაილი">{% endif %}
           {% if qc_side and item.field_manager_id %}<label class="check small"><input type="checkbox" name="notify" value="on"> ✉ მენეჯერს მეილითაც</label>{% endif %}
           <button class="btn btn-secondary" type="submit">გაგზავნა</button>
         </div>

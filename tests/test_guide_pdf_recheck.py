@@ -110,3 +110,24 @@ def test_operator_table_has_recheck_columns(db, people):
     rows = {r["name"]: r for r in S.by_operator(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}))}
     assert rows[op.full_name]["recheck_rechecked"] == 1 and rows[op.full_name]["passed"] == 1
     assert rows[people["op2"].full_name]["recheck_returned"] == 1 and rows[people["op2"].full_name]["checked"] == 0
+
+
+def test_uploads_disabled_but_text_and_viewing_work(db, people):
+    """ახალი ფაილი არ იტვირთება (სერვერზე), ველი არ ჩანს; ტექსტური კომენტარი იგზავნება."""
+    from app import workflow
+    from app.models import QcEvent
+    assert workflow.UPLOADS_ENABLED is False
+    it = make_item(db, people)
+    c = login(people["op"], D.QC_OPERATOR)
+    page = c.get(f"/items/{it.id}").text
+    assert 'type="file"' not in page
+    tok = page.split('name="once" value="')[1].split('"')[0] if 'name="once" value="' in page else ""
+    r = c.post(f"/items/{it.id}/action", headers=SAME, follow_redirects=False,
+               data={"action": "comment", "comment": "მხოლოდ ტექსტი", "once": tok},
+               files=[("files", ("a.png", b"PNG-synthetic", "image/png"))])
+    assert "err=" in r.headers["location"]
+    r = c.post(f"/items/{it.id}/action", headers=SAME, follow_redirects=False,
+               data={"action": "comment", "comment": "მხოლოდ ტექსტი", "once": tok})
+    assert "err=" not in r.headers["location"]
+    db.expire_all()
+    assert [e.comment for e in db.query(QcEvent).filter(QcEvent.item_id == it.id, QcEvent.action == "comment")] == ["მხოლოდ ტექსტი"]

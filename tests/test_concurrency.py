@@ -538,7 +538,8 @@ def _files(item_id):
     return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
 
 
-def test_photo_only_comment_once(db, people):
+def test_photo_only_comment_once(db, people, monkeypatch):
+    monkeypatch.setattr(workflow, "UPLOADS_ENABLED", True)       # ფაილის გზის ტესტი (Production-ზე გამორთულია)
     it = sent_item(db, people, "6800001")
     c = client(people["op"], D.QC_OPERATOR)
     once = _once(c, it.id)
@@ -573,6 +574,7 @@ def test_field_cannot_upload(db, people):
 
 
 def test_failure_after_upload_rolls_back_token_and_file(db, people, monkeypatch):
+    monkeypatch.setattr(workflow, "UPLOADS_ENABLED", True)       # ფაილის გზის ტესტი (Production-ზე გამორთულია)
     it = sent_item(db, people, "6800003")
     c = client(people["op"], D.QC_OPERATOR)
     once = _once(c, it.id)

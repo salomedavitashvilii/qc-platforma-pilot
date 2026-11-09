@@ -135,3 +135,5 @@ def nav_items(role):
 
 
 env.globals["nav_items"] = nav_items
+from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402
+env.globals["UPLOADS_ENABLED"] = _UPLOADS

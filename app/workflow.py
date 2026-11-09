@@ -51,6 +51,9 @@ class DuplicateError(WorkflowError):
 
 # ვერსიას არც ამოწმებს, არც ზრდის (B-12) — დანარჩენ ყველა მოქმედებაზე version სავალდებულოა
 NO_VERSION = ("comment", "review")
+# 🔐 ახალი ფაილების ატვირთვა დროებით გამორთულია: Render-ზე `data/uploads` დროებითი დისკია (deploy/გადატვირთვა შლის).
+#    არსებული ფაილების ნახვა და ტექსტური ქმედებები უცვლელია. ჩართვა — მხოლოდ მუდმივი საცავის შემდეგ.
+UPLOADS_ENABLED = False
 CONFLICT_MSG = "ჩანაწერი ამასობაში სხვამ შეცვალა — გადახედეთ განახლებულ ვერსიას."
 REFRESH_MSG = "ფორმა მოძველებულია — განაახლეთ გვერდი."
 DUPLICATE_MSG = "კომენტარი უკვე დამატებულია."
@@ -338,6 +341,8 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         raise WorkflowError("ეს მოქმედება ამ მდგომარეობაში ან ამ როლით დაშვებული არ არის.")
     if versioned and v is None:
         raise WorkflowError(REFRESH_MSG)
+    if files and not UPLOADS_ENABLED:
+        raise WorkflowError("ფაილის ატვირთვა დროებით გამორთულია — გაგზავნეთ მხოლოდ ტექსტი.")
     if files and role not in D.QC_ROLES:
         raise WorkflowError("ფოტოს ატვირთვა მხოლოდ კონტროლს შეუძლია.")
     if versioned:

@@ -732,3 +732,9 @@ class FeedbackNote(Base):
     author: Mapped[User] = relationship(foreign_keys=[author_id])
     status_by: Mapped[User | None] = relationship(foreign_keys=[status_by_id])
     item: Mapped["QcItem | None"] = relationship()
+
+    __table_args__ = (     # მნიშვნელობები = services.feedback (SECTIONS / KINDS / STATUSES)
+        CheckConstraint(_in("section", ("preqc", "qc", "stats", "workflow", "other")), name="ck_feedback_section"),
+        CheckConstraint(_in("kind", ("bug", "wrong_check", "idea", "other")), name="ck_feedback_kind"),
+        CheckConstraint(_in("status", ("new", "in_review", "done", "declined")), name="ck_feedback_status"),
+    )
