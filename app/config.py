@@ -72,6 +72,10 @@ def _agent_safe_server_db(url: str) -> bool:
 if AGENT and not DATABASE_URL.startswith("sqlite:") and not _agent_safe_server_db(DATABASE_URL):
     DATABASE_URL = _default_db
 SERVER_DB = not DATABASE_URL.startswith("sqlite:")
+# 🔐 Render-ზე (Render თავად აყენებს RENDER=true) SQLite = დროებითი დისკი — deploy/გადატვირთვა მონაცემს წაშლიდა.
+#    QCP_DATABASE_URL-ის გარეშე სერვერი არ ირთვება (ჩუმად SQLite-ზე გადასვლის ნაცვლად).
+if os.environ.get("RENDER", "").lower() == "true" and not SERVER_DB and not AGENT:
+    raise RuntimeError("Render: QCP_DATABASE_URL (PostgreSQL) is required — refusing to start on a temporary SQLite file")
 
 # განაწილების წყარო — არსებული პროგრამის ლოკალური ბაზა (მხოლოდ კითხვა).
 # საწარმოოში ეს იქნება ღამის იმპორტი GDB-დან ან სააგენტოს ბაზიდან.

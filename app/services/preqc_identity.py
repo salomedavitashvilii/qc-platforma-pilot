@@ -15,7 +15,8 @@ from sqlalchemy import func, select
 from .. import config, scope
 from .. import domain as D
 from ..db import SessionLocal
-from ..models import User
+from ..models import ItemPerson, PersonAlias, QcItem, User, UserRole
+from .people import name_key
 
 PREFIX = "hs1-"
 PID = re.compile(r"[0-9]{11}")
@@ -44,3 +45,33 @@ def visible_refs(ctx) -> list[str]:
         shared = set(db.scalars(select(User.personal_id).where(User.personal_id.in_(pids))
                                 .group_by(User.personal_id).having(func.count(User.id) > 1)))
     return sorted({surveyor_ref(p) for p in pids if p not in shared})
+
+
+# ── D2-ის სახელი → რეგისტრირებული ამზომველი (`protocol.surveyor_name`) ─────────────────────────
+def resolve_name(db, name, item_id=None) -> tuple[str, int | None]:
+    """(status, user_id). 🔐 მხოლოდ ერთმნიშვნელოვანი დამთხვევა: ზუსტად ერთი აქტიური ამზომველი (სახელით ან ალიასით),
+    და სახელი სხვა მომხმარებელსაც არ ემთხვევა; თუ ოქმის QC შემთხვევა არსებობს და ამზომველები აქვს — ის მათ
+    შორის უნდა იყოს. სხვა ყველაფერი → მხოლოდ Admin."""
+    key = name_key(name)
+    if not key:
+        return "unresolved", None
+    surveyors = select(UserRole.user_id).join(User, User.id == UserRole.user_id).where(
+        UserRole.role == D.SURVEYOR, User.active.is_(True))
+    owners = set(db.scalars(select(User.id).where(User.name_key == key, User.id.in_(surveyors))))
+    owners |= set(db.scalars(select(PersonAlias.user_id).where(PersonAlias.alias_key == key,
+                                                               PersonAlias.user_id.in_(surveyors))))
+    if not owners:
+        return "unresolved", None
+    if len(owners) > 1 or len(set(db.scalars(select(User.id).where(User.name_key == key)))) > 1:
+        return "ambiguous", None
+    uid = owners.pop()
+    if item_id is not None:
+        case = set(db.scalars(select(ItemPerson.user_id).where(ItemPerson.item_id == item_id,
+                                                               ItemPerson.kind == D.P_SURVEYOR,
+                                                               ItemPerson.user_id.is_not(None))))
+        creator = db.scalar(select(QcItem.protocol_creator_id).where(QcItem.id == item_id))
+        if creator:
+            case.add(creator)
+        if case and uid not in case:
+            return "conflict", None
+    return "matched", uid

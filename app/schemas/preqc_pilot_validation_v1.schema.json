@@ -27,7 +27,9 @@
         "tag": {"type": ["string", "null"], "pattern": "^[0-9A-Za-z]{2,12}$"},
         "municipality": {"type": ["string", "null"], "maxLength": 100},
         "surveyor_ref": {"type": ["string", "null"], "pattern": "^hs1-[0-9a-f]{64}$",
-          "description": "Optional. The protocol's surveyor: 'hs1-' + HMAC-SHA256(QCP_PREQC_SURVEYOR_KEY, 'qcp-surveyor-v1:' + personal ID digits), hex. Never the personal ID itself."}
+          "description": "Optional. The protocol's surveyor: 'hs1-' + HMAC-SHA256(QCP_PREQC_SURVEYOR_KEY, 'qcp-surveyor-v1:' + personal ID digits), hex. Never the personal ID itself."},
+        "surveyor_name": {"type": ["string", "null"], "minLength": 1, "maxLength": 200,
+          "description": "Optional. The protocol's surveyor (first + last name) as read from the protocol's D2 field. Hosted links it to exactly one registered active surveyor; anything ambiguous stays Admin-only."}
       }
     },
     "checked_at": {"type": "string", "format": "date-time", "description": "ISO-8601 with timezone offset."},

@@ -648,6 +648,23 @@ class PreqcApiToken(Base):
     revoked: Mapped[bool] = mapped_column(default=False)
 
 
+class PreqcSurveyorLink(Base):
+    """Pre-QC შედეგი ↔ რეგისტრირებული ამზომველი — D2-ის სახელიდან (`protocol.surveyor_name`), შემოსვლისას ერთხელ.
+    matched — ზუსტად ერთი აქტიური ამზომველი (და QC შემთხვევის ამზომველიც, თუ შემთხვევა არსებობს);
+    unresolved / ambiguous / conflict — მხოლოდ Admin. ახალი ცხრილი, არსებულს არ ცვლის."""
+    __tablename__ = "preqc_surveyor_links"
+
+    validation_id: Mapped[str] = mapped_column(ForeignKey("preqc_validations.validation_id", ondelete="CASCADE"),
+                                               primary_key=True)
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    surveyor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    resolved_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (
+        CheckConstraint(_in("status", ("matched", "unresolved", "ambiguous", "conflict")), name="ck_preqc_link_status"),
+    )
+
+
 class PreqcTokenOwner(Base):
     """ტოკენის (კომპიუტერის) მფლობელი ამზომველი — Admin ანიჭებს. ამ ტოკენით მიღებულ შედეგებს QC-ში გადაგზავნამდეც
     ხედავს ეს ამზომველი და მისი გუნდის მენეჯერი. ახალი ცხრილია — `create_all` არსებულ ბაზაშიც ქმნის."""

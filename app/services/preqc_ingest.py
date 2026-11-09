@@ -12,9 +12,9 @@ from sqlalchemy.exc import IntegrityError
 from .. import scope
 from . import preqc_identity
 from .. import domain as D
-from ..config import PREQC_FIELD_VISIBLE, SESSION_COOKIE
+from ..config import PREQC_FIELD_VISIBLE, PREQC_REQUIRE_SURVEYOR, SESSION_COOKIE
 from ..db import SessionLocal
-from ..models import PreqcApiToken, PreqcValidation, QcEvent, QcItem
+from ..models import PreqcApiToken, PreqcSurveyorLink, PreqcValidation, QcEvent, QcItem
 
 SCHEMA = json.loads((Path(__file__).parents[1] / "schemas/preqc_pilot_validation_v1.schema.json").read_text(encoding="utf-8"))
 VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
@@ -72,8 +72,14 @@ def receive(db, payload, key, token_id):
         checked = dt.datetime.fromisoformat(payload["checked_at"].upper().replace("Z", "+00:00")).astimezone(dt.timezone.utc).replace(tzinfo=None)
     except (ValueError, OverflowError):
         raise HTTPException(422, "checked_at is outside the supported timestamp range")
-    db.add(PreqcValidation(validation_id=key, item_id=matches[0] if len(matches) == 1 else None,
+    item_id = matches[0] if len(matches) == 1 else None
+    db.add(PreqcValidation(validation_id=key, item_id=item_id,
                            token_id=token_id, checked_at=checked, payload=payload, payload_digest=digest))
+    name = payload["protocol"].get("surveyor_name")
+    if name:                                   # D2 → ამზომველი, იმავე ტრანზაქციაში (ერთხელ; დუბლიკატი აქ არ მოდის)
+        db.flush()
+        status, uid = preqc_identity.resolve_name(db, name, item_id)
+        db.add(PreqcSurveyorLink(validation_id=key, status=status, surveyor_id=uid))
     try:
         db.commit()
     except IntegrityError:
@@ -110,12 +116,25 @@ def visible_validations(ctx):
     # 2) QC-მდე — მხოლოდ სანდო ამზომველის ანაბეჭდით (payload `protocol.surveyor_ref`) და მხოლოდ სანამ ამ ნომრით QC-ის
     #    შემთხვევა არ არსებობს (შემდეგ 1-ლი წესი წყვეტს, ორი წყარო ერთმანეთს ვერ ეწინააღმდეგება).
     #    ანაბეჭდის გარეშე, უცნობზე ან გასაღების გარეშე → მხოლოდ Admin.
+    # 0) D2-ის სახელით დაკავშირებული (matched) — საკუთარი / გუნდის წევრის. სახელიანი შედეგი სხვა წესით არასოდეს
+    #    ჩანს: unresolved / ambiguous / conflict → მხოლოდ Admin.
+    if ctx.role == D.SURVEYOR:
+        mine = PreqcSurveyorLink.surveyor_id == ctx.user.id
+    else:
+        mine = or_(PreqcSurveyorLink.surveyor_id == ctx.user.id,
+                   PreqcSurveyorLink.surveyor_id.in_(scope._team_members(ctx.user.id)))
+    by_name = select(PreqcSurveyorLink.validation_id).where(PreqcSurveyorLink.status == "matched", mine)
+    if PREQC_REQUIRE_SURVEYOR:                 # ოქმის ნომრით / ანაბეჭდით დამთხვევა გამორთულია
+        return select(PreqcValidation).where(PreqcValidation.validation_id.in_(by_name))
+    legacy = PreqcValidation.validation_id.not_in(select(PreqcSurveyorLink.validation_id))   # სახელის გარეშე მოსული
     refs = preqc_identity.visible_refs(ctx)
     if not refs:
-        return select(PreqcValidation).where(PreqcValidation.validation_id.in_(by_case))
+        return select(PreqcValidation).where(or_(PreqcValidation.validation_id.in_(by_name),
+                                                 and_(legacy, PreqcValidation.validation_id.in_(by_case))))
     in_qc = exists().where(QcItem.protocol_number == payload_protocol())
-    return select(PreqcValidation).where(or_(PreqcValidation.validation_id.in_(by_case),
-                                             and_(payload_surveyor_ref().in_(refs), ~in_qc)))
+    return select(PreqcValidation).where(or_(PreqcValidation.validation_id.in_(by_name),
+                                             and_(legacy, or_(PreqcValidation.validation_id.in_(by_case),
+                                                              and_(payload_surveyor_ref().in_(refs), ~in_qc)))))
 
 
 def payload_surveyor_ref():
