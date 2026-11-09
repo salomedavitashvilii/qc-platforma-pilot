@@ -71,6 +71,7 @@ def test_qc_roles_still_denied(db, people, item, received, key):
         assert c.get(f"/preqc/validator/{item.id}").status_code == 403
 
 
+@pytest.mark.usefixtures("preqc_case_refs")
 def test_enabling_restores_field_visibility(db, people, item, received, monkeypatch):
     monkeypatch.setattr(preqc_ingest, "PREQC_FIELD_VISIBLE", True)
     with field_client(people, "mgr") as c:

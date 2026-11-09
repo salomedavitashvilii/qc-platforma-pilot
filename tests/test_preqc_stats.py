@@ -51,14 +51,10 @@ def test_admin_totals_attribution_and_duplicates(db, people, data):
 
 
 def test_role_scopes(db, people, data):
-    sv = st(db, people["sv"], D.SURVEYOR)
-    assert sv["checks"] == 3 and [r["checks"] for r in sv["surveyors"]] == [2] and sv["managers"] == []
-    assert sv["options"] == {"surveyors": [], "managers": []}
-    assert st(db, people["other"], D.SURVEYOR)["checks"] == 0          # შეუსაბამო შედეგი მას არ მიეწერა
-    assert st(db, people["mgr"], D.FIELD_MANAGER)["checks"] == 3
-    assert st(db, people["mgr2"], D.FIELD_MANAGER)["checks"] == 0
-    sv2 = st(db, people["sv2"], D.SURVEYOR)
-    assert sv2["surveyors"] == []                                      # ოქმის ნომრით ხედავს, მაგრამ არ ეწერება
+    """These results carry only a D2 name: Admin counts them, no field role sees them (tests/test_preqc_hmac_pilot.py has the ref cases)."""
+    for key, role in (("sv", D.SURVEYOR), ("other", D.SURVEYOR), ("sv2", D.SURVEYOR), ("mgr", D.FIELD_MANAGER), ("mgr2", D.FIELD_MANAGER)):
+        assert st(db, people[key], role)["checks"] == 0
+    assert st(db, people["sv"], D.SURVEYOR)["options"] == {"surveyors": [], "managers": []}
 
 
 def test_filters_and_foreign_filter_ignored(db, people, data):

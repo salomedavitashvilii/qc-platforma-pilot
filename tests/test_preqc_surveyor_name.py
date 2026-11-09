@@ -72,7 +72,7 @@ def test_unique_name_on_case_goes_to_that_surveyor_and_team_only(db, people, tok
     case(db, people)
     vid, _ = send(db, token, "6100001", people["sv"].full_name)
     assert db.get(PreqcSurveyorLink, vid).status == "matched"
-    assert who_sees(db, people, vid) == {"sv", "mgr", "admin"}      # sv2 (იგივე შემთხვევა) — არა: სახელი sv-ისაა
+    assert who_sees(db, people, vid) == {"admin"}          # the name link is recorded, but a name never grants access
 
 
 def test_name_not_on_case_is_conflict_admin_only(db, people, token, team):
@@ -95,14 +95,14 @@ def test_unknown_and_ambiguous_names_admin_only(db, people, token, team):
 
 def test_before_qc_unique_name_visible_to_surveyor(db, people, token, team):
     vid, _ = send(db, token, "6199999", people["sv"].full_name)       # QC შემთხვევა ჯერ არ არის
-    assert who_sees(db, people, vid) == {"sv", "mgr", "admin"}
+    assert who_sees(db, people, vid) == {"admin"}
 
 
 def test_without_name_old_rule_and_strict_mode(db, people, token, team, monkeypatch):
     case(db, people)
     vid, _ = send(db, token, "6100001")
     assert db.get(PreqcSurveyorLink, vid) is None
-    assert {"sv", "sv2", "admin"} <= who_sees(db, people, vid)        # ძველი წესი (ოქმის ნომერი) — უცვლელი
+    assert who_sees(db, people, vid) == {"admin"}                    # a protocol number never grants access
     monkeypatch.setattr(I, "PREQC_REQUIRE_SURVEYOR", True)
     assert who_sees(db, people, vid) == {"admin"}                    # მკაცრი რეჟიმი — სახელის გარეშე არავის
 

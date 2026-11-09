@@ -17,6 +17,8 @@ from test_preqc_access import login
 from test_preqc_ingest import field_client, sent_case
 from test_preqc_map_summary import OLDER, VID, enabled, fixture, put_map, token  # noqa: F401 — fixtures
 
+pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+
 SENDER = Path(__file__).resolve().parents[3] / "PreQC-pilot-sync"
 
 

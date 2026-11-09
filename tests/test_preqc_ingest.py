@@ -8,9 +8,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from app.main import app
 from app.db import SessionLocal
-from app.models import PreqcValidation, PreqcApiToken, QcItem
+from app import domain as D
+from app.models import ItemPerson, PreqcValidation, PreqcApiToken, QcItem
 from app.services.preqc_ingest import ENDPOINT, issue_token
 from conftest import make_item
+
+pytestmark = pytest.mark.usefixtures("preqc_case_refs")
 
 @pytest.fixture
 def setup(db, people, item):
@@ -310,6 +313,7 @@ def test_validator_pagination_keeps_filters(db,people,item,setup):
         case=QcItem(protocol_number=str(7000000+n),cadcode="synthetic-"+str(n),
                     kind="systematic",operator_id=people["op"].id,
                     field_manager_id=people["mgr"].id,first_sent_at=dt.datetime.now(),state="pending")
+        case.people=[ItemPerson(kind=D.P_SURVEYOR,user_id=people["sv"].id,position=0,is_primary=True)]
         db.add(case); db.commit()
         payload=copy.deepcopy(p)
         payload["protocol"]["protocol_number"]=case.protocol_number

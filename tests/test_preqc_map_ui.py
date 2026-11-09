@@ -12,6 +12,8 @@ from test_preqc_access import login
 from test_preqc_ingest import field_client, sent_case
 from test_preqc_map_summary import OLDER, VID, enabled, fixture, put_map, token  # noqa: F401 — fixtures
 
+pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+
 ROOT = Path(__file__).parents[1]
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 APPROVED_SOURCES = ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",

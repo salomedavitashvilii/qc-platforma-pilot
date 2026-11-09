@@ -11,6 +11,8 @@ from app.services.preqc_ingest import ENDPOINT, issue_token
 from test_preqc_access import login
 from test_preqc_ingest import sent_case
 
+pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+
 BLOCK_MARK = 'class="tag pq-block"'
 UNLINKED_MARK = 'class="tag pq-unlinked"'
 NOTE = "Validator-ის Hard Gate — QC-ში ინფორმაციულია: ოფიციალურ QC პროცესს არ ცვლის და არ აჩერებს"

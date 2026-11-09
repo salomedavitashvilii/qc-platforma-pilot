@@ -665,6 +665,17 @@ class PreqcSurveyorLink(Base):
     )
 
 
+class PreqcSurveyorRef(Base):
+    """Pre-QC შედეგი ↔ ამზომველის ანაბეჭდი (`hs1-…`, HMAC პირადი ნომრიდან). ერთ შედეგს რამდენიმე ამზომველი შეიძლება ჰქონდეს.
+    ვინ არის ანაბეჭდის მფლობელი, ყოველ წაკითხვაზე დგინდება `users.personal_id`-იდან (preqc_identity), ამიტომ აქ user_id არ ინახება.
+    ახალი ცხრილი, არსებულს არ ცვლის."""
+    __tablename__ = "preqc_surveyor_refs"
+
+    validation_id: Mapped[str] = mapped_column(ForeignKey("preqc_validations.validation_id", ondelete="CASCADE"),
+                                               primary_key=True)
+    surveyor_ref: Mapped[str] = mapped_column(String(68), primary_key=True, index=True)
+
+
 class PreqcTokenOwner(Base):
     """ტოკენის (კომპიუტერის) მფლობელი ამზომველი — Admin ანიჭებს. ამ ტოკენით მიღებულ შედეგებს QC-ში გადაგზავნამდეც
     ხედავს ეს ამზომველი და მისი გუნდის მენეჯერი. ახალი ცხრილია — `create_all` არსებულ ბაზაშიც ქმნის."""

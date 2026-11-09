@@ -40,6 +40,7 @@ def private_result(db,people,item):
     return payload,token
 
 
+@pytest.mark.usefixtures("preqc_case_refs")
 @pytest.mark.parametrize("key,role,allowed",[
     ("sv",D.SURVEYOR,True),("sv2",D.SURVEYOR,True),("other",D.SURVEYOR,False),
     ("mgr",D.FIELD_MANAGER,True),("mgr2",D.FIELD_MANAGER,False),
@@ -151,9 +152,15 @@ def test_role_query_cannot_override_session(db,people,item,private_result):
         assert c.get("/preqc/received/"+private_result[0]["validation_id"]+"?role=admin").status_code==403
 
 
-def test_active_role_switch_does_not_cache_private_view(db,people,item,private_result):
+@pytest.mark.usefixtures("preqc_case_refs")
+def test_active_role_switch_does_not_cache_private_view(db,people,item,private_result,monkeypatch):
+    from app import config
+    from app.models import Team, TeamMember
     people["qcm"].roles.append(UserRole(role=D.FIELD_MANAGER))
-    item.field_manager_id=people["qcm"].id; db.commit()
+    item.field_manager_id=people["qcm"].id
+    team=Team(name="გადართვის გუნდი",manager_id=people["qcm"].id,active=True); db.add(team); db.flush()
+    db.add(TeamMember(team_id=team.id,user_id=people["sv"].id)); db.commit()
+    monkeypatch.setattr(config,"PREQC_PILOT_MANAGER_IDS",(people["qcm"].id,people["mgr"].id))
     with login(people["qcm"],D.QC_MANAGER) as c:
         assert c.get(f"/preqc/validator/{item.id}").status_code==403
         assert c.post("/role",data={"role":D.FIELD_MANAGER},headers={"origin":"http://testserver"},follow_redirects=False).status_code==303
@@ -215,6 +222,7 @@ def test_admin_all_record_route_not_an_ownership_bypass(db,people,private_result
         assert response.status_code==status and MARKER not in response.text
 
 
+@pytest.mark.usefixtures("preqc_case_refs")
 @pytest.mark.parametrize("key,role",[("mgr",D.FIELD_MANAGER),("sv",D.SURVEYOR)])
 def test_record_route_serves_the_owner_without_admin_details(db,people,private_result,key,role):
     payload,_=private_result

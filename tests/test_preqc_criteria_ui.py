@@ -8,6 +8,9 @@ from test_preqc_access import login
 from test_preqc_criteria_parity import X, Y, protocol_6178868_like, two  # noqa: F401 — fixtures
 from test_preqc_ingest import field_client, sent_case
 from test_preqc_map_summary import token  # noqa: F401 — fixture
+import pytest
+
+pytestmark = pytest.mark.usefixtures("preqc_case_refs")
 
 PASS_CARD = 'data-preqc-outcome="pass"'
 

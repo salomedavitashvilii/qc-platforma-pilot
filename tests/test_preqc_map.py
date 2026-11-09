@@ -18,6 +18,8 @@ from app.services import preqc_map
 from app.services.preqc_ingest import ENDPOINT, issue_token
 from test_preqc_access import login
 
+pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+
 _spec = importlib.util.spec_from_file_location("preqc_map_fixture", Path(__file__).parents[1] / "scripts/preqc_map_fixture.py")
 fixture = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fixture)

@@ -112,5 +112,43 @@ def make_item(db, people, protocol="6100001", cad="202.51.12.40.001.001", manage
 
 
 @pytest.fixture()
+def preqc_case_refs(db, people, monkeypatch):
+    """For suites about Pre-QC pages, not identity: mgr and mgr2 are the pilot, and a validation received for a QC case
+    carries its surveyors' refs, as the Sender will send them. The access gate itself is the real one."""
+    from app import config
+    from app.models import Team, TeamMember
+    from app.services import preqc_identity, preqc_ingest
+    key = "synthetic-test-key-" + "k" * 24
+    monkeypatch.setattr(preqc_ingest, "PREQC_FIELD_VISIBLE", True)
+    monkeypatch.setattr(preqc_ingest, "PREQC_REQUIRE_SURVEYOR", True)
+    monkeypatch.setattr(config, "PREQC_SURVEYOR_KEY", key)
+    monkeypatch.setattr(config, "PREQC_PILOT_MANAGER_IDS", (people["mgr"].id, people["mgr2"].id))
+    for n, name in enumerate(("sv", "sv2", "other", "mgr", "mgr2")):
+        people[name].personal_id = f"{n + 1:011d}"
+    db.commit()
+    real = preqc_identity.payload_refs
+
+    def with_case(protocol):
+        out = set(real(protocol))
+        with SessionLocal() as s:
+            for item in s.query(QcItem).filter(QcItem.protocol_number == protocol["protocol_number"]):
+                members = [x.user_id for x in item.people if x.kind == D.P_SURVEYOR and x.user_id]
+                out |= {preqc_identity.surveyor_ref(s.get(User, m).personal_id, key) for m in members if s.get(User, m).personal_id}
+                team = s.query(Team).filter(Team.manager_id == item.field_manager_id).first()
+                if team is None and item.field_manager_id:
+                    team = Team(name="შემთხვევის გუნდი", manager_id=item.field_manager_id, active=True)
+                    s.add(team)
+                    s.flush()
+                known = {m.user_id for m in team.members} if team else set()
+                if team:
+                    s.add_all(TeamMember(team_id=team.id, user_id=m) for m in members if m not in known)
+            if s.new:
+                s.commit()
+        return sorted(out)
+
+    monkeypatch.setattr(preqc_identity, "payload_refs", with_case)
+
+
+@pytest.fixture()
 def item(db, people):
     return make_item(db, people)
