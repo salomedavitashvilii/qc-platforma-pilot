@@ -39,11 +39,17 @@ def test_surveyor_pdf_open_download_and_role_limits(db, people, pdf):
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
     assert r.content.startswith(b"%PDF") and r.headers["content-disposition"].startswith("inline")
     assert sv.get("/help/guide/surveyor.pdf?download=1").headers["content-disposition"].startswith("attachment")
-    for user, role in ((people["op"], D.QC_OPERATOR), (people["mgr"], D.FIELD_MANAGER)):
+    for user, role in ((people["op"], D.QC_OPERATOR), (people["qcm"], D.QC_MANAGER)):
         c = login(user, role)
         assert c.get("/help/guide/surveyor.pdf").status_code == 404
         page = c.get("/help").text
         assert "/help/guide/surveyor.pdf" not in page and 'id="surveyor-guide"' not in page
+    m = login(people["mgr"], D.FIELD_MANAGER)              # ველის მენეჯერი — PDF და ამზომველის ილუსტრირებული, საკუთარ ინსტრუქციებთან ერთად
+    assert m.get("/help/guide/surveyor.pdf").status_code == 200
+    page = m.get("/help").text
+    assert page.count('href="/help/guide/surveyor.pdf"') == 1 and 'id="surveyor-guide"' in page
+    assert "/static/img/guide/sv-field_list.png" in page and 'id="sv-t-field-field-list"' in page
+    assert page.count('id="t-field-field-list"') == 1 and page.count('id="t-start-login"') == 1   # საკუთარი ინსტრუქციები რჩება
     a = login(people["admin"], D.ADMIN)                     # ადმინი — ამზომველის ილუსტრირებული ვერსიაც (ჩაკეცილი)
     assert a.get("/help/guide/surveyor.pdf").status_code == 200
     page = a.get("/help").text

@@ -1,4 +1,4 @@
-"""/help video block: only surveyor and Admin, only listed files, nothing when the files are absent. Synthetic files in a temp folder."""
+"""/help video block: only surveyor, field manager and Admin, only listed files, nothing when the files are absent. Synthetic files in a temp folder."""
 import json
 
 import pytest
@@ -28,8 +28,8 @@ def client(people, key, role):
     return c
 
 
-@pytest.mark.parametrize("key,role", [("sv", D.SURVEYOR), ("admin", D.ADMIN)])
-def test_block_and_files_for_surveyor_and_admin(db, people, videos, key, role):
+@pytest.mark.parametrize("key,role", [("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER), ("admin", D.ADMIN)])
+def test_block_and_files_for_surveyor_manager_and_admin(db, people, videos, key, role):
     with client(people, key, role) as c:
         html = c.get("/help").text
         assert 'id="videos"' in html and "/static/js/help-video.js" in html and 'preload="metadata"' in html and 'kind="subtitles"' in html
@@ -44,7 +44,7 @@ def test_seeking_is_served_by_range(db, people, videos):
     assert r.status_code == 206 and r.content == BODY[10:20]
 
 
-@pytest.mark.parametrize("key,role", [("op", D.QC_OPERATOR), ("mgr", D.FIELD_MANAGER), ("qcm", D.QC_MANAGER)])
+@pytest.mark.parametrize("key,role", [("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER)])
 def test_other_roles_get_neither(db, people, videos, key, role):
     with client(people, key, role) as c:
         assert 'id="videos"' not in c.get("/help").text

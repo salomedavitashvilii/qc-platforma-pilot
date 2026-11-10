@@ -18,7 +18,9 @@ router = APIRouter()
 QUERY_MAX = 100
 SURVEYOR_GUIDE = APP_DIR / "guides" / "surveyor_guide.pdf"
 VIDEO_DIR = APP_DIR / "guides" / "video"
-VIDEO_ROLES = (D.SURVEYOR, D.ADMIN)
+VIDEO_ROLES = (D.SURVEYOR, D.FIELD_MANAGER, D.ADMIN)
+GUIDE_ROLES = VIDEO_ROLES                       # ამზომველის PDF გზამკვლევი: ამზომველი, ველის მენეჯერი, ადმინი
+SURVEYOR_COPY_ROLES = (D.FIELD_MANAGER, D.ADMIN)  # საკუთარ ინსტრუქციებთან ერთად — ამზომველის ილუსტრირებული (ჩაკეცილი)
 VIDEO_TYPES = {".mp4": "video/mp4", ".vtt": "text/vtt; charset=utf-8"}
 
 
@@ -41,18 +43,18 @@ def help_page(request: Request, q: str = "", ctx=Depends(current)):
     found = guide.search(sections, q)                     # the table of contents and the topics use the same list
     return render(request, ctx, "help/index.html", active="help", sections=found,
                   found_n=sum(len(s.topics) for s in found), q=q, role_label=D.ROLE_LABELS.get(ctx.role, ""),
-                  surveyor_pdf=ctx.role == D.SURVEYOR and SURVEYOR_GUIDE.is_file(),
-                  # ადმინი — დამატებით ამზომველის ილუსტრირებული გზამკვლევი (ძებნის გარეშე, ჩაკეცილი)
-                  surveyor_sections=guide.guide_for(D.SURVEYOR) if ctx.role == D.ADMIN and not q else None,
+                  surveyor_pdf=ctx.role in (D.SURVEYOR, D.FIELD_MANAGER) and SURVEYOR_GUIDE.is_file(),
+                  # ველის მენეჯერი და ადმინი — დამატებით ამზომველის ილუსტრირებული გზამკვლევი (ძებნის გარეშე, ჩაკეცილი)
+                  surveyor_sections=guide.guide_for(D.SURVEYOR) if ctx.role in SURVEYOR_COPY_ROLES and not q else None,
                   admin_pdf=ctx.role == D.ADMIN and SURVEYOR_GUIDE.is_file(),
                   videos=video_guide() if ctx.role in VIDEO_ROLES and not q else None)
 
 
 @router.get("/help/guide/surveyor.pdf")
 def surveyor_guide_pdf(request: Request, download: int = 0, ctx=Depends(current)):
-    """დამტკიცებული ილუსტრირებული გზამკვლევი — მხოლოდ ამზომველის აქტიური როლით (ადმინი — „მომხმარებლის ხედით“).
+    """დამტკიცებული ილუსტრირებული გზამკვლევი — ამზომველის, ველის მენეჯერის და ადმინის აქტიური როლით.
     🔐 /static-ში არ დევს: ფაილი შესვლის გარეშე არ იხსნება."""
-    if ctx.role not in (D.SURVEYOR, D.ADMIN):
+    if ctx.role not in GUIDE_ROLES:
         raise HTTPException(404, "Not Found")
     if not SURVEYOR_GUIDE.is_file():
         raise HTTPException(404, "გზამკვლევის ფაილი ჯერ განთავსებული არ არის.")
@@ -64,7 +66,7 @@ def surveyor_guide_pdf(request: Request, download: int = 0, ctx=Depends(current)
 
 @router.get("/help/video/{name}")
 def guide_video(name: str, ctx=Depends(current)):
-    """ვიდეო და სუბტიტრები — მხოლოდ manifest-ში ჩამოთვლილი ფაილი, შესული ამზომველისა და ადმინისთვის. FileResponse Range-ს ემსახურება (გადახვევა)."""
+    """ვიდეო და სუბტიტრები — მხოლოდ manifest-ში ჩამოთვლილი ფაილი, შესული ამზომველის, ველის მენეჯერის და ადმინისთვის. FileResponse Range-ს ემსახურება (გადახვევა)."""
     known = {v["file"] + e for v in video_guide() or [] for e in (".mp4", *([".vtt"] if v["subtitles"] else []))}
     if ctx.role not in VIDEO_ROLES or name not in known:
         raise HTTPException(404, "Not Found")
