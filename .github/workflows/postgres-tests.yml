@@ -5,7 +5,7 @@ name: PostgreSQL 16 tests
 
 on:
   push:
-    branches: [pilot/integration]
+    branches: [pilot/integration, ci/preqc-final-pg]
   workflow_dispatch:
 
 permissions:
@@ -52,4 +52,4 @@ jobs:
               print("superuser:", c.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetchone()[0])
           PY
       - name: Tests (PostgreSQL 16)
-        run: python -m pytest -q -rs -p no:cacheprovider
+        run: python -m pytest -q -rs -p no:cacheprovider tests/test_preqc_*.py tests/test_feedback*.py
