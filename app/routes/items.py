@@ -120,7 +120,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
         show_operator=show_operator,
         once=secrets.token_urlsafe(24),       # კომენტარის ფორმის ერთჯერადი token (T-019)
         zone_name=zone_names().get(item.zone or "", ""),
-        recent_notes=qc_notes.recent_notes(db, ctx, item.id) if ctx.role == D.QC_OPERATOR else None,
+        recent_notes=qc_notes.recent_notes(db, ctx) if ctx.role == D.QC_OPERATOR else None,
         show_false_fix=scope.can_see_false_fix(ctx),
         show_qc_error=scope.can_see_restricted_stats(ctx), back=back)
 
