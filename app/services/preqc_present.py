@@ -96,7 +96,8 @@ def present(validation_id, payload):
     """One snapshot → {items, shown{fail,warn,unknown,pass}, hidden, counts, total}. Order = the Validator's:
     FAIL with the blocking ones first, then WARN, UNKNOWN, PASS; inside each, the stored order."""
     items = []
-    for i, f in enumerate(payload.get("findings") or []):
+    for pos, f in enumerate(payload.get("findings") or []):
+        i = f.get("_index", pos)                  # საველე ხედი (preqc_review): თავდაპირველი ინდექსი რჩება
         sev = f.get("severity") if f.get("severity") in SEV_ORDER else "unknown"
         t, source = title(f.get("code") or "", sev)
         items.append({"uid": f"{validation_id}#{i}", "index": i, "code": f.get("code") or "", "severity": sev,
@@ -106,6 +107,8 @@ def present(validation_id, payload):
                       "title": t, "title_source": source, "category": category(f.get("code") or ""),
                       "location": catalog()["code_location"].get(f.get("code") or ""),
                       "blocking": sev == "fail" and bool(f.get("critical")) and not f.get("advisory"),
+                      # Admin-ის დადასტურებული ტექსტი (preqc_review; მხოლოდ თუ ორიგინალისგან განსხვავდება), სხვაგან None
+                      "review_text": f.get("_text"),
                       "hidden": None})
         items[-1]["hidden"] = _hidden_reason(items[-1])
     visible = [x for x in items if not x["hidden"]]

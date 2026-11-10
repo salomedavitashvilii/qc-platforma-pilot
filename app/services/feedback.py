@@ -99,9 +99,12 @@ def preqc_allowed(ctx) -> bool:
 
 
 def _validation(db, ctx, vid):
+    """🔐 საველე ხედი: დამალული (REVIEW / უარყოფილი / გათიშული) ხარვეზი payload-ში აღარ არის (preqc_review)."""
     if not vid or not preqc_allowed(ctx):
         return None
-    return db.scalar(preqc_ingest.visible_validations(ctx).where(PreqcValidation.validation_id == str(vid)[:45]))
+    from . import preqc_review
+    return preqc_review.one_for_ctx(db, ctx, db.scalar(
+        preqc_ingest.visible_validations(ctx).where(PreqcValidation.validation_id == str(vid)[:45])))
 
 
 def preqc_list(db, ctx, q: str = "", status: str = "", offset=0, limit: int = PAGE) -> dict:
@@ -113,10 +116,14 @@ def preqc_list(db, ctx, q: str = "", status: str = "", offset=0, limit: int = PA
     q = "".join((q or "").split())[:12]
     if q.isdigit():
         stmt = stmt.where(preqc_ingest.payload_protocol().like(f"{q}%"))
-    if status in ("pass", "warn", "review", "fail"):
-        stmt = stmt.where(PreqcValidation.payload["result"]["status"].as_string() == status)
+    from . import preqc_review
     off = _page(offset)
-    rows = db.scalars(stmt.offset(off).limit(limit + 1)).all()
+    if status in ("pass", "warn", "review", "fail"):
+        # სტატუსი საველე ხედით (ხილული ხარვეზებით) — ფილტრი Python-ში, არა შენახულ სტატუსზე
+        rows = [v for v in preqc_review.for_ctx(db, ctx, db.scalars(stmt).all())
+                if v.payload["result"]["status"] == status][off:off + limit + 1]
+    else:
+        rows = preqc_review.for_ctx(db, ctx, db.scalars(stmt.offset(off).limit(limit + 1)).all())
     out = []
     for v in rows[:limit]:
         r = v.payload.get("result") or {}

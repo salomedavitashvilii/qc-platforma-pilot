@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 from .. import config
 from .. import domain as D
 from .. import scope
-from ..services import preqc_f2, preqc_map, preqc_present
+from ..services import preqc_f2, preqc_map, preqc_present, preqc_review
 from ..db import get_db
 from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
 from ..services.preqc_ingest import (history as validation_history, link_status, link_statuses, payload_protocol,
@@ -146,13 +146,15 @@ def _validator_context(db, ctx, p):
                          links[r.payload["protocol"]["protocol_number"]]) for r in received]
     else:
         # QC-ის შემთხვევა (თუ ხილულია) → /preqc/validator/{item}; QC-მდე მიღებული (ტოკენის მფლობელით) → /preqc/received/{id}
-        received = db.scalars(visible_validations(ctx).where(latest).order_by(*order)).all()
+        # 🔐 საველე ხედი: დამალული (REVIEW / უარყოფილი / გათიშული) ხარვეზი payload-ში აღარ არის — სერვერზე
+        received = preqc_review.for_ctx(db, ctx, db.scalars(visible_validations(ctx).where(latest).order_by(*order)).all())
         numbers = {r.payload["protocol"]["protocol_number"] for r in received}
         cases = dict(db.execute(scope.preqc_items_query(ctx).with_only_columns(QcItem.protocol_number, QcItem.id)
                                 .where(QcItem.protocol_number.in_(numbers))).all()) if numbers else {}
         rows = [_Matched(r, cases.get(r.payload["protocol"]["protocol_number"])) for r in received]
     counts = Counter(row.payload["result"]["status"] for row in rows)
-    average = round(sum(row.payload["result"]["score"] for row in rows)/len(rows)) if rows else None
+    scores = [row.payload["result"]["score"] for row in rows if row.payload["result"]["score"] is not None]
+    average = round(sum(scores)/len(scores)) if scores else None
     blocking = sum(row.payload["result"]["blocking"] for row in rows)
     filtered = rows
     if p.get("v_status") in STATUS_LABELS:
@@ -189,7 +191,7 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
     item = db.scalar(scope.preqc_items_query(ctx).where(QcItem.id == item_id))
     if item is None:
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
-    snapshots = validation_history(db, item.id, ctx)
+    snapshots = preqc_review.for_ctx(db, ctx, validation_history(db, item.id, ctx))
     if not snapshots:
         raise HTTPException(404, "შემოწმება ვერ მოიძებნა.")
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
@@ -202,7 +204,12 @@ def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=De
 
 def _map_summaries(db, ctx, snapshots):
     # 🗺 the snapshots are already scoped (visible_validations); None hides the map block (flag off) — no geometry on the page
-    return preqc_map.summaries(db, snapshots) if config.PREQC_MAP and scope.can_see_preqc(ctx) else None
+    # 🔐 საველე როლი: დამალული არა-PASS ხარვეზის მქონე ვალიდაციის რუკა არ ჩანს (რუკის ბმულები ხარვეზის კოდებს ასახავს)
+    if not (config.PREQC_MAP and scope.can_see_preqc(ctx)):
+        return None
+    if ctx.role != D.ADMIN:
+        snapshots = [s for s in snapshots if not preqc_review.issue_hidden(db, s)]
+    return preqc_map.summaries(db, snapshots)
 
 
 def _f2_summaries(db, ctx, snapshots):
@@ -227,7 +234,8 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
     # The page shows preqc_history[0]: here that is the opened snapshot, not the protocol's newest one, so a newer
     # check never hides an older one's map/F2. The rest stays newest first; summaries cover every snapshot by id.
     latest_id = snapshots[0].validation_id if snapshots else validation_id
-    history = [received] + [s for s in snapshots if s.validation_id != validation_id]
+    history = preqc_review.for_ctx(db, ctx, [received] + [s for s in snapshots if s.validation_id != validation_id])
+    received = history[0]
     return render(request, ctx, "preqc/validator_detail.html", active="preqc",
                   protocol_number=protocol, preqc_history=history, received=received,
                   preqc_latest_id=latest_id, preqc_selected_is_latest=latest_id == validation_id,
@@ -263,9 +271,10 @@ def received_map(validation_id: str, request: Request, db=Depends(get_db)):
     ctx = current(request)
     if not scope.can_see_preqc(ctx):
         raise HTTPException(403, "Pre-QC access required")
-    if ctx.role != D.ADMIN and db.scalar(visible_validations(ctx).with_only_columns(PreqcValidation.validation_id)
-                                         .where(PreqcValidation.validation_id == validation_id)) is None:
-        raise HTTPException(404, "Map not found")
+    if ctx.role != D.ADMIN:
+        row = db.scalar(visible_validations(ctx).where(PreqcValidation.validation_id == validation_id))
+        if row is None or preqc_review.issue_hidden(db, row):
+            raise HTTPException(404, "Map not found")
     doc = preqc_map.read(db, validation_id)
     if doc is None:
         raise HTTPException(404, "Map not found")
