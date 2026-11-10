@@ -137,7 +137,7 @@ COOKIE_SECURE = os.environ.get(
 # 🔐 Pre-QC Validator-ის მიღებული შედეგები ველის როლებს (ამზომველი, მენეჯერი): ნაგულისხმევად — არა,
 #    მხოლოდ Admin. ოქმის ნომრით მიბმა ნამდვილ მფლობელს არ ამტკიცებს (payload-ში cadcode არ არის).
 PREQC_FIELD_VISIBLE = os.environ.get("QCP_PREQC_FIELD_VISIBLE", "0") == "1"
-# 1 → field roles see only results linked by the D2 name (surveyor_name); number / ref matching is off
+# 1 → field roles see only results with a proven owner: an HMAC ref and, if QCP_PREQC_NAME_ACCESS=1, an Admin-approved D2 name
 PREQC_REQUIRE_SURVEYOR = os.environ.get("QCP_PREQC_REQUIRE_SURVEYOR", "0") == "1"
 # 🔐 QC-მდე მფლობელი: Sender-ი ოქმის ამზომველის პირადი ნომრის HMAC-ს აგზავნის (`protocol.surveyor_ref`), ამ საერთო
 #    საიდუმლოთი. ცარიელი → QC-მდე შედეგს მხოლოდ Admin ხედავს. პირადი ნომერი არასოდეს გადაიცემა და არ ინახება payload-ში.
@@ -154,6 +154,9 @@ def _pilot_manager_ids(raw):
     return tuple(int(p) for p in parts)
 
 
+# 🔐 Pre-QC: D2-ის სახელით წვდომა — მხოლოდ Admin-ის დადასტურებული mapping-ით (`preqc_name_mappings`), მხოლოდ პილოტის ორი
+#    გუნდისთვის და მხოლოდ QCP_PREQC_FIELD_VISIBLE=1 + QCP_PREQC_REQUIRE_SURVEYOR=1-თან ერთად. ნაგულისხმევად გამორთულია.
+PREQC_NAME_ACCESS = os.environ.get("QCP_PREQC_NAME_ACCESS", "0") == "1"
 # 🔐 Pre-QC-ის პილოტი: ორი საველე მენეჯერის users.id. მნიშვნელობა კონფიგურაციაშია და კოდში არ იწერება.
 PREQC_PILOT_MANAGER_IDS = _pilot_manager_ids(os.environ.get("QCP_PREQC_PILOT_MANAGER_IDS", ""))
 # 🗺 Pre-QC რუკა (map v1): მიღება და Admin-ის წაკითხვა. ნაგულისხმევად გამორთულია → ორივე endpoint 404.

@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from app import config
 from app import domain as D
 from app.main import app
-from app.models import PreqcSurveyorLink, PreqcValidation, Team, TeamMember
+from app.models import PersonAlias, PreqcSurveyorLink, PreqcValidation, Team, TeamMember
 from app.security import Ctx
 from app.services import preqc_identity as ID, preqc_ingest as I, preqc_stats
 from conftest import make_item, make_user
@@ -70,7 +70,7 @@ def test_names_are_accepted_and_stored_with_the_payload(db, token):
     p = payload(names=names)
     assert post(token, p).status_code == 201
     assert db.get(PreqcValidation, p["validation_id"]).payload["protocol"]["surveyor_names"] == names
-    assert db.scalar(select(func.count()).select_from(PreqcSurveyorLink)) == 0     # no link row: diagnostic only
+    assert db.scalar(select(func.count()).select_from(PreqcSurveyorLink)) == 0     # no link row: no attribution by itself
 
 
 @pytest.mark.parametrize("names", [[], ["ა"] * 2, ["ნინო 0000000001"], ["ნინო\nტესტი"], [""], ["x" * 201],
@@ -78,6 +78,31 @@ def test_names_are_accepted_and_stored_with_the_payload(db, token):
 def test_bad_names_are_refused(db, token, names):
     r = post(token, payload(names=names))
     assert r.status_code == 422 and MARKER not in r.text
+
+
+@pytest.mark.parametrize("bad", ["ნინო ტესტი\n", "ნინო ტესტი\r", "ნინო ١٢٣", "ნინო ²", "ნინო Ⅷ",
+                                 "ნინო​ტესტი", "ნინო ०"])
+def test_trailing_control_and_unicode_digits_are_refused(db, token, bad):
+    """QA bb71974 #1, #2: schema `$` lets a final newline through and only knows ASCII digits — the code check closes both."""
+    assert post(token, payload(names=["სხვა ტესტი", bad])).status_code == 422
+
+
+def test_twenty_authors_is_the_limit_for_both_fields_together(db, token):
+    """QA bb71974 #5: at most 20 distinct authors across surveyor_names + surveyor_name; never silently cut."""
+    twenty = [f"სახელი {chr(0x10D0 + i)}" for i in range(20)]
+    assert post(token, payload("9990101", names=twenty, single="სხვა ლეგასი")).status_code == 422
+    assert post(token, payload("9990102", names=twenty, single=twenty[3])).status_code == 201          # same author
+    assert post(token, payload("9990103", names=twenty[:19], single="სხვა ლეგასი")).status_code == 201
+    assert ID.name_shadow(db)["names"] == 40
+
+
+def test_alias_equal_to_another_users_real_name_is_ambiguous(db, people, token):
+    """QA bb71974 #3: a surveyor's alias = a QC operator's real name → two people, never `matched`."""
+    db.add(PersonAlias(alias_key=people["op"].name_key, user_id=people["sv"].id, source="reference"))
+    db.commit()
+    assert ID.resolve_name(db, people["op"].full_name)[0] == "ambiguous"
+    assert post(token, payload(names=[people["op"].full_name])).status_code == 201
+    assert ID.name_shadow(db)["pairs"] == {"matched": 0, "unresolved": 0, "ambiguous": 1, "conflict": 0}
 
 
 def test_old_single_name_is_unchanged(db, people, token):

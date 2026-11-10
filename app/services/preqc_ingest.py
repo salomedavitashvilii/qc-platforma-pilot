@@ -58,6 +58,8 @@ def receive(db, payload, key, token_id):
     # Error messages intentionally contain neither supplied values nor full payloads.
     if not VALIDATOR.is_valid(payload):
         raise HTTPException(422, "Payload does not match preqc.pilot.validation.v1")
+    if not preqc_identity.names_acceptable(payload["protocol"]):
+        raise HTTPException(422, "Surveyor names do not match the contract")
     if key != payload["validation_id"]:
         raise HTTPException(422, "Idempotency-Key must equal validation_id")
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
@@ -83,6 +85,7 @@ def receive(db, payload, key, token_id):
             status, uid = preqc_identity.resolve_name(db, name, item_id)
             db.add(PreqcSurveyorLink(validation_id=key, status=status, surveyor_id=uid))
         db.add_all(PreqcSurveyorRef(validation_id=key, surveyor_ref=r) for r in refs)
+        preqc_identity.index_names(db, key, payload["protocol"])   # წვდომას თავისთავად არ იძლევა (Admin-ის დადასტურება)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -102,18 +105,26 @@ def payload_protocol():
 def visible_validations(ctx):
     """The one gate for every Pre-QC read (list, detail, history, map, statistics, notes).
 
-    Admin: everything. Pilot surveyor / pilot field manager: only validations carrying a trusted ref (preqc_identity).
-    🔐 Both flags, a real key and the two pilot managers are all required; anything else leaves field roles with nothing.
-    A protocol number, a QC case or a D2 name never grants access, so older results without a ref stay Admin-only."""
+    Admin: everything. Pilot surveyor / pilot field manager: only validations with a proven owner (preqc_identity):
+      • a trusted HMAC ref (both flags, a real key, the two pilot managers), or
+      • QCP_PREQC_NAME_ACCESS=1 and a D2 name that an Admin approved for that surveyor (never a name match alone).
+    🔐 Each path closes on its own; anything else leaves field roles with nothing. A protocol number or a QC case never
+    grants access, so older results without a ref or an approved name stay Admin-only."""
     if ctx.role == D.ADMIN:
         return select(PreqcValidation)
     if not (PREQC_FIELD_VISIBLE and PREQC_REQUIRE_SURVEYOR and scope.can_see_preqc(ctx)):
         return select(PreqcValidation).where(false())
     refs = preqc_identity.visible_refs(ctx)
-    if not refs:
+    named = preqc_identity.name_visible_ids(ctx)
+    if not refs and not named:
         return select(PreqcValidation).where(false())
-    return select(PreqcValidation).where(PreqcValidation.validation_id.in_(
-        select(PreqcSurveyorRef.validation_id).where(PreqcSurveyorRef.surveyor_ref.in_(refs))))
+    ways = []
+    if refs:
+        ways.append(PreqcValidation.validation_id.in_(
+            select(PreqcSurveyorRef.validation_id).where(PreqcSurveyorRef.surveyor_ref.in_(refs))))
+    if named:
+        ways.append(PreqcValidation.validation_id.in_(named))
+    return select(PreqcValidation).where(or_(*ways))
 
 
 LINK_NONE, LINK_UNIQUE, LINK_AMBIGUOUS = "none", "unique", "ambiguous"

@@ -35,7 +35,7 @@
 
 {% if st.names and ctx.role == D.ADMIN %}{% set n = st.names %}
 <div class="card" id="preqc-names-shadow"><div class="card-head"><h2>D2-ის სახელები — დიაგნოსტიკა</h2></div><div class="card-body">
-  <p class="small muted">Validator-ის გამოგზავნილი ველის შემსრულებლების სახელები. მხოლოდ გაზომვაა: სახელით წვდომა არავის ეძლევა და ზემოთ მიკუთვნებას არ ცვლის. „შესაძლო დამთხვევა“ ავტორობის მტკიცებულება არ არის.</p>
+  <p class="small muted">Validator-ის გამოგზავნილი ველის შემსრულებლების სახელები. „შესაძლო დამთხვევა“ ავტორობის მტკიცებულება არ არის: სახელით წვდომა მხოლოდ Admin-ის დადასტურების შემდეგ იცემა — <a href="/admin/preqc-names">Pre-QC სახელები</a>.</p>
   <div class="kpis kpis-compact">
     <div class="kpi"><div class="k">შემოწმება სახელით</div><div class="v">{{ n.with_names|num }}</div><div class="s">{{ n.validations|num }}-დან · რამდენიმე ავტორი: {{ n.several|num }}</div></div>
     <div class="kpi accent-info"><div class="k">მიღებული სახელი</div><div class="v">{{ n.names|num }}</div><div class="s">განსხვავებული: {{ n.distinct|num }}</div></div>

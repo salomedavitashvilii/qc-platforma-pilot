@@ -9,6 +9,7 @@ by several users → nobody but Admin. The personal ID and the key never travel 
 import hashlib
 import hmac
 import re
+import unicodedata
 from collections import defaultdict
 
 from sqlalchemy import func, select
@@ -53,16 +54,20 @@ def _pilot_managers(db) -> list[int]:
     return list(db.scalars(select(User.id).where(User.id.in_(config.PREQC_PILOT_MANAGER_IDS), User.active.is_(True))))
 
 
+def _visible_user_ids(db, ctx) -> list[int]:
+    """Whose results this user may read: a pilot surveyor — himself; a pilot field manager — his active team. Else []."""
+    pilot = _pilot_managers(db)
+    if ctx.role == D.FIELD_MANAGER:
+        return list(db.scalars(scope._team_members(ctx.user.id))) if ctx.user.id in pilot else []
+    return [ctx.user.id] if any(ctx.user.id in db.scalars(scope._team_members(m)).all() for m in pilot) else []
+
+
 def visible_refs(ctx) -> list[str]:
     """Every ref this user may read: own (pilot surveyor) or the team's (pilot field manager). Empty → nothing."""
     if not ready() or ctx.role not in (D.SURVEYOR, D.FIELD_MANAGER):
         return []
     with SessionLocal() as db:
-        pilot = _pilot_managers(db)
-        if ctx.role == D.FIELD_MANAGER:
-            ids = list(db.scalars(scope._team_members(ctx.user.id))) if ctx.user.id in pilot else []
-        else:
-            ids = [ctx.user.id] if any(ctx.user.id in db.scalars(scope._team_members(m)).all() for m in pilot) else []
+        ids = _visible_user_ids(db, ctx)
         if not ids:
             return []
         pids = [p for p in db.scalars(select(User.personal_id).where(User.id.in_(ids), User.active.is_(True)))
@@ -107,7 +112,11 @@ def resolve_name(db, name, item_id=None) -> tuple[str, int | None]:
                                                                PersonAlias.user_id.in_(surveyors))))
     if not owners:
         return "unresolved", None
-    if len(owners) > 1 or len(set(db.scalars(select(User.id).where(User.name_key == key)))) > 1:
+    # ყველა, ვისაც ეს სახელი ეკუთვნის — ნამდვილი სახელით ან ალიასით, ნებისმიერი როლით (QA: ამზომველის ალიასი = სხვა
+    # როლის მომხმარებლის ნამდვილი სახელი → ორი სხვადასხვა პირი → ორაზროვანი)
+    everyone = set(db.scalars(select(User.id).where(User.name_key == key)))
+    everyone |= set(db.scalars(select(PersonAlias.user_id).where(PersonAlias.alias_key == key)))
+    if len(owners) > 1 or everyone - owners:
         return "ambiguous", None
     uid = owners.pop()
     if item_id is not None:
@@ -129,16 +138,35 @@ MAX_NAMES = 20
 NAME_STATUSES = ("matched", "unresolved", "ambiguous", "conflict")
 
 
+def safe_name(raw) -> bool:
+    """სახელში არც ერთი ციფრი (ნებისმიერი დამწერლობის: Unicode Nd/No/Nl) და არც მართვის/უხილავი სიმბოლო (კატეგორია C),
+    მათ შორის ბოლოში newline. JSON schema-ს `$` ბოლო newline-ს უშვებს, ამიტომ წესი აქ, კოდშია."""
+    return isinstance(raw, str) and bool(raw.strip()) and not any(
+        ch.isnumeric() or unicodedata.category(ch)[0] == "C" for ch in raw)
+
+
 def payload_names(protocol) -> list[str]:
-    """`surveyor_names` + ძველი ერთი `surveyor_name` → გასუფთავებული სახელები, თითო `name_key`-ზე ერთი (პირველი ჩანაწერი)."""
+    """`surveyor_names` + ძველი ერთი `surveyor_name` → გასუფთავებული სახელები, თითო `name_key`-ზე ერთი (პირველი ჩანაწერი).
+    ძველი ველის სახელი, რომელიც `safe_name`-ს ვერ აკმაყოფილებს, არ ითვლება (ახალ ველს ასეთი მიღებისას არ შემოვა)."""
     out, seen = [], set()
     for raw in [*(protocol.get("surveyor_names") or []), protocol.get("surveyor_name")]:
-        name = clean_name(raw) if isinstance(raw, str) else ""
+        if not safe_name(raw):
+            continue
+        name = clean_name(raw)
         key = name_key(name)
         if key and key not in seen:
             seen.add(key)
             out.append(name)
-    return out[:MAX_NAMES]
+    return out
+
+
+def names_acceptable(protocol) -> bool:
+    """მიღების წესი: `surveyor_names`-ის ყველა სახელი `safe_name`; ორივე ველის ერთად მაქსიმუმ 20 განსხვავებული ავტორი
+    (ჩუმად არაფერი იჭრება — მეტი → 422)."""
+    names = protocol.get("surveyor_names")
+    if names is not None and not all(safe_name(n) for n in names):
+        return False
+    return len(payload_names(protocol)) <= MAX_NAMES
 
 
 def name_shadow(db, date_from=None, date_to=None) -> dict:
@@ -169,3 +197,99 @@ def name_shadow(db, date_from=None, date_to=None) -> dict:
             "names": sum(pairs.values()), "distinct": len({k for s in distinct.values() for k in s}),
             "pairs": {s: pairs.get(s, 0) for s in NAME_STATUSES},
             "distinct_by_status": {s: len(distinct.get(s, ())) for s in NAME_STATUSES}}
+
+
+# ── D2-ის სახელი → ამზომველი, Admin-ის დადასტურებით (ეტაპი 2) ──────────────────────────────────────
+# 🔐 Fail closed. მფლობელი წაკითხვისას დგინდება და მხოლოდ მაშინ, როცა ყველა პირობა სრულდება:
+#    QCP_PREQC_NAME_ACCESS=1 და პილოტის ორი მენეჯერი; სახელს ზუსტად ერთი აქტიური (გაუუქმებელი) დადასტურება აქვს;
+#    მომხმარებელი აქტიური ამზომველია; სხვა აქტიურ მომხმარებელს იგივე სახელი (ან ალიასი) არ აქვს;
+#    QC შემთხვევის ამზომველები, თუ ცნობილია, ამ მომხმარებელს შეიცავს. სხვა ყველაფერი → მხოლოდ Admin.
+def name_access_ready() -> bool:
+    return bool(config.PREQC_NAME_ACCESS) and len(set(config.PREQC_PILOT_MANAGER_IDS)) == 2
+
+
+def index_names(db, validation_id, protocol) -> None:
+    """მიღებისას: payload-ის სახელები → `preqc_surveyor_names` (თითო `name_key`-ზე ერთი)."""
+    from ..models import PreqcSurveyorName
+    db.add_all(PreqcSurveyorName(validation_id=validation_id, name_key=name_key(n), name=n) for n in payload_names(protocol))
+
+
+def sync_names(db) -> int:
+    """ადრე მიღებული შედეგების სახელები ინდექსში (idempotent): ემატება მხოლოდ ის, რაც აკლია. აბრუნებს დამატებულ შედეგებს."""
+    from ..models import PreqcSurveyorName, PreqcValidation
+    have = select(PreqcSurveyorName.validation_id)
+    added = 0
+    for vid, payload in db.execute(select(PreqcValidation.validation_id, PreqcValidation.payload)
+                                   .where(PreqcValidation.validation_id.not_in(have))):
+        protocol = (payload or {}).get("protocol") or {}
+        if payload_names(protocol):
+            index_names(db, vid, protocol)
+            added += 1
+    if added:
+        db.commit()
+    return added
+
+
+def same_name_users(db, keys) -> dict:
+    """name_key → ყველა მომხმარებელი (ნებისმიერი როლი, აქტიურიც და არააქტიურიც), ვისაც იგივე სახელი ან ალიასი აქვს.
+    🔐 არააქტიურიც ითვლება: წასული სეხნიას ძველი ოქმები სხვას არ უნდა დაუჩნდეს."""
+    keys = set(keys)
+    out = defaultdict(set)
+    if not keys:
+        return out
+    for uid, k in db.execute(select(User.id, User.name_key).where(User.name_key.in_(keys))):
+        out[k].add(uid)
+    for uid, k in db.execute(select(PersonAlias.user_id, PersonAlias.alias_key).where(PersonAlias.alias_key.in_(keys))):
+        out[k].add(uid)
+    return out
+
+
+def trusted_name_keys(db) -> dict:
+    """name_key → user_id: მხოლოდ ის დადასტურება, რომელიც ახლაც ყველა პირობას აკმაყოფილებს."""
+    from ..models import PreqcNameMapping
+    surveyors = select(UserRole.user_id).where(UserRole.role == D.SURVEYOR)
+    by_key = defaultdict(set)
+    for k, uid in db.execute(select(PreqcNameMapping.name_key, PreqcNameMapping.user_id)
+                             .join(User, User.id == PreqcNameMapping.user_id)
+                             .where(PreqcNameMapping.revoked_at.is_(None), User.active.is_(True), User.id.in_(surveyors))):
+        by_key[k].add(uid)
+    keys = {k: next(iter(us)) for k, us in by_key.items() if len(us) == 1}
+    same = same_name_users(db, keys)
+    return {k: uid for k, uid in keys.items() if same.get(k, set()) <= {uid}}
+
+
+def name_owners(db) -> dict:
+    """validation_id → {user_id}: ვის ეკუთვნის შედეგი დადასტურებული სახელით. რამდენიმე ავტორი → რამდენიმე მფლობელი."""
+    from ..models import PreqcSurveyorName, PreqcValidation
+    keys = trusted_name_keys(db)
+    if not keys:
+        return {}
+    rows = db.execute(select(PreqcSurveyorName.validation_id, PreqcSurveyorName.name_key, PreqcValidation.item_id)
+                      .join(PreqcValidation, PreqcValidation.validation_id == PreqcSurveyorName.validation_id)
+                      .where(PreqcSurveyorName.name_key.in_(keys))).all()
+    items = {item for _, _, item in rows if item is not None}
+    case = defaultdict(set)
+    if items:
+        for item, uid in db.execute(select(ItemPerson.item_id, ItemPerson.user_id).where(
+                ItemPerson.item_id.in_(items), ItemPerson.kind == D.P_SURVEYOR, ItemPerson.user_id.is_not(None))):
+            case[item].add(uid)
+        for item, uid in db.execute(select(QcItem.id, QcItem.protocol_creator_id).where(
+                QcItem.id.in_(items), QcItem.protocol_creator_id.is_not(None))):
+            case[item].add(uid)
+    out = defaultdict(set)
+    for vid, k, item in rows:
+        uid = keys[k]
+        if item is None or not case.get(item) or uid in case[item]:
+            out[vid].add(uid)
+    return dict(out)
+
+
+def name_visible_ids(ctx) -> list[str]:
+    """შედეგები, რომლებიც ამ მომხმარებელს დადასტურებული სახელით ეკუთვნის (საკუთარი / გუნდის). გამორთულია → []."""
+    if not name_access_ready() or ctx.role not in (D.SURVEYOR, D.FIELD_MANAGER):
+        return []
+    with SessionLocal() as db:
+        ids = set(_visible_user_ids(db, ctx))
+        if not ids:
+            return []
+        return sorted(vid for vid, owners in name_owners(db).items() if owners & ids)
