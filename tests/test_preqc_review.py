@@ -294,3 +294,20 @@ def test_map_hidden_from_field_roles_while_an_issue_is_hidden(db, people, item, 
 def test_existing_sender_payload_is_still_accepted(db, people, item):
     vid, = receive(db, copy.deepcopy(BASE))                               # Desktop-ის არსებული ფორმატი, ცვლილების გარეშე
     assert db.get(PreqcValidation, vid) is not None
+
+
+# ── 4. ინტეგრაცია UI-სთან (admin/preqc_suspicious.html) ─────────────────────────────────────────────────────
+def test_admin_page_renders_real_rows_and_flows(db, people, item, case):
+    with login(people["admin"], D.ADMIN) as c:
+        html = c.get("/admin/preqc-suspicious").text
+        assert 'href="/admin/preqc-suspicious"' in html                     # Admin-ის ჩანართი
+        for i in (0, 2, 3):                                                  # pending: DOC_001, GIS_OVERLAP, უცნობი წესი
+            assert f'action="/admin/preqc-suspicious/{case}.{i}/approve"' in html
+        assert f"{case}.1/" not in html and f"{case}.4/" not in html and f"{case}.5/" not in html   # trusted / disabled / pass
+        assert 'name="version" value="0"' in html and "data-once" in html
+        r = approve(c, case, 0, text="შესწორებული")
+        follow = c.get(r.headers["location"]).text
+        assert "ხარვეზი დადასტურდა" in follow
+        approved = c.get("/admin/preqc-suspicious?status=approved").text
+        assert "შესწორებული" in approved and "გადაწყვეტილების ისტორია (3)" in approved and "/approve" not in approved
+        assert ">განსახილველი <span class=\"cnt\">2</span>" in c.get("/admin/preqc-suspicious").text
