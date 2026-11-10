@@ -391,3 +391,23 @@ document.addEventListener('click', function (e) {
     p.then(function () { done(true); }, function () { fallback(text).then(function () { done(true); }, function () { done(false); }); });
   });
 })();
+/* form[data-once]: one submit only (double click / Enter twice). The button is disabled after the browser has built the
+   form data, so its own value is still sent; a back/forward cache restore re-enables it. */
+(function () {
+  'use strict';
+  document.addEventListener('submit', function (e) {
+    const f = e.target;
+    if (!(f instanceof HTMLFormElement) || !f.hasAttribute('data-once') || e.defaultPrevented) return;
+    if (f.dataset.sent) { e.preventDefault(); return; }
+    f.dataset.sent = '1';
+    f.setAttribute('aria-busy', 'true');
+    setTimeout(function () { f.querySelectorAll('button[type=submit]').forEach(function (b) { b.disabled = true; }); }, 0);
+  });
+  window.addEventListener('pageshow', function (e) {
+    if (!e.persisted) return;
+    document.querySelectorAll('form[data-once]').forEach(function (f) {
+      delete f.dataset.sent; f.removeAttribute('aria-busy');
+      f.querySelectorAll('button[type=submit]').forEach(function (b) { b.disabled = false; });
+    });
+  });
+})();

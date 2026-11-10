@@ -1783,3 +1783,26 @@ table.data th { overflow-wrap: normal; }
 .hv-grid.hv-single { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1100px) { .hv-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px), (pointer: coarse) { .hv-chapter { min-height: 44px; } }
+
+/* ── Admin · Pre-QC საეჭვო ხარვეზები ───────────────────────────── */
+.pq-sus .card-head { flex-wrap: wrap; gap: 6px 12px; }
+.pq-sus-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pq-sus-title { font-weight: 650; font-size: 14.5px; }
+.pq-sus-st.st-approved { background: var(--good-soft); color: var(--good-ink); }
+.pq-sus-st.st-rejected { background: var(--crit-soft); color: var(--crit-ink); }
+.pq-sus-evidence { margin: 10px 0 0; }
+.pq-sus-evidence dd { overflow-wrap: anywhere; }
+.pq-sus-forms { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px 20px; margin-top: 14px; align-items: start; }
+.pq-sus-forms form { display: grid; gap: 6px; }
+.pq-sus-forms textarea, .pq-sus-forms input[type=text] { width: 100%; }
+.pq-sus-original { white-space: pre-wrap; margin: 6px 0 0; }
+.pq-sus-decision { margin-top: 12px; display: grid; gap: 6px; }
+.pq-sus-decision .quote { white-space: pre-wrap; }
+.pq-sus-history { margin-top: 12px; }
+.pq-sus-history .timeline { margin-top: 10px; }
+.tl.a-approved .dot { border-color: var(--pos); background: var(--pos); }
+.tl.a-rejected .dot { border-color: var(--neg); }
+.tl.a-edited .dot { border-color: var(--c-blue); }
+form[aria-busy="true"] button[type=submit] { cursor: progress; }
+.pq-review-text { margin: 6px 0 0; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .pq-sus-forms { grid-template-columns: 1fr; } }

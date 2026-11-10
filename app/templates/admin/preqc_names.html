@@ -7,7 +7,7 @@
 {% if err %}<div class="notice err" role="alert">{{ err }}</div>{% endif %}
 {% set on = flags.name_access and flags.field and flags.require and flags.managers %}
 <div class="notice {{ 'ok' if on else 'warn' }}" role="status">
-  {% if on %}სახელით წვდომა <b>ჩართულია</b> — მოქმედებს მხოლოდ დადასტურებული სახელები, პილოტის ორ გუნდში.
+  {% if on %}სახელით წვდომა <b>ჩართულია</b> — მოქმედებს მხოლოდ დადასტურებული სახელები, საპილოტე გუნდებში.
   {% else %}სახელით წვდომა <b>გამორთულია</b>: დადასტურება ინახება, მაგრამ ამზომველი და მენეჯერი ჯერ ვერაფერს ხედავენ
   ({% if not flags.name_access %}QCP_PREQC_NAME_ACCESS{% elif not (flags.field and flags.require) %}QCP_PREQC_FIELD_VISIBLE / QCP_PREQC_REQUIRE_SURVEYOR{% else %}QCP_PREQC_PILOT_MANAGER_IDS{% endif %}).{% endif %}
 </div>
