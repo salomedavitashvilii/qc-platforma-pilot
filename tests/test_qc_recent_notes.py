@@ -104,3 +104,22 @@ def test_other_roles_keep_the_zone_map_and_see_no_notes(db, people):
     for user, role in ((people["qcm"], D.QC_MANAGER), (people["admin"], D.ADMIN)):
         html = login(user, role).get(f"/items/{item.id}").text
         assert block(html) is None and "ზონა რუკაზე" in html and "ოპერატორის შენიშვნა" not in html
+
+
+def test_insert_button_beside_copy_only_where_the_comment_field_exists(db, people):
+    now = local(dt.datetime.now(TB)).replace(microsecond=0)
+    open_item = make_item(db, people, protocol="6300400", cad="202.51.12.40.009.400")
+    done = make_item(db, people, protocol="6300401", cad="202.51.12.40.009.401")
+    done.state = D.CLOSED
+    db.commit()
+    sent(db, done, people["op"], D.NEGATIVE, "ხარვეზი\nმეორე ხაზი", now)
+    c = login(people["op"], D.QC_OPERATOR)
+    html = c.get(f"/items/{open_item.id}").text
+    b = block(html)
+    assert 'id="qc_comment"' in html
+    assert re.search(r'data-insert="ხარვეზი\nმეორე ხაზი" data-insert-into="#qc_comment" aria-label="კომენტარში ჩასმა" '
+                     r'title="კომენტარში ჩასმა"', b)
+    assert 'aria-label="კოპირება" title="კოპირება"' in b and 'data-copy="ხარვეზი\nმეორე ხაზი"' in b   # კოპირება უცვლელი
+    assert b.index("data-insert=") < b.index("data-copy=")                     # copy-ის შეტყობინება copy-ს მოსდევს
+    closed = c.get(f"/items/{done.id}").text                                   # ველი არ არის → ჩასმის ღილაკიც არა
+    assert ('id="qc_comment"' in closed) == ("data-insert=" in block(closed))

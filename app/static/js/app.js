@@ -348,6 +348,25 @@
   document.querySelectorAll('.zone-map[data-zone]').forEach(drawZoneMap);
 })();
 
+// „კომენტარში ჩასმა“ (data-insert → data-insert-into): მხოლოდ ველის შევსება — შენახვა / ვერდიქტი / გაგზავნა არა.
+// ველში უკვე წერია სხვა ტექსტი → ჯერ დადასტურება. `input` მოვლენა = იგივე, რაც აკრეფა (კოდების შეთავაზება ახლდება).
+document.addEventListener('click', function (e) {
+  const b = e.target.closest('[data-insert]');
+  if (!b) return;
+  const ta = document.querySelector(b.dataset.insertInto || '');
+  if (!ta) return;
+  const text = b.dataset.insert || '';
+  if (ta.value.trim() && ta.value !== text &&
+      !window.confirm('კომენტარის ველში უკვე წერია ტექსტი. ჩავანაცვლო არჩეული შენიშვნით?')) return;
+  const box = ta.closest('details');
+  if (box) box.open = true;
+  ta.value = text;
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  ta.focus();
+  ta.setSelectionRange(text.length, text.length);
+  ta.scrollIntoView({ block: 'center' });
+});
+
 // კოპირების ღილაკი (data-copy) — ზუსტად ატრიბუტის მნიშვნელობა, ჰარეების გარეშე
 (function () {
   function fallback(text) {
