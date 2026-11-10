@@ -2,9 +2,10 @@
 """Jinja2 შაბლონები და ქართული ფორმატირების დამხმარეები."""
 import datetime as dt
 import json
+import re
 
 from fastapi.templating import Jinja2Templates
-from markupsafe import Markup
+from markupsafe import Markup, escape
 
 from . import __version__
 from . import domain as D
@@ -86,12 +87,37 @@ def ago(v):
     return f"{m} წთ-ის წინ"
 
 
+# კომენტარის ტექსტში http(s) ბმული → დაკლიკებადი, მხოლოდ ჩვენებისას (ბაზაში ტექსტი არ იცვლება — ძველ კომენტარებზეც მუშაობს).
+# 🔐 ტექსტი ჯერ escape-დება; ბმულად ხდება მხოლოდ http:// ან https://-ით დაწყებული ნაწილი (javascript:, data: და სხვ. — არა).
+_URL_RE = re.compile(r"https?://[^\s<>\"'`«»„“”]+", re.IGNORECASE)
+_URL_TRAIL = ".,;:!?)]}…"
+
+
+def linkify(text):
+    if not text:
+        return ""
+    s, out, pos = str(text), [], 0
+    for m in _URL_RE.finditer(s):
+        url = m.group(0)
+        while url and url[-1] in _URL_TRAIL:                 # წინადადების ბოლო წერტილი/მძიმე ბმულს არ ეკუთვნის
+            if url[-1] == ")" and url.count("(") >= url.count(")"):
+                break                                        # (…) ბმულის შიგნით — რჩება
+            url = url[:-1]
+        if url.lower() in ("http://", "https://"):
+            continue
+        out.append(escape(s[pos:m.start()]))
+        out.append(Markup('<a class="text-link" href="{0}" target="_blank" rel="noopener noreferrer">{0}</a>').format(url))
+        pos = m.start() + len(url)
+    out.append(escape(s[pos:]))
+    return Markup("").join(out)
+
+
 def tojson_attr(v):
     return Markup(json.dumps(v, ensure_ascii=False).replace("<", "\\u003c"))
 
 
 env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, num=num, mask_pid=mask_pid, ago=ago,
-                   tojson_attr=tojson_attr)
+                   tojson_attr=tojson_attr, linkify=linkify)
 env.globals.update(
     D=D, API_DOCS=API_DOCS, VERSION=__version__, ASSET_V=_asset_version(),
     ROLE_LABELS=D.ROLE_LABELS, ROLE_SHORT=D.ROLE_SHORT,

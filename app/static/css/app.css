@@ -779,6 +779,8 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
   border-left: 3px solid var(--border-strong); background: var(--card-2); padding: 10px 14px; border-radius: 0 10px 10px 0;
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.65; color: var(--text);
 }
+.quote .text-link { color: var(--link); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.quote .text-link:hover { text-decoration-thickness: 2px; }
 .quote.field { border-left-color: var(--c-orange); background: color-mix(in srgb, var(--c-orange) 7%, var(--card)); }
 .quote.qcm { border-left-color: var(--c-blue); background: color-mix(in srgb, var(--c-blue) 7%, var(--card)); }
 .quote.ret { border-left-color: var(--neg); background: color-mix(in srgb, var(--neg) 6%, var(--card)); }
