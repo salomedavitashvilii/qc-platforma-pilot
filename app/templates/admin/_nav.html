@@ -10,5 +10,7 @@
   <a class="wtab {% if ap.startswith('/admin/audit') %}active{% endif %}" href="/admin/audit">აუდიტის ჟურნალი</a>
   <a class="wtab {% if ap.startswith('/admin/preqc-tokens') %}active{% endif %}" href="/admin/preqc-tokens">Pre-QC ტოკენები</a>
   <a class="wtab {% if ap.startswith('/admin/preqc-names') %}active{% endif %}" href="/admin/preqc-names">Pre-QC სახელები</a>
+  {#- the tab appears once the Backend route is registered (no dead link before that) #}
+  {% if request.app.routes|selectattr('path', 'equalto', '/admin/preqc-suspicious')|list %}<a class="wtab {% if ap.startswith('/admin/preqc-suspicious') %}active{% endif %}" href="/admin/preqc-suspicious">საეჭვო ხარვეზები</a>{% endif %}
   {% if API_DOCS %}<a class="wtab" href="/docs" target="_blank">API (IT-სთვის) ↗</a>{% endif %}
 </div>
