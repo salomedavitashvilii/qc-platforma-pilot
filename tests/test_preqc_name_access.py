@@ -308,3 +308,32 @@ def test_approve_refuses_bad_input_and_audits_without_the_name(db, named):
     approve(named, "sv", expect_ok=False)                                                  # already approved
     log = db.scalar(select(AuditLog).where(AuditLog.action == "preqc_name_approved"))
     assert log.detail == {"user_id": named["sv"].id} and named["sv"].full_name not in json.dumps(log.detail, ensure_ascii=False)
+
+
+# ── 1–3 pilot managers ──────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("pilots", [("mgr",), ("mgr", "mgr2"), ("mgr", "mgr2", "mgr3")])
+def test_one_to_three_pilot_managers_each_sees_own_team_only(db, named, monkeypatch, pilots):
+    named["mgr3"], named["sv3"] = make_user(db, "მესამე მენეჯერი", D.FIELD_MANAGER), make_user(db, "ამზომველი H", D.SURVEYOR)
+    t = Team(name="გუნდი mgr3", manager_id=named["mgr3"].id, active=True)
+    db.add(t)
+    db.flush()
+    db.add(TeamMember(team_id=t.id, user_id=named["sv3"].id, valid_from=dt.date(2026, 1, 1)))
+    db.commit()
+    monkeypatch.setattr(config, "PREQC_PILOT_MANAGER_IDS", tuple(named[m].id for m in pilots))
+    vid = send(named, payload("7100900", names=[named[s].full_name for s in ("sv", "other", "sv3")]))
+    for s in ("sv", "other", "sv3"):
+        approve(named, s)
+    team = {"mgr": "sv", "mgr2": "other", "mgr3": "sv3"}
+    viewers = {"sv": D.SURVEYOR, "sv2": D.SURVEYOR, "other": D.SURVEYOR, "sv3": D.SURVEYOR,
+               "mgr": D.FIELD_MANAGER, "mgr2": D.FIELD_MANAGER, "mgr3": D.FIELD_MANAGER}
+    assert {k for k, r in viewers.items() if sees(db, named, k, r, vid)} == {*pilots, *(team[m] for m in pilots)}
+    solo = send(named, payload("7100901", names=[named["sv"].full_name]))          # a protocol of sv alone
+    assert {k for k, r in viewers.items() if sees(db, named, k, r, solo)} == {"sv", "mgr"}
+
+
+@pytest.mark.parametrize("ids", [(), (5, 5), (1, 2, 3, 4)])
+def test_bad_pilot_list_closes_name_access(db, named, monkeypatch, ids):
+    vid = send(named, payload("7100902", names=[named["sv"].full_name]))
+    approve(named, "sv")
+    monkeypatch.setattr(config, "PREQC_PILOT_MANAGER_IDS", ids)
+    assert not ID.name_access_ready() and who_sees(db, named, vid) == set()
