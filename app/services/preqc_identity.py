@@ -17,7 +17,7 @@ from .. import config, scope
 from .. import domain as D
 from ..db import SessionLocal
 from ..models import ItemPerson, PersonAlias, QcItem, User, UserRole
-from .people import name_key
+from .people import clean_name, name_key
 
 PREFIX = "hs1-"
 PID = re.compile(r"[0-9]{11}")
@@ -120,3 +120,52 @@ def resolve_name(db, name, item_id=None) -> tuple[str, int | None]:
         if case and uid not in case:
             return "conflict", None
     return "matched", uid
+
+
+# ── D2-ის სახელები, shadow mode (ეტაპი 1): მხოლოდ Admin-ის დიაგნოსტიკა ────────────────────────────
+# 🔐 სახელი ავტორობის მტკიცებულება არ არის: აქ არაფერი იწერება და არავის ეძლევა წვდომა (`visible_validations` სახელს არ კითხულობს).
+#    `matched` = „შესაძლო“ უნიკალური დამთხვევა; წვდომა მხოლოდ ეტაპ 2-ში, Admin-ის დადასტურებული mapping-ით.
+MAX_NAMES = 20
+NAME_STATUSES = ("matched", "unresolved", "ambiguous", "conflict")
+
+
+def payload_names(protocol) -> list[str]:
+    """`surveyor_names` + ძველი ერთი `surveyor_name` → გასუფთავებული სახელები, თითო `name_key`-ზე ერთი (პირველი ჩანაწერი)."""
+    out, seen = [], set()
+    for raw in [*(protocol.get("surveyor_names") or []), protocol.get("surveyor_name")]:
+        name = clean_name(raw) if isinstance(raw, str) else ""
+        key = name_key(name)
+        if key and key not in seen:
+            seen.add(key)
+            out.append(name)
+    return out[:MAX_NAMES]
+
+
+def name_shadow(db, date_from=None, date_to=None) -> dict:
+    """რამდენი სახელი მოვიდა და რა მოხდებოდა მათი მიბმისას — მხოლოდ რიცხვები, სახელების გარეშე. ბაზაში არაფერი იწერება."""
+    from ..models import PreqcValidation
+    q = select(PreqcValidation.item_id, PreqcValidation.payload)
+    if date_from is not None:
+        q = q.where(PreqcValidation.checked_at >= date_from)
+    if date_to is not None:
+        q = q.where(PreqcValidation.checked_at <= date_to)
+    cache, pairs, distinct = {}, defaultdict(int), defaultdict(set)
+    validations = with_names = several = 0
+    for item_id, payload in db.execute(q):
+        validations += 1
+        names = payload_names((payload or {}).get("protocol") or {})
+        if not names:
+            continue
+        with_names += 1
+        several += len(names) > 1
+        for name in names:
+            key = name_key(name)
+            if (key, item_id) not in cache:
+                cache[key, item_id] = resolve_name(db, name, item_id)[0]
+            status = cache[key, item_id]
+            pairs[status] += 1
+            distinct[status].add(key)
+    return {"validations": validations, "with_names": with_names, "several": several,
+            "names": sum(pairs.values()), "distinct": len({k for s in distinct.values() for k in s}),
+            "pairs": {s: pairs.get(s, 0) for s in NAME_STATUSES},
+            "distinct_by_status": {s: len(distinct.get(s, ())) for s in NAME_STATUSES}}

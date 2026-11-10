@@ -129,4 +129,7 @@ def compute(db, ctx, f: dict) -> dict:
             "unknown_checks": unk_checks, "unknown_items": unk_items, "surveyors": rows(per_s),
             "managers": rows(per_m) if ctx.role == D.ADMIN else [], "unlinked": dict(unlinked),
             "unlinked_total": sum(unlinked.values()), "filters": {"surveyor": surveyor, "manager": manager},
-            "options": opts}
+            "options": opts,
+            # 🔍 D2 სახელები, shadow mode — მხოლოდ Admin, მხოლოდ რიცხვები; ზემოთ მიკუთვნებაზე გავლენა არ აქვს
+            "names": preqc_identity.name_shadow(db, _date(f.get("date_from")), _date(f.get("date_to"), True))
+            if ctx.role == D.ADMIN else None}
