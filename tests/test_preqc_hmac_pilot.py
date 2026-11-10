@@ -259,14 +259,16 @@ def test_missing_or_weak_key_stays_closed(db, pilot, monkeypatch, key):
     assert sees(db, pilot["admin"], D.ADMIN, vid)
 
 
-@pytest.mark.parametrize("ids", [(), (1,), (1, 1)])
+@pytest.mark.parametrize("ids", [(), (1, 1), (1, 2, 3, 4)])
 def test_incomplete_pilot_list_stays_closed(db, pilot, monkeypatch, ids):
     vid = send(db, "6100001", [ref("sv")])
     monkeypatch.setattr(config, "PREQC_PILOT_MANAGER_IDS", ids)
     assert not ID.ready() and not sees(db, pilot["sv"], D.SURVEYOR, vid)
 
 
-@pytest.mark.parametrize("raw,expected", [("", ()), ("5", ()), ("5,5", ()), ("5,6,7", ()), ("5,x", ()), ("5, 6", (5, 6)), ("-5,6", ())])
+@pytest.mark.parametrize("raw,expected", [
+    ("", ()), (" ", ()), ("5,5", ()), ("5,6,5", ()), ("5,x", ()), ("-5,6", ()), ("5,,6", ()), ("5,6,", ()), ("0,6", ()),
+    ("5,6,7,8", ()), ("٥,6", ()), ("5.0", ()), ("5", (5,)), ("5, 6", (5, 6)), ("25,31,42", (25, 31, 42))])
 def test_pilot_list_parsing(raw, expected):
     assert config._pilot_manager_ids(raw) == expected
 

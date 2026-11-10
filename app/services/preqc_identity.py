@@ -3,7 +3,7 @@
 The Sender sends `protocol.surveyor_refs` (and the older single `surveyor_ref`): 'hs1-' + HMAC-SHA256(key, 'qcp-surveyor-v1:' + personal ID)
 for every field worker of the protocol. Hosted computes the same values from users.personal_id on every read, so a corrected
 or newly shared personal ID takes effect at once and a user registered later needs no backfill.
-Only the two pilot field managers' teams take part: a surveyor sees his own refs, a pilot manager those of his active team.
+Only the pilot field managers' teams (1–3) take part: a surveyor sees his own refs, a pilot manager those of his active team.
 🔐 Fail closed: incomplete key or pilot configuration, an unknown ref, a user without a valid personal ID or a personal ID shared
 by several users → nobody but Admin. The personal ID and the key never travel and are never stored or logged."""
 import hashlib
@@ -42,8 +42,14 @@ def keys() -> tuple:
     return (current, *(k for k in config.PREQC_SURVEYOR_KEYS_PREVIOUS if len(k) >= MIN_KEY_LENGTH and k != current))
 
 
+def pilot_ids_ok() -> bool:
+    """1–3 განსხვავებული მენეჯერის id (config ამას parsing-ისას უკვე ამოწმებს; აქ — ხელახლა, fail closed)."""
+    ids = tuple(config.PREQC_PILOT_MANAGER_IDS)
+    return 1 <= len(ids) <= config.PREQC_PILOT_MANAGERS_MAX and len(set(ids)) == len(ids)
+
+
 def ready() -> bool:
-    return bool(keys()) and len(set(config.PREQC_PILOT_MANAGER_IDS)) == 2
+    return bool(keys()) and pilot_ids_ok()
 
 
 def payload_refs(protocol) -> list[str]:
@@ -201,11 +207,11 @@ def name_shadow(db, date_from=None, date_to=None) -> dict:
 
 # ── D2-ის სახელი → ამზომველი, Admin-ის დადასტურებით (ეტაპი 2) ──────────────────────────────────────
 # 🔐 Fail closed. მფლობელი წაკითხვისას დგინდება და მხოლოდ მაშინ, როცა ყველა პირობა სრულდება:
-#    QCP_PREQC_NAME_ACCESS=1 და პილოტის ორი მენეჯერი; სახელს ზუსტად ერთი აქტიური (გაუუქმებელი) დადასტურება აქვს;
+#    QCP_PREQC_NAME_ACCESS=1 და პილოტის 1–3 მენეჯერი; სახელს ზუსტად ერთი აქტიური (გაუუქმებელი) დადასტურება აქვს;
 #    მომხმარებელი აქტიური ამზომველია; სხვა აქტიურ მომხმარებელს იგივე სახელი (ან ალიასი) არ აქვს;
 #    QC შემთხვევის ამზომველები, თუ ცნობილია, ამ მომხმარებელს შეიცავს. სხვა ყველაფერი → მხოლოდ Admin.
 def name_access_ready() -> bool:
-    return bool(config.PREQC_NAME_ACCESS) and len(set(config.PREQC_PILOT_MANAGER_IDS)) == 2
+    return bool(config.PREQC_NAME_ACCESS) and pilot_ids_ok()
 
 
 def index_names(db, validation_id, protocol) -> None:

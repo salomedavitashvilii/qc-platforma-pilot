@@ -146,18 +146,25 @@ PREQC_SURVEYOR_KEY = os.environ.get("QCP_PREQC_SURVEYOR_KEY", "")
 PREQC_SURVEYOR_KEYS_PREVIOUS = tuple(k.strip() for k in os.environ.get("QCP_PREQC_SURVEYOR_KEY_PREVIOUS", "").split(",") if k.strip())
 
 
+PREQC_PILOT_MANAGERS_MAX = 3
+
+
 def _pilot_manager_ids(raw):
-    """ზუსტად ორი განსხვავებული users.id; სხვა ნებისმიერი მნიშვნელობა → () და საველე წვდომა დახურულია."""
-    parts = [p.strip() for p in raw.split(",") if p.strip()]
-    if len(parts) != 2 or not all(p.isascii() and p.isdigit() for p in parts) or len({int(p) for p in parts}) != 2:
+    """1–3 განსხვავებული დადებითი users.id მძიმით; სხვა ნებისმიერი მნიშვნელობა (ცარიელი, დუბლი, არარიცხვითი, 0,
+    ცარიელი ელემენტი, 3-ზე მეტი) → () და საველე წვდომა დახურულია."""
+    parts = [p.strip() for p in raw.split(",")]
+    if not raw.strip() or not all(p.isascii() and p.isdigit() for p in parts):
         return ()
-    return tuple(int(p) for p in parts)
+    ids = [int(p) for p in parts]
+    if not 1 <= len(ids) <= PREQC_PILOT_MANAGERS_MAX or len(set(ids)) != len(ids) or 0 in ids:
+        return ()
+    return tuple(ids)
 
 
-# 🔐 Pre-QC: D2-ის სახელით წვდომა — მხოლოდ Admin-ის დადასტურებული mapping-ით (`preqc_name_mappings`), მხოლოდ პილოტის ორი
+# 🔐 Pre-QC: D2-ის სახელით წვდომა — მხოლოდ Admin-ის დადასტურებული mapping-ით (`preqc_name_mappings`), მხოლოდ პილოტის (1–3)
 #    გუნდისთვის და მხოლოდ QCP_PREQC_FIELD_VISIBLE=1 + QCP_PREQC_REQUIRE_SURVEYOR=1-თან ერთად. ნაგულისხმევად გამორთულია.
 PREQC_NAME_ACCESS = os.environ.get("QCP_PREQC_NAME_ACCESS", "0") == "1"
-# 🔐 Pre-QC-ის პილოტი: ორი საველე მენეჯერის users.id. მნიშვნელობა კონფიგურაციაშია და კოდში არ იწერება.
+# 🔐 Pre-QC-ის პილოტი: 1–3 საველე მენეჯერის users.id. მნიშვნელობა კონფიგურაციაშია და კოდში არ იწერება.
 PREQC_PILOT_MANAGER_IDS = _pilot_manager_ids(os.environ.get("QCP_PREQC_PILOT_MANAGER_IDS", ""))
 # 🗺 Pre-QC რუკა (map v1): მიღება და Admin-ის წაკითხვა. ნაგულისხმევად გამორთულია → ორივე endpoint 404.
 #    QCP_PREQC_MAP_SINCE — ISO დრო ზონით; რუკა მიიღება მხოლოდ ამ დროის შემდეგ შემოწმებულ ვალიდაციაზე

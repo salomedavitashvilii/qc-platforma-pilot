@@ -18,6 +18,7 @@ from ..models import (AuditLog, DefectCode, EmailMessage, ImportRun, PreqcApiTok
                       TeamMember, User, UserRole)
 from ..security import (VIEW_AS_COOKIE, audit, real_current, require, same_origin, view_as_token)
 from ..config import COOKIE_SECURE, SESSION_HOURS
+from ..services import preqc_identity
 from ..services.people import name_key
 from ..services.preqc_ingest import issue_token
 from ..workflow import DuplicateError, WorkflowError, _use_token
@@ -395,7 +396,7 @@ def preqc_names(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
     resp = render(request, ctx, "admin/preqc_names.html", active="admin", rows=rows, surveyors=surveyors, users=users,
                   pilot=pilot, flags={"name_access": config.PREQC_NAME_ACCESS, "field": config.PREQC_FIELD_VISIBLE,
                                       "require": config.PREQC_REQUIRE_SURVEYOR,
-                                      "managers": len(set(config.PREQC_PILOT_MANAGER_IDS)) == 2})
+                                      "managers": preqc_identity.pilot_ids_ok()})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

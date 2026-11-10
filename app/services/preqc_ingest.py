@@ -106,7 +106,7 @@ def visible_validations(ctx):
     """The one gate for every Pre-QC read (list, detail, history, map, statistics, notes).
 
     Admin: everything. Pilot surveyor / pilot field manager: only validations with a proven owner (preqc_identity):
-      • a trusted HMAC ref (both flags, a real key, the two pilot managers), or
+      • a trusted HMAC ref (both flags, a real key, the pilot managers (1–3)), or
       • QCP_PREQC_NAME_ACCESS=1 and a D2 name that an Admin approved for that surveyor (never a name match alone).
     🔐 Each path closes on its own; anything else leaves field roles with nothing. A protocol number or a QC case never
     grants access, so older results without a ref or an approved name stay Admin-only."""
