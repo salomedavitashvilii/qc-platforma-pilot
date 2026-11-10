@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Pre-QC სახელები{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Pre-QC სახელები</h1><div class="sub">D2-ის სახელი → ამზომველის ანგარიში. ამზომველი და მისი მენეჯერი შედეგს მხოლოდ დადასტურების შემდეგ ხედავენ.</div></div></div>
+{% include "admin/_nav.html" %}
+
+{% if err %}<div class="notice err" role="alert">{{ err }}</div>{% endif %}
+{% set on = flags.name_access and flags.field and flags.require and flags.managers %}
+<div class="notice {{ 'ok' if on else 'warn' }}" role="status">
+  {% if on %}სახელით წვდომა <b>ჩართულია</b> — მოქმედებს მხოლოდ დადასტურებული სახელები, პილოტის ორ გუნდში.
+  {% else %}სახელით წვდომა <b>გამორთულია</b>: დადასტურება ინახება, მაგრამ ამზომველი და მენეჯერი ჯერ ვერაფერს ხედავენ
+  ({% if not flags.name_access %}QCP_PREQC_NAME_ACCESS{% elif not (flags.field and flags.require) %}QCP_PREQC_FIELD_VISIBLE / QCP_PREQC_REQUIRE_SURVEYOR{% else %}QCP_PREQC_PILOT_MANAGER_IDS{% endif %}).{% endif %}
+</div>
+
+<section class="card" aria-labelledby="pn-h">
+  <div class="card-head"><h2 id="pn-h">D2-ის სახელები</h2></div>
+  <div class="card-body">
+    <p class="hint">„ზუსტი დამთხვევა“ მხოლოდ შეთავაზებაა — სანამ არ დაადასტურებთ, წვდომა არავის აქვს. სახელი, რომელიც რამდენიმე მომხმარებელს ემთხვევა, ვერ დადასტურდება. გაუქმება მაშინვე წყვეტს წვდომას.</p>
+  </div>
+  <div class="card-body flush table-wrap">
+    <table class="data cards">
+      <thead><tr><th scope="col">D2-ის სახელი</th><th scope="col" class="num">შედეგი</th><th scope="col">ბოლოს</th><th scope="col">მდგომარეობა</th><th scope="col">ამზომველი</th></tr></thead>
+      <tbody>
+      {% for r in rows %}{% set m = r.mapping %}
+        <tr>
+          <td data-label="D2-ის სახელი"><b>{{ r.name }}</b></td>
+          <td data-label="შედეგი" class="num">{{ r.n|num }}</td>
+          <td data-label="ბოლოს">{{ r.last|dt if r.last else '—' }}</td>
+          <td data-label="მდგომარეობა">
+            {% if r.status == 'approved' %}<span class="tag kind-sporadic">✓ დადასტურებულია</span>
+            {% elif r.status == 'blocked' %}<span class="tag tag-bad">დადასტურებულია, მაგრამ არ მოქმედებს</span><div class="small muted">მომხმარებელი აღარ არის აქტიური ამზომველი ან სახელი სხვასაც ემთხვევა</div>
+            {% elif r.status == 'exact' %}<span class="tag tag-warn">ზუსტი დამთხვევა — დასადასტურებელია</span>
+            {% elif r.status == 'ambiguous' %}<span class="tag tag-bad">ორაზროვანი — რამდენიმე მომხმარებელი</span>
+            {% elif r.status == 'not_surveyor' %}<span class="tag tag-bad">ემთხვევა სხვა მომხმარებელს</span><div class="small muted">არა-ამზომველი ან არააქტიური — დადასტურება შეუძლებელია</div>
+            {% else %}<span class="tag">კანდიდატი არ არის</span>{% endif %}
+          </td>
+          <td data-label="ამზომველი">
+            {% if m %}{% set u = users.get(m.user_id) %}
+              {{ u.full_name if u else '#' ~ m.user_id }}{% if m.user_id not in pilot %} <span class="small muted">(პილოტის გუნდში არ არის)</span>{% endif %}
+              <div class="small muted">{{ m.approved_at|dt }}{% if users.get(m.approved_by) %} · {{ users[m.approved_by].full_name }}{% endif %}</div>
+              <form method="post" action="/admin/preqc-names/{{ m.id }}/revoke" style="margin-top:6px">
+                <button class="btn btn-ghost btn-sm" type="submit" data-confirm="გაუქმდეს? ამ სახელით შედეგებს ამზომველი და მენეჯერი ვეღარ დაინახავენ.">გაუქმება</button>
+              </form>
+            {% elif r.approvable %}
+              <form method="post" action="/admin/preqc-names/approve" class="inline-form">
+                <input type="hidden" name="name_key" value="{{ r.key }}">
+                <label class="sr-only" for="pn-u-{{ loop.index }}">ამზომველი</label>
+                <select id="pn-u-{{ loop.index }}" name="user_id" required>
+                  <option value="">— აირჩიეთ —</option>
+                  {% for s in surveyors %}<option value="{{ s.id }}" {% if s.id == r.candidate %}selected{% endif %}>{{ s.full_name }}{% if s.id not in pilot %} (არა პილოტი){% endif %}</option>{% endfor %}
+                </select>
+                <button class="btn btn-primary btn-sm" type="submit">დადასტურება</button>
+              </form>
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="empty">D2-ის სახელით შედეგი ჯერ არ მიღებულა.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

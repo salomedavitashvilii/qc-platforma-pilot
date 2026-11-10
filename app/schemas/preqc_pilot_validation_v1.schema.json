@@ -31,7 +31,10 @@
         "surveyor_refs": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"type": "string", "pattern": "^hs1-[0-9a-f]{64}$"},
           "description": "Optional. Every field worker of the protocol (D2 role), each computed like surveyor_ref. Never the personal ID itself."},
         "surveyor_name": {"type": ["string", "null"], "minLength": 1, "maxLength": 200,
-          "description": "Optional. The protocol's surveyor (first + last name) as read from the protocol's D2 field. Hosted links it to exactly one registered active surveyor; anything ambiguous stays Admin-only."}
+          "description": "Optional. The protocol's surveyor (first + last name) as read from the protocol's D2 field. Hosted links it to exactly one registered active surveyor; anything ambiguous stays Admin-only."},
+        "surveyor_names": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^0-9\\x00-\\x1f\\x7f]*$"},
+          "description": "Optional. Every field worker of the protocol (D2 and signatures, field-work role only): first + last name, no digits. Shadow mode: stored with the payload and counted for Admin; never grants access."}
       }
     },
     "checked_at": {"type": "string", "format": "date-time", "description": "ISO-8601 with timezone offset."},

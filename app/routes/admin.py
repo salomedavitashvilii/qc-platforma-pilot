@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
+from .. import config
 from .. import domain as D
 from ..db import get_db
 from fastapi.responses import HTMLResponse
@@ -319,6 +320,101 @@ def preqc_token_revoke(token_id: int, request: Request, ctx=Depends(ADMIN), db=D
         audit(db, ctx.user, "preqc_token_revoked", "preqc_token", token.id, {"label": token.label}, request)
         db.commit()
     return redirect(PREQC_TOKENS, ok=f"ტოკენი #{token.id} გაუქმებულია — ამ ტოკენით გაგზავნა აღარ მიიღება.")
+
+
+# ── Pre-QC: D2-ის სახელი → ამზომველი (Admin-ის დადასტურება) ─────────────────────────────────────
+# 🔐 სახელი მხოლოდ ამ გვერდზე ჩანს (no-store); URL-ში, შეტყობინებაში და აუდიტში — არა (მხოლოდ id-ები).
+#    ზუსტი დამთხვევა მხოლოდ შეთავაზებაა; წვდომა — დადასტურების შემდეგ და QCP_PREQC_NAME_ACCESS=1-ით (preqc_identity).
+PREQC_NAMES = "/admin/preqc-names"
+
+
+def _preqc_names_rows(db):
+    from ..models import PreqcNameMapping, PreqcSurveyorName, PreqcValidation
+    from ..scope import _team_members
+    from ..services import preqc_identity as ID
+    ID.sync_names(db)
+    stats = db.execute(select(PreqcSurveyorName.name_key, func.min(PreqcSurveyorName.name), func.count(),
+                              func.max(PreqcValidation.checked_at))
+                       .join(PreqcValidation, PreqcValidation.validation_id == PreqcSurveyorName.validation_id)
+                       .group_by(PreqcSurveyorName.name_key)).all()
+    active = {m.name_key: m for m in db.scalars(select(PreqcNameMapping).where(PreqcNameMapping.revoked_at.is_(None)))}
+    trusted = ID.trusted_name_keys(db)
+    same = ID.same_name_users(db, [s[0] for s in stats])
+    surveyors = _token_owner_candidates(db)
+    sv_ids = {u.id for u in surveyors}
+    pilot = set()
+    for mid in config.PREQC_PILOT_MANAGER_IDS:
+        pilot |= set(db.scalars(_team_members(mid)))
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(
+        {m.user_id for m in active.values()} | {m.approved_by for m in active.values() if m.approved_by} |
+        {u for s in same.values() for u in s})))}
+    rows = []
+    for key, name, n, last in stats:
+        m, others = active.get(key), same.get(key, set())
+        candidate = next(iter(others)) if len(others) == 1 and others <= sv_ids else None   # sv_ids = აქტიური ამზომველები
+        if m:
+            status = "approved" if trusted.get(key) == m.user_id else "blocked"
+        elif len(others) > 1:
+            status = "ambiguous"
+        elif others and candidate is None:
+            status = "not_surveyor"
+        else:
+            status = "exact" if candidate else "none"
+        rows.append({"key": key, "name": name, "n": n, "last": last, "status": status, "mapping": m,
+                     "candidate": candidate, "approvable": status in ("exact", "none")})
+    order = {"exact": 0, "none": 1, "ambiguous": 2, "not_surveyor": 3, "blocked": 4, "approved": 5}
+    rows.sort(key=lambda r: (order[r["status"]], -r["n"]))
+    return rows, surveyors, users, pilot
+
+
+@router.get(PREQC_NAMES)
+def preqc_names(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    rows, surveyors, users, pilot = _preqc_names_rows(db)
+    resp = render(request, ctx, "admin/preqc_names.html", active="admin", rows=rows, surveyors=surveyors, users=users,
+                  pilot=pilot, flags={"name_access": config.PREQC_NAME_ACCESS, "field": config.PREQC_FIELD_VISIBLE,
+                                      "require": config.PREQC_REQUIRE_SURVEYOR,
+                                      "managers": len(set(config.PREQC_PILOT_MANAGER_IDS)) == 2})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.post(PREQC_NAMES + "/approve")
+async def preqc_name_approve(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    from ..models import PreqcNameMapping, PreqcSurveyorName
+    from ..services import preqc_identity as ID
+    same_origin(request)
+    form = await request.form()
+    key, uid = str(form.get("name_key") or ""), str(form.get("user_id") or "").strip()
+    if not db.scalar(select(PreqcSurveyorName.name_key).where(PreqcSurveyorName.name_key == key).limit(1)):
+        return redirect(PREQC_NAMES, err="სახელი ვერ მოიძებნა — გვერდი განაახლეთ.")
+    user = db.get(User, int(uid)) if uid.isdigit() else None
+    if user is None or not user.active or not user.has_role(D.SURVEYOR):
+        return redirect(PREQC_NAMES, err="აირჩიეთ აქტიური ამზომველი.")
+    if db.scalar(select(PreqcNameMapping.id).where(PreqcNameMapping.name_key == key, PreqcNameMapping.revoked_at.is_(None))):
+        return redirect(PREQC_NAMES, err="ეს სახელი უკვე დადასტურებულია — ჯერ გააუქმეთ არსებული.")
+    if not ID.same_name_users(db, [key]).get(key, set()) <= {user.id}:
+        return redirect(PREQC_NAMES, err="ეს სახელი სხვა მომხმარებელსაც ემთხვევა — დადასტურება შეუძლებელია.")
+    m = PreqcNameMapping(name_key=key, user_id=user.id, approved_by=ctx.user.id)
+    db.add(m)
+    db.flush()
+    audit(db, ctx.user, "preqc_name_approved", "preqc_name_mapping", m.id, {"user_id": user.id}, request)
+    db.commit()
+    return redirect(PREQC_NAMES, ok=f"დადასტურებულია (#{m.id}).")
+
+
+@router.post(PREQC_NAMES + "/{mapping_id}/revoke")
+def preqc_name_revoke(mapping_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    import datetime as dt
+    from ..models import PreqcNameMapping
+    same_origin(request)
+    m = db.get(PreqcNameMapping, mapping_id)
+    if m is None:
+        raise HTTPException(404, "ჩანაწერი ვერ მოიძებნა.")
+    if m.revoked_at is None:
+        m.revoked_at, m.revoked_by = dt.datetime.now(), ctx.user.id
+        audit(db, ctx.user, "preqc_name_revoked", "preqc_name_mapping", m.id, {"user_id": m.user_id}, request)
+        db.commit()
+    return redirect(PREQC_NAMES, ok=f"გაუქმებულია (#{m.id}) — ამ სახელით წვდომა აღარ არის.")
 
 
 # ── „მომხმარებლის ხედი“ (View As) — მხოლოდ ნახვა; ჩაწერა იბლოკება main.csrf_guard-ში ──

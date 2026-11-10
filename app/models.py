@@ -692,6 +692,32 @@ class PreqcSurveyorRef(Base):
     surveyor_ref: Mapped[str] = mapped_column(String(68), primary_key=True, index=True)
 
 
+class PreqcSurveyorName(Base):
+    """Pre-QC შედეგი ↔ D2-ის სახელი (`protocol.surveyor_names` / `surveyor_name`, ველის შემსრულებლის როლით), `name_key`-ით.
+    თავისთავად წვდომას არ იძლევა: ვინ არის სახელის მფლობელი, მხოლოდ Admin-ის დადასტურებული `PreqcNameMapping` ადგენს,
+    წაკითხვისას. 🔐 სახელს მხოლოდ Admin ხედავს. ახალი ცხრილი, არსებულს არ ცვლის."""
+    __tablename__ = "preqc_surveyor_names"
+
+    validation_id: Mapped[str] = mapped_column(ForeignKey("preqc_validations.validation_id", ondelete="CASCADE"),
+                                               primary_key=True)
+    name_key: Mapped[str] = mapped_column(String(200), primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+
+
+class PreqcNameMapping(Base):
+    """D2-ის სახელი (`name_key`) → Hosted-ის ამზომველი, **Admin-ის დადასტურებით**. ისტორია არ იშლება: გაუქმება = `revoked_at`.
+    ერთ სახელს ერთდროულად მხოლოდ ერთი აქტიური ჩანაწერი აქვს (Admin-ის მარშრუტი ამოწმებს). ახალი ცხრილი."""
+    __tablename__ = "preqc_name_mappings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name_key: Mapped[str] = mapped_column(String(200), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    approved_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    revoked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+
+
 class PreqcTokenOwner(Base):
     """ტოკენის (კომპიუტერის) მფლობელი ამზომველი — Admin ანიჭებს. ამ ტოკენით მიღებულ შედეგებს QC-ში გადაგზავნამდეც
     ხედავს ეს ამზომველი და მისი გუნდის მენეჯერი. ახალი ცხრილია — `create_all` არსებულ ბაზაშიც ქმნის."""

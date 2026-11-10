@@ -46,18 +46,25 @@ def _manager_of(db) -> dict:
     return out
 
 
+def _named(db) -> dict:
+    """validation_id → {user_id} Admin-ის დადასტურებული D2 სახელით — მხოლოდ QCP_PREQC_NAME_ACCESS=1-ით."""
+    return preqc_identity.name_owners(db) if preqc_identity.name_access_ready() else {}
+
+
 def options(db, ctx) -> dict:
     """ფილტრების არჩევანი — მხოლოდ ის, რაც აქტიურ როლს ეკუთვნის."""
     if ctx.role == D.SURVEYOR:
         return {"surveyors": [], "managers": []}
     matched, _ = preqc_identity.resolve_refs(db)
     used = set(db.scalars(select(PreqcSurveyorRef.surveyor_ref).distinct())) & set(matched)
+    named = set().union(*_named(db).values())
     if ctx.role == D.FIELD_MANAGER:
-        ids = {matched[r] for r in used} & set(db.scalars(scope._team_members(ctx.user.id)))
+        ids = ({matched[r] for r in used} | named) & set(db.scalars(scope._team_members(ctx.user.id)))
         return {"surveyors": db.execute(select(User.id, User.full_name).where(User.id.in_(ids)).order_by(User.full_name)).all(),
                 "managers": []}
-    named = select(PreqcSurveyorLink.surveyor_id).where(PreqcSurveyorLink.status == "matched")
-    surv = select(User.id, User.full_name).where(or_(User.id.in_({matched[r] for r in used}), User.id.in_(named))).order_by(User.full_name)
+    linked = select(PreqcSurveyorLink.surveyor_id).where(PreqcSurveyorLink.status == "matched")
+    surv = select(User.id, User.full_name).where(or_(User.id.in_({matched[r] for r in used} | named),
+                                                     User.id.in_(linked))).order_by(User.full_name)
     mgrs = db.execute(select(User.id, User.full_name).join(Team, Team.manager_id == User.id)
                       .where(Team.active.is_(True)).distinct().order_by(User.full_name)).all()
     return {"surveyors": db.execute(surv).all(), "managers": mgrs}
@@ -87,6 +94,7 @@ def compute(db, ctx, f: dict) -> dict:
     refs_of = defaultdict(list)
     for vid, ref in db.execute(select(PreqcSurveyorRef.validation_id, PreqcSurveyorRef.surveyor_ref)):
         refs_of[vid].append(ref)
+    named = _named(db)                                   # Admin-ის დადასტურებული სახელი; გამორთულია → {}
     shown = None if ctx.role == D.ADMIN else {ctx.user.id} if ctx.role == D.SURVEYOR else set(db.scalars(scope._team_members(ctx.user.id)))
 
     total, unk_checks, unk_items, protos = Counter(), 0, 0, set()
@@ -94,7 +102,7 @@ def compute(db, ctx, f: dict) -> dict:
     per_m = defaultdict(lambda: {"checks": 0, "protocols": set(), **{s: 0 for s in STATUSES}, "unknown": 0})
     unlinked = Counter()
     for vid, _at, proto, status, unknown, link_status, sid in db.execute(q):
-        owners = {matched[r] for r in refs_of[vid] if r in matched}
+        owners = {matched[r] for r in refs_of[vid] if r in matched} | named.get(vid, set())
         if not owners and ctx.role == D.ADMIN and link_status == "matched" and sid is not None:
             owners = {sid}
         if shown is not None:
@@ -129,4 +137,7 @@ def compute(db, ctx, f: dict) -> dict:
             "unknown_checks": unk_checks, "unknown_items": unk_items, "surveyors": rows(per_s),
             "managers": rows(per_m) if ctx.role == D.ADMIN else [], "unlinked": dict(unlinked),
             "unlinked_total": sum(unlinked.values()), "filters": {"surveyor": surveyor, "manager": manager},
-            "options": opts}
+            "options": opts,
+            # 🔍 D2 სახელები, shadow mode — მხოლოდ Admin, მხოლოდ რიცხვები; ზემოთ მიკუთვნებაზე გავლენა არ აქვს
+            "names": preqc_identity.name_shadow(db, _date(f.get("date_from")), _date(f.get("date_to"), True))
+            if ctx.role == D.ADMIN else None}
