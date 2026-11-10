@@ -399,11 +399,13 @@
     <div class="card-head"><h2 id="recent-notes-h">ბოლო შენიშვნები</h2><span class="muted small">{{ recent_notes|length }}</span></div>
     <div class="card-body">
       {% if recent_notes %}
+      {% set can_insert = 'save_review' in acts or 'edit' in acts %}{# კომენტარის ველი (#qc_comment) გვერდზე მხოლოდ მაშინაა #}
       <ul class="rn-list">
         {% for n in recent_notes %}
         <li class="rn-item">
           <div class="rn-head">{{ verdict(n.verdict) }}
-            <button type="button" class="copy-btn" data-copy="{{ n.text }}" data-copy-ok="დაკოპირდა" aria-label="შენიშვნის კოპირება" title="კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>
+            {% if can_insert %}<button type="button" class="copy-btn rn-insert" data-insert="{{ n.text }}" data-insert-into="#qc_comment" aria-label="კომენტარში ჩასმა" title="კომენტარში ჩასმა">{{ icon('arrow-down-to-line', 15) }}</button>{% endif %}
+            <button type="button" class="copy-btn" data-copy="{{ n.text }}" data-copy-ok="დაკოპირდა" aria-label="კოპირება" title="კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>
           </div>
           <div class="rn-text">{{ n.text }}</div>
         </li>
