@@ -364,7 +364,7 @@
     const msg = b.nextElementSibling && b.nextElementSibling.classList.contains('copy-msg') ? b.nextElementSibling : null;
     const done = function (ok) {
       b.classList.toggle('done', ok);
-      if (msg) msg.textContent = ok ? 'დაკოპირებულია' : 'ვერ დაკოპირდა';
+      if (msg) msg.textContent = ok ? (b.dataset.copyOk || 'დაკოპირებულია') : 'ვერ დაკოპირდა';
       clearTimeout(b._t);
       b._t = setTimeout(function () { b.classList.remove('done'); if (msg) msg.textContent = ''; }, 1800);
     };
