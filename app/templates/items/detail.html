@@ -393,7 +393,28 @@
 </div>
 
 <div class="ws-side">
-  {% if item.zone %}
+  {% if recent_notes is not none %}
+  {# QC ოპერატორი: საკუთარი ბოლო შენიშვნები (უარყოფითი / რეკომენდაცია) — მხოლოდ ტექსტი და სტატუსი, სწრაფი კოპირებისთვის #}
+  <section class="card recent-notes" aria-labelledby="recent-notes-h">
+    <div class="card-head"><h2 id="recent-notes-h">ბოლო შენიშვნები</h2><span class="muted small">{{ recent_notes|length }}</span></div>
+    <div class="card-body">
+      {% if recent_notes %}
+      <ul class="rn-list">
+        {% for n in recent_notes %}
+        <li class="rn-item">
+          <div class="rn-head">{{ verdict(n.verdict) }}
+            <button type="button" class="copy-btn" data-copy="{{ n.text }}" data-copy-ok="დაკოპირდა" aria-label="შენიშვნის კოპირება" title="კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>
+          </div>
+          <div class="rn-text">{{ n.text }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small rn-empty">ბოლო შენიშვნები ჯერ არ არის</p>
+      {% endif %}
+    </div>
+  </section>
+  {% elif item.zone %}
   <div class="card">
     <div class="card-head"><h2>{{ icon('map', 16) }} ზონა რუკაზე</h2><span class="muted small">{{ item.zone }}{% if zone_name %} — {{ zone_name }}{% endif %}</span></div>
     <div class="card-body"><div class="zone-map" data-zone="{{ item.zone }}" role="img" aria-label="ზონა {{ item.zone }} საქართველოს რუკაზე"></div></div>

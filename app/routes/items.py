@@ -17,7 +17,7 @@ from ..db import get_db
 from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcReview,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
-from ..services import anon, notify
+from ..services import anon, notify, qc_notes
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
                         keep_new_files, pending_request)
@@ -120,6 +120,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
         show_operator=show_operator,
         once=secrets.token_urlsafe(24),       # კომენტარის ფორმის ერთჯერადი token (T-019)
         zone_name=zone_names().get(item.zone or "", ""),
+        recent_notes=qc_notes.recent_notes(db, ctx, item.id) if ctx.role == D.QC_OPERATOR else None,
         show_false_fix=scope.can_see_false_fix(ctx),
         show_qc_error=scope.can_see_restricted_stats(ctx), back=back)
 
