@@ -79,7 +79,7 @@ def test_order_and_counts_match_the_validator():
                 f("GIS_TOPO", "unknown", False, False), f("SIG_001", "fail", True, True)]
     out = P.present(X, {"findings": findings})
     assert [x["code"] for x in out["shown"]["fail"]] == ["DOC_001", "DOC_002", "SIG_001"]     # blocking first, then stored order
-    assert out["counts"] == {"fail": 3, "warn": 1, "unknown": 1, "pass": 1, "blocking": 1, "manual_blocking": 1}
+    assert out["counts"] == {"fail": 3, "warn": 1, "unknown": 1, "pass": 1, "blocking": 1, "manual_blocking": 0}
     assert [x["severity"] for x in out["items"]] == [g["severity"] for g in findings]          # stored order untouched
 
 

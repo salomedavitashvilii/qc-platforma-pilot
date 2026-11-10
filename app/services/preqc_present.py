@@ -113,7 +113,11 @@ def present(validation_id, payload):
     shown["fail"].sort(key=lambda x: not x["blocking"])                            # stable: stored order kept
     counts = {s: len(shown[s]) for s in SEV_ORDER}
     counts["blocking"] = sum(x["blocking"] for x in shown["fail"])
-    counts["manual_blocking"] = sum(x["advisory"] is False for x in shown["unknown"])
+    # Accepted presentation tally: count only critical, non-advisory UNKNOWNs.
+    # Missing critical flags do not establish criticality. This does not
+    # recompute result.blocking, change UNKNOWN, or stop the official QC workflow.
+    counts["manual_blocking"] = sum(bool(x["critical"]) and not x["advisory"]
+                                    for x in shown["unknown"])
     return {"validation_id": validation_id, "items": items, "shown": shown,
             "hidden": [x for x in items if x["hidden"]], "counts": counts, "total": len(items),
             "catalog_version": catalog()["source"]["validator_version"]}
