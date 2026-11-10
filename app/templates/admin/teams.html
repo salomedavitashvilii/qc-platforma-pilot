@@ -3,6 +3,15 @@
 {% block content %}
 <div class="page-head"><div><h1>გუნდები</h1><div class="sub">საველე გუნდი = მენეჯერი + ამზომველები (Field Group-იდან). წასულები შენახულია ისტორიული მიკუთვნებისთვის.</div></div></div>
 {% include "admin/_nav.html" %}
+<div class="card"><div class="card-body">
+  <form class="filters" method="post" action="/admin/teams">
+    <div class="field"><label for="t-mgr">ახალი საველე გუნდი — მენეჯერი</label>
+      <select id="t-mgr" name="manager_id" required><option value="">— აირჩიეთ —</option>{% for m in managers %}<option value="{{ m.id }}">{{ m.full_name }}</option>{% endfor %}</select></div>
+    <div class="filters-actions"><button class="btn btn-primary" type="submit" {% if not managers %}disabled{% endif %}>გუნდის შექმნა</button></div>
+  </form>
+  <p class="small muted" style="margin:6px 0 0">სიაში მხოლოდ აქტიური საველე მენეჯერებია, ვისაც გუნდი ჯერ არ აქვს. ამზომველი გუნდს მომხმარებლის რედაქტირებიდან ემატება.</p>
+</div></div>
+{% if not teams %}<div class="card"><div class="empty">გუნდი ჯერ არ არის შექმნილი.</div></div>{% endif %}
 <div class="grid-3">
 {% for t in teams %}
   {% set act = t.members|selectattr('valid_to', 'none')|list %}

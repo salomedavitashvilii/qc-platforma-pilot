@@ -134,7 +134,29 @@ def teams(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
     ts = db.scalars(select(Team).options(selectinload(Team.members).selectinload(TeamMember.user),
                                          selectinload(Team.manager))
                     .order_by(Team.kind.desc(), Team.active.desc(), Team.name)).all()
-    return render(request, ctx, "admin/teams.html", active="admin", teams=ts)
+    have = {t.manager_id for t in ts if t.kind == "field" and t.manager_id}
+    managers = [u for u in db.scalars(select(User).join(UserRole).where(UserRole.role == D.FIELD_MANAGER, User.active.is_(True))
+                                      .order_by(User.full_name)).unique() if u.id not in have]
+    return render(request, ctx, "admin/teams.html", active="admin", teams=ts, managers=managers)
+
+
+@router.post("/admin/teams")
+async def team_create(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    """Field team for an existing active field manager (name = the manager's name, as in the Field Group import).
+    One field team per manager; members are added from the user edit page."""
+    same_origin(request)
+    uid = str((await request.form()).get("manager_id") or "").strip()
+    mgr = db.get(User, int(uid)) if uid.isdigit() else None
+    if mgr is None or not mgr.active or not mgr.has_role(D.FIELD_MANAGER):
+        return redirect("/admin/teams", err="აირჩიეთ აქტიური საველე მენეჯერი.")
+    if db.scalar(select(Team.id).where(Team.kind == "field", Team.manager_id == mgr.id)):
+        return redirect("/admin/teams", err="ამ მენეჯერს გუნდი უკვე აქვს.")
+    t = Team(name=mgr.full_name, kind="field", manager_id=mgr.id, active=True)
+    db.add(t)
+    db.flush()
+    audit(db, ctx.user, "team_created", "team", t.id, {"manager_id": mgr.id}, request)
+    db.commit()
+    return redirect("/admin/teams", ok="გუნდი შეიქმნა. ამზომველი გუნდს მომხმარებლის რედაქტირებიდან დაამატეთ.")
 
 
 @router.get("/admin/codes")
