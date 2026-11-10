@@ -2,7 +2,11 @@
 {% set blocking_text = 'Validator-ის Hard Gate — QC-ში ინფორმაციულია: ოფიციალურ QC პროცესს არ ცვლის და არ აჩერებს' %}
 {% set unlinked_text = 'ეს ნომერი პლატფორმის ერთ შემთხვევას ვერ დაუკავშირდა' %}
 {% macro status_tag(key, count=none) -%}
+{%- if key is none -%}{# საველე ხედი: ხარვეზი Admin-ის განხილვაშია, Validator-ის სტატუსი აღარ ზუსტდება (preqc_review) #}
+<span class="tag pq-status pq-pending">სტატუსი დაზუსტდება</span>
+{%- else -%}
 <span class="tag pq-status pq-{{ key }}">{{ PREQC_STATUS[key] }} · {{ key|upper }}{% if count is not none %}: {{ count|num }}{% endif %}</span>
+{%- endif -%}
 {%- endmacro %}
 {% macro count_tag(key, count) -%}
 <span class="tag{% if count %} pq-status pq-{{ key }}{% endif %}" title="{{ PREQC_STATUS[key] }}">{{ key|upper }} {{ count|num }}</span>
@@ -15,10 +19,14 @@
 {%- endmacro %}
 {# ქულა ფერს არ ატარებს. FAIL-ისა ან ბლოკირების გვერდით 100/100 ჩანს ახსნით, რომ კარგ შედეგად არ წაიკითხონ. #}
 {% macro score_value(result, explain=false) -%}
+{% if result.score is none -%}
+<span class="pq-score">—</span> <span class="small muted pq-score-pending">ქულა დაზუსტდება</span>
+{%- else -%}
 {% set misleading = result.score == 100 and (result.status == 'fail' or result.blocking) -%}
 <span class="pq-score">{{ result.score }}/100</span>{% if misleading %} <span class="tag pq-score-scope">მხოლოდ შიდა წესები</span>{% endif %}{% if explain %}
 <p class="small muted pq-score-note">ქულა მხოლოდ Validator-ის შეწონილ შიდა წესებს ასახავს. საბოლოო სტატუსი სხვა შემოწმებებსაც ითვალისწინებს: GIS-ს, REDI-ის ანგარიშებსა და არაშეწონილ წესებს.</p>
 {% if misleading %}<p class="small pq-note pq-note-check">ამიტომ 100/100 და FAIL ერთად შესაძლებელია. ამ ოქმზე 100/100 კარგ შედეგს არ ნიშნავს.</p>{% endif %}{% endif %}
+{%- endif %}
 {%- endmacro %}
 {% macro unlinked_tag() -%}
 <span class="tag pq-unlinked" title="{{ unlinked_text }}">დაუკავშირებელი</span>

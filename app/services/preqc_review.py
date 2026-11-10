@@ -1,0 +1,427 @@
+# -*- coding: utf-8 -*-
+"""Pre-QC „საეჭვო ხარვეზები“ — Admin-ის განხილვა თითო ხარვეზზე, საველე როლების ხედის ერთადერთი ფილტრი.
+
+🔐 მიღებული payload არასოდეს იცვლება. ფილტრი მხოლოდ წაკითხვისას მუშაობს და ასლს ქმნის.
+🔐 Admin ხედავს სრულ, ორიგინალ payload-ს. ამზომველი, საველე მენეჯერი და „მომხმარებლის ხედი“ (view-as) ხედავენ
+   მხოლოდ `field_payload()`-ის შედეგს. ყველა წამკითხველი (სია, დეტალები, ისტორია, სტატისტიკა, რუკა, შენიშვნები)
+   ამ მოდულს იძახებს.
+
+წესის დონე (tier):
+  trusted  — ხარვეზი ამზომველს ავტომატურად უჩანს, თუ ვალიდაცია წესის სანდოდ გამოცხადების შემდეგ შემოწმდა
+             (`since`). Admin-ის მიერ მოგვიანებით სანდოდ გამოცხადებული წესი ძველ ვალიდაციებზე თავისით არაფერს აქვეყნებს.
+  review   — ხარვეზი დამალულია, სანამ Admin კონკრეტულ ხარვეზს არ დაადასტურებს. ნაგულისხმევია ყველა უცნობი წესისთვის.
+  disabled — არასოდეს უჩანს საველე როლს, დადასტურებაც შეუძლებელია.
+
+⚠️ შეზღუდვა: payload-ში ხარვეზის ტექსტი და „განშტოება“ არ მოდის (მხოლოდ code/severity/critical/advisory). ამიტომ
+   წესს, რომელსაც სანდო და საეჭვო განშტოებები აქვს (მაგ. GIS_OVERLAP: FAIL ცარიელ F2-ზე, WARN/UNKNOWN — ტექსტის
+   შაბლონით), მთლიანად review ენიჭება.
+
+გადაწყვეტილებები (approve / reject) ინახება `audit_log`-ში, action = `preqc_finding_review`, append-only:
+ისტორია არ იშლება და არ იცვლება. მიმდინარე მდგომარეობა = ბოლო ჩანაწერი. საკვანძო = (validation_id, ინდექსი, code).
+ხელახალი ვალიდაცია, რომლის შედეგი შეიცვალა, ახალ validation_id-ს იღებს (შიგთავსის ანაბეჭდი), ამიტომ ძველი
+დამტკიცება ავტომატურად არ გადადის. (ცალკე ცხრილი არ შეიქმნა: `models.py` lead-ის ზონაა.)
+
+სტატუსი / ქულა საველე ხედში: თუ არცერთი არა-PASS ხარვეზი არ დამალულა, Validator-ის შედეგი უცვლელია. სხვა შემთხვევაში
+counts და blocking ხილული ხარვეზებით ითვლება (არსებული წესით). სტატუსი Validator-ის საკუთარი წესით (Desktop-ის აუდიტი,
+2026-11-10): კრიტიკული FAIL → fail; კრიტიკული UNKNOWN → review; სხვა შემთხვევაში სტატუსს ქულა წყვეტს. ამ ბოლო
+შემთხვევაში და ქულისთვის საერთოდ მნიშვნელობა არ ჩანს (None — „დაზუსტდება“): ქულის თავიდან დათვლა ახალ ფორმულას მოითხოვდა.
+"""
+import copy
+import datetime as dt
+import re
+
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from .. import domain as D
+from ..models import AuditLog, PreqcValidation, Setting, User
+from ..security import audit
+
+TRUSTED, REVIEW, DISABLED = "trusted", "review", "disabled"
+TIERS = (TRUSTED, REVIEW, DISABLED)
+SETTING_KEY = "preqc_rule_tiers"
+ACTION = "preqc_finding_review"
+RULE_ACTION = "preqc_rule_tier"
+ENTITY = "preqc_finding"
+OPS = ("approve", "reject")
+TEXT_MAX = 2000
+REASON_MAX = 500
+CODE_RE = re.compile(r"^[A-Z0-9_]{2,64}$")
+EPOCH = dt.datetime(1970, 1, 1)
+
+# ── საწყისი კლასიფიკაცია — Desktop-ის აუდიტი „Pre-QC Desktop — რას ამოწმებს პროგრამა ამ ეტაპზე“ (2026-11-10) ──
+# trusted: დეტერმინისტული შედარება (რიცხვი, გეომეტრია, ატრიბუტი, ცარიელი ველი), ტექსტის შაბლონის გარეშე.
+# review: ტექსტის შაბლონი / OCR / EXIF, აუდიტში აღნიშნული ხარვეზი, ან სანდო და საეჭვო განშტოებები ერთ წესში.
+# disabled: Desktop-ში გათიშული ან ამოღებული — ამზომველს არ უნდა უჩანდეს, თუნდაც ძველ payload-ში იყოს.
+BASELINE = {
+    # ✅ trusted
+    "NOTE_001": TRUSTED,           # F2 ცარიელია — შინაარსს არ აფასებს
+    "SLR_002": TRUSTED,            # SLR განაცხადი მოიძებნა / ვერ მოიძებნა
+    "SLR_003": TRUSTED,            # SLR დასრულებულია (რეკომენდაცია)
+    "DOC_002": TRUSTED,            # ფოტოების რაოდენობა
+    "A3_NONAGRI": TRUSTED,         # A3 დანიშნულება ↔ კატეგორია (ლექსიკონი)
+    "GIS_CAT_MATCH": TRUSTED,
+    "GIS_A3_WFS_MATCH": TRUSTED,
+    "GIS_PROTO_PARCEL": TRUSTED,
+    "GIS_TOPO": TRUSTED,
+    "GIS_GAP": TRUSTED,
+    "GIS_PARCEL_INFO": TRUSTED,
+    "GIS_PROTO_BLD": TRUSTED,
+    "GIS_BLD_MATCH": TRUSTED,
+    "GIS_BLD_NUMBER": TRUSTED,
+    "GIS_BLD_OUT": TRUSTED,
+    "GIS_BLD_OVERLAP": TRUSTED,
+    "GIS_BLD_LR_NUMBER": TRUSTED,
+    "REG_PURPOSE": TRUSTED,
+    # 🟠 review
+    "REFUSAL_REASON": REVIEW,      # ქვესტრიქონის შაბლონი — ძალიან ადვილად იღებს PASS-ს (აუდიტი §5.3)
+    "FORMLESS_DEAL_TIME": REVIEW,  # F2 ტექსტის შაბლონი
+    "SELF_OCCUPIED_TIME": REVIEW,  # F2 ტექსტის შაბლონი
+    "DOC_001": REVIEW,             # OCR / F6 ლეიბლი
+    "PHOTO_TAG": REVIEW,           # EXIF ევრისტიკა
+    "GIS_OVERLAP": REVIEW,         # FAIL (ცარიელი F2) სანდოა, WARN/UNKNOWN — ტექსტით; განშტოება payload-ში არ ჩანს
+    "GIS_BOUNDARY_TYPE": REVIEW,   # F2 ფრაზა ხარვეზს აუქმებს
+    "GIS_BLD_LR_MISSING": REVIEW,  # F2 ფრაზა ხარვეზს აუქმებს
+    "REPORT_REGISTERED": REVIEW,   # F2 ტექსტი
+    "REPORT_REGISTERED_NOTE": REVIEW,
+    "STATE_PASTURE_CAT": REVIEW,   # REDI ანგარიში
+    "REPORT_YELLOW_NOTE": REVIEW,  # სახელისა და გვარის ძიება ტექსტში
+    "GIS_FOUND": REVIEW,           # კრიტიკულობა კოდსა და კომენტარში განსხვავდება (აუდიტი §5.4)
+    # ⛔ disabled — Desktop-ში გათიშული / ამოღებული
+    **{c: DISABLED for c in (
+        "TAG_001", "SLR_001", "SLR_004", "SLR_005", "SIG_001", "SIGN_BEFORE_TAG", "PHOTO_DATE", "DISPUTE_093",
+        "ATR_POSSESSION", "DOC_REQUIRED_INFO", "DOC_WRONG_FIELD", "EVD_DUPLICATE", "EVD_QUALITY", "GIS_AREA_MATCH",
+        "GIS_CORNER", "GIS_BLD_ATTR", "GIS_WINDBREAK", "GEO-06", "GEO_06", "REPORT_FOREST", "REPORT_FIELD",
+        "REPORT_CTRL", "TEXT_QUALITY", "GIS_EASEMENT")},
+}
+
+
+def _utcnow():
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, microsecond=0)
+
+
+def _parse(s):
+    try:
+        return dt.datetime.fromisoformat(s) if s else None
+    except (TypeError, ValueError):
+        return None
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  წესები
+# ══════════════════════════════════════════════════════════════════════
+def rules(db) -> dict:
+    """code → {tier, since (UTC naive | None), source: baseline | admin}. უცნობი code ამ სიაში არ არის → review."""
+    out = {c: {"tier": t, "since": EPOCH if t == TRUSTED else None, "source": "baseline"} for c, t in BASELINE.items()}
+    row = db.get(Setting, SETTING_KEY)
+    for code, v in ((row.value if row and isinstance(row.value, dict) else {}) or {}).items():
+        if isinstance(v, dict) and v.get("tier") in TIERS:
+            out[code] = {"tier": v["tier"], "since": _parse(v.get("since")) if v["tier"] == TRUSTED else None,
+                         "source": "admin"}
+    return out
+
+
+def rule_of(table, code):
+    return table.get(code) or {"tier": REVIEW, "since": None, "source": "default"}
+
+
+def _trusted_at(rule, checked_at):
+    return rule["tier"] == TRUSTED and rule["since"] is not None and checked_at is not None and rule["since"] <= checked_at
+
+
+def _rule_json(r):
+    return {"tier": r["tier"], "since": r["since"].isoformat() if r["since"] and r["since"] != EPOCH else None,
+            "source": r["source"]}
+
+
+def rules_json(db) -> list:
+    return [{"code": c, "baseline": BASELINE.get(c, REVIEW), **_rule_json(r)} for c, r in sorted(rules(db).items())]
+
+
+def set_rule(db, user, code, tier, expected, request=None) -> dict:
+    """Admin: წესის დონის შეცვლა. expected = მიმდინარე დონე (ორმაგი/მოძველებული მოქმედებისგან დაცვა → 409).
+    trusted-ზე გადასვლისას since = ახლა: უკვე შემოწმებულ ვალიდაციებზე წესი ავტომატურად არაფერს აქვეყნებს."""
+    if not CODE_RE.match(code or "") and code not in BASELINE:
+        raise HTTPException(400, "წესის კოდი არასწორია.")
+    if tier not in TIERS:
+        raise HTTPException(400, "დონე არასწორია.")
+    current = rule_of(rules(db), code)
+    if expected != current["tier"]:
+        raise HTTPException(409, "წესის დონე უკვე შეიცვალა — განაახლეთ გვერდი.")
+    if tier == current["tier"]:
+        return {"code": code, **_rule_json(current)}
+    row = db.get(Setting, SETTING_KEY)
+    value = dict(row.value) if row and isinstance(row.value, dict) else {}
+    since = _utcnow() if tier == TRUSTED else None
+    value[code] = {"tier": tier, "since": since.isoformat() if since else None, "at": _utcnow().isoformat(),
+                   "by": user.id}
+    if row is None:
+        db.add(Setting(key=SETTING_KEY, value=value))
+    else:
+        row.value = value                                   # ახალი dict — JSON სვეტის ცვლილება ჩანს
+    audit(db, user, RULE_ACTION, "preqc_rule", None, {"code": code, "from": current["tier"], "to": tier}, request)
+    db.commit()
+    return {"code": code, **_rule_json(rule_of(rules(db), code))}
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  გადაწყვეტილებები (audit_log, append-only) და საველე ხედი
+# ══════════════════════════════════════════════════════════════════════
+def decisions(db, vids) -> dict:
+    """(validation_id, index) → ისტორია (ძველიდან ახლისკენ): [{id, op, text, reason, code, by, at}]."""
+    vids = sorted({v for v in vids if v})
+    out = {}
+    for start in range(0, len(vids), 500):
+        q = (select(AuditLog.id, AuditLog.at, AuditLog.actor_id, AuditLog.detail)
+             .where(AuditLog.action == ACTION, AuditLog.entity == ENTITY,
+                    AuditLog.detail["vid"].as_string().in_(vids[start:start + 500]))
+             .order_by(AuditLog.id))
+        for rid, at, actor, d in db.execute(q):
+            if not isinstance(d, dict) or not isinstance(d.get("index"), int):
+                continue
+            out.setdefault((d["vid"], d["index"]), []).append(
+                {"id": rid, "op": d.get("op"), "text": d.get("text"), "reason": d.get("reason"),
+                 "code": d.get("code"), "by": actor, "at": at})
+    return out
+
+
+def _state(rule, f, checked_at, hist):
+    """ერთი ხარვეზის მდგომარეობა: (state, field_visible, text, rev).
+    state: disabled | approved | rejected | trusted | pending | hidden_pass."""
+    hist = [h for h in (hist or []) if h["code"] == f.get("code")]      # სხვა code-ის ჩანაწერი არ ითვლება
+    rev = hist[-1]["id"] if hist else 0
+    text = hist[-1]["text"] if hist else None
+    verdict = next((h["op"] for h in reversed(hist) if h["op"] in OPS), None)
+    if rule["tier"] == DISABLED:
+        return "disabled", False, text, rev
+    if verdict == "approve":
+        return "approved", True, text, rev
+    if verdict == "reject":
+        return "rejected", False, text, rev
+    if _trusted_at(rule, checked_at):
+        return "trusted", True, text, rev
+    return ("pending" if f.get("severity") != "pass" else "hidden_pass"), False, text, rev
+
+
+def _gis(findings):
+    """= PreQC-pilot-sync contract._gis (Sender-ის იგივე წესი) — ხილული ხარვეზებით."""
+    g = [f for f in findings if (f.get("code") or "").startswith("GIS_")]
+    codes = {s: sorted({f["code"] for f in g if f.get("severity") == s}) for s in ("fail", "warn", "unknown")}
+    if not g:
+        status = "not_run"
+    elif all(f.get("severity") == "unknown" for f in g):
+        status = "unavailable"
+    elif codes["unknown"]:
+        status = "partial"
+    else:
+        status = "checked"
+    return {"status": status, "fail_codes": codes["fail"], "warn_codes": codes["warn"], "unknown_codes": codes["unknown"]}
+
+
+def _critical(f):
+    return bool(f.get("critical")) and not f.get("advisory")
+
+
+def field_payload(payload, vid, checked_at, table, hist_map) -> dict:
+    """საველე როლის payload-ის ასლი: მხოლოდ ხილული ხარვეზები (`_index` = თავდაპირველი ინდექსი, `_text` = Admin-ის ტექსტი)."""
+    p = copy.deepcopy(payload)
+    visible, hidden_issue, hidden_any = [], False, False
+    for i, f in enumerate(payload.get("findings") or []):
+        _, show, text, _ = _state(rule_of(table, f.get("code")), f, checked_at, hist_map.get((vid, i)))
+        if not show:
+            hidden_any = True
+            hidden_issue = hidden_issue or f.get("severity") != "pass"
+            continue
+        g = dict(f, _index=i)
+        if text:
+            g["_text"] = text
+        visible.append(g)
+    p["findings"] = visible
+    if hidden_any:
+        p["gis"] = _gis(visible)
+    if hidden_issue:
+        counts = {s: sum(1 for f in visible if f.get("severity") == s) for s in ("fail", "warn", "unknown")}
+        blocking = any(f.get("severity") == "fail" and _critical(f) for f in visible)
+        if blocking:
+            status = "fail"                                  # Validator: კრიტიკული FAIL → fail
+        elif any(f.get("severity") == "unknown" and _critical(f) for f in visible):
+            status = "review"                                # Validator: კრიტიკული UNKNOWN → review
+        else:
+            status = None                                    # ქულა წყვეტს — ქულა კი სანდოდ აღარ ითვლება
+        p["result"] = {"status": status, "score": None, "blocking": blocking, "counts": counts}
+    return p
+
+
+class Viewed:
+    """ვალიდაციის რიგი (ან _Matched), რომლის `.payload` საველე ხედია. სხვა ატრიბუტი — ორიგინალიდან."""
+    def __init__(self, row, payload):
+        self._row, self.payload = row, payload
+
+    def __getattr__(self, name):
+        return getattr(self._row, name)
+
+
+def for_ctx(db, ctx, rows):
+    """Admin → რიგები უცვლელად. სხვა როლი → იგივე რიგები, ფილტრირებული payload-ით."""
+    rows = list(rows)
+    if ctx.role == D.ADMIN or not rows:
+        return rows
+    table = rules(db)
+    hist = decisions(db, [r.validation_id for r in rows])
+    return [Viewed(r, field_payload(r.payload, r.validation_id, r.checked_at, table, hist)) for r in rows]
+
+
+def one_for_ctx(db, ctx, row):
+    return None if row is None else for_ctx(db, ctx, [row])[0]
+
+
+def issue_hidden(db, row) -> bool:
+    """არის თუ არა ამ ვალიდაციაში საველე როლისთვის დამალული არა-PASS ხარვეზი (რუკის დასამალად)."""
+    table = rules(db)
+    hist = decisions(db, [row.validation_id])
+    return any(not _state(rule_of(table, f.get("code")), f, row.checked_at, hist.get((row.validation_id, i)))[1]
+               and f.get("severity") != "pass" for i, f in enumerate(row.payload.get("findings") or []))
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  Admin: „საეჭვო ხარვეზები“ (admin/preqc_suspicious.html — handoff/preqc-suspicious/CONTRACT.md)
+# ══════════════════════════════════════════════════════════════════════
+STATES = ("pending", "approved", "rejected")
+TBILISI = dt.timedelta(hours=4)
+ID_RE = re.compile(r"^(pqv1-[0-9a-f]{40})\.([0-9]{1,3})$")
+ALREADY = "ეს ხარვეზი უკვე გადაწყვეტილია — გვერდი განაახლეთ."
+
+
+def finding_id(vid, index):
+    return f"{vid}.{index}"
+
+
+def parse_id(fid):
+    m = ID_RE.match(fid or "")
+    return (m.group(1), int(m.group(2))) if m else (None, None)
+
+
+def _names(db, ids):
+    ids = {i for i in ids if i}
+    return dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids))).all()) if ids else {}
+
+
+def _original(f):
+    """თავდაპირველი ტექსტი = Validator-ის კატალოგის სათაური (payload-ში ხარვეზის ტექსტი არ მოდის)."""
+    from . import preqc_present
+    sev = f.get("severity") if f.get("severity") in preqc_present.SEV_ORDER else "unknown"
+    return preqc_present.title(f.get("code") or "", sev)[0], sev
+
+
+def _cat(f):
+    from . import preqc_present
+    return preqc_present.category(f.get("code") or "")["label"]
+
+
+def suspicious(db, status="pending", page=1, size=30) -> dict:
+    """Admin: ხარვეზები, რომლებიც საველე როლს ავტომატურად არ უჩანს (REVIEW, ან სანდოდ გამოცხადებამდე შემოწმებული),
+    თითო ხარვეზი ცალკე. PASS და გათიშული წესი აქ არ შედის. ახალი ზემოთ."""
+    from .preqc_ingest import link_statuses
+    from ..models import QcItem
+    status = status if status in STATES else "pending"
+    vals = db.scalars(select(PreqcValidation).order_by(PreqcValidation.checked_at.desc(),
+                                                       PreqcValidation.validation_id.desc())).all()
+    table = rules(db)
+    hist = decisions(db, [v.validation_id for v in vals])
+    counts = {k: 0 for k in STATES}
+    picked = []
+    for v in vals:
+        for i, f in enumerate(v.payload.get("findings") or []):
+            state, _, text, rev = _state(rule_of(table, f.get("code")), f, v.checked_at, hist.get((v.validation_id, i)))
+            if state in counts:
+                counts[state] += 1
+                if state == status:
+                    picked.append((v, i, f, state, text, rev))
+    try:
+        page = int(page or 1)
+    except (TypeError, ValueError):
+        page = 1
+    pages = max(1, (len(picked) + size - 1) // size)
+    page = min(pages, max(1, page))
+    part = picked[(page - 1) * size:page * size]
+    links = link_statuses(db, [v.payload["protocol"]["protocol_number"] for v, *_ in part])
+    item_ids = {x["item_id"] for x in links.values() if x["item_id"]}
+    cad = dict(db.execute(select(QcItem.id, QcItem.cadcode).where(QcItem.id.in_(item_ids))).all()) if item_ids else {}
+    names = _names(db, [h["by"] for v, i, *_ in part for h in hist.get((v.validation_id, i), [])])
+    rows = []
+    for v, i, f, state, text, rev in part:
+        number = v.payload["protocol"]["protocol_number"]
+        item_id = links.get(number, {}).get("item_id")
+        original, sev = _original(f)
+        own = [h for h in hist.get((v.validation_id, i), []) if h["code"] == f.get("code")]
+        last = own[-1] if own else None
+        history = [{"action": "created", "at": v.checked_at + TBILISI, "by": None, "text": None, "reason": None}]
+        for h in own:
+            if h["op"] == "approve" and h["text"]:
+                history.append({"action": "edited", "at": h["at"], "by": names.get(h["by"]), "text": h["text"],
+                                "reason": None})
+            history.append({"action": "approved" if h["op"] == "approve" else "rejected", "at": h["at"],
+                            "by": names.get(h["by"]), "text": (h["text"] or original) if h["op"] == "approve" else None,
+                            "reason": h["reason"]})
+        evidence = [{"label": "კატეგორია", "value": _cat(f), "url": None}]
+        if f.get("official_title"):
+            evidence.append({"label": "ოფიციალური კრიტერიუმი", "value": f["official_title"], "url": None})
+        evidence.append({"label": "კრიტიკული", "value": "კი" if _critical(f) else "არა", "url": None})
+        rows.append({"id": finding_id(v.validation_id, i), "version": rev, "status": state, "protocol_number": number,
+                     "cadcode": cad.get(item_id), "checked_at": v.checked_at + TBILISI, "item_id": item_id,
+                     "code": f.get("code"), "official_code": f.get("official_code"), "severity": sev,
+                     "title": original, "original_text": original, "edited_text": text,
+                     "final_text": (text or original) if state == "approved" else None, "evidence": evidence,
+                     "decided_by": names.get(last["by"]) if last else None, "decided_at": last["at"] if last else None,
+                     "reason": last["reason"] if last and last["op"] == "reject" else None, "history": history,
+                     "validation_id": v.validation_id})
+    return {"status": status, "counts": counts, "rows": rows, "page": page, "pages": pages, "total": len(picked)}
+
+
+def _rows_for(db, vid, index):
+    return (select(AuditLog.id).where(AuditLog.action == ACTION, AuditLog.entity == ENTITY, AuditLog.entity_id == index,
+                                      AuditLog.detail["vid"].as_string() == vid))
+
+
+def decide(db, user, fid, op, version, text=None, reason=None, request=None) -> str:
+    """Admin: approve / reject ერთ ხარვეზზე. მხოლოდ pending-იდან და მხოლოდ მიმდინარე version-ით (ორმაგი დაჭერა,
+    ორი ჩანართი, ორი ადმინი → ValueError(ALREADY), არაფერი იწერება). თავდაპირველი payload არ იცვლება.
+    LookupError — ხარვეზი არ არსებობს; ValueError — შეცდომის ტექსტი მომხმარებლისთვის."""
+    if op not in OPS:
+        raise ValueError("მოქმედება არასწორია.")
+    vid, index = parse_id(fid)
+    row = db.get(PreqcValidation, vid) if vid else None
+    findings = (row.payload.get("findings") or []) if row else []
+    if row is None or not 0 <= index < len(findings):
+        raise LookupError("ხარვეზი ვერ მოიძებნა.")
+    f = findings[index]
+    state, _, _, rev = _state(rule_of(rules(db), f.get("code")), f, row.checked_at, decisions(db, [vid]).get((vid, index)))
+    try:
+        version = int(version)
+    except (TypeError, ValueError):
+        version = -1
+    if state != "pending" or version != rev:
+        raise ValueError(ALREADY)
+    original, _ = _original(f)
+    final = None
+    if op == "approve":
+        final = (text or "").replace("\r\n", "\n").strip()
+        if not final:
+            raise ValueError("ამზომველისთვის საჩვენებელი ტექსტი ცარიელია.")
+        if len(final) > TEXT_MAX:
+            raise ValueError(f"ტექსტი {TEXT_MAX} სიმბოლოზე გრძელია.")
+        final = None if final == original else final          # edited_text — მხოლოდ თუ ორიგინალისგან განსხვავდება
+    reason = (reason or "").strip()
+    if len(reason) > REASON_MAX:
+        raise ValueError(f"მიზეზი {REASON_MAX} სიმბოლოზე გრძელია.")
+    audit(db, user, ACTION, ENTITY, index,
+          {"vid": vid, "index": index, "code": f.get("code"), "op": op, "text": final,
+           "reason": (reason or None) if op == "reject" else None, "rev": rev}, request)
+    db.flush()
+    # 🔐 ორი ერთდროული მოთხოვნა იგივე version-ით: მხოლოდ პირველი ჩანაწერი რჩება (rev-ის შემდეგ პირველი id = ჩემი)
+    after = db.scalars(_rows_for(db, vid, index).where(AuditLog.id > rev).order_by(AuditLog.id)).all()
+    if len(after) != 1:
+        db.rollback()
+        raise ValueError(ALREADY)
+    db.commit()
+    return "ხარვეზი დადასტურდა — ამზომველს უჩანს." if op == "approve" else "ხარვეზი უარყოფილია — ამზომველს არ უჩანს."

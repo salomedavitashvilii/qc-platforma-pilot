@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.usefixtures("trust_all_preqc_rules")   # REVIEW ფილტრი — test_preqc_review.py
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 

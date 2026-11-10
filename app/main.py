@@ -23,6 +23,7 @@ from .db import Base, engine, verify_database
 from .routes import (admin, api, auth, distribution, distributor_import, field, google_auth, help, items, pages,
                      preqc, qc, stats)
 from .routes import feedback
+from .routes import preqc_review
 from .routes import preqc_ingest
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
 from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F2_VIEW_PATH
@@ -48,6 +49,7 @@ for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_
     app.include_router(r.router)
 app.include_router(preqc_ingest.router)
 app.include_router(feedback.router)
+app.include_router(preqc_review.router)
 
 
 @app.middleware("http")
