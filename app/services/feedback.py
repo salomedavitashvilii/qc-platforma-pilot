@@ -208,6 +208,15 @@ def filter_options(db, ctx) -> dict:
     return {"authors": authors, "teams": teams}
 
 
+def _visible_rules(c, v) -> list:
+    """🔐 შენიშვნის წესის კოდები — მხოლოდ ის, რაც ამ მომხმარებლის ხედში (Pre-QC REVIEW-ის ფილტრის შემდეგ) ამ ვალიდაციაში
+    ჩანს. შემდეგ დამალული (უარყოფილი / გათიშული / განსახილველი) ხარვეზის კოდი შენიშვნის კონტექსტით არ ჩანს."""
+    if not c or not c.rules or v is None:
+        return []
+    codes = {f.get("code") for f in (v.payload.get("findings") or [])}
+    return [r for r in c.rules if r in codes]
+
+
 def listing(db, ctx, f: dict, limit: int = 200):
     q = visible_q(ctx)
     for key, col, allowed in (("status", FeedbackNote.status, STATUSES), ("section", FeedbackNote.section, SECTIONS),
@@ -235,5 +244,5 @@ def listing(db, ctx, f: dict, limit: int = 200):
                     "type_label": INTENTS[c.intent] if c and c.intent else KINDS.get(n.kind, n.kind),
                     "preqc_linked": bool(c and c.validation_id), "preqc_ok": v is not None,
                     "preqc_protocol": v.payload["protocol"]["protocol_number"] if v else None,
-                    "preqc_id": c.validation_id if v else None, "rules": (c.rules or []) if c else []})
+                    "preqc_id": c.validation_id if v else None, "rules": _visible_rules(c, v)})
     return out

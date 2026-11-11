@@ -27,7 +27,7 @@ def page(people, status, rows, counts=None):
     app = FastAPI()
 
     @app.get("/admin/preqc-suspicious")
-    def view(request: Request):
+    def suspicious(request: Request):
         return render(request, Ctx(people["admin"], D.ADMIN), "admin/preqc_suspicious.html", active="admin", status=status,
                       counts=counts or {"pending": 2, "approved": 1, "rejected": 0}, rows=rows, page=1, pages=1,
                       total=len(rows), qs="")

@@ -1805,4 +1805,7 @@ table.data th { overflow-wrap: normal; }
 .tl.a-edited .dot { border-color: var(--c-blue); }
 form[aria-busy="true"] button[type=submit] { cursor: progress; }
 .pq-review-text { margin: 6px 0 0; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 720px) { .pq-sus-forms { grid-template-columns: 1fr; } }
+@media (max-width: 720px) {
+  .pq-sus-forms { grid-template-columns: 1fr; }
+  .pq-sus-reject { border-top: 1px dashed var(--hairline); padding-top: 12px; }
+}

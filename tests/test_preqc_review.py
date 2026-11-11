@@ -27,7 +27,7 @@ BASE = json.loads((Path(__file__).parent / "preqc-example.json").read_text(encod
 HIDDEN_A = "SYNTHREVIEWHIDDENAAA"      # DOC_001 FAIL critical — REVIEW
 HIDDEN_B = "SYNTHREVIEWHIDDENBBB"      # GIS_OVERLAP WARN — REVIEW
 HIDDEN_C = "SYNTHREVIEWHIDDENCCC"      # უცნობი წესი FAIL critical — ნაგულისხმევად REVIEW
-HIDDEN_D = "SYNTHREVIEWHIDDENDDD"      # SLR_001 FAIL — DISABLED
+HIDDEN_D = "SYNTHREVIEWHIDDENDDD"      # EVD_QUALITY FAIL — DISABLED
 SHOWN = "SYNTHREVIEWSHOWNTRUST"        # GIS_GAP WARN — TRUSTED
 HIDDEN = (HIDDEN_A, HIDDEN_B, HIDDEN_C, HIDDEN_D)
 
@@ -47,7 +47,7 @@ def payload(protocol, n=1, checked_at="2026-11-03T10:15:00+04:00", findings=None
         finding("GIS_GAP", "warn", SHOWN, "QB-02"),
         finding("GIS_OVERLAP", "warn", HIDDEN_B, "QC-03"),
         finding("SYNTH_NEW_RULE", "fail", HIDDEN_C, "QD-04", critical=True),
-        finding("SLR_001", "fail", HIDDEN_D, "QE-05"),
+        finding("EVD_QUALITY", "fail", HIDDEN_D, "QE-05"),
         finding("NOTE_001", "pass", None, None),
     ]
     p["result"] = {"status": "fail", "score": 40, "blocking": True,
@@ -278,7 +278,7 @@ def test_nothing_hidden_keeps_the_validator_result(db, people, item):
 
 def test_critical_unknown_gives_review_status(db, people, item):
     sent_case(db, item)
-    f = [finding("GIS_PROTO_PARCEL", "unknown", SHOWN, "QB-02", critical=True), finding("DOC_001", "fail", HIDDEN_A, "QA-01", True)]
+    f = [finding("GIS_TOPO", "unknown", SHOWN, "QB-02", critical=True), finding("DOC_001", "fail", HIDDEN_A, "QA-01", True)]
     vid, = receive(db, payload(item.protocol_number, n=6, findings=f))
     v = R.one_for_ctx(db, Ctx(people["sv"], D.SURVEYOR), db.get(PreqcValidation, vid))
     assert v.payload["result"]["status"] == "review" and v.payload["result"]["score"] is None
@@ -311,3 +311,86 @@ def test_admin_page_renders_real_rows_and_flows(db, people, item, case):
         approved = c.get("/admin/preqc-suspicious?status=approved").text
         assert "შესწორებული" in approved and "გადაწყვეტილების ისტორია (3)" in approved and "/approve" not in approved
         assert ">განსახილველი <span class=\"cnt\">2</span>" in c.get("/admin/preqc-suspicious").text
+
+
+def test_two_parallel_sessions_store_exactly_one_decision(db, people, item, case, monkeypatch):
+    """ორი ცალკე კავშირი ერთდროულად (ორი ადმინი / ორმაგი დაჭერა): ორივე pending-ს კითხულობს — ინახება ზუსტად ერთი.
+    PostgreSQL-ზე მეორე FOR UPDATE-ზე ელოდება; SQLite-ზე ჩაწერის რიგი + შემოწმება."""
+    import threading
+    from app.db import SessionLocal
+    real_audit, gate = R.audit, threading.Barrier(2)
+
+    def slow_audit(*a, **kw):
+        try:
+            gate.wait(timeout=2)            # ორივე ერთად მივიდეს ჩაწერამდე, თუ ჩაკეტვა ამას არ უშლის ხელს
+        except threading.BrokenBarrierError:
+            pass
+        return real_audit(*a, **kw)
+    monkeypatch.setattr(R, "audit", slow_audit)
+    results = []
+
+    def run(op):
+        with SessionLocal() as s:
+            try:
+                results.append(R.decide(s, s.get(type(people["admin"]), people["admin"].id), f"{case}.0", op, 0,
+                                        text="ტექსტი"))
+            except ValueError as e:
+                results.append(e)
+    threads = [threading.Thread(target=run, args=(op,)) for op in ("approve", "reject")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert len(results) == 2 and sum(isinstance(r, ValueError) for r in results) == 1
+    db.expire_all()
+    assert len(db.scalars(select(AuditLog).where(AuditLog.action == R.ACTION)).all()) == 1
+
+
+def test_decisions_survive_a_restart(db, people, item, case):
+    """გადაწყვეტილება მეხსიერებაში არ ინახება: ახალი კავშირი (სერვერის გადატვირთვა) იგივეს ხედავს."""
+    from app.db import SessionLocal, engine
+    R.decide(db, people["admin"], f"{case}.0", "approve", 0, text="შესწორებული ტექსტი")
+    db.close()
+    engine.dispose()
+    with SessionLocal() as s:
+        rows = R.suspicious(s, "approved")["rows"]
+        assert [(r["id"], r["edited_text"]) for r in rows] == [(f"{case}.0", "შესწორებული ტექსტი")]
+        sv = R.one_for_ctx(s, Ctx(s.get(type(people["sv"]), people["sv"].id), D.SURVEYOR),
+                           s.get(PreqcValidation, case))
+        assert any(f.get("_text") == "შესწორებული ტექსტი" for f in sv.payload["findings"])
+
+
+def test_baseline_follows_desktop_v7_where_both_agree(db):
+    """შეუთანხმებელი წესი — review: GIS_PROTO_* (Desktop: REVIEW), TAG_001 (Desktop: TRUSTED, აუდიტი: გათიშული);
+    Desktop v7-ის REVIEW კოდები Admin-ის რიგში ჩანს (აღარ არის disabled)."""
+    table = R.rules(db)
+    for code in ("GIS_PROTO_PARCEL", "GIS_PROTO_BLD", "TAG_001", "SIG_001", "SIGN_BEFORE_TAG", "PHOTO_DATE",
+                 "GIS_AREA_MATCH", "SLR_001", "GIS_REMEASURE_SAME_PERSON"):
+        assert R.rule_of(table, code)["tier"] == R.REVIEW, code
+    for code in ("NOTE_001", "GIS_GAP", "GIS_TOPO", "DOC_002", "REG_PURPOSE"):
+        assert R.rule_of(table, code)["tier"] == R.TRUSTED, code
+    for code in ("REPORT_FIELD", "REPORT_FIELD_OK", "GIS_WINDBREAK", "REPORT_CTRL_INFO"):
+        assert R.rule_of(table, code)["tier"] == R.DISABLED, code
+
+
+def test_promotion_does_not_publish_an_already_received_future_dated_validation(db, people, item):
+    sent_case(db, item)
+    future = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)).isoformat()
+    vid, = receive(db, payload(item.protocol_number, n=9, checked_at=future))
+    R.set_rule(db, people["admin"], "DOC_001", R.TRUSTED, R.REVIEW)
+    sv = R.one_for_ctx(db, Ctx(people["sv"], D.SURVEYOR), db.get(PreqcValidation, vid))
+    assert "DOC_001" not in {f["code"] for f in sv.payload["findings"]}
+    assert ("DOC_001" in {r["code"] for r in R.suspicious(db, "pending")["rows"] if r["validation_id"] == vid})
+
+
+def test_note_rule_codes_follow_the_current_field_view(db, people, item, case):
+    """შენიშვნაში მითითებული წესი, რომელიც მოგვიანებით დაიმალა (წესი გაითიშა), შენიშვნების სიაში აღარ ჩანს."""
+    from app.services import feedback
+    R.decide(db, people["admin"], f"{case}.0", "approve", 0, text="ტექსტი")
+    sv = Ctx(people["sv"], D.SURVEYOR)
+    feedback.create(db, sv, "preqc", "bug", "სინთეტიკური შენიშვნა", validation_id=case, rules=["DOC_001"])
+    db.commit()
+    assert feedback.listing(db, sv, {})[0]["rules"] == ["DOC_001"]
+    R.set_rule(db, people["admin"], "DOC_001", R.DISABLED, R.REVIEW)
+    assert feedback.listing(db, sv, {})[0]["rules"] == []
+    assert feedback.listing(db, Ctx(people["admin"], D.ADMIN), {})[0]["rules"] == ["DOC_001"]

@@ -31,7 +31,8 @@ import datetime as dt
 import re
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from .. import domain as D
 from ..models import AuditLog, PreqcValidation, Setting, User
@@ -62,11 +63,9 @@ BASELINE = {
     "A3_NONAGRI": TRUSTED,         # A3 დანიშნულება ↔ კატეგორია (ლექსიკონი)
     "GIS_CAT_MATCH": TRUSTED,
     "GIS_A3_WFS_MATCH": TRUSTED,
-    "GIS_PROTO_PARCEL": TRUSTED,
     "GIS_TOPO": TRUSTED,
     "GIS_GAP": TRUSTED,
     "GIS_PARCEL_INFO": TRUSTED,
-    "GIS_PROTO_BLD": TRUSTED,
     "GIS_BLD_MATCH": TRUSTED,
     "GIS_BLD_NUMBER": TRUSTED,
     "GIS_BLD_OUT": TRUSTED,
@@ -87,12 +86,19 @@ BASELINE = {
     "STATE_PASTURE_CAT": REVIEW,   # REDI ანგარიში
     "REPORT_YELLOW_NOTE": REVIEW,  # სახელისა და გვარის ძიება ტექსტში
     "GIS_FOUND": REVIEW,           # კრიტიკულობა კოდსა და კომენტარში განსხვავდება (აუდიტი §5.4)
+    # 2026-11-11 — Desktop v7 (PreQC-Desktop/PILOT-VERIFICATION.md §3) სხვაგვარად აფასებს → დაუდასტურებელია → review:
+    "GIS_PROTO_PARCEL": REVIEW,    # Desktop: REVIEW (0.01 მმ იდენტურობა; GIS-ის შემდგომი რედაქტირება)
+    "GIS_PROTO_BLD": REVIEW,       # Desktop: REVIEW
+    "TAG_001": REVIEW,             # Desktop: TRUSTED, აუდიტი 11-10: გათიშული — შეუთანხმებელია
+    # Desktop v7 აგზავნის და REVIEW-ად თვლის (აქამდე disabled — Admin-ის რიგშიც არ ჩანდა):
+    **{c: REVIEW for c in ("SIG_001", "SIGN_BEFORE_TAG", "SLR_001", "SLR_004", "SLR_005", "PHOTO_DATE",
+                           "GIS_AREA_MATCH")},   # GIS_*_SAME_PERSON, REPORT_YELLOW_INFO — სიაში არ არის → review
     # ⛔ disabled — Desktop-ში გათიშული / ამოღებული
     **{c: DISABLED for c in (
-        "TAG_001", "SLR_001", "SLR_004", "SLR_005", "SIG_001", "SIGN_BEFORE_TAG", "PHOTO_DATE", "DISPUTE_093",
-        "ATR_POSSESSION", "DOC_REQUIRED_INFO", "DOC_WRONG_FIELD", "EVD_DUPLICATE", "EVD_QUALITY", "GIS_AREA_MATCH",
-        "GIS_CORNER", "GIS_BLD_ATTR", "GIS_WINDBREAK", "GEO-06", "GEO_06", "REPORT_FOREST", "REPORT_FIELD",
-        "REPORT_CTRL", "TEXT_QUALITY", "GIS_EASEMENT")},
+        "DISPUTE_093", "ATR_POSSESSION", "DOC_REQUIRED_INFO", "DOC_WRONG_FIELD", "EVD_DUPLICATE", "EVD_QUALITY",
+        "GIS_CORNER", "GIS_BLD_ATTR", "GIS_WINDBREAK", "GEO-06", "GEO_06", "REPORT_FOREST", "REPORT_FOREST_NOTE",
+        "REPORT_FIELD", "REPORT_FIELD_OK", "REPORT_CTRL", "REPORT_CTRL_OK", "REPORT_CTRL_INFO", "TEXT_QUALITY",
+        "GIS_EASEMENT")},
 }
 
 
@@ -112,9 +118,13 @@ def _parse(s):
 # ══════════════════════════════════════════════════════════════════════
 def rules(db) -> dict:
     """code → {tier, since (UTC naive | None), source: baseline | admin}. უცნობი code ამ სიაში არ არის → review."""
-    out = {c: {"tier": t, "since": EPOCH if t == TRUSTED else None, "source": "baseline"} for c, t in BASELINE.items()}
     row = db.get(Setting, SETTING_KEY)
-    for code, v in ((row.value if row and isinstance(row.value, dict) else {}) or {}).items():
+    return _table(row.value if row and isinstance(row.value, dict) else {})
+
+
+def _table(stored) -> dict:
+    out = {c: {"tier": t, "since": EPOCH if t == TRUSTED else None, "source": "baseline"} for c, t in BASELINE.items()}
+    for code, v in (stored or {}).items():
         if isinstance(v, dict) and v.get("tier") in TIERS:
             out[code] = {"tier": v["tier"], "since": _parse(v.get("since")) if v["tier"] == TRUSTED else None,
                          "source": "admin"}
@@ -126,7 +136,8 @@ def rule_of(table, code):
 
 
 def _trusted_at(rule, checked_at):
-    return rule["tier"] == TRUSTED and rule["since"] is not None and checked_at is not None and rule["since"] <= checked_at
+    return rule["tier"] == TRUSTED and rule["since"] is not None and checked_at is not None and (
+        rule["since"] == EPOCH or rule["since"] < checked_at)   # EPOCH = საწყისი სია; სხვა — მკაცრად ზღვრის შემდეგ
 
 
 def _rule_json(r):
@@ -140,7 +151,8 @@ def rules_json(db) -> list:
 
 def set_rule(db, user, code, tier, expected, request=None) -> dict:
     """Admin: წესის დონის შეცვლა. expected = მიმდინარე დონე (ორმაგი/მოძველებული მოქმედებისგან დაცვა → 409).
-    trusted-ზე გადასვლისას since = ახლა: უკვე შემოწმებულ ვალიდაციებზე წესი ავტომატურად არაფერს აქვეყნებს."""
+    trusted-ზე გადასვლისას since = max(ახლა, უახლესი შენახული checked_at): უკვე მიღებულ ვალიდაციებზე წესი ავტომატურად
+    არაფერს აქვეყნებს (მომავალი თარიღით მოსულზეც)."""
     if not CODE_RE.match(code or "") and code not in BASELINE:
         raise HTTPException(400, "წესის კოდი არასწორია.")
     if tier not in TIERS:
@@ -150,16 +162,31 @@ def set_rule(db, user, code, tier, expected, request=None) -> dict:
         raise HTTPException(409, "წესის დონე უკვე შეიცვალა — განაახლეთ გვერდი.")
     if tier == current["tier"]:
         return {"code": code, **_rule_json(current)}
-    row = db.get(Setting, SETTING_KEY)
-    value = dict(row.value) if row and isinstance(row.value, dict) else {}
-    since = _utcnow() if tier == TRUSTED else None
+    if db.get(Setting, SETTING_KEY) is None:                  # ჩასაკეტი სტრიქონი ჯერ უნდა არსებობდეს
+        try:
+            db.add(Setting(key=SETTING_KEY, value={}))
+            db.commit()
+        except IntegrityError:                                  # პარალელურმა მოთხოვნამ უკვე შექმნა
+            db.rollback()
+    since = None
+    if tier == TRUSTED:
+        # 🔐 ზღვარი = max(ახლა, უკვე მიღებული ვალიდაციების უახლესი checked_at): უკვე შენახული (მათ შორის მომავალი
+        # თარიღით მოსული) ვალიდაცია ამ დონის ცვლილებით ავტომატურად არ ქვეყნდება — მხოლოდ Admin-ის დადასტურებით.
+        latest = db.scalar(select(func.max(PreqcValidation.checked_at)))
+        since = max(_utcnow(), latest) if latest else _utcnow()
+    audit(db, user, RULE_ACTION, "preqc_rule", None, {"code": code, "from": current["tier"], "to": tier}, request)
+    # 🔐 ორი ადმინი ერთდროულად: PostgreSQL — FOR UPDATE რიგში აყენებს; შემდეგ ახალი წაკითხვა (სხვისი commit-ის ჩათვლით),
+    # ამიტომ სხვა წესის ცვლილება არ იკარგება. SQLite-ზე ჩაწერა ისედაც რიგდება (ზემოთ audit-ის flush იწყებს ჩაწერას).
+    db.flush()
+    row = db.scalars(select(Setting).where(Setting.key == SETTING_KEY).with_for_update()
+                     .execution_options(populate_existing=True)).one()
+    value = dict(row.value) if isinstance(row.value, dict) else {}
+    if rule_of(_table(value), code)["tier"] != expected:
+        db.rollback()
+        raise HTTPException(409, "წესის დონე უკვე შეიცვალა — განაახლეთ გვერდი.")
     value[code] = {"tier": tier, "since": since.isoformat() if since else None, "at": _utcnow().isoformat(),
                    "by": user.id}
-    if row is None:
-        db.add(Setting(key=SETTING_KEY, value=value))
-    else:
-        row.value = value                                   # ახალი dict — JSON სვეტის ცვლილება ჩანს
-    audit(db, user, RULE_ACTION, "preqc_rule", None, {"code": code, "from": current["tier"], "to": tier}, request)
+    row.value = value                                       # ახალი dict — JSON სვეტის ცვლილება ჩანს
     db.commit()
     return {"code": code, **_rule_json(rule_of(rules(db), code))}
 
@@ -418,7 +445,10 @@ def decide(db, user, fid, op, version, text=None, reason=None, request=None) -> 
           {"vid": vid, "index": index, "code": f.get("code"), "op": op, "text": final,
            "reason": (reason or None) if op == "reject" else None, "rev": rev}, request)
     db.flush()
-    # 🔐 ორი ერთდროული მოთხოვნა იგივე version-ით: მხოლოდ პირველი ჩანაწერი რჩება (rev-ის შემდეგ პირველი id = ჩემი)
+    # 🔐 ორი ერთდროული მოთხოვნა იგივე version-ით: მხოლოდ ერთი რჩება. PostgreSQL — FOR UPDATE ვალიდაციის სტრიქონზე
+    # რიგში აყენებს, ხოლო შემდეგი SELECT (READ COMMITTED) სხვისი commit-ის შემდეგ ახალ მდგომარეობას ხედავს;
+    # SQLite FOR UPDATE-ს უგულებელყოფს — იქ ჩაწერა ისედაც რიგდება (flush ზემოთ).
+    db.execute(select(PreqcValidation.validation_id).where(PreqcValidation.validation_id == vid).with_for_update())
     after = db.scalars(_rows_for(db, vid, index).where(AuditLog.id > rev).order_by(AuditLog.id)).all()
     if len(after) != 1:
         db.rollback()
