@@ -211,49 +211,65 @@ def operator_daily(db, operator_id, today=None):
                 QcItem.operator_id == operator_id, QcItem.state == D.PENDING)) or 0}
 
 
-def _week(db, col):
-    """კვირის გასაღები — SQLite-ზეც და PostgreSQL-ზეც."""
-    if db.get_bind().dialect.name == "sqlite":
-        return func.strftime("%Y-%W", col)
-    return func.to_char(func.date_trunc("week", col), "IYYY-IW")
+# ── დინამიკა: დღე / კვირა თბილისის დროით ──────────────────────────────────────────────
+# `checked_at` naive-ია — სერვერის ლოკალური დრო (`dt.datetime.now()`, workflow). თბილისის თარიღი მიიღება ისევე,
+# როგორც `qc_notes.tbilisi_day`-ში: naive → ლოკალური ზონა → Asia/Tbilisi (UTC+4, საათი არ გადადის). ასე სწორია
+# სერვერის ნებისმიერი ზონით (Render — UTC, ლოკალური Windows — თბილისი). LOCAL_TZ — მხოლოდ ტესტებისთვის.
+TBILISI = dt.timezone(dt.timedelta(hours=4))
+LOCAL_TZ = None                                        # None = სერვერის სისტემური ზონა
+MAX_DAYS = 400                                         # დღიური ხედის შევსების ზედა ზღვარი (ცარიელი დღეები)
 
 
-def trend(db, ctx, f):
+def tbilisi_date(ts) -> dt.date:
+    aware = ts.replace(tzinfo=LOCAL_TZ) if LOCAL_TZ is not None else ts.astimezone()
+    return aware.astimezone(TBILISI).date()
+
+
+def trend(db, ctx, f, by="week"):
+    """შემოწმების შედეგები დროის მიხედვით — by="week" (ორშაბათი–კვირა) ან "day"; თარიღი თბილისის დროით.
+    თითო ერთეულზე: checked / positive / negative / recommendation, defect_rate = უარყოფითი ÷ შემოწმებული,
+    reliable = checked ≥ MIN_N (პროცენტი მცირე შერჩევაზე არ ისახება). შუალედური ცარიელი ერთეული — ნულით.
+    ჭრილი — იგივე `conditions` (როლი, პერიოდი, ფილტრები), რაც KPI-ში; ჯამი KPI-ის „შემოწმებულს“ უდრის."""
     is_pos, is_neg, is_rec = _cat_exprs(db)
-    wk = _week(db, QcItem.checked_at)
-    s = lambda cond: func.sum(case((cond, 1), else_=0))
-    rows = db.execute(select(wk.label("week"), func.min(QcItem.checked_at).label("start"),
-                             func.count(QcItem.id).label("checked"), s(is_pos).label("positive"),
-                             s(is_neg).label("negative"), s(is_rec).label("recommendation"))
-                      .where(conditions(ctx, f), QcItem.checked_at.is_not(None))
-                      .group_by(wk).order_by(wk)).all()
-    # კალენდარული კვირა (ორშაბათი–კვირა) Python-ში ერთიანდება: SQLite-ის %W წლის მიჯნაზე კვირას ორად ყოფს.
-    # ეტიკეტი — კვირის დიაპაზონი („09.11–15.11“), არა პირველი შემოწმების დღე (ერთი სვეტი დღედ არ აღიქმება).
+    rows = db.execute(select(QcItem.checked_at, is_pos.label("positive"), is_neg.label("negative"),
+                             is_rec.label("recommendation"))
+                      .where(conditions(ctx, f), QcItem.checked_at.is_not(None))).all()
     keys = ("checked", "positive", "negative", "recommendation")
-    weeks = {}
+    step = dt.timedelta(days=7 if by == "week" else 1)
+    key = (lambda d: d - dt.timedelta(days=d.weekday())) if by == "week" else (lambda d: d)
+    buckets = {}
     for r in rows:
-        if not r.start:
-            continue
-        ws = r.start.date() - dt.timedelta(days=r.start.weekday())
-        w = weeks.setdefault(ws, dict.fromkeys(keys, 0))
-        for k in keys:
-            w[k] += getattr(r, k) or 0
-    if not weeks:
+        b = buckets.setdefault(key(tbilisi_date(r.checked_at)), dict.fromkeys(keys, 0))
+        b["checked"] += 1
+        for k in keys[1:]:
+            b[k] += 1 if getattr(r, k) else 0
+    if not buckets:
         return []
-    this_year = dt.date.today().year
-    out, ws, last = [], min(weeks), max(weeks)
-    while ws <= last:                                  # შუალედური ცარიელი კვირა — ნულით (დრო არ „იკუმშება“)
-        w = weeks.get(ws, dict.fromkeys(keys, 0))
-        we = ws + dt.timedelta(days=6)
-        f_ = "%d.%m" if we.year == this_year else "%d.%m.%y"
-        d = {"week": ws.isoformat(), "week_start": ws.isoformat(), "week_end": we.isoformat(),
-             "label": f"{ws.strftime('%d.%m')}–{we.strftime(f_)}", **w}
-        chk, neg = d["checked"], d["negative"]
-        d["defect_rate"] = round(100.0 * neg / chk, 1) if chk else 0.0
+    first, last = min(buckets), max(buckets)
+    if by == "day":                                    # დღიური — არჩეული პერიოდის ფარგლებში ცარიელი დღეებიც (≤ დღეს)
+        today = dt.datetime.now(TBILISI).date()
+        lo, hi = _date(f.get("date_from") or ""), _date(f.get("date_to") or "")
+        if lo:
+            first = min(first, max(lo.date(), last - dt.timedelta(days=MAX_DAYS)))
+        if hi:
+            last = max(last, min(hi.date(), today))
+    this_year = dt.datetime.now(TBILISI).year
+    out, cur = [], first
+    while cur <= last:
+        b = buckets.get(cur, dict.fromkeys(keys, 0))
+        if by == "week":
+            end = cur + dt.timedelta(days=6)
+            f_ = "%d.%m" if end.year == this_year else "%d.%m.%y"
+            d = {"week": cur.isoformat(), "week_start": cur.isoformat(), "week_end": end.isoformat(),
+                 "label": f"{cur.strftime('%d.%m')}–{end.strftime(f_)}", **b}
+        else:
+            d = {"day": cur.isoformat(), "label": cur.strftime("%d.%m" if cur.year == this_year else "%d.%m.%y"), **b}
+        chk = d["checked"]
+        d["defect_rate"] = round(100.0 * d["negative"] / chk, 1) if chk else 0.0
         # სანდოობის დამცავი (qc-dashboard-ის MIN_N): 30-ზე ნაკლებ შემოწმებაზე % არ ისახება
         d["reliable"] = chk >= MIN_N
         out.append(d)
-        ws += dt.timedelta(days=7)
+        cur += step
     return out
 
 

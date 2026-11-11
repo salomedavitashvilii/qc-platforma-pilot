@@ -53,13 +53,13 @@
 
   <section class="sec" data-sec="trend">
     <div class="sec-head">
-      <h2><span class="sec-num">დიაგრამა 1</span> შემოწმების შედეგები კვირების მიხედვით
-        <span class="sec-tools"><span class="seg" id="trend-mode" role="group" aria-label="ჩვენების ერთეული"><button type="button" data-mode="pct" aria-pressed="true">პროცენტი</button><button type="button" data-mode="cnt" aria-pressed="false">რაოდენობა</button></span></span></h2>
-      <p>კალენდარული კვირა (ორშაბათი–კვირა) შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები.</p>
+      <h2><span class="sec-num">დიაგრამა 1</span> <span id="trend-title">შემოწმების შედეგები დღეების მიხედვით</span>
+        <span class="sec-tools"><span class="seg" id="trend-by" role="group" aria-label="დაჯგუფება"><button type="button" data-by="day" aria-pressed="true">დღიურად</button><button type="button" data-by="week" aria-pressed="false">კვირეულად</button></span><span class="seg" id="trend-mode" role="group" aria-label="ჩვენების ერთეული"><button type="button" data-mode="pct" aria-pressed="true">პროცენტი</button><button type="button" data-mode="cnt" aria-pressed="false">რაოდენობა</button></span></span></h2>
+      <p id="trend-sub" data-day="კალენდარული დღე, თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები." data-week="კალენდარული კვირა (ორშაბათი–კვირა), თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები.">კალენდარული დღე, თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები.</p>
     </div>
     <div class="grid-2">
-      <div class="card chart-card has-info">{{ info("trend", "კვირების დიაგრამა") }}<div class="chart" id="ch-trend" role="img" aria-label="შემოწმებული ოქმები კვირების მიხედვით"></div><p class="chart-note" id="trend-note" hidden></p></div>
-      <div class="card chart-card has-info">{{ info("rate", "ხარვეზის % კვირების მიხედვით") }}<div class="card-head chart-title"><h3>ხარვეზის % კვირების მიხედვით</h3><span class="muted small">უარყოფითი ÷ შემოწმებული</span></div><div class="chart" id="ch-rate" role="img" aria-label="ხარვეზის პროცენტი კვირების მიხედვით"></div></div>
+      <div class="card chart-card has-info">{{ info("trend", "შემოწმების შედეგების დიაგრამა") }}<div class="chart" id="ch-trend" role="img" aria-label="შემოწმებული ოქმები დღეების მიხედვით"></div><p class="chart-note" id="trend-note" hidden></p></div>
+      <div class="card chart-card has-info">{{ info("rate", "ხარვეზის პროცენტი დროის მიხედვით") }}<div class="card-head chart-title"><h3 id="rate-title">ხარვეზის % დღეების მიხედვით</h3><span class="muted small">უარყოფითი ÷ შემოწმებული</span></div><div class="chart" id="ch-rate" role="img" aria-label="ხარვეზის პროცენტი დღეების მიხედვით"></div></div>
     </div>
   </section>
 
@@ -165,14 +165,14 @@
   <dt>ველის გასავლელი ოქმები</dt><dd>ოქმი ველის მხარესაა: ამზომველის ან საველე მენეჯერის პასუხს ელოდება, ან „არ ვეთანხმები“ განიხილება (ეს ნაწილი ქვემოთ ცალკე ჩანს).</dd>
   <dt>QC დასადასტურებელი ოქმები</dt><dd>ველმა უპასუხა — ოქმი QC-ის გადამოწმებას ელოდება.</dd>
 </dl></template>
-<template id="tip-trend"><h4>შედეგები კვირების მიხედვით</h4><dl>
-  <dt>დაჯგუფება</dt><dd>კალენდარული კვირა, ორშაბათიდან კვირამდე, შემოწმების თარიღით (D). ეტიკეტი — კვირის პერიოდი.</dd>
-  <dt>პროცენტი</dt><dd>სტატუსის ოქმები ÷ კვირის შემოწმებული. კვირა &lt;30 შემოწმებით პროცენტულ ხედში არ ისახება — მცირე შერჩევა მასშტაბს ამახინჯებს; ასეთ დროს ჩანს რაოდენობა.</dd>
-  <dt>ცარიელი კვირა</dt><dd>პირველ და ბოლო კვირას შორის შემოწმების გარეშე კვირა ნულით ჩანს.</dd>
+<template id="tip-trend"><h4>შემოწმების შედეგები</h4><dl>
+  <dt>დაჯგუფება</dt><dd>დღიურად — კალენდარული დღე; კვირეულად — ორშაბათიდან კვირამდე (ეტიკეტი — კვირის პერიოდი). თარიღი — შემოწმების თარიღი (D), თბილისის დროით.</dd>
+  <dt>პროცენტი</dt><dd>სტატუსის ოქმები ÷ დღის / კვირის შემოწმებული. &lt;30 შემოწმება პროცენტულ ხედში არ ისახება — მცირე შერჩევა მასშტაბს ამახინჯებს; ასეთ დროს ჩანს რაოდენობა.</dd>
+  <dt>ცარიელი დღე / კვირა</dt><dd>შემოწმების გარეშე დღე ან კვირა ნულით ჩანს (არჩეული პერიოდის ფარგლებში).</dd>
 </dl></template>
-<template id="tip-rate"><h4>ხარვეზის % კვირების მიხედვით</h4><dl>
-  <dt>ფორმულა</dt><dd>კვირის უარყოფითი ოქმები ÷ კვირის შემოწმებული ოქმები.</dd>
-  <dt>საშუალო</dt><dd>წყვეტილი ხაზი — მხოლოდ ≥30 შემოწმების კვირების საშუალო. ნაკლები შემოწმების კვირა ხაზზე არ ისახება.</dd>
+<template id="tip-rate"><h4>ხარვეზის % დროის მიხედვით</h4><dl>
+  <dt>ფორმულა</dt><dd>დღის / კვირის უარყოფითი ოქმები ÷ იმავე დღის / კვირის შემოწმებული ოქმები.</dd>
+  <dt>საშუალო</dt><dd>წყვეტილი ხაზი — მხოლოდ ≥30 შემოწმების დღეების / კვირების საშუალო. ნაკლები შემოწმება ხაზზე არ ისახება.</dd>
 </dl></template>
 <template id="tip-managers"><h4>მენეჯერების მიხედვით</h4><dl>
   <dt>ფორმულა</dt><dd>მენეჯერის უარყოფითი ოქმები ÷ მისი შემოწმებული ოქმები. ოქმი ყველა მიკუთვნებულ მენეჯერს ეთვლება.</dd>
