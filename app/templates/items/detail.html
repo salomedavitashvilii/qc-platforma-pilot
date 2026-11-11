@@ -4,6 +4,10 @@
 {% block title %}{{ item.protocol_number }} · {{ item.cadcode }}{% endblock %}
 {% block content %}
 {% from "items/_defect.html" import defect_card %}
+{#- QC მენეჯერის გადაწყვეტილება კოდების მიხედვით (მოვლენის data.code_decisions); ველს — ნეიტრალური წარწერა (T-031) -#}
+{%- macro code_decisions(codes, neutral) -%}
+<ul class="qcm-code-list">{% for code, d in codes|dictsort %}<li class="d-{{ d }}"><span class="code">{{ code }}</span> — {% if d == 'stand' %}{{ 'ხარვეზი რჩება' if neutral else 'QC ოპერატორი სწორია · ამზომველის ხარვეზი' }}{% else %}{{ 'ხარვეზი არ დადასტურდა' if neutral else 'QC ოპერატორი არასწორია · ხარვეზი არ დასტურდება' }}{% endif %}</li>{% endfor %}</ul>
+{%- endmacro -%}
 {%- set qc_side = ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) -%}
 {%- set field_side = ctx.role in (D.FIELD_MANAGER, D.SURVEYOR) -%}
 <div class="page-head">
@@ -298,6 +302,26 @@
   <div class="card card-blue">
     <div class="card-head"><h2>არ დათანხმებული — QC მენეჯერის გადაწყვეტილება</h2></div>
     <div class="card-body">
+      {% if item.codes %}
+      <form method="post" action="/items/{{ item.id }}/action" class="qcm-codes" aria-labelledby="qcm-codes-h">
+        <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+        <h3 id="qcm-codes-h">გადაწყვეტილება ხარვეზის კოდების მიხედვით</h3>
+        <p class="small muted">თითოეულ კოდზე აირჩიეთ ცალ-ცალკე. ერთ კოდზე მაინც „ხარვეზი რჩება“ — ახსნა მიდის ველზე. ყველა კოდზე „არ დასტურდება“ — ოქმი დადებითით იხურება და აღირიცხება ოპერატორის შეცდომად. თუ ერთი კოდი რამდენიმე დამოუკიდებელ შენიშვნას მოიცავს, ახსნაში მიუთითეთ, რომელი ნაწილი რჩება.</p>
+        {% if item.qc_comment %}<div class="label">ოპერატორის შენიშვნა</div><div class="quote">{{ item.qc_comment }}</div>{% endif %}
+        {% for c in item.codes|sort(attribute='code') %}{% set cm = catalog_map.get(c.code) %}
+        <fieldset class="qcm-code">
+          <legend><span class="code">{{ c.code }}</span>{% if cm %} {{ cm.name }}{% endif %}</legend>
+          <label class="check"><input type="radio" name="code__{{ c.code }}" value="stand" required> QC ოპერატორი სწორია — ამზომველის ხარვეზია</label>
+          <label class="check"><input type="radio" name="code__{{ c.code }}" value="field_right" required> QC ოპერატორი არასწორია — ამზომველის ხარვეზი არ დასტურდება</label>
+        </fieldset>
+        {% endfor %}
+        <div class="form-row"><label class="label" for="c-qcm-codes">ახსნა <span class="muted small">(სავალდებულო, თუ ერთ კოდზე მაინც ხარვეზი რჩება)</span></label><textarea id="c-qcm-codes" name="comment" rows="4"></textarea></div>
+        {% include "items/_return_flags.html" %}
+        <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>თუ ყველა კოდზე ხარვეზი არ დასტურდება — ოქმი <b>დადებითად</b> ინიშნება (ამ შემთხვევაში სავალდებულო)</span></label>
+        <div class="form-actions"><button class="btn btn-primary" name="action" value="qcm_codes" type="submit">კოდების მიხედვით შენახვა</button></div>
+      </form>
+      <h3 class="qcm-or">ან ერთიანი გადაწყვეტილება მთელ შენიშვნაზე</h3>
+      {% endif %}
       <form method="post" action="/items/{{ item.id }}/action">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
         <div class="form-row"><label class="label" for="c-qcm">ახსნა <span class="muted small">(„ხარვეზი რჩება“-ზე სავალდებულო — რატომ არის გასასწორებელი)</span></label><textarea id="c-qcm" name="comment" rows="5"></textarea></div>
@@ -332,6 +356,8 @@
     <div class="card-head"><h2>QC მენეჯერის შეფასება</h2>{% if review %}<span class="muted small">{{ review.reviewer.full_name if review.reviewer else ('ძველი ცხრილი (TYPE)' if review.source == 'legacy' else '') }} · {{ review.at|date }}</span>{% endif %}</div>
     <div class="card-body">
       {% if review %}<p>{% for m in review.marks %}<span class="mark mark-{{ m }}">{{ MARK_LABELS[m] }}</span> {% endfor %}</p>{% if review.comment %}<div class="quote">{{ review.comment }}</div>{% endif %}{% endif %}
+      {% set lastc = namespace(e=none) %}{% for e in events if e.data and e.data.code_decisions %}{% set lastc.e = e %}{% endfor %}
+      {% if lastc.e %}<div class="qcm-codes-last"><div class="label">არ დათანხმებული — ბოლო გადაწყვეტილება კოდების მიხედვით</div>{{ code_decisions(lastc.e.data.code_decisions, false) }}<p class="small muted">{{ actor_name(lastc.e.actor, lastc.e.actor_role) if lastc.e.actor else '—' }} · {{ lastc.e.at|dt }}</p></div>{% endif %}
       {% if 'review' in acts %}
       <form method="post" action="/items/{{ item.id }}/action" style="margin-top:8px">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
@@ -436,6 +462,7 @@
             {% if e.action in ('verdict_changed', 'verdict_change_requested', 'verdict_change_approved', 'verdict_change_rejected') and e.data %} — {{ VERDICT_LABELS.get(e.data.before or e.data.get('from'), '—') }} → {{ VERDICT_LABELS.get(e.data.verdict or e.data.get('to'), '—') }}{% endif %}
             {% if e.action == 'qc_reviewed' and e.data %} — {% for m in e.data.marks or [] %}{{ MARK_LABELS.get(m, m) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
             {% if e.data and e.data.manager_required %} <span class="tag" title="პასუხობს მხოლოდ საველე მენეჯერი">მენეჯერის ჩართვით</span>{% endif %}
+            {% if e.data and e.data.code_decisions %}{{ code_decisions(e.data.code_decisions, field_view) }}{% endif %}
           </div>
           {% set who = actor_name(e.actor, e.actor_role) if e.actor else 'სისტემა' %}
           <div class="who">{{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} · {{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}{% endif %}
