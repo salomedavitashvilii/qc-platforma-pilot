@@ -140,32 +140,47 @@
   }
 
   // ── KPI: სამი ჯგუფი — მოცულობა / ხარისხი / პროცესი ───────────────
-  function tile(k, v, s, accent, extra) {
-    return `<div class="kpi ${accent || ''} ${extra || ''}"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+  // „?“ — განმარტება (იგივე tooltip, რაც სექციების სათაურებზე); ტექსტები Backend-ის გამოთვლას აღწერს
+  const tipBtn = (t) => `<button type="button" class="info-tip" data-tip="${esc(t)}" aria-label="განმარტება: ${esc(t)}">?</button>`;
+  function tile(k, v, s, accent, extra, tipText, style) {
+    return `<div class="kpi ${accent || ''} ${extra || ''} ${style || ''}"><div class="k">${k}${tipText ? ' ' + tipBtn(tipText) : ''}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
   }
+  const TIP = {
+    systematic: 'არჩეულ პერიოდში შემოწმებული სისტემური ოქმების რაოდენობა (შემოწმების თარიღით — QC სტატუსის პირველი გაგზავნა).',
+    sporadic: 'არჩეულ პერიოდში შემოწმებული სპორადული ოქმების რაოდენობა (შემოწმების თარიღით — QC სტატუსის პირველი გაგზავნა).',
+    pending: 'ოქმები, რომლებიც ჯერ არ შემოწმებულა (სტატუსი „გასავლელი“). ახლანდელი რაოდენობაა — პერიოდისა და QC სტატუსის ფილტრზე არ არის დამოკიდებული.',
+    positive: 'შემოწმებული ოქმები სტატუსით „დადებითი“. პროცენტი — ყველა შემოწმებულ ოქმთან (სისტემური + სპორადული).',
+    recommendation: 'შემოწმებული ოქმები სტატუსით „რეკომენდაცია“. პროცენტი — ყველა შემოწმებულ ოქმთან (სისტემური + სპორადული).',
+    defect: 'უარყოფითი სტატუსის ოქმები ÷ ყველა შემოწმებული ოქმი (სისტემური + სპორადული).',
+    critical: 'უარყოფითი ოქმები, რომლებსაც ≥1 კრიტიკული ხარვეზის კოდი აქვს ÷ ყველა შემოწმებული ოქმი.',
+    corrected: 'ოქმები, რომლებიც დაიხურა „გასწორდა“ გადაწყვეტილებით (M) ÷ უარყოფითი ოქმები.',
+    in_field: 'შემოწმებული ოქმები, რომლებიც ახლა ველის მხარესაა: პასუხს ელოდება ამზომველისგან ან საველე მენეჯერისგან, ან განიხილება „არ ვეთანხმები“.',
+    awaiting_qc: 'ველმა უპასუხა და ოქმი QC-ის დადასტურებას ელოდება.',
+  };
   function renderKpi(k) {
     const posRate = k.checked ? 100 * k.positive / k.checked : 0;
     const recRate = k.checked ? 100 * k.recommendation / k.checked : 0;
-    const group = (title, tiles) => `<section class="kpi-group"><h2>${title}</h2><div class="kpis">${tiles.join('')}</div></section>`;
+    const hasPending = k.pending !== undefined && k.pending !== null;   // როლს თუ „გასავლელი“ არ ეკუთვნის — ბარათი არ არის
+    const top = hasPending ? 'k-third' : 'k-half';
+    const group = (title, tiles, cls) => `<section class="kpi-group ${cls || ''}"><h2>${title}</h2><div class="kpis">${tiles.join('')}</div></section>`;
     document.getElementById('kpis').innerHTML = '<div class="kpi-groups">' + [
       group('მოცულობა', [
-        tile('შემოწმებული ოქმები', fmt(k.checked), `${fmt(k.sporadic)} სპორადული · ${fmt(k.pending)} ჯერ გასავლელი`, 'accent-info', 'hero'),
-        tile('დადებითი', fmt(k.positive), `${pct(p1(posRate))} შემოწმებულიდან`, 'accent-pos'),
-        tile('რეკომენდაცია', fmt(k.recommendation), `${pct(p1(recRate))} შემოწმებულიდან`, 'accent-rec'),
-      ]),
+        tile('შემოწმებული (სისტემური)', fmt(k.systematic), '', 'accent-info', '', TIP.systematic, top),
+        tile('შემოწმებული (სპორადული)', fmt(k.sporadic), '', 'accent-info', '', TIP.sporadic, top),
+        hasPending ? tile('გასავლელი', fmt(k.pending), '', 'accent-info', '', TIP.pending, top + ' k-wide-m') : '',
+        tile('დადებითი', fmt(k.positive), `${pct(p1(posRate))} შემოწმებულიდან`, 'accent-pos', '', TIP.positive, 'k-half'),
+        tile('რეკომენდაცია', fmt(k.recommendation), `${pct(p1(recRate))} შემოწმებულიდან`, 'accent-rec', '', TIP.recommendation, 'k-half'),
+      ], 'kpi-volume'),
       group('ხარისხი', [
-        tile('ხარვეზი (უარყოფითი)', pct(k.defect_rate), `${fmt(k.negative)} ოქმი`, 'accent-neg', 'hero'),
-        tile('კრიტიკული ხარვეზი', pct(k.critical_rate), `${fmt(k.critical)} ოქმი ≥1 კრიტიკულით`, 'accent-neg'),
-        tile('უარყოფითიდან გასწორდა', pct(k.corrected_rate), `${fmt(k.corrected)} დადასტურებული (M)`, 'accent-pos'),
+        tile('ხარვეზი (უარყოფითი)', pct(k.defect_rate), `${fmt(k.negative)} ოქმი`, 'accent-neg', 'hero', TIP.defect),
+        tile('კრიტიკული ხარვეზი', pct(k.critical_rate), '', 'accent-neg', '', TIP.critical),
+        tile('გასწორდა', pct(k.corrected_rate), '', 'accent-pos', '', TIP.corrected),
       ]),
       group('პროცესი', [
         // სტატუსის წარწერა — D.labels(role)-იდან (#kpis data-qcm-state): ველს „… ხარისხის კონტროლთან“ (T-031)
-        tile('ველზე ღია', fmt(k.in_field), `${fmt(k.awaiting_qcm)} ${esc(document.getElementById('kpis').dataset.qcmState)}`, 'accent-warn'),
-        tile('QC-ის გადასამოწმებელი', fmt(k.awaiting_qc), 'ველმა უპასუხა', 'accent-warn'),
-        tile('დაზუსტების პროცესში', fmt(k.in_clarification), 'კითხვა გაგზავნილია', 'accent-cla'),
-        tile('პასუხის დრო (მედიანა)', k.response_median === null ? '—' : `${fmt(k.response_median)} დღე`,
-          k.response_n ? `75%: ${fmt(k.response_p75)} დღე${k.response_legacy_share ? ` · ${k.response_legacy_share}% მიახლოებითი` : ''}` : '', 'accent-info'),
-      ]),
+        tile('ველის გასავლელი ოქმები', fmt(k.in_field), `${fmt(k.awaiting_qcm)} ${esc(document.getElementById('kpis').dataset.qcmState)}`, 'accent-warn', '', TIP.in_field),
+        tile('QC დასადასტურებელი ოქმები', fmt(k.awaiting_qc), 'ველმა უპასუხა', 'accent-warn', '', TIP.awaiting_qc),
+      ], 'kpi-process'),
     ].join('') + '</div>';
   }
 
@@ -266,33 +281,52 @@
   const rateBar = (v) => `<span style="display:inline-flex;align-items:center;gap:8px;justify-content:flex-end;width:100%">${pct(v)}<span class="bar neg" style="width:64px"><span style="width:${Math.min(100, v || 0)}%"></span></span></span>`;
   const n = (v) => fmt(v);
 
-  // ── დიაგრამა 4: კოდები — წილი + რეიტინგი ──────────────────────────
+  // ── დიაგრამა 5: კოდები — qc-dashboard-main „დიაგრამა 4“ (renderCodes) ───────────────
+  // მონაცემი Backend-იდან (S.codes): count — უარყოფით ოქმებში, ერთი კოდი ერთ ოქმზე ერთხელ; share — ყველა კოდის ჯამიდან.
+  // ყველა კოდი ჩანს (TOP-ის გარეშე); სიმაღლე კოდების რაოდენობით; ფერი — კრიტიკული / მნიშვნელოვანი.
+  const sevBadge = (c) => c.severity === 'pending'
+    ? '<span class="sev pending" title="დროებითი სტატუსი — კოდი ჯერ დაზუსტებული არ არის">დასაზუსტებელი</span>'
+    : (SEV[c.severity] ? `<span class="sev ${esc(c.severity)}">${sevLabel(c.severity)}</span>` : '');
   function renderCodes(codes) {
-    const neg = codes.filter((c) => c.negative > 0);
-    const total = neg.reduce((a, c) => a + c.negative, 0) || 1;
-    const top = neg.slice(0, 15);
+    const items = codes.filter((c) => c.count > 0).map((c, i) => Object.assign({ rank: i + 1 }, c));
+    const host = document.getElementById('t-codes');
+    const foot = document.getElementById('codes-foot');
     const ch = chart('ch-codes');
+    if (!items.length) {
+      if (ch) ch.clear();
+      if (host) host.innerHTML = '<tr><td colspan="4" class="empty">არჩეულ ჭრილში ხარვეზის კოდი არ არის.</td></tr>';
+      if (foot) foot.textContent = '';
+      return;
+    }
     if (ch) {
       const el = document.getElementById('ch-codes');
-      el.style.height = Math.max(320, top.length * 28 + 40) + 'px';
+      el.style.height = Math.max(320, items.length * 26 + 60) + 'px';   // ყველა ეტიკეტი რომ ჩაეტიოს
       ch.resize();
+      const asc = items.slice().reverse();
       ch.setOption(Object.assign(base(), {
-        grid: { left: 8, right: 52, top: 8, bottom: 8, containLabel: true },
-        tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(42,85,217,.06)' } },
-          formatter: (ps) => { const c = top[ps[0].dataIndex]; return `<b>${esc(c.code)}</b> — ${esc(c.name || '')}<br><span style="color:${C.muted}">${esc(c.group || '')} · ${sevLabel(c.severity)}</span><br>უარყოფით ოქმებში: <b>${fmt(c.negative)}</b> · წილი <b>${p1(100 * c.negative / total)}%</b>`; } }),
+        grid: { left: 8, right: 58, top: 10, bottom: 8, containLabel: true },
+        tooltip: Object.assign(tip(), { trigger: 'axis', confine: true, axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(42,85,217,.06)' } },
+          formatter: (ps) => {
+            if (!ps || !ps.length) return '';
+            const d = asc[ps[0].dataIndex];
+            return `<b>${d.rank}. ${esc(d.code)}</b> — ${esc(d.name || '')}<br>რაოდენობა: <b>${fmt(d.count)}</b><br>წილი: <b>${p1(d.share)}%</b><br>` +
+              `<span style="color:${C.muted}">${d.severity === 'pending' ? 'დასაზუსტებელი' : sevLabel(d.severity)}${d.group ? ' · ' + esc(d.group) : ''}</span>`;
+          } }),
         xAxis: Object.assign({ type: 'value' }, axisVal('%')),
-        yAxis: Object.assign({ type: 'category', inverse: true, data: top.map((c, i) => `{n|${i + 1}} {cd|${c.code}}`) }, axisCat(),
-          { axisLabel: { color: C.ink2, fontFamily: FONT, rich: { n: { color: C.ink, fontWeight: 800, fontSize: 11.5, padding: [0, 4, 0, 0] }, cd: { color: C.ink2, fontWeight: 600, fontSize: 11.5, fontFamily: 'JetBrains Mono, Consolas, monospace' } } } }),
-        series: [{ type: 'bar', barMaxWidth: 16, data: top.map((c) => ({ value: p1(100 * c.negative / total),
-          itemStyle: { color: sevColor(c.severity), borderRadius: [0, 4, 4, 0] } })),
-        label: { show: true, position: 'right', color: C.ink2, fontSize: 10.5, fontWeight: 600, formatter: '{c}%' } }],
+        yAxis: Object.assign({ type: 'category', data: asc.map((x) => `${x.rank}|${x.code}`) }, axisCat(), {
+          axisLabel: { fontSize: 11.5, color: C.ink2, fontFamily: FONT,
+            formatter: (v) => { const i = v.indexOf('|'); return `{num|${v.slice(0, i)}.}{cd|${v.slice(i + 1)}}`; },
+            rich: { num: { color: C.ink, fontWeight: 800, fontSize: 11.5, padding: [0, 4, 0, 0] },
+                    cd: { color: C.ink2, fontWeight: 600, fontSize: 11.5 } } } }),
+        series: [{ type: 'bar', barMaxWidth: 16,
+          data: asc.map((x) => ({ value: p1(x.share), itemStyle: { color: x.severity === 'Critical' ? C.crit : C.rec, borderRadius: [0, 3, 3, 0] } })),
+          label: { show: true, position: 'right', fontSize: 10.5, color: C.ink2, fontWeight: 600, formatter: (p) => `${p.value}%` } }],
       }), true);
     }
-    const host = document.getElementById('t-codes');
-    if (host) {
-      host.innerHTML = neg.length ? `<table class="data compact"><thead><tr><th style="width:44px">რიგი</th><th>ხარვეზის კოდი და დასახელება</th><th class="num">უარყ.</th><th class="num">რეკომ.</th><th class="num">წილი</th></tr></thead><tbody>${
-        codes.map((c, i) => `<tr><td><span class="rank">${i + 1}</span></td><td><span class="code sev-${esc(c.severity)}">${esc(c.code)}</span> ${SEV[c.severity] ? `<span class="sev ${esc(c.severity)}">${sevLabel(c.severity)}</span>` : ''}<span class="tname">${esc(c.name || '')}</span></td><td class="num">${fmt(c.negative)}</td><td class="num">${fmt(c.recommendation)}</td><td class="num"><b>${c.negative ? p1(100 * c.negative / total) + '%' : '—'}</b></td></tr>`).join('')}</tbody></table>` : '<div class="empty">ხარვეზის კოდი არ არის.</div>';
-    }
+    if (host) host.innerHTML = items.map((x) => `<tr><td><span class="rank">${x.rank}</span></td>` +
+      `<td><code class="cd">${esc(x.code)}</code> ${sevBadge(x)}<span class="tname"${x.description ? ` title="${esc(x.description)}"` : ''}>${esc(x.name || '')}</span></td>` +
+      `<td class="num">${fmt(x.count)}</td><td class="num"><b>${p1(x.share)}%</b></td></tr>`).join('');
+    if (foot) foot.textContent = 'თუ ერთ ოქმში რამდენიმე ხარვეზის ტიპია, თითოეული ცალ-ცალკე ითვლება. ამიტომ ხარვეზების საერთო რაოდენობა ხარვეზიანი ოქმების რაოდენობას შეიძლება აღემატებოდეს.';
   }
 
   // ── დიაგრამა 5: ზონები — რუკა (GIS) + რეიტინგი ─────────────────────
@@ -342,27 +376,6 @@
         ch.dispatchAction({ type: 'showTip', name: b.dataset.zone, seriesIndex: 0 });
       });
     }
-  }
-
-  // ── შეჯამება და დასკვნები — მხოლოდ ამავე პასუხიდან გამოთვლილი ─────────
-  function renderInsights(d) {
-    const host = document.getElementById('insights');
-    if (!host) return;
-    const k = d.kpi || {}, out = [];
-    if (k.checked) out.push({ t: 'საერთო მაჩვენებელი', cls: '', v: `შემოწმებულია <b>${fmt(k.checked)}</b> ოქმი. ხარვეზიანია <b>${fmt(k.negative)}</b> (<b>${pct(k.defect_rate)}</b>), რეკომენდაციით — <b>${fmt(k.recommendation)}</b>.` });
-    if (k.checked) out.push({ t: 'კრიტიკული ხარვეზი', cls: 'crit', v: `კრიტიკული კოდი აქვს <b>${fmt(k.critical)}</b> ოქმს — შემოწმებულის <b>${pct(k.critical_rate)}</b>. უარყოფითიდან გასწორდა <b>${pct(k.corrected_rate)}</b>.` });
-    const codes = (d.codes || []).filter((c) => c.negative > 0);
-    if (codes.length) {
-      const tot = codes.reduce((a, c) => a + c.negative, 0);
-      out.push({ t: 'ყველაზე ხშირი ხარვეზი', cls: '', v: `<b>${esc(codes[0].code)}</b> — ${esc(codes[0].name || '')}. <b>${fmt(codes[0].negative)}</b> უარყოფით ოქმში (${p1(100 * codes[0].negative / tot)}%).` });
-      const crit = codes.find((c) => c.severity === 'Critical');
-      if (crit && crit !== codes[0]) out.push({ t: 'ყველაზე ხშირი კრიტიკული', cls: 'crit', v: `<b>${esc(crit.code)}</b> — ${esc(crit.name || '')}. <b>${fmt(crit.negative)}</b> ოქმში.` });
-    }
-    const zones = (d.zones || []).filter((z) => z.checked >= MIN_ZONE).sort((a, b) => b.defect_rate - a.defect_rate);
-    if (zones.length > 1) out.push({ t: 'ზონები', cls: 'warn', v: `ყველაზე მაღალი ხარვეზის % — <b>${esc(zones[0].zone)} ${esc(zones[0].name || '')}</b> (${pct(zones[0].defect_rate)}), ყველაზე დაბალი — <b>${esc(zones[zones.length - 1].zone)} ${esc(zones[zones.length - 1].name || '')}</b> (${pct(zones[zones.length - 1].defect_rate)}).` });
-    if (k.response_median !== null && k.response_median !== undefined) out.push({ t: 'ველის პასუხის დრო', cls: 'good', v: `პასუხი საშუალოდ (მედიანა) <b>${fmt(k.response_median)} დღეში</b> მოდის; 75% — ${fmt(k.response_p75)} დღეში.` });
-    host.innerHTML = out.map((o) => `<div class="ins ${o.cls}"><div class="t">${o.t}</div><div class="v">${o.v}</div></div>`).join('') ||
-      '<div class="ins"><div class="v">არჩეულ ჭრილში მონაცემი არ არის.</div></div>';
   }
 
   function render(d) {
@@ -415,7 +428,6 @@
     ], d.surveyors, { sort: 'checked', search: 'surv-q' });
     if (d.codes) renderCodes(d.codes);
     if (d.zones) renderZones(d.zones);
-    renderInsights(d);
     if (d.restricted) {
       const r = d.restricted;
       if (r.qc_errors) table('t-qcerr', [
@@ -443,6 +455,43 @@
       ], r.false_fix_by_manager, { sort: 'returns' });
     }
   }
+
+  // ── „?“ განმარტებები: hover / focus (კლავიატურა) / დაჭერა (მობილური); Esc ხურავს. ერთი tooltip მთელ გვერდზე ──
+  const tipBox = document.createElement('div');
+  tipBox.className = 'tipbox'; tipBox.id = 'stats-tip'; tipBox.setAttribute('role', 'tooltip'); tipBox.hidden = true;
+  document.body.appendChild(tipBox);
+  let tipFor = null;
+  function showTip(btn) {
+    if (tipFor && tipFor !== btn) tipFor.removeAttribute('aria-describedby');
+    tipFor = btn;
+    tipBox.textContent = btn.dataset.tip;
+    tipBox.hidden = false;
+    btn.setAttribute('aria-describedby', 'stats-tip');
+    const r = btn.getBoundingClientRect();
+    tipBox.style.maxWidth = Math.min(320, window.innerWidth - 24) + 'px';
+    const bw = tipBox.offsetWidth, bh = tipBox.offsetHeight;
+    const x = Math.max(12, Math.min(r.left + r.width / 2 - bw / 2, window.innerWidth - bw - 12));
+    let y = r.bottom + 8;
+    if (y + bh > window.innerHeight - 8 && r.top - bh - 8 > 8) y = r.top - bh - 8;
+    tipBox.style.left = (x + window.scrollX) + 'px';
+    tipBox.style.top = (y + window.scrollY) + 'px';
+  }
+  function hideTip() {
+    if (tipFor) tipFor.removeAttribute('aria-describedby');
+    tipFor = null; tipBox.hidden = true;
+  }
+  const tipOf = (e) => (e.target && e.target.closest ? e.target.closest('.info-tip') : null);
+  document.addEventListener('mouseover', (e) => { const b = tipOf(e); if (b) showTip(b); });
+  document.addEventListener('mouseout', (e) => { const b = tipOf(e); if (b && b === tipFor && document.activeElement !== b) hideTip(); });
+  document.addEventListener('focusin', (e) => { const b = tipOf(e); if (b) showTip(b); else if (tipFor) hideTip(); });
+  document.addEventListener('focusout', (e) => { if (e.target === tipFor) hideTip(); });
+  document.addEventListener('click', (e) => {
+    const b = tipOf(e);
+    if (b) { e.preventDefault(); e.stopPropagation(); if (tipFor === b && !tipBox.hidden && document.activeElement !== b) hideTip(); else showTip(b); return; }
+    if (tipFor) hideTip();
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tipFor) { const b = tipFor; hideTip(); b.blur(); } });
+  window.addEventListener('scroll', () => { if (tipFor) hideTip(); }, { passive: true });
 
   restore();
   load();

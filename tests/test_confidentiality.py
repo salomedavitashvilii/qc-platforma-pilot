@@ -385,12 +385,13 @@ def test_coordinator_items_and_stats(db, w):
     assert {i["id"] for i in r.json()["items"]} == {w["a"].id, w["x"].id}     # გაუგზავნელი — არა
     assert c.get(f"/api/items/{w['u'].id}").status_code == 404
     d = c.get("/api/stats").json()
-    assert "operators" not in d and "operators" not in d["sections"] and "managers" in d
-    assert c.get("/stats").context["opts"]["operators"] == []
+    # 2026-11-11 (სალომე): კოორდინატორს — QC ოპერატორების ცხრილი და შეზღუდული სტატისტიკა (ადრე T-015 — არა)
+    assert "operators" in d["sections"] and "managers" in d and "restricted" in d["sections"]
+    assert {o["name"] for o in d["operators"]} and "qc_errors" in d["restricted"]
     f = c.get(f"/api/stats?operator={w['p']['op2'].id}").json()
-    assert f["kpi"]["checked"] == d["kpi"]["checked"]
+    assert {o["id"] for o in f["operators"]} <= {w["p"]["op2"].id}
     wb = load_workbook(io.BytesIO(c.get("/stats/export.xlsx").content))
-    assert "ოპერატორები" not in wb.sheetnames and "მენეჯერები" in wb.sheetnames
+    assert "ოპერატორები" in wb.sheetnames and "მენეჯერები" in wb.sheetnames
     labels = [row[0].value for row in wb["ჯამური"].iter_rows(min_row=2)]
     assert "დადებითი" in labels and "დადებითი (+დაზუსტება)" not in labels
 

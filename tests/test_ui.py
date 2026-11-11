@@ -103,8 +103,9 @@ def test_home_bento_and_attention(db, people, item):
 def test_stats_page_has_new_sections(db, people, item):
     html = page(people, "qcm", D.QC_MANAGER, "/stats")
     for el in ('id="ch-trend"', 'id="ch-managers"', 'id="ch-codes"', 'id="ch-map"', 'id="zone-rank"',
-               'id="insights"', 'id="trend-mode"', 'id="t-qcerr"'):
+               'id="trend-mode"', 'id="t-qcerr"'):
         assert el in html, el
+    assert 'id="insights"' not in html and "შეჯამება და დასკვნები" not in html     # 2026-11-11: სექცია ამოღებულია
     html = page(people, "sv", D.SURVEYOR, "/stats")
     assert 'id="t-qcerr"' not in html                 # შეზღუდული ნაწილი ამზომველს არ უჩანს
 

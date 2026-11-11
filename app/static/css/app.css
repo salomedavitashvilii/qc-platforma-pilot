@@ -1796,3 +1796,40 @@ table.data th { overflow-wrap: normal; }
 @media (min-width: 1101px) and (max-width: 1280px) and (hover: hover) and (pointer: fine) {
   .app:not(.app-bare) .rail:hover .nav-item .cnt, .app:not(.app-bare) .rail:focus-within .nav-item .cnt { position: static; font-size: 11.5px; line-height: 20px; padding: 0 7px; }
 }
+
+/* ══ სტატისტიკა 2026-11-11: მოცულობის 3+2 KPI, „?“ განმარტებები, კოდები (qc-dashboard-main, დიაგრამა 4) ══ */
+.kpi-volume .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.kpi-volume .kpi.k-third { grid-column: span 2; }
+.kpi-volume .kpi.k-half { grid-column: span 3; }
+.kpi-group .kpi .k { display: flex; align-items: flex-start; gap: 6px; }
+.lbl-row { display: flex; align-items: center; gap: 6px; }
+.lbl-row > label { font-size: 11.5px; font-weight: 650; letter-spacing: .04em; color: var(--muted); }
+.info-tip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--border-strong); background: transparent; color: var(--muted);
+  font: 700 10px/1 var(--font, inherit); cursor: help; vertical-align: middle; letter-spacing: 0; position: relative; }
+.info-tip::after { content: ""; position: absolute; inset: -14px; }          /* დასაჭერი არე ≥44px, ვიზუალი — პატარა */
+.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-describedby] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sec-head h2 .info-tip, .card-head h2 .info-tip, h3 .info-tip { margin-left: 2px; }
+.tipbox { position: absolute; z-index: 1000; background: var(--card); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: 10px; padding: 9px 12px; font-size: 12.5px; font-weight: 450; line-height: 1.5; letter-spacing: 0;
+  box-shadow: 0 10px 28px rgba(16, 24, 40, .16); pointer-events: none; text-transform: none; }
+.tipbox[hidden] { display: none; }
+.chart.codes { width: 100%; min-height: 320px; }
+.scrollbox { max-height: 760px; overflow-y: auto; padding: 0; }
+.scrollbox table.codes-tbl thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
+table.codes-tbl td { vertical-align: top; }
+code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-size: 11.5px; font-weight: 600; background: var(--sunk);
+  border: 1px solid var(--hairline); border-radius: 5px; padding: 1.5px 5px; white-space: nowrap; color: var(--text); }
+.sev.pending { background: var(--sunk); color: var(--text-2); border: 1px dashed var(--border-strong); }
+.sec .note { margin-top: 13px; padding: 12px 14px; background: var(--card); border: 1px solid var(--hairline); border-radius: 9px;
+  font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
+@media (max-width: 1700px) {
+  .kpi-groups .kpi-group.kpi-volume .kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .kpi-volume .kpi.k-third, .kpi-volume .kpi.k-half { grid-column: auto; }
+}
+@media (max-width: 760px) {
+  .kpi-groups .kpi-group.kpi-volume .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-volume .kpi.k-wide-m { grid-column: span 2; }
+  .scrollbox { max-height: 560px; }
+}
