@@ -22,8 +22,8 @@ from .items import zone_names
 router = APIRouter()
 
 SECTIONS = {
-    # კოორდინატორი — საველე ჭრილი, ოპერატორების გარეშე (T-015)
-    D.COORDINATOR: ["kpi", "trend", "managers", "surveyors", "codes", "zones"],
+    # კოორდინატორი — ოპერატორების ცხრილი და შეზღუდული სტატისტიკა (2026-11-11, სალომე; ადრე T-015 — არა)
+    D.COORDINATOR: ["kpi", "trend", "operators", "managers", "surveyors", "codes", "zones", "restricted"],
     # სამსახურის უფროსი — ხარვეზების სტატისტიკა, „კონტროლის სტატისტიკის" (ოპერატორების) გარეშე
     D.HEAD_OF_SERVICE: ["kpi", "trend", "managers", "surveyors", "codes", "zones"],
     D.ADMIN: ["kpi", "trend", "operators", "managers", "surveyors", "codes", "zones", "restricted"],
@@ -68,8 +68,8 @@ def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db)):
         surveyors = [(u.id, u.full_name) for u in S.team_surveyors(db, ctx.user.id)]
     return render(request, ctx, "stats/index.html", active="stats", opts=opts, missions=missions,
                   codes=codes, groups=groups, surveyors=surveyors,
-                  restricted=scope.can_see_restricted_stats(ctx),
-                  false_fix=scope.can_see_false_fix(ctx), today=dt.date.today())
+                  restricted=scope.can_see_qc_error_stats(ctx),
+                  false_fix=scope.can_see_false_fix_stats(ctx), today=dt.date.today())
 
 
 @router.get("/stats/tabler-preview")
@@ -94,12 +94,13 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
     ws = wb.active
     ws.title = "ჯამური"
     k = data.get("kpi", {})
-    labels = [("checked", "შემოწმებული"), ("positive", "დადებითი"),
+    # იგივე KPI, რაც /stats-ის ეკრანზე (2026-11-11): დაზუსტება და პასუხის დრო სტატისტიკაში აღარ არის
+    labels = [("systematic", "შემოწმებული (სისტემური)"), ("sporadic", "შემოწმებული (სპორადული)"),
+              ("checked", "შემოწმებული (სულ)"), ("pending", "გასავლელი"), ("positive", "დადებითი"),
               ("negative", "უარყოფითი"), ("recommendation", "რეკომენდაცია"),
               ("defect_rate", "ხარვეზი %"), ("critical_rate", "კრიტიკული %"),
               ("corrected", "გასწორდა"), ("corrected_rate", "გასწორდა %"),
-              ("in_field", "ველზე ღია"), ("awaiting_qc", "QC-ის გადასამოწმებელი"),
-              ("pending", "გასავლელი"), ("response_median", "პასუხის მედიანა (დღე)")]
+              ("in_field", "ველის გასავლელი ოქმები"), ("awaiting_qc", "QC დასადასტურებელი ოქმები")]
     ws.append(["მაჩვენებელი", "მნიშვნელობა"])
     for key, lbl in labels:
         if key == "pending" and not scope.can_see_pending(ctx):     # იგივე წესი, რაც kpi()-ში
@@ -120,9 +121,10 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
             w.append([r.get(name)] + [r.get(c) for c in cols])
     if "codes" in data:
         w = wb.create_sheet("კოდები")
-        w.append(["კოდი", "დასახელება", "ჯგუფი", "სიმძიმე", "უარყოფითში", "რეკომენდაციაში"])
-        for c in data["codes"]:
-            w.append([c["code"], c["name"], c["group"], c["severity"], c["negative"], c["recommendation"]])
+        w.append(["რიგი", "კოდი", "დასახელება", "ჯგუფი", "სიმძიმე", "რაოდენობა (უარყოფით ოქმებში)", "წილი %",
+                  "რეკომენდაციაში"])
+        for i, c in enumerate([c for c in data["codes"] if c["count"]], 1):
+            w.append([i, c["code"], c["name"], c["group"], c["severity"], c["count"], c["share"], c["recommendation"]])
     for sh in wb.worksheets:
         for c in sh[1]:
             c.font = Font(bold=True, color="FFFFFF")

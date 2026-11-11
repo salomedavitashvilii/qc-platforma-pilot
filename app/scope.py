@@ -158,10 +158,22 @@ def can_see_false_fix(ctx) -> bool:
 
 def can_see_operator_stats(ctx) -> bool:
     """
-    „კონტროლის სტატისტიკა" (ოპერატორების ჭრილი, ფილტრი, არჩევანი) — მხოლოდ QC მხარეს.
-    სამსახურის უფროსს, კოორდინატორს და ველს არ უჩანს (T-015).
+    „კონტროლის სტატისტიკა" (ოპერატორების ჭრილი, ფილტრი, არჩევანი) — QC მხარე და კოორდინატორი
+    (2026-11-11, სალომე). სამსახურის უფროსს და ველს არ უჩანს. მხოლოდ სტატისტიკაში გამოიყენება.
     """
-    return ctx.role in D.QC_ROLES
+    return ctx.role in (*D.QC_ROLES, D.COORDINATOR)
+
+
+def can_see_qc_error_stats(ctx) -> bool:
+    """/stats „შეზღუდული სტატისტიკა“ — ოპერატორის შეცდომები და შეფასებები: QC მენეჯერი, ადმინი, კოორდინატორი.
+    მხოლოდ სტატისტიკის გვერდი; ოქმის გვერდის ნიშნები (can_see_restricted_stats) უცვლელია."""
+    return ctx.role in (D.QC_MANAGER, D.ADMIN, D.COORDINATOR)
+
+
+def can_see_false_fix_stats(ctx) -> bool:
+    """/stats „ცრუ გასწორება“ მენეჯერებზე: QC მენეჯერი, საველე მენეჯერი (საკუთარი scope), ადმინი, კოორდინატორი.
+    მხოლოდ სტატისტიკის გვერდი; ოქმის გვერდის ნიშანი (can_see_false_fix) უცვლელია."""
+    return ctx.role in (D.QC_MANAGER, D.FIELD_MANAGER, D.ADMIN, D.COORDINATOR)
 
 
 def can_see_pending(ctx) -> bool:

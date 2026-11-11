@@ -25,8 +25,11 @@
   ოპერატორის შეცდომა / QC მენეჯერის შეფასება / ცრუ გასწორება — მხოლოდ შეზღუდულ ნაწილში
 """
 import datetime as dt
+import functools
+import json
 import statistics
 from collections import defaultdict
+from pathlib import Path
 
 from sqlalchemy import and_, case, exists, func, or_, select
 from sqlalchemy.orm import aliased
@@ -153,6 +156,7 @@ def _agg_cols(db):
         s(QcItem.close_reason == D.CR_ACKNOWLEDGED).label("acknowledged"),
         s(QcItem.dispute_count > 0).label("disputed"),
         s(QcItem.kind == D.SPORADIC).label("sporadic"),
+        s(QcItem.kind == D.SYSTEMATIC).label("systematic"),
     ]
 
 
@@ -330,18 +334,53 @@ def by_surveyor(db, ctx, f, limit=400):
     return sorted(out, key=lambda x: -x["checked"])[:limit]
 
 
+@functools.lru_cache(maxsize=1)
+def _catalog() -> dict:
+    """კოდების კანონიკური ლექსიკონი (app/seed/code_catalog.json) — დასახელება / ჯგუფი / სიმძიმე / განმარტება,
+    თუ defect_codes ცხრილში კოდი არ არის ან ცარიელია (ბაზაში არაფერი იწერება)."""
+    try:
+        return json.loads((Path(__file__).resolve().parents[1] / "seed" / "code_catalog.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"codes": {}, "pending": {}}
+
+
 def codes(db, ctx, f):
+    """ხარვეზების განაწილება კოდების მიხედვით (qc-dashboard-main, დიაგრამა 4):
+    count — რამდენ **უარყოფით** ოქმშია კოდი (ერთი კოდი ერთ ოქმზე ერთხელ; კრიტიკული და მნიშვნელოვანი ერთად);
+    share — count ÷ ყველა კოდის დაფიქსირების ჯამი × 100. დალაგება: count ↓, შემდეგ ცნობარის რიგი.
+    recommendation — იგივე რეკომენდაციის ოქმებში (Excel-ისთვის)."""
     is_pos, is_neg, is_rec = _cat_exprs(db)
-    rows = db.execute(select(QcItemCode.code, DefectCode.name, DefectCode.group, DefectCode.severity,
-                             func.sum(case((is_neg, 1), else_=0)).label("negative"),
-                             func.sum(case((is_rec, 1), else_=0)).label("recommendation"))
+    rows = db.execute(select(QcItemCode.code,
+                             func.count(func.distinct(case((is_neg, QcItemCode.item_id)))).label("negative"),
+                             func.count(func.distinct(case((is_rec, QcItemCode.item_id)))).label("recommendation"))
                       .join(QcItem, QcItem.id == QcItemCode.item_id)
-                      .join(DefectCode, DefectCode.code == QcItemCode.code, isouter=True)
                       .where(conditions(ctx, f))
-                      .group_by(QcItemCode.code, DefectCode.name, DefectCode.group,
-                                DefectCode.severity)).all()
-    out = [dict(r._mapping) for r in rows if r.code != "QC-00"]
-    return sorted(out, key=lambda x: -(x["negative"] or 0))
+                      .group_by(QcItemCode.code)).all()
+    if not rows:
+        return []
+    known = {c.code: c for c in db.scalars(select(DefectCode).where(DefectCode.code.in_([r.code for r in rows])))}
+    cat = _catalog()
+    cat_codes, pend = cat.get("codes") or {}, cat.get("pending") or {}
+    order = {c: i for i, c in enumerate(cat_codes)}
+    total = sum(r.negative or 0 for r in rows)
+    out = []
+    for r in rows:
+        m = known.get(r.code)
+        c = cat_codes.get(r.code) or (pend if r.code == pend.get("code") else {})
+        pending = r.code == pend.get("code") or (m is not None and m.severity == "pending")
+        cnt = r.negative or 0
+        out.append({"code": r.code,
+                    "name": (m.name if m and m.name else None) or c.get("name") or "",
+                    "group": (m.group if m and m.group else None) or c.get("group") or ("დროებითი" if pending else ""),
+                    "severity": "pending" if pending else ((m.severity if m and m.severity else None) or c.get("sev")),
+                    "description": (m.description if m and m.description else None) or c.get("desc") or "",
+                    "count": cnt, "negative": cnt, "recommendation": r.recommendation or 0,
+                    "share": round(100.0 * cnt / total, 1) if total else 0.0,
+                    "_order": (m.sort if m and m.sort is not None else order.get(r.code, 999))})
+    out.sort(key=lambda x: (-x["count"], x["_order"], x["code"]))
+    for x in out:
+        del x["_order"]
+    return out
 
 
 def zones(db, ctx, f, names=None):
@@ -384,13 +423,13 @@ def response_times(db, ctx, f, group=None):
 
 def restricted(db, ctx, f):
     """
-    შეზღუდული (QC მენეჯერი + ადმინი): ოპერატორის შეცდომები — „ველი მართალია",
+    შეზღუდული (QC მენეჯერი, ადმინი, კოორდინატორი): ოპერატორის შეცდომები — „ველი მართალია",
     QC მენეჯერის შეფასებები (სწორია / არასწორი / გამორჩენილი / არასრულყოფილი, ძველი TYPE-ის
-    ჩათვლით) და „ორივე მართალია". „ცრუ გასწორება" — ასევე საველე მენეჯერს.
+    ჩათვლით) და „ორივე მართალია". „ცრუ გასწორება" — ასევე საველე მენეჯერს (საკუთარი scope).
     """
     out = {}
     cond = conditions(ctx, f)
-    if scope.can_see_restricted_stats(ctx):
+    if scope.can_see_qc_error_stats(ctx):
         s_ = lambda c: func.sum(case((c, 1), else_=0))
         rows = db.execute(select(User.id, User.full_name.label("name"),
                                  func.count(QcItem.id).label("checked"),
@@ -418,7 +457,7 @@ def restricted(db, ctx, f):
             d["errors_total"] = d["qc_errors"] + sum(d[m] for m in D.ERROR_MARKS)
         out["qc_errors"] = sorted(per.values(), key=lambda x: -x["errors_total"])
         out["review_sources"] = rev_src
-    if scope.can_see_false_fix(ctx):
+    if scope.can_see_false_fix_stats(ctx):
         rows = db.execute(select(User.full_name.label("name"),
                                  func.sum(QcItem.false_fix_count).label("false_fix"),
                                  func.sum(case((QcItem.return_count > 0, 1), else_=0)).label("returned_items"),
