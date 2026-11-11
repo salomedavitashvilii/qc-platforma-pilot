@@ -1821,6 +1821,7 @@ form[aria-busy="true"] button[type=submit] { cursor: progress; }
 @media (max-width: 720px) {
   .pq-sus-forms { grid-template-columns: 1fr; }
   .pq-sus-reject { border-top: 1px dashed var(--hairline); padding-top: 12px; }
+}
 /* ══ სტატისტიკა 2026-11-11: მოცულობის 3+2 KPI, „?“ განმარტებები, კოდები (qc-dashboard-main, დიაგრამა 4) ══ */
 .kpi-volume .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .kpi-volume .kpi.k-third { grid-column: span 2; }
