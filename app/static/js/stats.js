@@ -474,6 +474,7 @@
         { key: 'name', label: 'ოპერატორი' },
         { key: 'errors_total', label: 'შეცდომა სულ', num: true, fmt: n },
         { key: 'qc_errors', label: 'ველი მართალია', num: true, fmt: n },
+        { key: 'qc_partial_errors', label: 'ნაწილობრივ (კოდით)', num: true, fmt: n },
         { key: 'wrong_defect', label: 'არასწორი ხარვეზი', num: true, fmt: n },
         { key: 'missed_defect', label: 'გამორჩენილი', num: true, fmt: n },
         { key: 'incomplete_info', label: 'არასრულყოფილი ინფ.', num: true, fmt: n },

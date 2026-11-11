@@ -6,7 +6,7 @@
 {% from "items/_defect.html" import defect_card %}
 {#- QC მენეჯერის გადაწყვეტილება კოდების მიხედვით (მოვლენის data.code_decisions); ველს — ნეიტრალური წარწერა (T-031) -#}
 {%- macro code_decisions(codes, neutral) -%}
-<ul class="qcm-code-list">{% for code, d in codes|dictsort %}<li class="d-{{ d }}"><span class="code">{{ code }}</span> — {% if d == 'stand' %}{{ 'ხარვეზი რჩება' if neutral else 'QC ოპერატორი სწორია · ამზომველის ხარვეზი' }}{% else %}{{ 'ხარვეზი არ დადასტურდა' if neutral else 'QC ოპერატორი არასწორია · ხარვეზი არ დასტურდება' }}{% endif %}</li>{% endfor %}</ul>
+<ul class="qcm-code-list">{% for code, d in codes|dictsort %}<li class="d-{{ d }}"><span class="code">{{ code }}</span> — {% if d == 'stand' %}{{ 'ხარვეზი დადასტურდა' if neutral else 'QC ოპერატორი სწორია · ამზომველის ხარვეზი' }}{% else %}{{ 'ხარვეზი არ დადასტურდა' if neutral else 'QC ოპერატორი არასწორია · ხარვეზი არ დასტურდება' }}{% endif %}</li>{% endfor %}</ul>
 {%- endmacro -%}
 {%- set qc_side = ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) -%}
 {%- set field_side = ctx.role in (D.FIELD_MANAGER, D.SURVEYOR) -%}

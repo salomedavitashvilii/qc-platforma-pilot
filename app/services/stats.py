@@ -37,6 +37,7 @@ from sqlalchemy.orm import aliased
 from .. import domain as D
 from .. import scope
 from ..models import DefectCode, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview, Team, User, UserRole
+from . import code_decisions as CD
 
 FIELD_OPEN = (D.AWAITING_FIELD, D.AWAITING_MANAGER, D.RETURNED_TO_MANAGER, D.AWAITING_QCM)
 # ველის პასუხის გადამოწმება — workflow-ის მოვლენები (ერთი მოვლენა = ერთი გადამოწმება)
@@ -140,9 +141,11 @@ def _cat_exprs(db):
             QcItem.verdict == D.RECOMMENDATION)
 
 
-def _crit_item_ids():
-    return (select(QcItemCode.item_id).join(DefectCode, DefectCode.code == QcItemCode.code)
-            .where(DefectCode.severity == "Critical"))
+def _crit_item_ids(db=None):
+    """კრიტიკული კოდის მქონე ოქმები. db-ით — QC მენეჯერის მიერ უარყოფილი კოდი არ ითვლება (code_decisions)."""
+    q = (select(QcItemCode.item_id).join(DefectCode, DefectCode.code == QcItemCode.code)
+         .where(DefectCode.severity == "Critical"))
+    return q.where(CD.confirmed_codes(db)) if db is not None else q
 
 
 def _agg_cols(db):
@@ -153,7 +156,7 @@ def _agg_cols(db):
         s(is_pos).label("positive"),
         s(is_neg).label("negative"),
         s(is_rec).label("recommendation"),
-        s(and_(is_neg, QcItem.id.in_(_crit_item_ids()))).label("critical"),
+        s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"),
         s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
         s(QcItem.state == D.AWAITING_QC).label("awaiting_qc"),
         s(QcItem.state == D.AWAITING_QCM).label("awaiting_qcm"),
@@ -370,7 +373,7 @@ def by_surveyor(db, ctx, f, limit=400):
                s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"),
                s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
                s(QcItem.dispute_count > 0).label("disputed"),
-               s(and_(is_neg, QcItem.id.in_(_crit_item_ids()))).label("critical"))
+               s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"))
         .select_from(u).join(QcItem, QcItem.id == u.c.iid).join(User, User.id == u.c.uid)
         .group_by(User.id, User.full_name)).all()
     mgr = _manager_ids(db)
@@ -398,7 +401,7 @@ def codes(db, ctx, f):
                              func.count(func.distinct(case((is_neg, QcItemCode.item_id)))).label("negative"),
                              func.count(func.distinct(case((is_rec, QcItemCode.item_id)))).label("recommendation"))
                       .join(QcItem, QcItem.id == QcItemCode.item_id)
-                      .where(conditions(ctx, f))
+                      .where(conditions(ctx, f), CD.confirmed_codes(db))      # QC მენეჯერის უარყოფილი კოდი — არა
                       .group_by(QcItemCode.code)).all()
     if not rows:
         return []
@@ -500,8 +503,14 @@ def restricted(db, ctx, f):
                                  s_(QcItem.verdict == D.NEGATIVE).label("negative"))
                           .join(User, User.id == QcItem.operator_id).where(cond)
                           .group_by(User.id, User.full_name)).all()
-        per = {r.id: {**dict(r._mapping), **{m: 0 for m in D.REVIEW_MARKS}, "reviewed": 0}
+        per = {r.id: {**dict(r._mapping), **{m: 0 for m in D.REVIEW_MARKS}, "reviewed": 0, "qc_partial_errors": 0}
                for r in rows}
+        # ნაწილობრივი შეცდომა: QC მენეჯერმა ზოგი კოდი უარყო, ზოგი დაადასტურა — ცალკე, „შეცდომა სულ“-ში არ შედის
+        part = CD.partial_error_items(db)
+        if part:
+            for op_id, in db.execute(select(QcItem.operator_id).where(cond, QcItem.id.in_(part))):
+                if op_id in per:
+                    per[op_id]["qc_partial_errors"] += 1
         rev_src = {"manual": 0, "legacy": 0}
         for op_id, marks, src in db.execute(select(QcItem.operator_id, QcReview.marks, QcReview.source)
                                             .join(QcReview, QcReview.item_id == QcItem.id)
