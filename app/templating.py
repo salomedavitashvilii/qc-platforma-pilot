@@ -194,4 +194,7 @@ env.globals["nav_items"] = nav_items
 env.globals["nav_counts"] = nav_counts
 env.globals["has_route"] = has_route
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402
+from .workflow import CLARIFICATION_ENABLED as _CLAR, VERDICT_CHOICES as _VCH  # noqa: E402
 env.globals["UPLOADS_ENABLED"] = _UPLOADS
+env.globals["CLARIFICATION_ENABLED"] = _CLAR       # ⏸ დროებით False — „დაზუსტება“ ახალ არჩევაში არ ჩანს
+env.globals["VERDICT_CHOICES"] = _VCH

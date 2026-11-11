@@ -23,6 +23,7 @@
   გაგზავნის შემდეგ სტატუსს ცვლის QC მენეჯერი; ოპერატორი — მხოლოდ მოთხოვნით (დადასტურებით).
   კომენტარის, კოდებისა და ფოტოს შეცვლა თავისუფალია. ფოტოს ატვირთავს მხოლოდ კონტროლი.
 """
+import contextlib
 import datetime as dt
 import mimetypes
 import uuid
@@ -54,6 +55,30 @@ NO_VERSION = ("comment", "review")
 # 🔐 ახალი ფაილების ატვირთვა დროებით გამორთულია: Render-ზე `data/uploads` დროებითი დისკია (deploy/გადატვირთვა შლის).
 #    არსებული ფაილების ნახვა და ტექსტური ქმედებები უცვლელია. ჩართვა — მხოლოდ მუდმივი საცავის შემდეგ.
 UPLOADS_ENABLED = False
+# ⏸ „დაზუსტება“ დროებით გამორთულია (სალომე, 2026-11-11): ახალი არჩევა / ცვლილება / „დამატებითი კითხვა“ — არა.
+#    არსებული ოქმები, მათი სტატუსი, ისტორია და ველის პასუხი უცვლელია; ოპერატორი ძველ დაზუსტებას
+#    ჩვეულებრივ ასრულებს („სტატუსის მინიჭება“). დაბრუნება — True (ერთი ხაზი; სქემა / მონაცემი არ იცვლება).
+CLARIFICATION_ENABLED = False
+
+
+def verdict_choices() -> tuple:
+    """ახლა არჩევადი ვერდიქტები (ფორმები, ფილტრები, სერვერის შემოწმება)."""
+    return D.VERDICTS if CLARIFICATION_ENABLED else tuple(v for v in D.VERDICTS if v != D.CLARIFICATION)
+
+
+@contextlib.contextmanager
+def clarification_allowed():
+    """მხოლოდ სინთეტიკური ისტორიისთვის (დემო ბაზა, ტესტები): „დამალვამდე გაგზავნილი“ დაზუსტების შექმნა."""
+    global CLARIFICATION_ENABLED
+    old, CLARIFICATION_ENABLED = CLARIFICATION_ENABLED, True
+    try:
+        yield
+    finally:
+        CLARIFICATION_ENABLED = old
+
+
+VERDICT_CHOICES = verdict_choices()                       # შაბლონებისთვის (გაშვებისას ფიქსირებული)
+CLARIFICATION_OFF = "„დაზუსტება“ დროებით გამორთულია — აირჩიეთ სხვა სტატუსი."
 CONFLICT_MSG = "ჩანაწერი ამასობაში სხვამ შეცვალა — გადახედეთ განახლებულ ვერსიას."
 REFRESH_MSG = "ფორმა მოძველებულია — განაახლეთ გვერდი."
 DUPLICATE_MSG = "კომენტარი უკვე დამატებულია."
@@ -126,8 +151,8 @@ def available_actions(db, item, user, role) -> list[str]:
             elif pending_request(db, item) is None:
                 acts.append("request_verdict_change")
         if s == D.AWAITING_QC:
-            if item.verdict == D.CLARIFICATION:
-                acts += ["resolve_clarification", "clarify_again"]
+            if item.verdict == D.CLARIFICATION:              # ძველი დაზუსტება — დასრულება ყოველთვის შეიძლება
+                acts += ["resolve_clarification"] + (["clarify_again"] if CLARIFICATION_ENABLED else [])
             else:
                 acts += ["qc_confirm", "qc_return"]
     if qcm:
@@ -359,6 +384,8 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         verdict = form.get("verdict") or None
         if verdict and verdict not in D.VERDICTS:
             raise WorkflowError("უცნობი ვერდიქტი.")
+        if verdict and verdict not in verdict_choices():          # ძველი ფორმა / პირდაპირი მოთხოვნა
+            raise WorkflowError(CLARIFICATION_OFF)
         qc_comment = (form.get("qc_comment") or "").strip()
         if action == "send":
             if not verdict:
@@ -408,6 +435,8 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         new = form.get("new_verdict")
         if new not in D.VERDICTS or new == item.verdict:
             raise WorkflowError("აირჩიეთ ახალი სტატუსი.")
+        if new not in verdict_choices():
+            raise WorkflowError(CLARIFICATION_OFF)
         if not comment:
             raise WorkflowError("მიუთითეთ შეცვლის მიზეზი.")
         data = {"before": item.verdict, "verdict": new}
@@ -418,6 +447,8 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         new = form.get("new_verdict")
         if new not in D.VERDICTS or new == item.verdict:
             raise WorkflowError("აირჩიეთ ახალი სტატუსი.")
+        if new not in verdict_choices():
+            raise WorkflowError(CLARIFICATION_OFF)
         if not comment:
             raise WorkflowError("მიუთითეთ, რატომ უნდა შეიცვალოს სტატუსი.")
         db.add(VerdictRequest(item_id=item.id, requested_by_id=user.id, from_verdict=item.verdict,
@@ -427,6 +458,8 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
 
     elif action in ("approve_verdict_change", "reject_verdict_change"):
         req = pending_request(db, item)
+        if action == "approve_verdict_change" and req.to_verdict not in verdict_choices():
+            raise WorkflowError(CLARIFICATION_OFF)              # ადრე მოთხოვნილი „დაზუსტება“ — მხოლოდ უარყოფა
         req.decided_by_id, req.decided_at, req.decision_comment = user.id, now, comment or None
         data = {"from": req.from_verdict, "to": req.to_verdict}
         if action == "approve_verdict_change":
@@ -548,6 +581,8 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         ev_action, to = "clarification_resolved", item.state
 
     elif action == "clarify_again":                            # დამატებითი კითხვა
+        if not CLARIFICATION_ENABLED:
+            raise WorkflowError(CLARIFICATION_OFF)
         if not comment:
             raise WorkflowError("დაწერეთ კითხვა.")
         item.returned_comment = comment

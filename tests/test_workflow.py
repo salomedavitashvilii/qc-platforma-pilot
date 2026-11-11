@@ -5,6 +5,7 @@ import pytest
 from app import domain as D
 from app.models import QcEvent, QcReview, VerdictRequest
 from app.services import stats as S
+from app import workflow
 from app.workflow import ConflictError, WorkflowError, apply, available_actions
 
 
@@ -130,8 +131,9 @@ def test_negative_does_not_allow_acknowledge(db, people, item):
 
 
 def test_clarification_is_not_a_status_until_resolved(db, people, item):
-    act(db, item, people["op"], D.QC_OPERATOR, "send", verdict=D.CLARIFICATION,
-        qc_comment="რა საფუძვლით ფლობს მეორე მოსარგებლე?")
+    with workflow.clarification_allowed():              # „დამალვამდე გაგზავნილი“ დაზუსტება; დასრულება — გამორთულ რეჟიმში
+        act(db, item, people["op"], D.QC_OPERATOR, "send", verdict=D.CLARIFICATION,
+            qc_comment="რა საფუძვლით ფლობს მეორე მოსარგებლე?")
     assert item.checked_at is None and item.first_sent_at is not None   # დღეში ითვლება, D — არა
     assert S.operator_daily(db, people["op"].id)["today"] == 1
     act(db, item, people["sv"], D.SURVEYOR, "field_respond", response=D.R_ANSWER,

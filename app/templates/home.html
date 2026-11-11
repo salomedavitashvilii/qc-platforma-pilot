@@ -131,7 +131,7 @@
           <div class="row"><span>შემოწმებული</span><b>{{ k.checked|num }}</b></div>
           <div class="row"><span>ველზე ღია</span><b>{{ k.in_field|num }}</b></div>
           <div class="row"><span>არ დათანხმებული</span><b>{{ k.awaiting_qcm|num }}</b></div>
-          <div class="row"><span>დაზუსტების პროცესში</span><b>{{ k.in_clarification|num }}</b></div>
+          {% if CLARIFICATION_ENABLED %}<div class="row"><span>დაზუსტების პროცესში</span><b>{{ k.in_clarification|num }}</b></div>{% endif %}
         </div>
         {% if r == D.COORDINATOR %}<a class="btn btn-secondary btn-sm" href="/checked">გავლილი ოქმები →</a>{% endif %}
       {% endif %}
@@ -202,7 +202,7 @@
     {% elif k %}
       <a class="att att--warn" href="/stats"><span class="att__v">{{ k.in_field|num }}</span><span class="att__t">ველზე ღია</span><span class="att__h">პასუხის მოლოდინში</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
       <a class="att att--crit" href="/stats"><span class="att__v">{{ k.awaiting_qcm|num }}</span><span class="att__t">არ დათანხმებული</span><span class="att__h">QC მენეჯერთან</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      <a class="att att--qcm" href="/stats"><span class="att__v">{{ k.in_clarification|num }}</span><span class="att__t">დაზუსტების პროცესში</span><span class="att__h">კითხვა გაგზავნილია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+      {% if CLARIFICATION_ENABLED %}<a class="att att--qcm" href="/stats"><span class="att__v">{{ k.in_clarification|num }}</span><span class="att__t">დაზუსტების პროცესში</span><span class="att__h">კითხვა გაგზავნილია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
       {% if r == D.COORDINATOR %}<a class="att att--go" href="/checked"><span class="att__v">{{ k.checked|num }}</span><span class="att__t">გავლილი ოქმები</span><span class="att__h">სრული სია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
     {% endif %}
   </div>

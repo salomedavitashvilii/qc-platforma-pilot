@@ -617,7 +617,9 @@ class Runner:
         if action == "comment":                                 # T-019: ერთჯერადი token (rnd-ს არ ხარჯავს)
             self._once = getattr(self, "_once", 0) + 1
             form.setdefault("once", f"demo-{self.item.id}-{self._once}")
-        self.last = self.wf.apply(self.db, self.item, user, role, action, form)
+        # დემო — სინთეტიკური ისტორია ყველა მდგომარეობით, „დაზუსტების“ დროებით დამალვამდე გაგზავნილის ჩათვლით
+        with self.wf.clarification_allowed():
+            self.last = self.wf.apply(self.db, self.item, user, role, action, form)
         return self.last
 
     def text(self, verdict):

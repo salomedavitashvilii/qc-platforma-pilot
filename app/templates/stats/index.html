@@ -36,7 +36,7 @@
       <div class="field"><label for="s-sv">ამზომველი</label><select id="s-sv" name="surveyor"><option value="">— ყველა —</option>{% for i, n in surveyors %}<option value="{{ i }}">{{ n }}</option>{% endfor %}</select></div>
       {% endif %}
       <div class="field"><label for="s-zone">ზონა</label><select id="s-zone" name="zone"><option value="">— ყველა —</option>{% for z in opts.zones %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="s-v">QC სტატუსი</label><select id="s-v" name="verdict"><option value="">— ყველა —</option><option value="positive">დადებითი (+დაზუსტება)</option><option value="negative">უარყოფითი</option><option value="recommendation">რეკომენდაცია</option></select></div>
+      <div class="field"><label for="s-v">QC სტატუსი</label><select id="s-v" name="verdict"><option value="">— ყველა —</option><option value="positive">დადებითი{% if CLARIFICATION_ENABLED %} (+დაზუსტება){% endif %}</option><option value="negative">უარყოფითი</option><option value="recommendation">რეკომენდაცია</option></select></div>
       <div class="field"><label for="s-code">ხარვეზის კოდი</label><select id="s-code" name="code"><option value="">— ყველა —</option>{% for c in codes %}<option value="{{ c.code }}">{{ c.code }} — {{ c.name[:48] }}</option>{% endfor %}</select></div>
       <div class="field"><label for="s-grp">კოდის ჯგუფი</label><select id="s-grp" name="group"><option value="">— ყველა —</option>{% for g in groups %}<option value="{{ g }}">{{ g }}</option>{% endfor %}</select></div>
       <div class="field"><label for="s-sev">სიმძიმე</label><select id="s-sev" name="severity"><option value="">— ყველა —</option><option value="Critical">კრიტიკული</option><option value="Major">მნიშვნელოვანი</option></select></div>
@@ -180,7 +180,7 @@
   <dt>პასუხის დრო</dt><dd>ცხრილში — გაგზავნიდან ველის პასუხამდე, მედიანა დღეებში.</dd>
 </dl></template>
 {% if ctx.role not in D.FIELD_ROLES %}<template id="tip-operators"><h4>QC ოპერატორები</h4><dl>
-  <dt>გავლილი</dt><dd>პერიოდში პირველად გაგზავნილი ოქმები, დაზუსტების კითხვის ჩათვლით.</dd>
+  <dt>გავლილი</dt><dd>პერიოდში პირველად გაგზავნილი ოქმები{% if CLARIFICATION_ENABLED %}, დაზუსტების კითხვის ჩათვლით{% endif %}.</dd>
   <dt>ველის პასუხის გადამოწმება</dt><dd>ოპერატორის ქმედებები ველის პასუხზე, ქმედების თარიღით.</dd>
   <dt>შემოწმებული და სტატუსები</dt><dd>შემოწმების თარიღით. ხარვეზი % = უარყოფითი ÷ შემოწმებული.</dd>
   <dt>გასავლელი</dt><dd>ახლანდელი რაოდენობა, პერიოდის გარეშე. დღიური საშუალო = შემოწმებული ÷ აქტიური დღეები.</dd>

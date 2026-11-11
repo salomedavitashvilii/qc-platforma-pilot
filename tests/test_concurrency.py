@@ -263,8 +263,9 @@ CASES = [
 def _prepare(db, people, setup, verdict):
     it = make_item(db, people)
     if setup is not None:
-        apply(db, it, people["op"], D.QC_OPERATOR, "send",
-              {"version": it.version, "verdict": verdict, "qc_comment": "შენიშვნა"})
+        with workflow.clarification_allowed():          # დაზუსტება — „დამალვამდე გაგზავნილი“ (ისტორია)
+            apply(db, it, people["op"], D.QC_OPERATOR, "send",
+                  {"version": it.version, "verdict": verdict, "qc_comment": "შენიშვნა"})
         db.commit()
         setup(db, it, people)
     db.refresh(it)
@@ -278,7 +279,9 @@ def _snapshot(s, item_id):
 
 
 @pytest.mark.parametrize("action,setup,who,role,form,verdict", CASES, ids=[c[0] for c in CASES])
-def test_version_required_and_atomic(db, people, action, setup, who, role, form, verdict):
+def test_version_required_and_atomic(db, people, action, setup, who, role, form, verdict, monkeypatch):
+    if action == "clarify_again":                       # დროებით გამორთული ფუნქცია — ჩართულ რეჟიმში მოწმდება
+        monkeypatch.setattr(workflow, "CLARIFICATION_ENABLED", True)
     it = _prepare(db, people, setup, verdict)
     form = {k: (str(people["op2"].id) if v == "OP2" else str(people["mgr2"].id) if v == "MGR2" else v)
             for k, v in form.items()}

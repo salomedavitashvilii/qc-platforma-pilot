@@ -111,13 +111,13 @@
         <div class="form-row">
           <span class="label">ვერდიქტი</span>
           <div class="verdicts">
-            {% for v, hint in [(D.POSITIVE, 'ველზე არ იგზავნება'), (D.NEGATIVE, 'ხარვეზი — გასასწორებელი'), (D.RECOMMENDATION, 'ველი წერს „გავითვალისწინებთ“'), (D.CLARIFICATION, 'კითხვა — სტატუსი პასუხის შემდეგ')] %}
+            {% for v, hint in [(D.POSITIVE, 'ველზე არ იგზავნება'), (D.NEGATIVE, 'ხარვეზი — გასასწორებელი'), (D.RECOMMENDATION, 'ველი წერს „გავითვალისწინებთ“'), (D.CLARIFICATION, 'კითხვა — სტატუსი პასუხის შემდეგ')] if v in VERDICT_CHOICES %}
             <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if item.verdict == v %}checked{% endif %}><label for="v-{{ v }}">{{ VERDICT_LABELS[v] }}<small>{{ hint }}</small></label></div>
             {% endfor %}
           </div>
         </div>
         <div class="form-row">
-          <label class="label" for="qc_comment">QC კომენტარი <span class="muted small" id="cmt-hint">(უარყოფით / რეკომენდაციაზე / დაზუსტებაზე სავალდებულო)</span></label>
+          <label class="label" for="qc_comment">QC კომენტარი <span class="muted small" id="cmt-hint">(უარყოფით / რეკომენდაციაზე{% if CLARIFICATION_ENABLED %} / დაზუსტებაზე{% endif %} სავალდებულო)</span></label>
           <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" placeholder="რა არის ხარვეზი, სად, რა უნდა გასწორდეს…">{{ item.qc_comment or '' }}</textarea>
         </div>
         {% include "items/_codes_field.html" %}
@@ -177,7 +177,7 @@
         <form method="post" action="/items/{{ item.id }}/action">
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
           <div class="verdicts" style="margin:8px 0">
-            {% for v in D.VERDICTS if v != item.verdict %}
+            {% for v in VERDICT_CHOICES if v != item.verdict %}
             <div class="verdict-opt {{ v }}"><input type="radio" id="nv-{{ v }}" name="new_verdict" value="{{ v }}" required><label for="nv-{{ v }}">{{ VERDICT_LABELS[v] }}</label></div>
             {% endfor %}
           </div>
@@ -284,11 +284,13 @@
           <button class="btn btn-primary" name="action" value="resolve_clarification" type="submit">სტატუსის მინიჭება</button>
         </div>
       </form>
+      {% if 'clarify_again' in acts %}
       <form method="post" action="/items/{{ item.id }}/action" style="margin-top:14px">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
         <div class="form-row"><label class="label" for="c-ca">დამატებითი კითხვა ამზომველს</label><textarea id="c-ca" name="comment" style="min-height:56px"></textarea></div>
         <button class="btn btn-secondary" name="action" value="clarify_again" type="submit">? კითხვის გაგზავნა</button>
       </form>
+      {% endif %}
     </div>
   </div>
   {% endif %}

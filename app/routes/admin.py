@@ -21,7 +21,7 @@ from ..config import COOKIE_SECURE, SESSION_HOURS
 from ..services import preqc_identity
 from ..services.people import name_key
 from ..services.preqc_ingest import issue_token
-from ..workflow import DuplicateError, WorkflowError, _use_token
+from ..workflow import DuplicateError, WorkflowError, _use_token, verdict_choices
 from .common import paginate, qs, redirect, render
 
 router = APIRouter()
@@ -197,6 +197,10 @@ async def settings_save(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)
     form = await request.form()
     allowed = {}
     for v in (D.NEGATIVE, D.RECOMMENDATION, D.CLARIFICATION):
+        if v not in verdict_choices():          # ⏸ დამალული სტრიქონი — შენახული მნიშვნელობა რჩება (ძველ დაზუსტებას სჭირდება)
+            cur = db.get(Setting, "allowed_responses")
+            allowed[v] = ((cur.value or {}).get(v) if cur else None) or list(D.DEFAULT_ALLOWED_RESPONSES.get(v, []))
+            continue
         allowed[v] = [r for r in form.getlist(f"resp_{v}") if r in D.RESPONSE_LABELS]
         if not allowed[v]:
             return redirect("/admin/settings", err="თითო ვერდიქტზე მინიმუმ ერთი პასუხი უნდა იყოს დაშვებული.")

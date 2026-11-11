@@ -9,11 +9,11 @@
   <div class="card">
     <div class="card-head"><h2>ველის დაშვებული პასუხები</h2></div>
     <div class="card-body">
-      {% for v in (D.NEGATIVE, D.RECOMMENDATION, D.CLARIFICATION) %}
+      {% for v in (D.NEGATIVE, D.RECOMMENDATION, D.CLARIFICATION) if v in VERDICT_CHOICES %}
       <div class="form-row"><span class="label">{{ VERDICT_LABELS[v] }}</span>
         <div class="respond-opts">{% for r in (D.R_CORRECTED, D.R_DISAGREE, D.R_ACKNOWLEDGE, D.R_ANSWER) %}<label><input type="checkbox" name="resp_{{ v }}" value="{{ r }}" {% if r in ar.get(v, []) %}checked{% endif %}> {{ RESPONSE_LABELS[r] }}</label>{% endfor %}</div></div>
       {% endfor %}
-      <p class="hint">ნაგულისხმევი (თქვენი წესი): უარყოფითზე — შესწორდა / არ ვეთანხმები; რეკომენდაციაზე — გავითვალისწინებთ / არ ვეთანხმები; დაზუსტებაზე — პასუხი. „არ ვეთანხმები“ QC მენეჯერთან მხოლოდ საველე მენეჯერის დადასტურებით მიდის.</p>
+      <p class="hint">ნაგულისხმევი (თქვენი წესი): უარყოფითზე — შესწორდა / არ ვეთანხმები; რეკომენდაციაზე — გავითვალისწინებთ / არ ვეთანხმები{% if CLARIFICATION_ENABLED %}; დაზუსტებაზე — პასუხი{% endif %}. „არ ვეთანხმები“ QC მენეჯერთან მხოლოდ საველე მენეჯერის დადასტურებით მიდის.</p>
     </div>
   </div>
   <div class="card">

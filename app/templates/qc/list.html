@@ -20,8 +20,8 @@
 
 {% if daily %}
 <div class="daybar" role="status" aria-label="დღის რაოდენობა">
-  <div class="day-main"><span class="day-num">{{ daily.today|num }}</span><span class="day-lbl">დღეს გავლილი<small>გაგზავნილი ოქმი — დაზუსტების კითხვის ჩათვლით</small></span></div>
-  <div class="day-side"><span>გუშინ <b>{{ daily.yesterday|num }}</b></span><span>ამ კვირაში <b>{{ daily.week|num }}</b></span><span>გასავლელი <b>{{ daily.pending|num }}</b></span><span title="ველიდან დაბრუნებულ პასუხზე: დადასტურება, ხელახლა დაბრუნება, დაზუსტების გადაწყვეტა">ველის პასუხის გადამოწმება: დღეს <b>{{ daily.recheck_today|num }}</b> · გუშინ <b>{{ daily.recheck_yesterday|num }}</b> · კვირაში <b>{{ daily.recheck_week|num }}</b></span></div>
+  <div class="day-main"><span class="day-num">{{ daily.today|num }}</span><span class="day-lbl">დღეს გავლილი<small>გაგზავნილი ოქმი{% if CLARIFICATION_ENABLED %} — დაზუსტების კითხვის ჩათვლით{% endif %}</small></span></div>
+  <div class="day-side"><span>გუშინ <b>{{ daily.yesterday|num }}</b></span><span>ამ კვირაში <b>{{ daily.week|num }}</b></span><span>გასავლელი <b>{{ daily.pending|num }}</b></span><span title="ველიდან დაბრუნებულ პასუხზე: დადასტურება, ხელახლა დაბრუნება{% if CLARIFICATION_ENABLED %}, დაზუსტების გადაწყვეტა{% endif %}">ველის პასუხის გადამოწმება: დღეს <b>{{ daily.recheck_today|num }}</b> · გუშინ <b>{{ daily.recheck_yesterday|num }}</b> · კვირაში <b>{{ daily.recheck_week|num }}</b></span></div>
 </div>
 {% endif %}
 
@@ -60,7 +60,7 @@
       {% if tab != 'todo' %}
       <div class="field"><label for="f-verdict">სტატუსი</label>
         <select id="f-verdict" name="verdict"><option value="">— ყველა —</option>
-          {% for v in D.VERDICTS %}<option value="{{ v }}" {% if p.verdict == v %}selected{% endif %}>{{ VERDICT_LABELS[v] }}</option>{% endfor %}
+          {% for v in VERDICT_CHOICES %}<option value="{{ v }}" {% if p.verdict == v %}selected{% endif %}>{{ VERDICT_LABELS[v] }}</option>{% endfor %}
         </select></div>
       <div class="field"><label for="f-resp">ველის სტატუსი</label>
         <select id="f-resp" name="response"><option value="">— ყველა —</option>

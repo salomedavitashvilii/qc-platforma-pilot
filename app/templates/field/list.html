@@ -38,7 +38,7 @@
       {% endif %}
       <div class="field"><label for="f-verdict">სტატუსი</label>
         <select id="f-verdict" name="verdict"><option value="">— ყველა —</option>
-          {% for v in (D.NEGATIVE, D.RECOMMENDATION, D.CLARIFICATION) %}<option value="{{ v }}" {% if p.verdict == v %}selected{% endif %}>{{ VERDICT_LABELS[v] }}</option>{% endfor %}
+          {% for v in (D.NEGATIVE, D.RECOMMENDATION, D.CLARIFICATION) if v in VERDICT_CHOICES %}<option value="{{ v }}" {% if p.verdict == v %}selected{% endif %}>{{ VERDICT_LABELS[v] }}</option>{% endfor %}
         </select></div>
       <div class="field"><label for="f-resp">ველის სტატუსი</label>
         <select id="f-resp" name="response"><option value="">— ყველა —</option>
