@@ -26,9 +26,22 @@ def _back(status):
 def suspicious(request: Request, status: str = "pending", page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db)):
     data = R.suspicious(db, status, page)
     p = {"status": data["status"]}
+    info = R.cutoff_info(db)
     return render(request, ctx, "admin/preqc_suspicious.html", active="admin", status=data["status"],
-                  counts=data["counts"], rows=data["rows"], page=data["page"], pages=data["pages"],
-                  total=data["total"], qs=lambda **o: qs(p, **o))
+                  counts=dict(data["counts"], archived=data["archived"]), rows=data["rows"], page=data["page"],
+                  pages=data["pages"], total=data["total"], qs=lambda **o: qs(p, **o), cutoff=info, tbilisi=R.TBILISI,
+                  to_archive=None if info else R.cutoff_preview(db))
+
+
+@router.post(BASE + "/cutoff")
+def cutoff(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    """ერთჯერადი: ძველი რიგის არქივი (preqc_review.set_cutoff). მეორე მცდელობა → შეცდომის შეტყობინება, არაფერი იწერება."""
+    same_origin(request)
+    try:
+        n = R.set_cutoff(db, ctx.user, request)
+    except ValueError as e:
+        return redirect(_back("pending"), err=str(e))
+    return redirect(_back("pending"), ok=f"ძველი რიგი დაარქივდა: {n} ხარვეზი. ახალი შემოწმებები რიგში ჩვეულებრივ მოხვდება.")
 
 
 def _decide(request, db, ctx, fid, op, version, status, text=None, reason=None):
