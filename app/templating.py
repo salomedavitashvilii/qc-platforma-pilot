@@ -160,6 +160,27 @@ def nav_items(role):
     return items
 
 
+def nav_counts(ctx):
+    """QC მენეჯერის მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე:
+    „არ დათანხმებულები“ (/qc/disagreements) და „სტატუსის მოთხოვნები“ (/qc/requests). სხვა როლს — {}."""
+    if getattr(ctx, "role", None) != D.QC_MANAGER:
+        return {}
+    from sqlalchemy import func, select
+
+    from . import scope
+    from .db import SessionLocal
+    from .models import QcItem, VerdictRequest
+    try:
+        with SessionLocal() as db:
+            return {"disputes": db.scalar(select(func.count(QcItem.id)).where(
+                        scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)) or 0,
+                    "requests": db.scalar(select(func.count(VerdictRequest.id)).where(
+                        VerdictRequest.status == "pending")) or 0}
+    except Exception:                       # მრიცხველი დამხმარეა — მისი შეცდომა გვერდს არ აჩერებს
+        return {}
+
+
 env.globals["nav_items"] = nav_items
+env.globals["nav_counts"] = nav_counts
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402
 env.globals["UPLOADS_ENABLED"] = _UPLOADS
