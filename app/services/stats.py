@@ -37,6 +37,7 @@ from sqlalchemy.orm import aliased
 from .. import domain as D
 from .. import scope
 from ..models import DefectCode, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview, Team, User, UserRole
+from . import code_decisions as CD
 
 FIELD_OPEN = (D.AWAITING_FIELD, D.AWAITING_MANAGER, D.RETURNED_TO_MANAGER, D.AWAITING_QCM)
 # ველის პასუხის გადამოწმება — workflow-ის მოვლენები (ერთი მოვლენა = ერთი გადამოწმება)
@@ -96,7 +97,8 @@ def _has_person(kind, user_id):
                           ip.user_id == user_id).correlate(QcItem)
 
 
-def conditions(ctx, f, checked_only=True):
+def conditions(ctx, f, checked_only=True, db=None):
+    """db-ით კოდის / ჯგუფის / სიმძიმის ფილტრი QC მენეჯერის მიერ უარყოფილ კოდს არ ითვლის (code_decisions)."""
     c = [scope.item_filter(ctx)]
     if checked_only:
         c.append(QcItem.checked_at.is_not(None))
@@ -124,6 +126,8 @@ def conditions(ctx, f, checked_only=True):
         c.append(QcItem.protocol_number == f["protocol"].strip())
     if f.get("code") or f.get("group") or f.get("severity"):
         sub = select(QcItemCode.item_id).join(DefectCode, DefectCode.code == QcItemCode.code)
+        if db is not None:
+            sub = sub.where(CD.confirmed_codes(db))
         if f.get("code"):
             sub = sub.where(QcItemCode.code == f["code"])
         if f.get("group"):
@@ -140,9 +144,11 @@ def _cat_exprs(db):
             QcItem.verdict == D.RECOMMENDATION)
 
 
-def _crit_item_ids():
-    return (select(QcItemCode.item_id).join(DefectCode, DefectCode.code == QcItemCode.code)
-            .where(DefectCode.severity == "Critical"))
+def _crit_item_ids(db=None):
+    """კრიტიკული კოდის მქონე ოქმები. db-ით — QC მენეჯერის მიერ უარყოფილი კოდი არ ითვლება (code_decisions)."""
+    q = (select(QcItemCode.item_id).join(DefectCode, DefectCode.code == QcItemCode.code)
+         .where(DefectCode.severity == "Critical"))
+    return q.where(CD.confirmed_codes(db)) if db is not None else q
 
 
 def _agg_cols(db):
@@ -153,7 +159,7 @@ def _agg_cols(db):
         s(is_pos).label("positive"),
         s(is_neg).label("negative"),
         s(is_rec).label("recommendation"),
-        s(and_(is_neg, QcItem.id.in_(_crit_item_ids()))).label("critical"),
+        s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"),
         s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
         s(QcItem.state == D.AWAITING_QC).label("awaiting_qc"),
         s(QcItem.state == D.AWAITING_QCM).label("awaiting_qcm"),
@@ -177,18 +183,18 @@ def _row_dict(row):
 
 def _pending(db, ctx, f):
     """შეუმოწმებელი (გასავლელი) — ვერდიქტი ჯერ არ გაგზავნილა."""
-    cond = conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False)
+    cond = conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False, db=db)
     return db.scalar(select(func.count(QcItem.id)).where(cond, QcItem.state == D.PENDING)) or 0
 
 
 def _in_clarification(db, ctx, f):
-    cond = conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False)
+    cond = conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False, db=db)
     return db.scalar(select(func.count(QcItem.id)).where(cond, QcItem.verdict == D.CLARIFICATION,
                                                          QcItem.state != D.CLOSED)) or 0
 
 
 def kpi(db, ctx, f):
-    row = db.execute(select(*_agg_cols(db)).where(conditions(ctx, f))).one()
+    row = db.execute(select(*_agg_cols(db)).where(conditions(ctx, f, db=db))).one()
     d = _row_dict(row)
     if scope.can_see_pending(ctx):             # ველს და სამსახურის უფროსს — არა (B-14, T-015)
         d["pending"] = _pending(db, ctx, f)
@@ -245,7 +251,7 @@ def trend(db, ctx, f, by="week"):
     is_pos, is_neg, is_rec = _cat_exprs(db)
     rows = db.execute(select(QcItem.checked_at, is_pos.label("positive"), is_neg.label("negative"),
                              is_rec.label("recommendation"))
-                      .where(conditions(ctx, f), QcItem.checked_at.is_not(None))).all()
+                      .where(conditions(ctx, f, db=db), QcItem.checked_at.is_not(None))).all()
     keys = ("checked", "positive", "negative", "recommendation")
     step = dt.timedelta(days=7 if by == "week" else 1)
     key = (lambda d: d - dt.timedelta(days=d.weekday())) if by == "week" else (lambda d: d)
@@ -297,12 +303,12 @@ def by_operator(db, ctx, f):
                              days.label("active_days"),
                              func.sum(case((QcItem.return_count > 0, 1), else_=0)).label("returned"))
                       .join(User, User.id == QcItem.operator_id)
-                      .where(conditions(ctx, f)).group_by(User.id, User.full_name)).all()
+                      .where(conditions(ctx, f, db=db)).group_by(User.id, User.full_name)).all()
     pend = dict(db.execute(select(QcItem.operator_id, func.count(QcItem.id))
                            .where(conditions(ctx, {**f, "date_from": "", "date_to": ""},
-                                             checked_only=False), QcItem.state == D.PENDING)
+                                             checked_only=False, db=db), QcItem.state == D.PENDING)
                            .group_by(QcItem.operator_id)).all())
-    pc = [conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False),
+    pc = [conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False, db=db),
           QcItem.first_sent_at.is_not(None)]
     if f.get("date_from") and _date(f["date_from"]):
         pc.append(QcItem.first_sent_at >= _date(f["date_from"]))
@@ -311,7 +317,7 @@ def by_operator(db, ctx, f):
     passed = dict(db.execute(select(QcItem.operator_id, func.count(QcItem.id)).where(*pc)
                              .group_by(QcItem.operator_id)).all())
     rc = rechecks_by_operator(
-        db, conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False),
+        db, conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db),
         _date(f["date_from"]) if f.get("date_from") else None,
         _date(f["date_to"], True) if f.get("date_to") else None)
     zero = {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0}
@@ -339,7 +345,7 @@ def by_manager(db, ctx, f):
                       .join(ItemPerson, and_(ItemPerson.item_id == QcItem.id,
                                              ItemPerson.kind == D.P_MANAGER))
                       .join(User, User.id == ItemPerson.user_id)
-                      .where(conditions(ctx, f)).group_by(User.id, User.full_name)).all()
+                      .where(conditions(ctx, f, db=db)).group_by(User.id, User.full_name)).all()
     rt = response_times(db, ctx, f, group="manager")
     out = []
     for r in rows:
@@ -357,7 +363,7 @@ def _manager_ids(db):
 def by_surveyor(db, ctx, f, limit=400):
     """ოქმის ყველა ამზომველი იღებს შემთხვევას. მენეჯერები ამ სიიდან გამოირიცხება."""
     is_pos, is_neg, is_rec = _cat_exprs(db)
-    cond = conditions(ctx, f)
+    cond = conditions(ctx, f, db=db)
     u = (select(ItemPerson.user_id.label("uid"), QcItem.id.label("iid"))
          .join(QcItem, QcItem.id == ItemPerson.item_id)
          .where(cond, ItemPerson.kind == D.P_SURVEYOR, ItemPerson.user_id.is_not(None))
@@ -370,7 +376,7 @@ def by_surveyor(db, ctx, f, limit=400):
                s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"),
                s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
                s(QcItem.dispute_count > 0).label("disputed"),
-               s(and_(is_neg, QcItem.id.in_(_crit_item_ids()))).label("critical"))
+               s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"))
         .select_from(u).join(QcItem, QcItem.id == u.c.iid).join(User, User.id == u.c.uid)
         .group_by(User.id, User.full_name)).all()
     mgr = _manager_ids(db)
@@ -398,7 +404,7 @@ def codes(db, ctx, f):
                              func.count(func.distinct(case((is_neg, QcItemCode.item_id)))).label("negative"),
                              func.count(func.distinct(case((is_rec, QcItemCode.item_id)))).label("recommendation"))
                       .join(QcItem, QcItem.id == QcItemCode.item_id)
-                      .where(conditions(ctx, f))
+                      .where(conditions(ctx, f, db=db), CD.confirmed_codes(db))      # QC მენეჯერის უარყოფილი კოდი — არა
                       .group_by(QcItemCode.code)).all()
     if not rows:
         return []
@@ -445,7 +451,7 @@ def code_catalog(db) -> list:
 
 
 def zones(db, ctx, f, names=None):
-    rows = db.execute(select(QcItem.zone, *_agg_cols(db)).where(conditions(ctx, f),
+    rows = db.execute(select(QcItem.zone, *_agg_cols(db)).where(conditions(ctx, f, db=db),
                                                                QcItem.zone.is_not(None))
                       .group_by(QcItem.zone)).all()
     out = []
@@ -460,7 +466,7 @@ def response_times(db, ctx, f, group=None):
     """პასუხის დრო (დღე) — გაგზავნიდან ველის პასუხამდე. მედიანა + 75-ე პროცენტილი."""
     rows = db.execute(select(QcItem.sent_at, QcItem.field_responded_at, QcItem.is_legacy,
                              QcItem.field_manager_id)
-                      .where(conditions(ctx, f), QcItem.sent_at.is_not(None),
+                      .where(conditions(ctx, f, db=db), QcItem.sent_at.is_not(None),
                              QcItem.field_responded_at.is_not(None))).all()
     if group == "manager":
         per = defaultdict(list)
@@ -489,7 +495,7 @@ def restricted(db, ctx, f):
     ჩათვლით) და „ორივე მართალია". „ცრუ გასწორება" — ასევე საველე მენეჯერს (საკუთარი scope).
     """
     out = {}
-    cond = conditions(ctx, f)
+    cond = conditions(ctx, f, db=db)
     if scope.can_see_qc_error_stats(ctx):
         s_ = lambda c: func.sum(case((c, 1), else_=0))
         rows = db.execute(select(User.id, User.full_name.label("name"),
@@ -500,8 +506,14 @@ def restricted(db, ctx, f):
                                  s_(QcItem.verdict == D.NEGATIVE).label("negative"))
                           .join(User, User.id == QcItem.operator_id).where(cond)
                           .group_by(User.id, User.full_name)).all()
-        per = {r.id: {**dict(r._mapping), **{m: 0 for m in D.REVIEW_MARKS}, "reviewed": 0}
+        per = {r.id: {**dict(r._mapping), **{m: 0 for m in D.REVIEW_MARKS}, "reviewed": 0, "qc_partial_errors": 0}
                for r in rows}
+        # ნაწილობრივი შეცდომა: QC მენეჯერმა ზოგი კოდი უარყო, ზოგი დაადასტურა — ცალკე, „შეცდომა სულ“-ში არ შედის
+        part = CD.partial_error_items(db)
+        if part:
+            for op_id, in db.execute(select(QcItem.operator_id).where(cond, QcItem.id.in_(part))):
+                if op_id in per:
+                    per[op_id]["qc_partial_errors"] += 1
         rev_src = {"manual": 0, "legacy": 0}
         for op_id, marks, src in db.execute(select(QcItem.operator_id, QcReview.marks, QcReview.source)
                                             .join(QcReview, QcReview.item_id == QcItem.id)

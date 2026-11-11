@@ -84,6 +84,28 @@ REFRESH_MSG = "ფორმა მოძველებულია — გა�
 DUPLICATE_MSG = "კომენტარი უკვე დამატებულია."
 NEW_FILES = "qcp_new_files"                     # db.info-ში: ამ ტრანზაქციაში ჩაწერილი ფაილები
 
+# QC მენეჯერის გადაწყვეტილება ხარვეზის კოდების მიხედვით (არ დათანხმებულზე). ფორმის ველი: `code__<კოდი>`.
+#   stand       — ოპერატორი მართალია, ამზომველის ხარვეზი რჩება
+#   field_right — ოპერატორი არ არის მართალი, ამზომველის ხარვეზი არ დასტურდება
+# ინახება qcm_stand / qcm_field_right მოვლენის data["code_decisions"]-ში (მოვლენა არ იცვლება — ავტორი და დრო მასშია).
+# ოქმის შედეგი ძველი ლოგიკითაა: ყველა field_right → qcm_field_right; სხვა შემთხვევაში (ერთიც stand) → qcm_stand.
+CODE_STAND, CODE_FIELD_RIGHT = "stand", "field_right"
+CODE_DECISIONS = (CODE_STAND, CODE_FIELD_RIGHT)
+
+
+def _codes_decision(item, form):
+    """ფორმიდან კოდების გადაწყვეტილება → (ოქმის მოქმედება, {კოდი: გადაწყვეტილება}). კოდები — ოქმზე ახლა მინიჭებული
+    (ავტომატური/ხელით/ძველი), თითოეული ცალ-ცალკე; რიგითობას და ტექსტის ნაწილებს არ ვარაუდობთ."""
+    codes = sorted(c.code for c in item.codes)
+    if not codes:
+        raise WorkflowError("ოქმს ხარვეზის კოდი არ აქვს — გამოიყენეთ ერთიანი გადაწყვეტილება.")
+    dec = {c: form.get(f"code__{c}") for c in codes}
+    if any(v not in CODE_DECISIONS for v in dec.values()):
+        raise WorkflowError("აირჩიეთ გადაწყვეტილება ყველა კოდზე.")
+    if all(v == CODE_FIELD_RIGHT for v in dec.values()):
+        return "qcm_field_right", dec
+    return "qcm_stand", dec
+
 
 def allowed_responses(db, verdict):
     s = db.get(Setting, "allowed_responses")
@@ -358,6 +380,12 @@ def save_files(db, item, event, user, files):
 
 # ── მოქმედებები ──────────────────────────────────────────────────────
 def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
+    code_dec = None
+    if action == "qcm_codes":                        # კოდების მიხედვით → ძველი მოქმედება + data["code_decisions"]
+        if "qcm_stand" in available_actions(db, item, user, role):
+            action, code_dec = _codes_decision(item, form)
+        else:
+            action = "qcm_stand"                     # ქვემოთ იგივე შემოწმება: მოძველებული ფორმა / უფლება არ აქვს
     versioned = action not in NO_VERSION
     v = _form_version(form) if versioned else None
     if action not in available_actions(db, item, user, role):
@@ -525,12 +553,16 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.state = D.RETURNED_TO_MANAGER if item.manager_required else D.AWAITING_FIELD
         ev_action, to = "qcm_stand", item.state
         data = {"manager_required": item.manager_required}
+        if code_dec:
+            data["code_decisions"] = code_dec
 
     elif action in ("qcm_field_right", "qcm_both_right"):
         key = "confirm_field_right" if action == "qcm_field_right" else "confirm_both_right"
         if not (_flag(form, "confirm_positive") or _flag(form, key)):
             raise WorkflowError("მონიშნეთ „დადებითი“ — ამის გარეშე გადაწყვეტილება ვერ შეინახება.")
         data = {"before": item.verdict}
+        if code_dec:
+            data["code_decisions"] = code_dec
         item.verdict = D.POSITIVE
         item.checked_at = item.checked_at or now
         item.qcm_explanation = comment or item.qcm_explanation

@@ -1932,3 +1932,13 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
   #kpis .kpi-group .kpi.hero .v { font-size: 34px; }
   #kpis .kpi-process .kpi .v { font-size: 26px; }
 }
+
+/* QC მენეჯერი — არ დათანხმებულზე გადაწყვეტილება ხარვეზის კოდების მიხედვით */
+.qcm-codes { display: grid; gap: 10px; padding-bottom: 16px; margin-bottom: 4px; border-bottom: 1px dashed var(--hairline); }
+.qcm-codes h3, .qcm-or { margin: 0; font-size: 14.5px; }
+.qcm-or { margin-top: 12px; color: var(--text-2); }
+.qcm-code { margin: 0; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 11px; display: grid; gap: 6px; min-width: 0; }
+.qcm-code legend { padding: 0 4px; font-weight: 600; font-size: 13.5px; }
+.qcm-code-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.qcm-code-list .d-stand { color: var(--text); }
+.qcm-code-list .d-field_right { color: var(--text-2); }

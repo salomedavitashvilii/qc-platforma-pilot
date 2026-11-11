@@ -164,6 +164,8 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     msg, wanted = None, False
     try:
         ev = apply(db, item, ctx.user, ctx.role, act, data, files)
+        if act == "qcm_codes":                  # კოდების მიხედვით → შედეგი ძველი მოქმედებაა (qcm_stand / qcm_field_right)
+            act = ev.action
         if (str(data.get("notify")) == "on" and ctx.role in D.QC_ROLES
                 and ev.action in NOTIFY_ACTIONS):
             wanted = True
