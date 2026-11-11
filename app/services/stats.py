@@ -78,11 +78,16 @@ def parse_filters(q) -> dict:
 
 
 def _date(s, end=False):
+    """ფილტრის დღე → საზღვარი შენახვის სემანტიკით. დღე = თბილისის 00:00–24:00 (Asia/Tbilisi); naive დრო ინახება
+    სერვერის ლოკალური საათით (Render — UTC), ამიტომ საზღვარი იმავე ლოკალურ naive დროში გადაიყვანება.
+    დასაწყისი: `>=` თბილისის 00:00; დასასრული: `<=` შემდეგი დღის თბილისის 00:00 − 1 μs (ჩათვლით, გადაფარვის გარეშე)."""
     try:
         d = dt.date.fromisoformat(s)
     except (TypeError, ValueError):
         return None
-    return dt.datetime.combine(d, dt.time.max if end else dt.time.min)
+    t = dt.datetime.combine(d + dt.timedelta(days=1) if end else d, dt.time.min, tzinfo=TBILISI)
+    local = t.astimezone(LOCAL_TZ) if LOCAL_TZ is not None else t.astimezone()
+    return local.replace(tzinfo=None) - (dt.timedelta(microseconds=1) if end else dt.timedelta(0))
 
 
 def _has_person(kind, user_id):
@@ -220,6 +225,13 @@ LOCAL_TZ = None                                        # None = სერვე�
 MAX_DAYS = 400                                         # დღიური ხედის შევსების ზედა ზღვარი (ცარიელი დღეები)
 
 
+def _day(s):
+    try:
+        return dt.date.fromisoformat(s or "")
+    except (TypeError, ValueError):
+        return None
+
+
 def tbilisi_date(ts) -> dt.date:
     aware = ts.replace(tzinfo=LOCAL_TZ) if LOCAL_TZ is not None else ts.astimezone()
     return aware.astimezone(TBILISI).date()
@@ -248,11 +260,11 @@ def trend(db, ctx, f, by="week"):
     first, last = min(buckets), max(buckets)
     if by == "day":                                    # დღიური — არჩეული პერიოდის ფარგლებში ცარიელი დღეებიც (≤ დღეს)
         today = dt.datetime.now(TBILISI).date()
-        lo, hi = _date(f.get("date_from") or ""), _date(f.get("date_to") or "")
+        lo, hi = _day(f.get("date_from")), _day(f.get("date_to"))     # თბილისის კალენდარული დღე
         if lo:
-            first = min(first, max(lo.date(), last - dt.timedelta(days=MAX_DAYS)))
+            first = min(first, max(lo, last - dt.timedelta(days=MAX_DAYS)))
         if hi:
-            last = max(last, min(hi.date(), today))
+            last = max(last, min(hi, today))
     this_year = dt.datetime.now(TBILISI).year
     out, cur = [], first
     while cur <= last:

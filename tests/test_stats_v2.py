@@ -292,6 +292,72 @@ def test_tbilisi_week_boundary_when_server_stores_utc(db, people, monkeypatch):
     assert [(r["week_start"], r["checked"]) for r in t] == [("2026-11-02", 1), ("2026-11-09", 1)]
 
 
+# ── პერიოდის ფილტრი თბილისის დღით (Render — UTC) ──
+def _utc_edges(db, people):
+    """09.11 თბილისის დღის კიდეები, UTC-ით შენახული: 08.11 19:59:59 / 20:00:00 და 09.11 19:59:59 / 20:00:00."""
+    _at(db, people, 90, dt.datetime(2026, 11, 8, 19, 59, 59), D.NEGATIVE)   # თბილისი 08.11 23:59:59
+    _at(db, people, 91, dt.datetime(2026, 11, 8, 20, 0, 0))                 # თბილისი 09.11 00:00:00
+    _at(db, people, 92, dt.datetime(2026, 11, 9, 19, 59, 59), D.NEGATIVE)   # თბილისი 09.11 23:59:59
+    _at(db, people, 93, dt.datetime(2026, 11, 9, 20, 0, 0))                 # თბილისი 10.11 00:00:00
+
+
+def test_date_filter_is_tbilisi_day_inclusive_when_server_stores_utc(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    _utc_edges(db, people)
+    c = Ctx(people["admin"], D.ADMIN)
+    one = S.parse_filters({"date_from": "2026-11-09", "date_to": "2026-11-09"})
+    k = S.kpi(db, c, one)
+    assert (k["checked"], k["negative"], k["defect_rate"]) == (2, 1, 50.0)          # მხოლოდ 91 და 92
+    day = S.trend(db, c, one, by="day")
+    assert [(r["day"], r["checked"]) for r in day] == [("2026-11-09", 2)]
+    # მეზობელი დღეები — გამოტოვებისა და ორჯერ დათვლის გარეშე: 08 + 09 + 10 = ყველა
+    per = [S.kpi(db, c, S.parse_filters({"date_from": d, "date_to": d}))["checked"] for d in ("2026-11-08", "2026-11-09", "2026-11-10")]
+    assert per == [1, 2, 1] and sum(per) == S.kpi(db, c, S.parse_filters({}))["checked"] == 4
+    assert S._date("2026-11-09") == dt.datetime(2026, 11, 8, 20, 0)
+    assert S._date("2026-11-09", True) == dt.datetime(2026, 11, 9, 19, 59, 59, 999999)
+
+
+def test_kpi_and_both_charts_share_the_same_period(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    _utc_edges(db, people)
+    _at(db, people, 94, dt.datetime(2026, 11, 15, 19, 59))                   # კვირა 23:59 თბილისი — 09–15.11 კვირა
+    _at(db, people, 95, dt.datetime(2026, 11, 15, 20, 0))                    # ორშაბათი 00:00 თბილისი — 16.11 კვირა
+    c = Ctx(people["admin"], D.ADMIN)
+    f = S.parse_filters({"date_from": "2026-11-09", "date_to": "2026-11-15"})
+    k = S.kpi(db, c, f)
+    week = S.trend(db, c, f)
+    day = S.trend(db, c, f, by="day")
+    assert [(r["week_start"], r["checked"]) for r in week] == [("2026-11-09", 4)]   # 91, 92, 93, 94
+    assert sum(r["checked"] for r in day) == sum(r["checked"] for r in week) == k["checked"] == 4
+    assert sum(r["negative"] for r in day) == sum(r["negative"] for r in week) == k["negative"] == 1
+    assert day[0]["day"] == "2026-11-09" and day[-1]["day"] == "2026-11-15"
+
+
+def test_operator_period_uses_tbilisi_day_too(db, people, monkeypatch):
+    """„გავლილი“ (first_sent_at) და შემოწმებული (checked_at) — იგივე საზღვარი."""
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    a = _at(db, people, 96, dt.datetime(2026, 11, 8, 20, 0))                 # თბილისი 09.11 00:00
+    b = _at(db, people, 97, dt.datetime(2026, 11, 8, 19, 59))                # თბილისი 08.11 23:59
+    a.first_sent_at, b.first_sent_at = a.checked_at, b.checked_at
+    db.commit()
+    rows = S.by_operator(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({"date_from": "2026-11-09", "date_to": "2026-11-09"}))
+    op = next(r for r in rows if r["name"] == people["op"].full_name)
+    assert (op["checked"], op["passed"]) == (1, 1)
+
+
+@pytest.mark.parametrize("who,role", [("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)])
+def test_tbilisi_period_keeps_role_scope(db, people, monkeypatch, who, role):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    _at(db, people, 98, dt.datetime(2026, 11, 8, 20, 30))
+    other = make_item(db, people, protocol="8130099", managers=("mgr2",), surveyors=("other",))
+    other.kind, other.verdict, other.state, other.checked_at = D.SYSTEMATIC, D.NEGATIVE, D.CLOSED, dt.datetime(2026, 11, 8, 21, 0)
+    db.commit()
+    f = S.parse_filters({"date_from": "2026-11-09", "date_to": "2026-11-09"})
+    c = Ctx(people[who], role)
+    assert S.kpi(db, c, f)["checked"] == 1 and sum(r["checked"] for r in S.trend(db, c, f, by="day")) == 1
+    assert S.kpi(db, Ctx(people["admin"], D.ADMIN), f)["checked"] == 2
+
+
 def test_tbilisi_conversion_is_noop_when_server_is_in_tbilisi(db, people):
     _at(db, people, 80, dt.datetime(2026, 11, 9, 23, 59))
     _at(db, people, 81, dt.datetime(2026, 11, 10, 0, 0))
