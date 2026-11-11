@@ -181,7 +181,7 @@
     {% for validation in preqc_history[1:] %}
     {% set p = validation.payload %}
     <details class="edit-box">
-      <summary><time class="mono" datetime="{{ p.checked_at }}">{{ p.checked_at|tbilisi_dt }}</time> · {{ PREQC_STATUS[p.result.status] }} · {{ p.result.score }}/100</summary>
+      <summary><time class="mono" datetime="{{ p.checked_at }}">{{ p.checked_at|tbilisi_dt }}</time> · {{ PREQC_STATUS[p.result.status] if p.result.status else 'სტატუსი დაზუსტდება' }} · {% if p.result.score is not none %}{{ p.result.score }}/100{% else %}ქულა დაზუსტდება{% endif %}</summary>
       {{ snapshot(p, validation_id=validation.validation_id) }}
     </details>
     {% endfor %}

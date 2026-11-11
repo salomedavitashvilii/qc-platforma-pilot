@@ -11,7 +11,7 @@ from app.services.preqc_ingest import ENDPOINT, issue_token
 from test_preqc_access import login
 from test_preqc_ingest import sent_case
 
-pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+pytestmark = pytest.mark.usefixtures("preqc_case_refs", "trust_all_preqc_rules")
 
 BLOCK_MARK = 'class="tag pq-block"'
 UNLINKED_MARK = 'class="tag pq-unlinked"'

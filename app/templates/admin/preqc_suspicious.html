@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% block title %}Pre-QC საეჭვო ხარვეზები{% endblock %}
+{#- Context (Backend contract, see the branch's commit message):
+    status: 'pending' | 'approved' | 'rejected'; counts: {pending, approved, rejected}; page, pages, total, qs;
+    rows: [{id, version, status, protocol_number, cadcode, checked_at, item_id, code, official_code, severity, title,
+            original_text, edited_text, final_text, evidence: [{label, value, url}], decided_by, decided_at, reason,
+            history: [{action, at, by, text, reason}]}]
+    POST /admin/preqc-suspicious/{id}/approve  (version, text)   ·   POST /admin/preqc-suspicious/{id}/reject (version, reason) -#}
+{% set BASE = '/admin/preqc-suspicious' %}
+{% set ST = {'pending': 'განსახილველი', 'approved': 'დადასტურებული', 'rejected': 'უარყოფილი'} %}
+{% set ACT = {'created': 'დაემატა განსახილველად', 'edited': 'ტექსტი შეიცვალა', 'approved': 'დადასტურდა', 'rejected': 'უარყოფილია'} %}
+{% set SEV = {'fail': 'FAIL', 'warn': 'WARN', 'unknown': 'UNKNOWN', 'pass': 'PASS'} %}
+{% block content %}
+<div class="page-head"><div><h1>Pre-QC საეჭვო ხარვეზები</h1><div class="sub">ხარვეზი ამზომველს მხოლოდ დადასტურების შემდეგ უჩანს. ტექსტი დადასტურებამდე შეგიძლიათ შეასწოროთ — ორიგინალი უცვლელად ინახება.</div></div></div>
+{% include "admin/_nav.html" %}
+
+<nav class="wtabs pq-sus-tabs" aria-label="სტატუსის ფილტრი">
+{% for k in ('pending', 'approved', 'rejected') %}
+  <a class="wtab {% if status == k %}active{% endif %}" href="{{ BASE }}?status={{ k }}"{% if status == k %} aria-current="page"{% endif %}>{{ ST[k] }} <span class="cnt">{{ ((counts or {}).get(k) or 0)|num }}</span></a>
+{% endfor %}
+</nav>
+
+{% for r in rows %}
+{% set text = r.edited_text or r.original_text or '' %}
+<article class="card pq-sus" id="sus-{{ r.id }}" data-sus-status="{{ r.status }}">
+  <div class="card-head">
+    <h2 class="mono">{% if r.item_id %}<a href="/items/{{ r.item_id }}">ოქმი {{ r.protocol_number }}</a>{% else %}ოქმი {{ r.protocol_number or '—' }}{% endif %}{% if r.cadcode %} · {{ r.cadcode }}{% endif %}</h2>
+    <span class="pq-sus-meta">
+      <span class="pq-rule">{{ r.code }}</span>{% if r.official_code %} <span class="code">{{ r.official_code }}</span>{% endif %}
+      {% if r.severity %}<span class="tag{% if r.severity == 'fail' %} tag-bad{% elif r.severity == 'warn' %} tag-warn{% endif %}">{{ SEV.get(r.severity, r.severity|upper) }}</span>{% endif %}
+      <span class="tag pq-sus-st st-{{ r.status }}">{{ ST.get(r.status, r.status) }}</span>
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="pq-sus-title">{{ r.title or r.code }}</div>
+    {% if r.checked_at %}<div class="small muted">შემოწმდა {{ r.checked_at|dt }}</div>{% endif %}
+
+    {% if r.evidence %}
+    <dl class="kv pq-sus-evidence" aria-label="მტკიცებულება">
+      {% for e in r.evidence %}<dt>{{ e.label }}</dt><dd>{% if e.url %}{{ e.url|linkify }}{% else %}{{ e.value if e.value is not none else '—' }}{% endif %}</dd>{% endfor %}
+    </dl>
+    {% else %}<p class="small muted">მტკიცებულება შედეგს არ მოჰყვა.</p>{% endif %}
+
+    {% if r.status == 'pending' %}
+    <div class="pq-sus-forms">
+      <form method="post" action="{{ BASE }}/{{ r.id }}/approve" class="pq-sus-approve" data-once>
+        <input type="hidden" name="version" value="{{ r.version }}">
+        <input type="hidden" name="status" value="{{ status }}">
+        <label class="label" for="sus-text-{{ r.id }}">ამზომველისთვის საჩვენებელი ტექსტი</label>
+        <textarea id="sus-text-{{ r.id }}" name="text" required maxlength="2000" rows="3">{{ text }}</textarea>
+        {% if r.original_text %}<details class="edit-box"><summary>ორიგინალი ტექსტი</summary><p class="small pq-sus-original">{{ r.original_text }}</p></details>{% endif %}
+        <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">დადასტურება</button></div>
+      </form>
+      <form method="post" action="{{ BASE }}/{{ r.id }}/reject" class="pq-sus-reject" data-once>
+        <input type="hidden" name="version" value="{{ r.version }}">
+        <input type="hidden" name="status" value="{{ status }}">
+        <label class="label" for="sus-why-{{ r.id }}">უარყოფის მიზეზი <span class="muted">(არასავალდებულო)</span></label>
+        <input id="sus-why-{{ r.id }}" type="text" name="reason" maxlength="500">
+        <div class="form-actions"><button class="btn btn-danger btn-sm" type="submit">უარყოფა</button></div>
+      </form>
+    </div>
+    {% else %}
+    <div class="pq-sus-decision">
+      {% if r.status == 'approved' %}
+      <div class="label">ამზომველი ხედავს</div>
+      <div class="quote">{{ r.final_text or text }}</div>
+      {% if r.edited_text and r.original_text and r.edited_text != r.original_text %}<details class="edit-box"><summary>ორიგინალი ტექსტი</summary><p class="small pq-sus-original">{{ r.original_text }}</p></details>{% endif %}
+      {% elif r.reason %}<div class="label">უარყოფის მიზეზი</div><div class="quote">{{ r.reason }}</div>{% endif %}
+      <p class="small muted">{{ ST.get(r.status, r.status) }}{% if r.decided_by %} · {{ r.decided_by }}{% endif %}{% if r.decided_at %} · {{ r.decided_at|dt }}{% endif %}</p>
+    </div>
+    {% endif %}
+
+    {% if r.history %}
+    <details class="edit-box pq-sus-history">
+      <summary>გადაწყვეტილების ისტორია ({{ r.history|length }})</summary>
+      <ol class="timeline">
+      {% for h in r.history|reverse %}
+        <li class="tl a-{{ h.action }}"><span class="dot"></span>
+          <div class="when">{{ h.at|dt }}</div>
+          <div class="what">{{ ACT.get(h.action, h.action) }}</div>
+          {% if h.by %}<div class="who">{{ h.by }}</div>{% endif %}
+          {% if h.text %}<div class="text quote">{{ h.text }}</div>{% endif %}
+          {% if h.reason %}<div class="text quote">{{ h.reason }}</div>{% endif %}
+        </li>
+      {% endfor %}
+      </ol>
+    </details>
+    {% endif %}
+  </div>
+</article>
+{% else %}
+<div class="card"><div class="empty">{% if status == 'pending' %}განსახილველი საეჭვო ხარვეზი არ არის.{% else %}{{ ST.get(status, '') }} ხარვეზი ჯერ არ არის.{% endif %}</div></div>
+{% endfor %}
+{% if rows and pages and pages > 1 %}<div class="card">{{ pager(page, pages, total, qs) }}</div>{% endif %}
+{% endblock %}

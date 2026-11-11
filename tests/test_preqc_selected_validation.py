@@ -15,7 +15,7 @@ from test_preqc_access import login
 from test_preqc_ingest import field_client, sent_case
 from test_preqc_map_summary import OLDER, VID, captured, fixture as map_fixture, put_map, token  # noqa: F401 — fixtures
 
-pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+pytestmark = pytest.mark.usefixtures("preqc_case_refs", "trust_all_preqc_rules")
 
 _spec = importlib.util.spec_from_file_location("preqc_f2_fixture", Path(__file__).parents[1] / "scripts/preqc_f2_fixture.py")
 f2_fixture = importlib.util.module_from_spec(_spec)

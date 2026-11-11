@@ -101,7 +101,15 @@ def compute(db, ctx, f: dict) -> dict:
     per_s = defaultdict(lambda: {"checks": 0, "protocols": set(), **{s: 0 for s in STATUSES}, "unknown": 0})
     per_m = defaultdict(lambda: {"checks": 0, "protocols": set(), **{s: 0 for s in STATUSES}, "unknown": 0})
     unlinked = Counter()
-    for vid, _at, proto, status, unknown, link_status, sid in db.execute(q):
+    rows = db.execute(q).all()
+    if ctx.role != D.ADMIN and rows:
+        # 🔐 საველე ხედი: სტატუსი და UNKNOWN-ების რაოდენობა — მხოლოდ ხილული ხარვეზებით (preqc_review)
+        from . import preqc_review
+        view = {v.validation_id: v.payload["result"] for v in preqc_review.for_ctx(db, ctx, db.scalars(
+            select(PreqcValidation).where(PreqcValidation.validation_id.in_([r[0] for r in rows]))).all())}
+        rows = [(vid, at, proto, view[vid]["status"], view[vid]["counts"]["unknown"], ls, sid)
+                for vid, at, proto, _s, _u, ls, sid in rows]
+    for vid, _at, proto, status, unknown, link_status, sid in rows:
         owners = {matched[r] for r in refs_of[vid] if r in matched} | named.get(vid, set())
         if not owners and ctx.role == D.ADMIN and link_status == "matched" and sid is not None:
             owners = {sid}

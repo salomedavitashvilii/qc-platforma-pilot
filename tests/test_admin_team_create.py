@@ -25,7 +25,7 @@ def test_empty_page_offers_managers_and_team_reaches_user_edit(db, people):
     assert r.status_code == 303 and "ok=" in r.headers["location"]
     t = db.scalar(select(Team).where(Team.manager_id == people["mgr"].id))
     assert (t.name, t.kind, t.active) == (people["mgr"].full_name, "field", True)
-    assert db.scalar(select(AuditLog).where(AuditLog.action == "team_created", AuditLog.entity_id == str(t.id))) is not None
+    assert db.scalar(select(AuditLog).where(AuditLog.action == "team_created", AuditLog.entity_id == t.id)) is not None
     assert f'<option value="{t.id}"' in c.get(f"/admin/users/{people['sv'].id}").text
     r = c.post(f"/admin/users/{people['sv'].id}", headers=ORIGIN, follow_redirects=False,
                data={"full_name": people["sv"].full_name, "roles": [D.SURVEYOR], "active": "on", "team_id": str(t.id)})

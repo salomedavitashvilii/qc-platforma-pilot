@@ -152,3 +152,12 @@ def preqc_case_refs(db, people, monkeypatch):
 @pytest.fixture()
 def item(db, people):
     return make_item(db, people)
+
+
+@pytest.fixture()
+def trust_all_preqc_rules(monkeypatch):
+    """ძველი წვდომის/UI ტესტებისთვის (REVIEW პოლიტიკამდე დაწერილი): ყველა წესი TRUSTED ყოველთვის — ამ ტესტების მიზანი
+    წვდომის კარიბჭეა და არა REVIEW ფილტრი. REVIEW-ს ცალკე ამოწმებს tests/test_preqc_review.py."""
+    from app.services import preqc_review
+    monkeypatch.setattr(preqc_review, "rule_of",
+                        lambda table, code: {"tier": preqc_review.TRUSTED, "since": preqc_review.EPOCH, "source": "test"})

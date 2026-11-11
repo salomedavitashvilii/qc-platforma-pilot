@@ -13,7 +13,7 @@ from app.models import ItemPerson, PreqcValidation, PreqcApiToken, QcItem
 from app.services.preqc_ingest import ENDPOINT, issue_token
 from conftest import make_item
 
-pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+pytestmark = pytest.mark.usefixtures("preqc_case_refs", "trust_all_preqc_rules")
 
 @pytest.fixture
 def setup(db, people, item):

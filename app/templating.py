@@ -112,6 +112,16 @@ def linkify(text):
     return Markup("").join(out)
 
 
+def has_route(request, name):
+    """Is a route with this endpoint name registered? (a nav tab appears only once its Backend route exists)."""
+    from starlette.routing import NoMatchFound
+    try:
+        request.app.url_path_for(name)
+        return True
+    except NoMatchFound:
+        return False
+
+
 def tojson_attr(v):
     return Markup(json.dumps(v, ensure_ascii=False).replace("<", "\\u003c"))
 
@@ -182,5 +192,6 @@ def nav_counts(ctx):
 
 env.globals["nav_items"] = nav_items
 env.globals["nav_counts"] = nav_counts
+env.globals["has_route"] = has_route
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402
 env.globals["UPLOADS_ENABLED"] = _UPLOADS
