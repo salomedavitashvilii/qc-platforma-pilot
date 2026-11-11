@@ -129,3 +129,20 @@ def test_old_records_without_codes_or_without_per_code_data(db, people):
         assert "ok=" in post(c, db, bare, action="qcm_stand", comment="ძველი წესით").headers["location"]
         hist = c.get(f"/items/{bare}").text
     assert state(db, bare)[0] == D.AWAITING_FIELD and 'class="qcm-code-list"' not in hist
+
+
+def test_assessment_card_shows_only_the_current_decision(db, people):
+    """Codex QA P2 (f8ba8fe): ერთიანი გადაწყვეტილების შემდეგ ბარათი ძველ კოდების გადაწყვეტილებას აჩვენებდა."""
+    iid = disputed(db, people)
+    card = "ბოლო გადაწყვეტილება კოდების მიხედვით"
+    with login(people["qcm"], D.QC_MANAGER) as c:
+        post(c, db, iid, action="qcm_codes", comment="ნაწილი რჩება", **{"code__SLR-03": "field_right", "code__ATR-04": "stand"})
+        assert card in c.get(f"/items/{iid}").text
+        db.expire_all()
+        db.get(QcItem, iid).state = D.AWAITING_QCM                                # a new dispute round (synthetic)
+        db.commit()
+        assert "ok=" in post(c, db, iid, action="qcm_stand", comment="მთლიანი ხარვეზი რჩება").headers["location"]
+        page = c.get(f"/items/{iid}").text
+    assert card not in page                                                       # current = unified decision
+    assert page.count('class="qcm-code-list"') == 1                               # the older one stays in history
+    assert [e.action for e in qcm_events(db, iid)] == ["qcm_stand", "qcm_stand"]

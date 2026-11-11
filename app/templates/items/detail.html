@@ -356,8 +356,9 @@
     <div class="card-head"><h2>QC მენეჯერის შეფასება</h2>{% if review %}<span class="muted small">{{ review.reviewer.full_name if review.reviewer else ('ძველი ცხრილი (TYPE)' if review.source == 'legacy' else '') }} · {{ review.at|date }}</span>{% endif %}</div>
     <div class="card-body">
       {% if review %}<p>{% for m in review.marks %}<span class="mark mark-{{ m }}">{{ MARK_LABELS[m] }}</span> {% endfor %}</p>{% if review.comment %}<div class="quote">{{ review.comment }}</div>{% endif %}{% endif %}
-      {% set lastc = namespace(e=none) %}{% for e in events if e.data and e.data.code_decisions %}{% set lastc.e = e %}{% endfor %}
-      {% if lastc.e %}<div class="qcm-codes-last"><div class="label">არ დათანხმებული — ბოლო გადაწყვეტილება კოდების მიხედვით</div>{{ code_decisions(lastc.e.data.code_decisions, false) }}<p class="small muted">{{ actor_name(lastc.e.actor, lastc.e.actor_role) if lastc.e.actor else '—' }} · {{ lastc.e.at|dt }}</p></div>{% endif %}
+      {#- მიმდინარე შედეგი = ბოლო QC მენეჯერის გადაწყვეტილება; ერთიანზე კოდების ბლოკი არ ჩანს (წინა — მხოლოდ ისტორიაში) -#}
+      {% set lastc = namespace(e=none) %}{% for e in events if e.action in ('qcm_stand', 'qcm_field_right', 'qcm_both_right') %}{% set lastc.e = e %}{% endfor %}
+      {% if lastc.e and lastc.e.data and lastc.e.data.code_decisions %}<div class="qcm-codes-last"><div class="label">არ დათანხმებული — ბოლო გადაწყვეტილება კოდების მიხედვით</div>{{ code_decisions(lastc.e.data.code_decisions, false) }}<p class="small muted">{{ actor_name(lastc.e.actor, lastc.e.actor_role) if lastc.e.actor else '—' }} · {{ lastc.e.at|dt }}</p></div>{% endif %}
       {% if 'review' in acts %}
       <form method="post" action="/items/{{ item.id }}/action" style="margin-top:8px">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">

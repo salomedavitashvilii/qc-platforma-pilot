@@ -82,3 +82,30 @@ def test_old_records_are_counted_as_before(db, people):
     db.commit()
     assert codes_count(db, people) == {"ATR-04": 1, "SLR-03": 1}
     assert restricted_row(db, people)["qc_partial_errors"] == 0
+
+
+def test_code_group_and_severity_filters_skip_rejected_codes(db, people):
+    """Codex QA P1 (f8ba8fe): code=SLR-03 ფილტრი უარყოფის შემდეგ checked=1-ს აბრუნებდა."""
+    db.add_all([DefectCode(code="SLR-03", name="x", group="g-slr", severity="Critical"),
+                DefectCode(code="ATR-04", name="y", group="g-atr", severity="Major")])
+    db.commit()
+    a = disputed(db, people, "7900008", codes=["ATR-04", "SLR-03"])
+    ctx = Ctx(people["qcm"], D.QC_MANAGER)
+    checked = lambda **flt: S.kpi(db, ctx, flt)["checked"]
+    rejected = {"code": "SLR-03"}, {"group": "g-slr"}, {"severity": "Critical"}
+    kept = {"code": "ATR-04"}, {"group": "g-atr"}, {"severity": "Major"}
+    assert [checked(**x) for x in rejected + kept] == [1] * 6
+    decide(db, people, a, **{"SLR-03": "field_right", "ATR-04": "stand"})
+    assert [checked(**x) for x in rejected] == [0, 0, 0]
+    assert [checked(**x) for x in kept] == [1, 1, 1] and checked() == 1
+    assert codes_count(db, people) == {"ATR-04": 1}
+    restored = decide_unified_again(db, people, a)
+    assert [checked(**x) for x in rejected] == [1, 1, 1] and restored
+
+
+def decide_unified_again(db, people, iid):
+    db.expire_all()
+    db.get(QcItem, iid).state = D.AWAITING_QCM                                    # a new dispute round (synthetic)
+    db.commit()
+    with login(people["qcm"], D.QC_MANAGER) as c:
+        return "ok=" in post(c, db, iid, action="qcm_stand", comment="მთლიანი ხარვეზი რჩება").headers["location"]
