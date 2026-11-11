@@ -227,17 +227,33 @@ def trend(db, ctx, f):
                              s(is_neg).label("negative"), s(is_rec).label("recommendation"))
                       .where(conditions(ctx, f), QcItem.checked_at.is_not(None))
                       .group_by(wk).order_by(wk)).all()
-    out = []
-    this_year = dt.date.today().year
+    # კალენდარული კვირა (ორშაბათი–კვირა) Python-ში ერთიანდება: SQLite-ის %W წლის მიჯნაზე კვირას ორად ყოფს.
+    # ეტიკეტი — კვირის დიაპაზონი („09.11–15.11“), არა პირველი შემოწმების დღე (ერთი სვეტი დღედ არ აღიქმება).
+    keys = ("checked", "positive", "negative", "recommendation")
+    weeks = {}
     for r in rows:
-        d = _row_dict(r)
-        if r.start:
-            d["label"] = r.start.strftime("%d.%m") if r.start.year == this_year else r.start.strftime("%d.%m.%y")
-        else:
-            d["label"] = r.week
+        if not r.start:
+            continue
+        ws = r.start.date() - dt.timedelta(days=r.start.weekday())
+        w = weeks.setdefault(ws, dict.fromkeys(keys, 0))
+        for k in keys:
+            w[k] += getattr(r, k) or 0
+    if not weeks:
+        return []
+    this_year = dt.date.today().year
+    out, ws, last = [], min(weeks), max(weeks)
+    while ws <= last:                                  # შუალედური ცარიელი კვირა — ნულით (დრო არ „იკუმშება“)
+        w = weeks.get(ws, dict.fromkeys(keys, 0))
+        we = ws + dt.timedelta(days=6)
+        f_ = "%d.%m" if we.year == this_year else "%d.%m.%y"
+        d = {"week": ws.isoformat(), "week_start": ws.isoformat(), "week_end": we.isoformat(),
+             "label": f"{ws.strftime('%d.%m')}–{we.strftime(f_)}", **w}
+        chk, neg = d["checked"], d["negative"]
+        d["defect_rate"] = round(100.0 * neg / chk, 1) if chk else 0.0
         # სანდოობის დამცავი (qc-dashboard-ის MIN_N): 30-ზე ნაკლებ შემოწმებაზე % არ ისახება
-        d["reliable"] = (d.get("checked") or 0) >= MIN_N
+        d["reliable"] = chk >= MIN_N
         out.append(d)
+        ws += dt.timedelta(days=7)
     return out
 
 
@@ -380,6 +396,23 @@ def codes(db, ctx, f):
     out.sort(key=lambda x: (-x["count"], x["_order"], x["code"]))
     for x in out:
         del x["_order"]
+    return out
+
+
+def code_catalog(db) -> list:
+    """კოდების სრული ცნობარი ცხრილისთვის (ნულოვანი რაოდენობის კოდებიც): defect_codes, ცარიელზე — seed/code_catalog.json.
+    მხოლოდ ცნობარის ტექსტი (კოდი / დასახელება / ჯგუფი / სიმძიმე / განმარტება) — ოქმის ან პირის მონაცემი არა."""
+    rows = db.scalars(select(DefectCode).order_by(DefectCode.sort, DefectCode.code)).all()
+    if rows:
+        return [{"code": c.code, "name": c.name or "", "group": c.group or "", "severity": c.severity,
+                 "description": c.description or ""} for c in rows]
+    cat = _catalog()
+    out = [{"code": k, "name": v.get("name") or "", "group": v.get("group") or "", "severity": v.get("sev"),
+            "description": v.get("desc") or ""} for k, v in (cat.get("codes") or {}).items()]
+    p = cat.get("pending") or {}
+    if p.get("code"):
+        out.append({"code": p["code"], "name": p.get("name") or "", "group": p.get("group") or "დროებითი",
+                    "severity": "pending", "description": p.get("desc") or ""})
     return out
 
 

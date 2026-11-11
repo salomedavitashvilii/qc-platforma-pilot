@@ -50,6 +50,7 @@ def compute(db, ctx, f):
         out["surveyors"] = S.by_surveyor(db, ctx, f)
     if "codes" in sec:
         out["codes"] = S.codes(db, ctx, f)
+        out["code_catalog"] = S.code_catalog(db)        # ცნობარი ცხრილისთვის (ნულოვანი კოდებიც)
     if "zones" in sec:
         out["zones"] = S.zones(db, ctx, f, zone_names())
     if "restricted" in sec:

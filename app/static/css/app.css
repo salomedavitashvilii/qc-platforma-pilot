@@ -1822,39 +1822,113 @@ form[aria-busy="true"] button[type=submit] { cursor: progress; }
   .pq-sus-forms { grid-template-columns: 1fr; }
   .pq-sus-reject { border-top: 1px dashed var(--hairline); padding-top: 12px; }
 }
-/* ══ სტატისტიკა 2026-11-11: მოცულობის 3+2 KPI, „?“ განმარტებები, კოდები (qc-dashboard-main, დიაგრამა 4) ══ */
-.kpi-volume .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.kpi-volume .kpi.k-third { grid-column: span 2; }
-.kpi-volume .kpi.k-half { grid-column: span 3; }
-.kpi-group .kpi .k { display: flex; align-items: flex-start; gap: 6px; }
-.lbl-row { display: flex; align-items: center; gap: 6px; }
-.lbl-row > label { font-size: 11.5px; font-weight: 650; letter-spacing: .04em; color: var(--muted); }
-.info-tip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0;
-  border-radius: 50%; border: 1px solid var(--border-strong); background: transparent; color: var(--muted);
-  font: 700 10px/1 var(--font, inherit); cursor: help; vertical-align: middle; letter-spacing: 0; position: relative; }
-.info-tip::after { content: ""; position: absolute; inset: -14px; }          /* დასაჭერი არე ≥44px, ვიზუალი — პატარა */
-.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-describedby] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
-.info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sec-head h2 .info-tip, .card-head h2 .info-tip, h3 .info-tip { margin-left: 2px; }
-.tipbox { position: absolute; z-index: 1000; background: var(--card); color: var(--text); border: 1px solid var(--border-strong);
-  border-radius: 10px; padding: 9px 12px; font-size: 12.5px; font-weight: 450; line-height: 1.5; letter-spacing: 0;
-  box-shadow: 0 10px 28px rgba(16, 24, 40, .16); pointer-events: none; text-transform: none; }
+/* ══ სტატისტიკა 2026-11-11 (დახვეწა): სამი KPI ჯგუფი, info-popover, კოდების კომპაქტური სექცია ══════════════
+   ID-ით (#kpis) — ადრინდელი bento-წესების (1280 / 760 / 900 / 1700 media) გადაფარვა ერთ ადგილას. */
+#kpis .kpi-groups { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, .9fr); gap: 16px; margin-bottom: 28px; align-items: stretch; }
+#kpis .kpi-groups .kpi-group, #kpis .kpi-groups .kpi-group:first-child { grid-column: auto; display: flex; flex-direction: column; min-width: 0;
+  padding: 12px 14px 14px; border-radius: 16px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--hairline); }
+#kpis .kpi-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin: 0 0 10px 2px; }
+#kpis .kpi-group-head h2 { margin: 0; font-size: 12px; font-weight: 650; letter-spacing: .06em; color: var(--text-2); }
+#kpis .kpi-group-head h2::after { content: none; }
+#kpis .kpi-groups .kpi-group .kpis { flex: 1; margin: 0; gap: 10px; grid-auto-rows: 1fr; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#kpis .kpi-groups .kpi-group.kpi-volume .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#kpis .kpi-volume .kpi.k-third { grid-column: span 2; }
+#kpis .kpi-volume .kpi.k-half { grid-column: span 3; }
+#kpis .kpi-groups .kpi-group.kpi-process .kpis { grid-template-columns: minmax(0, 1fr); }
+#kpis .kpi-groups .kpi-group .kpi.hero { grid-column: span 2; padding: 14px 16px 14px 18px; }
+#kpis .kpi { display: flex; flex-direction: column; min-width: 0; padding: 13px 14px 13px 17px; border-radius: 12px; box-shadow: 0 0 0 1px var(--hairline); }
+#kpis .kpi::after { content: none; }
+#kpis .kpi:hover { transform: none; box-shadow: 0 0 0 1px var(--border-strong); }
+#kpis .kpi::before { width: 3px; top: 12px; bottom: 12px; border-radius: 0 3px 3px 0; }
+#kpis .kpi.accent-info { --kc: var(--border-strong); }
+#kpis .kpi .k { display: block; font-size: 12px; font-weight: 600; letter-spacing: .01em; line-height: 1.35; color: var(--text-2); overflow-wrap: anywhere; }
+#kpis .kpi .v { margin-top: auto; padding-top: 8px; font-size: 28px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; }
+#kpis .kpi.accent-info .v, #kpis .kpi.accent-warn .v { color: var(--text); }
+#kpis .kpi .s { margin-top: 4px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+#kpis .kpi-group .kpi.hero .v { font-size: 40px; font-weight: 600; letter-spacing: -.03em; }
+#kpis .kpi-process .kpi .v { font-size: 32px; }
+
+/* info-ღილაკი: დაბალი კონტრასტი ნაგულისხმევად, მკაფიო hover / focus-ზე; დასაჭერი არე 28px */
+.info-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted); opacity: .62; cursor: pointer;
+  transition: opacity var(--t-fast), color var(--t-fast), background var(--t-fast); }
+.info-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.info-btn:hover, .info-btn:focus-visible, .info-btn[aria-expanded="true"] { opacity: 1; color: var(--accent); background: var(--accent-soft); }
+.info-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.has-info { position: relative; }
+.has-info > .info-btn { position: absolute; top: 8px; right: 8px; z-index: 3; }
+.card.has-info > .card-body.flush thead th:last-child { padding-right: 46px; }   /* ცხრილი კუთხეშია — ღილაკი სათაურს არ ფარავს */
+.has-info > .card-head.chart-title, .has-info .chart-title { padding: 2px 40px 10px 2px; border: 0; }
+.chart-title h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.chart-note { margin: 8px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.r-title { margin: 0 0 8px; padding-right: 36px; font-size: 14px; font-weight: 650; }
+
+/* popover — position: fixed (scroll-კონტეინერი არ ჭრის); ზომა / ადგილი — stats.js place() */
+.tipbox { position: fixed; z-index: 1000; width: max-content; max-width: 380px; padding: 12px 14px 10px; border-radius: 12px;
+  background: var(--card); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow-3);
+  font-size: 12.5px; font-weight: 450; line-height: 1.5; letter-spacing: 0; text-transform: none; overflow-wrap: break-word;
+  overflow-y: auto; overscroll-behavior: contain; }
 .tipbox[hidden] { display: none; }
-.chart.codes { width: 100%; min-height: 320px; }
-.scrollbox { max-height: 760px; overflow-y: auto; padding: 0; }
-.scrollbox table.codes-tbl thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
-table.codes-tbl td { vertical-align: top; }
+.tipbox h4 { margin: 0 0 6px; font-size: 13px; font-weight: 650; color: var(--text); }
+.tipbox p { margin: 0 0 8px; color: var(--text-2); }
+.tipbox dl { margin: 0; }
+.tipbox dt { font-size: 12px; font-weight: 650; color: var(--text); }
+.tipbox dd { margin: 1px 0 8px; color: var(--text-2); }
+.tipbox dd:last-child { margin-bottom: 2px; }
+
+/* კოდები — ორი თანაბარი სვეტი, ფიქსირებული სიმაღლე, შიდა scroll; ცხრილის სათაური — sticky */
+.split-codes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px; align-items: stretch; }
+.split-codes > .card { margin-bottom: 0; }
+.codes-panel { display: flex; flex-direction: column; height: 560px; min-width: 0; }
+.codes-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.chart.codes { width: 100%; min-height: 300px; height: 300px; }
+.codes-tools { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+.codes-tools input[type=search] { flex: 1; min-width: 0; }
+.codes-tools .small { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scrollbox { flex: 1; min-height: 0; max-height: none; overflow-y: auto; padding: 0; }
+.scrollbox table.codes-tbl thead th { position: sticky; top: 0; z-index: 1; background: var(--card-2); }
+table.codes-tbl td { vertical-align: top; padding-top: 9px; padding-bottom: 9px; }
+table.codes-tbl .c-rank { width: 52px; }
+.code-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+table.codes-tbl .tname { margin-top: 4px; font-size: 12.8px; font-weight: 550; color: var(--text); line-height: 1.45; overflow-wrap: anywhere; }
+table.codes-tbl .tdesc { margin-top: 2px; font-size: 12px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+table.codes-tbl .tdesc summary { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; cursor: pointer; color: var(--muted); font-weight: 550; list-style: none; }
+table.codes-tbl .tdesc summary::-webkit-details-marker { display: none; }
+table.codes-tbl .tdesc summary::before { content: "›"; display: inline-block; width: 10px; transition: transform var(--t-fast); }
+table.codes-tbl .tdesc[open] summary::before { transform: rotate(90deg); }
+table.codes-tbl .tdesc summary:hover, table.codes-tbl .tdesc summary:focus-visible { color: var(--accent); }
+table.codes-tbl .tdesc p { margin: 2px 0 2px 14px; color: var(--text-2); }
+table.codes-tbl tr.zero .tname { color: var(--text-2); font-weight: 500; }
+table.codes-tbl tr.zero td.num { color: var(--muted); }
 code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-size: 11.5px; font-weight: 600; background: var(--sunk);
   border: 1px solid var(--hairline); border-radius: 5px; padding: 1.5px 5px; white-space: nowrap; color: var(--text); }
 .sev.pending { background: var(--sunk); color: var(--text-2); border: 1px dashed var(--border-strong); }
-.sec .note { margin-top: 13px; padding: 12px 14px; background: var(--card); border: 1px solid var(--hairline); border-radius: 9px;
+.sec .note { margin-top: 12px; padding: 10px 14px; background: var(--card); border: 1px solid var(--hairline); border-radius: 9px;
   font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
-@media (max-width: 1700px) {
-  .kpi-groups .kpi-group.kpi-volume .kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-  .kpi-volume .kpi.k-third, .kpi-volume .kpi.k-half { grid-column: auto; }
+
+@media (max-width: 1279px) {
+  #kpis .kpi-groups { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #kpis .kpi-groups .kpi-group.kpi-volume { grid-column: 1 / -1; }
+  #kpis .kpi-groups .kpi-group.kpi-volume .kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  #kpis .kpi-volume .kpi.k-third, #kpis .kpi-volume .kpi.k-half { grid-column: auto; }
+}
+@media (max-width: 900px) {
+  .split-codes { grid-template-columns: minmax(0, 1fr); }
+  .codes-panel { height: auto; }
+  .codes-scroll { max-height: 420px; }
+  .scrollbox { max-height: 460px; }
 }
 @media (max-width: 760px) {
-  .kpi-groups .kpi-group.kpi-volume .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kpi-volume .kpi.k-wide-m { grid-column: span 2; }
-  .scrollbox { max-height: 560px; }
+  #kpis .kpi-groups { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  #kpis .kpi-groups .kpi-group.kpi-volume .kpis, #kpis .kpi-groups .kpi-group .kpis,
+  #kpis .kpi-groups .kpi-group.kpi-process .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #kpis .kpi-groups .kpi-group .kpis { grid-auto-rows: auto; }          /* ტელეფონზე რიგი შიგთავსის სიმაღლისაა */
+  #kpis .kpi .v { margin-top: 6px; padding-top: 0; }
+  #kpis .kpi .k { min-height: 2.7em; }
+  #kpis .kpi.k-wide-m .k, #kpis .kpi.hero .k { min-height: 0; }
+  #kpis .kpi-volume .kpi.k-wide-m { grid-column: span 2; }
+  #kpis .kpi { padding: 11px 12px 11px 15px; }
+  #kpis .kpi .v { font-size: 24px; }
+  #kpis .kpi-group .kpi.hero .v { font-size: 34px; }
+  #kpis .kpi-process .kpi .v { font-size: 26px; }
 }

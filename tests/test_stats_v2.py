@@ -3,6 +3,7 @@
 უფლებები (ოპერატორები, შეზღუდული), ამოღებული ელემენტები და „?“ განმარტებები. მხოლოდ გამოგონილი მონაცემი."""
 import datetime as dt
 import io
+import re
 from pathlib import Path
 
 import pytest
@@ -158,16 +159,106 @@ def test_page_structure_for_every_role(db, world, who, role):
     assert "შეჯამება და დასკვნები" not in html and 'id="insights"' not in html
     assert 'id="ch-codes"' in html and 'id="t-codes"' in html and 'id="codes-foot"' in html
     assert "წილი გამოითვლება ხარვეზის კოდების საერთო დაფიქსირებიდან" in html
-    tips = html.count('class="info-tip"')
-    assert tips >= 8, tips
+    # 2026-11-11 (დახვეწა): ძველი „?“ აღარ არის; ფილტრებში და სათაურებში — არცერთი info-ღილაკი
+    assert 'class="info-tip"' not in html and "data-tip=" not in html
+    form = html[html.index('id="stats-filters"'):html.index("</form>")]
+    assert "info-btn" not in form
+    for h2 in re.findall(r"<h2>.*?</h2>", html, flags=re.S):
+        assert "info-btn" not in h2, h2[:80]
+    # ყოველ info-ღილაკს თავისი ტექსტი აქვს; ღილაკი ბლოკის კუთხეშია (.has-info), არა სათაურში
+    for ref in re.findall(r'data-tip-for="(tip-[a-z]+)"', html):
+        assert f'<template id="{ref}">' in html, ref
+    assert html.count('class="info-btn"') == html.count("has-info")
     assert 'aria-label="განმარტება: ' in html
+    for g in ("volume", "quality", "process"):           # KPI ჯგუფები (stats.js) — ერთი ტექსტი თითოზე
+        assert f'<template id="tip-{g}">' in html
     if role in D.FIELD_ROLES:                              # QC-ის როლი/სექცია ველის HTML-ში არ ჩანს (T-031)
-        assert "QC ოპერატორები" not in html and 'id="t-qcerr"' not in html
+        assert "QC ოპერატორები" not in html and 'id="t-qcerr"' not in html and 'id="tip-operators"' not in html
+
+
+@pytest.mark.parametrize("who,role,has", [("admin", D.ADMIN, True), ("coord", D.COORDINATOR, True), ("op", D.QC_OPERATOR, False),
+                                          ("mgr", D.FIELD_MANAGER, True), ("sv", D.SURVEYOR, False)])
+def test_restricted_info_only_where_section_is(db, world, who, role, has):
+    with login(world[who], role) as c:
+        html = c.get("/stats").text
+    assert ('id="tip-restricted"' in html) is has and ('data-sec="restricted"' in html) is has
+    if has:
+        tip = html[html.index('id="tip-restricted"'):]
+        tip = tip[:tip.index("</template>")]
+        assert "ვის უჩანს" in tip and ("ოპერატორის შეცდომები" in tip) is (role != D.FIELD_MANAGER)
+
+
+# ── კვირების დიაგრამა: კალენდარული კვირა, დიაპაზონის ეტიკეტი, ცარიელი კვირა ნულით ──
+def _at(db, people, n, when, verdict=D.POSITIVE):
+    it = checked(db, people, n, verdict=verdict)
+    it.checked_at = when
+    db.commit()
+    return it
+
+
+def test_trend_groups_by_calendar_week_with_range_label(db, people):
+    mon = dt.datetime(2026, 11, 9, 9, 0)                    # ორშაბათი
+    for i, d in enumerate((0, 1, 2)):                        # 09.11, 10.11, 11.11 — ერთი კვირა
+        _at(db, people, 10 + i, mon + dt.timedelta(days=d), D.NEGATIVE if i == 0 else D.POSITIVE)
+    t = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}))
+    assert len(t) == 1
+    w = t[0]
+    assert (w["week_start"], w["week_end"]) == ("2026-11-09", "2026-11-15")
+    assert w["label"].startswith("09.11–15.11") and (w["checked"], w["negative"], w["positive"]) == (3, 1, 2)
+    assert w["defect_rate"] == 33.3 and w["reliable"] is False
+
+
+def test_trend_fills_empty_weeks_between_first_and_last(db, people):
+    _at(db, people, 20, dt.datetime(2026, 10, 19, 12, 0))
+    _at(db, people, 21, dt.datetime(2026, 11, 8, 23, 30))   # კვირა — 02.11–08.11 კვირაში
+    _at(db, people, 22, dt.datetime(2026, 11, 9, 0, 30))    # ორშაბათი — ახალი კვირა
+    t = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}))
+    assert [w["week_start"] for w in t] == ["2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09"]
+    assert [w["checked"] for w in t] == [1, 0, 1, 1]
+    assert t[1]["defect_rate"] == 0.0 and t[1]["reliable"] is False
+    assert sum(w["checked"] for w in t) == S.kpi(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}))["checked"]
+
+
+def test_trend_respects_scope_and_period(db, people):
+    _at(db, people, 30, dt.datetime(2026, 11, 2, 10, 0))
+    other = make_item(db, people, protocol="8130031", surveyors=("other",))
+    other.kind, other.verdict, other.state, other.checked_at = D.SYSTEMATIC, D.NEGATIVE, D.CLOSED, dt.datetime(2026, 11, 3)
+    db.commit()
+    sv = S.trend(db, Ctx(people["sv"], D.SURVEYOR), S.parse_filters({}))
+    assert sum(w["checked"] for w in sv) == 1 and sum(w["negative"] for w in sv) == 0
+    f = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({"date_from": "2026-11-03"}))
+    assert sum(w["checked"] for w in f) == 1
+
+
+# ── კოდების სრული ცნობარი (ნულოვანი კოდებიც) ──
+@pytest.mark.parametrize("who,role", [("admin", D.ADMIN), ("coord", D.COORDINATOR), ("sv", D.SURVEYOR)])
+def test_code_catalog_lists_every_official_code_for_the_table(db, world, who, role):
+    d = api(world, who, role)
+    cat = d["code_catalog"]
+    seed = S._catalog()
+    assert [c["code"] for c in cat] == list(seed["codes"]) + [seed["pending"]["code"]]
+    assert len(cat) == 28 and all(set(c) == {"code", "name", "group", "severity", "description"} for c in cat)
+    g = next(c for c in cat if c["code"] == "GEO-01")
+    assert g["name"] == seed["codes"]["GEO-01"]["name"] and g["description"] == seed["codes"]["GEO-01"]["desc"]
+    assert {c["code"] for c in d["codes"]} <= {c["code"] for c in cat}      # დაფიქსირებული — იგივე, უცვლელი
+
+
+def test_code_catalog_prefers_reference_table(db, world):
+    db.add(DefectCode(code="GEO-01", name="ცნობარის სახელი (სინთ.)", group="ჯგუფი", severity="Critical", sort=0))
+    db.commit()
+    cat = S.code_catalog(db)
+    assert [c["code"] for c in cat] == ["GEO-01"] and cat[0]["name"] == "ცნობარის სახელი (სინთ.)"
 
 
 def test_tooltip_is_keyboard_and_touch_ready():
-    for hook in ("'focusin'", "'click'", "'mouseover'", "'Escape'", "role', 'tooltip'", "aria-describedby"):
+    for hook in ("'focusin'", "'click'", "'mouseover'", "'Escape'", "role', 'tooltip'", "aria-describedby", "aria-expanded"):
         assert hook in JS, hook
+    # KPI: ერთი info-ღილაკი ჯგუფზე; ცალკეულ KPI-ს ღილაკი აღარ აქვს
+    assert JS.count("infoBtn(id, title)") == 1 and "tipBtn" not in JS and "TIP." not in JS
+    for g in ("'volume', 'მოცულობა'", "'quality', 'ხარისხი'", "'process', 'პროცესი'"):
+        assert f"group({g}" in JS, g
+    # popover არ იჭრება: position: fixed და viewport-ის საზღვრები
+    assert "documentElement.clientWidth" in JS and "replaceChildren(tpl.content.cloneNode(true))" in JS
 
 
 def test_excel_export_matches_screen(db, world):

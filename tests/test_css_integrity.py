@@ -21,9 +21,9 @@ def test_braces_balanced_and_never_negative():
 
 
 def test_stats_rules_are_top_level():
-    """`.tipbox` და `.info-tip` ყველა სიგანეზე უნდა მოქმედებდეს — არა რომელიმე @media-ს შიგნით."""
+    """`.tipbox` და `.info-btn` ყველა სიგანეზე უნდა მოქმედებდეს — არა რომელიმე @media-ს შიგნით."""
     s = _strip(CSS)
-    for sel in (".tipbox {", ".info-tip {", ".scrollbox {"):
+    for sel in (".tipbox {", ".info-btn {", ".scrollbox {", "#kpis .kpi-groups {"):
         i = s.index(sel)
         before = s[:i]
         assert before.count("{") == before.count("}"), sel
