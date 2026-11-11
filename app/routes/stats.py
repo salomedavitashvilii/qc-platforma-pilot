@@ -42,6 +42,7 @@ def compute(db, ctx, f):
         out["kpi"] = S.kpi(db, ctx, f)
     if "trend" in sec:
         out["trend"] = S.trend(db, ctx, f)
+        out["trend_daily"] = S.trend(db, ctx, f, by="day")   # დღიური ხედი (ნაგულისხმევი); გადართვა — ახალი მოთხოვნის გარეშე
     if "operators" in sec:
         out["operators"] = S.by_operator(db, ctx, f)
     if "managers" in sec:

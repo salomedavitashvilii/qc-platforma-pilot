@@ -38,7 +38,10 @@
   let zonesGeo = null;
   let last = null;
   let trendMode = 'pct';
-  let trendUser = false;           // მომხმარებელმა ხელით აირჩია? თუ არა — ≥30-იანი კვირის გარეშე ავტომატურად „რაოდენობა“
+  let trendUser = false;           // მომხმარებელმა ხელით აირჩია? თუ არა — ≥30-იანი დღის / კვირის გარეშე ავტომატურად „რაოდენობა“
+  let trendBy = 'day';             // დღიურად (ნაგულისხმევი) | კვირეულად — ორივე /api/stats-ის ერთ პასუხშია
+  const UNIT = { day: { pl: 'დღეების', in: 'დღეში', one: 'ერთ დღეშია' }, week: { pl: 'კვირების', in: 'კვირაში', one: 'ერთ კვირაშია' } };
+  const trendData = (d) => (d ? (trendBy === 'day' ? (d.trend_daily || []) : (d.trend || [])) : null);
 
   function chart(id) {
     const el = document.getElementById(id);
@@ -97,7 +100,14 @@
     if (!b) return;
     trendMode = b.dataset.mode; trendUser = true;
     modeSeg.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
-    if (last && last.trend) renderTrend(last.trend);
+    if (last && last.trend) renderTrend(trendData(last));
+  });
+  const bySeg = document.getElementById('trend-by');
+  if (bySeg) bySeg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-by]');
+    if (!b || b.dataset.by === trendBy) return;
+    trendBy = b.dataset.by;
+    if (last && last.trend) renderTrend(trendData(last));
   });
 
   function params() {
@@ -176,7 +186,7 @@
     ].join('') + '</div>';
   }
 
-  // ── დიაგრამა 1: შედეგები კვირების მიხედვით (პროცენტი ↔ რაოდენობა) ──
+  // ── დიაგრამა 1: შედეგები დღეების / კვირების მიხედვით (დღიურად ↔ კვირეულად, პროცენტი ↔ რაოდენობა) ──
   const emptyGraphic = (text) => ({ type: 'text', left: 'center', top: 'middle', silent: true,
     style: { text, fill: C.muted, font: `12.5px ${FONT}`, width: 280, overflow: 'break', textAlign: 'center', lineHeight: 19 } });
   function renderTrend(t) {
@@ -184,13 +194,22 @@
     if (!ch) return;
     const x = t.map((d) => d.label);
     const anyReliable = t.some((d) => d.reliable);
+    const u = UNIT[trendBy];
+    if (bySeg) bySeg.querySelectorAll('[data-by]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.by === trendBy ? 'true' : 'false'));
+    const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setText('trend-title', `შემოწმების შედეგები ${u.pl} მიხედვით`);
+    setText('rate-title', `ხარვეზის % ${u.pl} მიხედვით`);
+    const sub = document.getElementById('trend-sub');
+    if (sub) sub.textContent = sub.dataset[trendBy];
+    const lbl = (id, txt) => { const el = document.getElementById(id); if (el) el.setAttribute('aria-label', txt); };
+    lbl('ch-trend', `შემოწმებული ოქმები ${u.pl} მიხედვით`); lbl('ch-rate', `ხარვეზის პროცენტი ${u.pl} მიხედვით`);
     if (!trendUser) trendMode = anyReliable ? 'pct' : 'cnt';
     if (modeSeg) modeSeg.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === trendMode ? 'true' : 'false'));
     const asPct = trendMode === 'pct';
     const note = document.getElementById('trend-note');
     if (note) {
-      const msg = !t.length ? '' : (t.length === 1 ? `მონაცემი ჯერ ერთ კვირაშია (${t[0].label}).` : '') +
-        (asPct && !anyReliable ? ' კვირაში ≥30 შემოწმება ჯერ არ არის — პროცენტი არ ისახება; გადართეთ „რაოდენობა“-ზე.' : '');
+      const msg = !t.length ? '' : (t.length === 1 ? `მონაცემი ჯერ ${u.one} (${t[0].label}).` : '') +
+        (asPct && !anyReliable ? ` ${u.in} ≥30 შემოწმება ჯერ არ არის — პროცენტი არ ისახება; გადართეთ „რაოდენობა“-ზე.` : '');
       note.textContent = msg.trim(); note.hidden = !msg.trim();
     }
     // მნიშვნელი — Backend-ის „checked“ (იგივე, რაც defect_rate-ში); ძველი პასუხისთვის — ჯამი
@@ -198,7 +217,7 @@
     const defs = [['დადებითი', 'positive', C.pos], ['რეკომენდაცია', 'recommendation', C.rec], ['უარყოფითი', 'negative', C.neg]];
     ch.setOption(Object.assign(base(), {
       legend: { top: 0, left: 0, textStyle: { color: C.ink2, fontFamily: FONT }, itemWidth: 14, itemHeight: 9, itemGap: 16 },
-      grid: { left: 8, right: 12, top: 38, bottom: 8, containLabel: true },
+      grid: { left: 8, right: 12, top: document.getElementById('ch-trend').clientWidth < 480 ? 62 : 38, bottom: 8, containLabel: true },   // ვიწროზე ლეგენდა 2 ხაზად
       tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(42,85,217,.06)' } },
         formatter: (ps) => {
           const i = ps[0].dataIndex;
@@ -206,14 +225,14 @@
             defs.map((d) => `${dot(d[2])}${d[0]}: <b>${fmt(t[i][d[1]])}</b> (${pct(tot[i] ? p1(100 * t[i][d[1]] / tot[i]) : 0)})`).join('<br>');
         } }),
       graphic: t.length ? [] : [emptyGraphic('არჩეულ ჭრილში შემოწმებული ოქმი არ არის.')],
-      xAxis: Object.assign({ type: 'category', data: x }, axisCat()),
+      xAxis: Object.assign({ type: 'category', data: x, show: t.length > 0 }, axisCat()),
       yAxis: Object.assign({ type: 'value', max: asPct ? 100 : null, minInterval: asPct ? 0 : 1 }, axisVal(asPct ? '%' : ''), { name: '' }),
       series: defs.map((d, k) => ({
         name: d[0], type: 'bar', stack: 'v', barMaxWidth: 44,
         data: t.map((r, i) => asPct ? (tot[i] && (r.reliable !== false) ? p1(100 * r[d[1]] / tot[i]) : null) : r[d[1]]),
         itemStyle: { color: d[2], borderColor: C.surface, borderWidth: 1, borderRadius: k === 2 ? [5, 5, 0, 0] : 0 },
         emphasis: { focus: 'series' },
-        label: { show: k === 2 ? true : !asPct && t.length <= 8, position: k === 2 ? (asPct ? 'insideTop' : 'top') : 'inside',
+        label: { show: k === 2 ? t.length <= 31 : !asPct && t.length <= 8, position: k === 2 ? (asPct ? 'insideTop' : 'top') : 'inside',
           color: k === 2 && !asPct ? C.ink2 : '#fff', fontSize: 10.5, fontWeight: 600,
           formatter: (p) => (k === 2 && !asPct ? (tot[p.dataIndex] ? fmt(tot[p.dataIndex]) : '') : (p.value ? (asPct ? `${p.value}%` : fmt(p.value)) : '')) },
       })),
@@ -226,13 +245,13 @@
     ch2.setOption(Object.assign(base(), {
       grid: { left: 8, right: 18, top: 26, bottom: 8, containLabel: true },
       tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: C.axis } }, valueFormatter: (v) => (v === null ? '—' : `${v}%`) }),
-      graphic: rel.length ? [] : [emptyGraphic('კვირაში ≥30 შემოწმება ჯერ არ არის — ხარვეზის % აქ არ ისახება. საერთო მაჩვენებელი — „ხარისხი“ ზემოთ.')],
+      graphic: rel.length ? [] : [emptyGraphic(t.length ? `${u.in} ≥30 შემოწმება ჯერ არ არის — ხარვეზის % აქ არ ისახება. საერთო მაჩვენებელი — „ხარისხი“ ზემოთ.` : 'არჩეულ ჭრილში შემოწმებული ოქმი არ არის.')],
       xAxis: Object.assign({ type: 'category', data: x, boundaryGap: rel.length < 2, show: rel.length > 0 }, axisCat()),
       yAxis: Object.assign({ type: 'value', min: 0, show: rel.length > 0 }, axisVal('%'), { name: '' }),
       series: [{ name: 'ხარვეზის %', type: 'line', data: t.map((d) => (d.reliable ? d.defect_rate : null)), smooth: .25, connectNulls: false,
         lineStyle: { width: 2.6, color: C.series }, itemStyle: { color: C.series, borderColor: C.surface, borderWidth: 2 }, symbol: 'circle', symbolSize: 8,
         areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(42,85,217,.20)' }, { offset: 1, color: 'rgba(42,85,217,0)' }]) },
-        label: { show: true, position: 'top', color: C.ink2, fontSize: 10.5, fontWeight: 600, formatter: (p) => (p.value === null ? '' : `${p.value}%`) },
+        label: { show: t.length <= 31, position: 'top', color: C.ink2, fontSize: 10.5, fontWeight: 600, formatter: (p) => (p.value === null ? '' : `${p.value}%`) },
         markLine: avg === null ? undefined : { silent: true, symbol: 'none', data: [{ yAxis: avg }], lineStyle: { color: C.muted, type: 'dashed', width: 1 },
           label: { formatter: `საშუალო ${avg}%`, color: C.muted, fontSize: 10.5, position: 'insideEndTop' } } }],
     }), true);
@@ -403,7 +422,7 @@
     const sec = new Set(d.sections);
     document.querySelectorAll('[data-sec]').forEach((el) => { el.hidden = !sec.has(el.dataset.sec); });
     if (d.kpi) renderKpi(d.kpi);
-    if (d.trend) renderTrend(d.trend);
+    if (d.trend) renderTrend(trendData(d));
     if (d.operators) table('t-operators', [
       { key: 'name', label: 'ოპერატორი' },
       { key: 'passed', label: 'გავლილი', num: true, fmt: n },

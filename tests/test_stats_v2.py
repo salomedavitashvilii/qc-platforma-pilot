@@ -188,7 +188,17 @@ def test_restricted_info_only_where_section_is(db, world, who, role, has):
         assert "ვის უჩანს" in tip and ("ოპერატორის შეცდომები" in tip) is (role != D.FIELD_MANAGER)
 
 
-# ── კვირების დიაგრამა: კალენდარული კვირა, დიაპაზონის ეტიკეტი, ცარიელი კვირა ნულით ──
+# ── დინამიკა: კალენდარული დღე / კვირა თბილისის დროით, დიაპაზონის ეტიკეტი, ცარიელი ერთეული ნულით ──
+TBS = dt.timezone(dt.timedelta(hours=4))
+
+
+@pytest.fixture(autouse=True)
+def _stored_as_tbilisi(monkeypatch):
+    """ტესტის ნაგულისხმევი: შენახული naive დრო = თბილისის დრო (მანქანის ზონაზე არ არის დამოკიდებული).
+    Render-ის შემთხვევა (UTC) — ცალკე ტესტებში, monkeypatch-ით."""
+    monkeypatch.setattr(S, "LOCAL_TZ", TBS)
+
+
 def _at(db, people, n, when, verdict=D.POSITIVE):
     it = checked(db, people, n, verdict=verdict)
     it.checked_at = when
@@ -228,6 +238,147 @@ def test_trend_respects_scope_and_period(db, people):
     assert sum(w["checked"] for w in sv) == 1 and sum(w["negative"] for w in sv) == 0
     f = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({"date_from": "2026-11-03"}))
     assert sum(w["checked"] for w in f) == 1
+    d = S.trend(db, Ctx(people["sv"], D.SURVEYOR), S.parse_filters({}), by="day")
+    assert sum(w["checked"] for w in d) == 1 and sum(w["negative"] for w in d) == 0      # დღიურიც — იგივე ჭრილი
+
+
+def test_daily_trend_counts_each_day_and_fills_gaps(db, people):
+    # 09.11: 2 (1 უარყ.), 10.11: 0, 11.11: 3 (1 რეკ.)
+    _at(db, people, 40, dt.datetime(2026, 11, 9, 10, 0), D.NEGATIVE)
+    _at(db, people, 41, dt.datetime(2026, 11, 9, 18, 0))
+    for i, v in enumerate((D.POSITIVE, D.POSITIVE, D.RECOMMENDATION)):
+        _at(db, people, 42 + i, dt.datetime(2026, 11, 11, 9 + i, 0), v)
+    t = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}), by="day")
+    assert [(r["day"], r["label"], r["checked"], r["negative"], r["recommendation"]) for r in t] == [
+        ("2026-11-09", "09.11", 2, 1, 0), ("2026-11-10", "10.11", 0, 0, 0), ("2026-11-11", "11.11", 3, 0, 1)]
+    assert [r["defect_rate"] for r in t] == [50.0, 0.0, 0.0] and not any(r["reliable"] for r in t)
+    assert sum(r["checked"] for r in t) == S.kpi(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}))["checked"]
+    w = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}))
+    assert len(w) == 1 and w[0]["checked"] == 5 and w[0]["label"].startswith("09.11–15.11")
+
+
+def test_daily_trend_fills_selected_period_but_not_future(db, people, monkeypatch):
+    _at(db, people, 50, dt.datetime(2026, 11, 10, 12, 0))
+    f = S.parse_filters({"date_from": "2026-11-08", "date_to": "2099-01-01"})
+    t = S.trend(db, Ctx(people["admin"], D.ADMIN), f, by="day")
+    assert t[0]["day"] == "2026-11-08" and t[2]["checked"] == 1
+    assert t[-1]["day"] <= dt.datetime.now(TBS).date().isoformat()          # მომავალი დღეები არ ივსება
+
+
+def test_percent_needs_minimum_volume_per_day(db, people):
+    for i in range(S.MIN_N):                                                # 30 შემოწმება ერთ დღეს → სანდო
+        _at(db, people, 100 + i, dt.datetime(2026, 11, 9, 8, 0) + dt.timedelta(minutes=i), D.NEGATIVE if i < 6 else D.POSITIVE)
+    _at(db, people, 200, dt.datetime(2026, 11, 10, 8, 0), D.NEGATIVE)       # 1 შემოწმება → არასანდო
+    t = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}), by="day")
+    assert (t[0]["checked"], t[0]["defect_rate"], t[0]["reliable"]) == (30, 20.0, True)
+    assert (t[1]["checked"], t[1]["defect_rate"], t[1]["reliable"]) == (1, 100.0, False)
+
+
+# Render: სერვერის საათი UTC-ია — naive დრო UTC-ით ინახება; დღე / კვირა მაინც თბილისის დროით
+def test_tbilisi_midnight_boundary_when_server_stores_utc(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    _at(db, people, 60, dt.datetime(2026, 11, 9, 19, 59))    # 23:59 თბილისი, 09.11
+    _at(db, people, 61, dt.datetime(2026, 11, 9, 20, 0))     # 00:00 თბილისი, 10.11
+    _at(db, people, 62, dt.datetime(2026, 11, 10, 22, 30))   # 02:30 თბილისი, 11.11
+    t = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}), by="day")
+    assert [(r["day"], r["checked"]) for r in t] == [("2026-11-09", 1), ("2026-11-10", 1), ("2026-11-11", 1)]
+
+
+def test_tbilisi_week_boundary_when_server_stores_utc(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    _at(db, people, 70, dt.datetime(2026, 11, 8, 19, 59))    # კვირა 23:59 თბილისი → 02.11–08.11
+    _at(db, people, 71, dt.datetime(2026, 11, 8, 20, 0))     # ორშაბათი 00:00 თბილისი → 09.11–15.11
+    t = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}))
+    assert [(r["week_start"], r["checked"]) for r in t] == [("2026-11-02", 1), ("2026-11-09", 1)]
+
+
+# ── პერიოდის ფილტრი თბილისის დღით (Render — UTC) ──
+def _utc_edges(db, people):
+    """09.11 თბილისის დღის კიდეები, UTC-ით შენახული: 08.11 19:59:59 / 20:00:00 და 09.11 19:59:59 / 20:00:00."""
+    _at(db, people, 90, dt.datetime(2026, 11, 8, 19, 59, 59), D.NEGATIVE)   # თბილისი 08.11 23:59:59
+    _at(db, people, 91, dt.datetime(2026, 11, 8, 20, 0, 0))                 # თბილისი 09.11 00:00:00
+    _at(db, people, 92, dt.datetime(2026, 11, 9, 19, 59, 59), D.NEGATIVE)   # თბილისი 09.11 23:59:59
+    _at(db, people, 93, dt.datetime(2026, 11, 9, 20, 0, 0))                 # თბილისი 10.11 00:00:00
+
+
+def test_date_filter_is_tbilisi_day_inclusive_when_server_stores_utc(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    _utc_edges(db, people)
+    c = Ctx(people["admin"], D.ADMIN)
+    one = S.parse_filters({"date_from": "2026-11-09", "date_to": "2026-11-09"})
+    k = S.kpi(db, c, one)
+    assert (k["checked"], k["negative"], k["defect_rate"]) == (2, 1, 50.0)          # მხოლოდ 91 და 92
+    day = S.trend(db, c, one, by="day")
+    assert [(r["day"], r["checked"]) for r in day] == [("2026-11-09", 2)]
+    # მეზობელი დღეები — გამოტოვებისა და ორჯერ დათვლის გარეშე: 08 + 09 + 10 = ყველა
+    per = [S.kpi(db, c, S.parse_filters({"date_from": d, "date_to": d}))["checked"] for d in ("2026-11-08", "2026-11-09", "2026-11-10")]
+    assert per == [1, 2, 1] and sum(per) == S.kpi(db, c, S.parse_filters({}))["checked"] == 4
+    assert S._date("2026-11-09") == dt.datetime(2026, 11, 8, 20, 0)
+    assert S._date("2026-11-09", True) == dt.datetime(2026, 11, 9, 19, 59, 59, 999999)
+
+
+def test_kpi_and_both_charts_share_the_same_period(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    _utc_edges(db, people)
+    _at(db, people, 94, dt.datetime(2026, 11, 15, 19, 59))                   # კვირა 23:59 თბილისი — 09–15.11 კვირა
+    _at(db, people, 95, dt.datetime(2026, 11, 15, 20, 0))                    # ორშაბათი 00:00 თბილისი — 16.11 კვირა
+    c = Ctx(people["admin"], D.ADMIN)
+    f = S.parse_filters({"date_from": "2026-11-09", "date_to": "2026-11-15"})
+    k = S.kpi(db, c, f)
+    week = S.trend(db, c, f)
+    day = S.trend(db, c, f, by="day")
+    assert [(r["week_start"], r["checked"]) for r in week] == [("2026-11-09", 4)]   # 91, 92, 93, 94
+    assert sum(r["checked"] for r in day) == sum(r["checked"] for r in week) == k["checked"] == 4
+    assert sum(r["negative"] for r in day) == sum(r["negative"] for r in week) == k["negative"] == 1
+    assert day[0]["day"] == "2026-11-09" and day[-1]["day"] == "2026-11-15"
+
+
+def test_operator_period_uses_tbilisi_day_too(db, people, monkeypatch):
+    """„გავლილი“ (first_sent_at) და შემოწმებული (checked_at) — იგივე საზღვარი."""
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    a = _at(db, people, 96, dt.datetime(2026, 11, 8, 20, 0))                 # თბილისი 09.11 00:00
+    b = _at(db, people, 97, dt.datetime(2026, 11, 8, 19, 59))                # თბილისი 08.11 23:59
+    a.first_sent_at, b.first_sent_at = a.checked_at, b.checked_at
+    db.commit()
+    rows = S.by_operator(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({"date_from": "2026-11-09", "date_to": "2026-11-09"}))
+    op = next(r for r in rows if r["name"] == people["op"].full_name)
+    assert (op["checked"], op["passed"]) == (1, 1)
+
+
+@pytest.mark.parametrize("who,role", [("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)])
+def test_tbilisi_period_keeps_role_scope(db, people, monkeypatch, who, role):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    _at(db, people, 98, dt.datetime(2026, 11, 8, 20, 30))
+    other = make_item(db, people, protocol="8130099", managers=("mgr2",), surveyors=("other",))
+    other.kind, other.verdict, other.state, other.checked_at = D.SYSTEMATIC, D.NEGATIVE, D.CLOSED, dt.datetime(2026, 11, 8, 21, 0)
+    db.commit()
+    f = S.parse_filters({"date_from": "2026-11-09", "date_to": "2026-11-09"})
+    c = Ctx(people[who], role)
+    assert S.kpi(db, c, f)["checked"] == 1 and sum(r["checked"] for r in S.trend(db, c, f, by="day")) == 1
+    assert S.kpi(db, Ctx(people["admin"], D.ADMIN), f)["checked"] == 2
+
+
+def test_tbilisi_conversion_is_noop_when_server_is_in_tbilisi(db, people):
+    _at(db, people, 80, dt.datetime(2026, 11, 9, 23, 59))
+    _at(db, people, 81, dt.datetime(2026, 11, 10, 0, 0))
+    t = S.trend(db, Ctx(people["admin"], D.ADMIN), S.parse_filters({}), by="day")
+    assert [(r["day"], r["checked"]) for r in t] == [("2026-11-09", 1), ("2026-11-10", 1)]
+
+
+@pytest.mark.parametrize("who,role", [("admin", D.ADMIN), ("coord", D.COORDINATOR), ("op", D.QC_OPERATOR),
+                                      ("mgr", D.FIELD_MANAGER), ("sv", D.SURVEYOR)])
+def test_api_has_both_views_within_role_scope(db, world, who, role):
+    d = api(world, who, role)
+    assert sum(r["checked"] for r in d["trend_daily"]) == sum(r["checked"] for r in d["trend"]) == d["kpi"]["checked"]
+
+
+def test_day_week_switch_on_page_and_in_js(db, world):
+    with login(world["admin"], D.ADMIN) as c:
+        html = c.get("/stats").text
+    assert 'id="trend-by"' in html and 'data-by="day" aria-pressed="true"' in html and 'data-by="week" aria-pressed="false"' in html
+    assert 'id="trend-title">შემოწმების შედეგები დღეების მიხედვით<' in html and 'id="rate-title"' in html
+    for hook in ("let trendBy = 'day'", "d.trend_daily", "'trend-title'", "'rate-title'", "data-by"):
+        assert hook in JS, hook
 
 
 # ── კოდების სრული ცნობარი (ნულოვანი კოდებიც) ──
