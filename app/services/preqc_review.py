@@ -212,9 +212,92 @@ def decisions(db, vids) -> dict:
     return out
 
 
-def _state(rule, f, checked_at, hist):
+# ══════════════════════════════════════════════════════════════════════
+#  საწყისი რიგის არქივი (cutoff) — ერთჯერადი, Admin-ის დადასტურებით
+# ══════════════════════════════════════════════════════════════════════
+# REVIEW-ის ჩართვამდე მიღებული ძველი (v≤6) შედეგები აქტიურ რიგს არ ავსებს: Admin ერთხელ აყენებს ზღვარს
+# (`settings`, CUTOFF_KEY). ზღვრამდე შემოწმებული, გადაუწყვეტელი არა-PASS ხარვეზი → `archived`: საველე როლს არ უჩანს
+# (ზუსტად ისე, როგორც pending), რიგში და მრიცხველში არ ითვლება, approve/reject-ით არ აქტიურდება.
+# 🔐 არაფერი იშლება და არ გადაიწერება: payload, audit_log და გადაწყვეტილებები უცვლელია. გასაღების წაშლა → ისევ pending.
+# 🔐 ზღვარი ერთხელ დგება (settings-ის პირველადი გასაღები → მეორე მცდელობა/პარალელური მოთხოვნა უარდება) და
+#    ახალი შემოწმებების შემდეგ არ ახლდება.
+# 🔐 ARCHIVE_BELOW-ზე ახალი ruleset-ის (Desktop v7+) შედეგი არასოდეს არქივდება — მანქანის არასწორი საათის ან
+#    გვიანი ატვირთვის მიუხედავად (`checked_at` Desktop-ის საათია; მიღების დრო ბაზაში არ ინახება).
+CUTOFF_KEY = "preqc_review_cutoff"
+CUTOFF_ACTION = "preqc_review_cutoff"
+ARCHIVE_BELOW = 7
+CUTOFF_SET = "ძველი რიგი უკვე დაარქივებულია — ზღვარი მეორედ არ დგება."
+
+
+def cutoff(db):
+    """დაყენებული ზღვარი (UTC naive) ან None."""
+    row = db.get(Setting, CUTOFF_KEY)
+    return _parse(row.value.get("before")) if row is not None and isinstance(row.value, dict) else None
+
+
+def cutoff_info(db):
+    row = db.get(Setting, CUTOFF_KEY)
+    if row is None or not isinstance(row.value, dict) or _parse(row.value.get("before")) is None:
+        return None
+    v = row.value
+    return {"before": _parse(v["before"]), "at": _parse(v.get("at")), "by": _names(db, [v.get("by")]).get(v.get("by")),
+            "archived": v.get("archived")}
+
+
+def legacy(cut, payload, checked_at) -> bool:
+    """ვალიდაცია ზღვრამდეა და ძველი ruleset-ისაა (ან ruleset უცნობია) → მისი გადაუწყვეტელი ხარვეზები არქივშია."""
+    if cut is None or checked_at is None or checked_at > cut:
+        return False
+    rs = ((payload or {}).get("source") or {}).get("ruleset_version")
+    return not (isinstance(rs, int) and not isinstance(rs, bool) and rs >= ARCHIVE_BELOW)
+
+
+def set_cutoff(db, user, request=None) -> int:
+    """Admin: ერთჯერადი ზღვარი = max(ახლა, უახლესი შენახული checked_at) — ყველა უკვე მიღებული (მომავალი თარიღით
+    მოსულიც) ზღვრამდე ხვდება. აბრუნებს დაარქივებული ხარვეზების რაოდენობას. ValueError(CUTOFF_SET) — უკვე დაყენებულია."""
+    if db.get(Setting, CUTOFF_KEY) is not None:
+        raise ValueError(CUTOFF_SET)
+    before = _proposed(db)
+    n = _count(db, before)["archived"]
+    try:
+        db.add(Setting(key=CUTOFF_KEY, value={"before": before.isoformat(), "at": _utcnow().isoformat(),
+                                              "by": user.id, "archived": n}))
+        audit(db, user, CUTOFF_ACTION, "preqc_review", None, {"before": before.isoformat(), "archived": n}, request)
+        db.commit()
+    except IntegrityError:                                   # პარალელურმა მოთხოვნამ უკვე დააყენა
+        db.rollback()
+        raise ValueError(CUTOFF_SET)
+    return n
+
+
+def _proposed(db):
+    latest = db.scalar(select(func.max(PreqcValidation.checked_at)))
+    return max(_utcnow(), latest) if latest else _utcnow()
+
+
+def cutoff_preview(db) -> int:
+    """რამდენი ხარვეზი დაარქივდება, თუ ზღვარი ახლა დაყენდება (v7+ და გადაწყვეტილი არ ითვლება)."""
+    return _count(db, _proposed(db))["archived"]
+
+
+def _count(db, cut) -> dict:
+    vals = db.scalars(select(PreqcValidation)).all()
+    table = rules(db)
+    hist = decisions(db, [v.validation_id for v in vals])
+    counts = {k: 0 for k in STATES}
+    for v in vals:
+        old = legacy(cut, v.payload, v.checked_at)
+        for i, f in enumerate(v.payload.get("findings") or []):
+            s = _state(rule_of(table, f.get("code")), f, v.checked_at, hist.get((v.validation_id, i)), old)[0]
+            if s in counts:
+                counts[s] += 1
+    return counts
+
+
+def _state(rule, f, checked_at, hist, archived=False):
     """ერთი ხარვეზის მდგომარეობა: (state, field_visible, text, rev).
-    state: disabled | approved | rejected | trusted | pending | hidden_pass."""
+    state: disabled | approved | rejected | trusted | archived | pending | hidden_pass.
+    archived = ვალიდაცია ზღვრამდეა (`legacy`): გადაუწყვეტელი არა-PASS ხარვეზი საველე როლს არ უჩანს — როგორც pending."""
     hist = [h for h in (hist or []) if h["code"] == f.get("code")]      # სხვა code-ის ჩანაწერი არ ითვლება
     rev = hist[-1]["id"] if hist else 0
     text = hist[-1]["text"] if hist else None
@@ -227,7 +310,9 @@ def _state(rule, f, checked_at, hist):
         return "rejected", False, text, rev
     if _trusted_at(rule, checked_at):
         return "trusted", True, text, rev
-    return ("pending" if f.get("severity") != "pass" else "hidden_pass"), False, text, rev
+    if f.get("severity") == "pass":
+        return "hidden_pass", False, text, rev
+    return ("archived" if archived else "pending"), False, text, rev
 
 
 def _gis(findings):
@@ -249,12 +334,14 @@ def _critical(f):
     return bool(f.get("critical")) and not f.get("advisory")
 
 
-def field_payload(payload, vid, checked_at, table, hist_map) -> dict:
-    """საველე როლის payload-ის ასლი: მხოლოდ ხილული ხარვეზები (`_index` = თავდაპირველი ინდექსი, `_text` = Admin-ის ტექსტი)."""
+def field_payload(payload, vid, checked_at, table, hist_map, cut=None) -> dict:
+    """საველე როლის payload-ის ასლი: მხოლოდ ხილული ხარვეზები (`_index` = თავდაპირველი ინდექსი, `_text` = Admin-ის ტექსტი).
+    archived ხარვეზი pending-ის იდენტურად დამალულია: blocking/status/counts მხოლოდ ხილულით ითვლება, ქულა — არა."""
     p = copy.deepcopy(payload)
     visible, hidden_issue, hidden_any = [], False, False
+    old = legacy(cut, payload, checked_at)
     for i, f in enumerate(payload.get("findings") or []):
-        _, show, text, _ = _state(rule_of(table, f.get("code")), f, checked_at, hist_map.get((vid, i)))
+        _, show, text, _ = _state(rule_of(table, f.get("code")), f, checked_at, hist_map.get((vid, i)), old)
         if not show:
             hidden_any = True
             hidden_issue = hidden_issue or f.get("severity") != "pass"
@@ -293,9 +380,9 @@ def for_ctx(db, ctx, rows):
     rows = list(rows)
     if ctx.role == D.ADMIN or not rows:
         return rows
-    table = rules(db)
+    table, cut = rules(db), cutoff(db)
     hist = decisions(db, [r.validation_id for r in rows])
-    return [Viewed(r, field_payload(r.payload, r.validation_id, r.checked_at, table, hist)) for r in rows]
+    return [Viewed(r, field_payload(r.payload, r.validation_id, r.checked_at, table, hist, cut)) for r in rows]
 
 
 def one_for_ctx(db, ctx, row):
@@ -306,14 +393,15 @@ def issue_hidden(db, row) -> bool:
     """არის თუ არა ამ ვალიდაციაში საველე როლისთვის დამალული არა-PASS ხარვეზი (რუკის დასამალად)."""
     table = rules(db)
     hist = decisions(db, [row.validation_id])
-    return any(not _state(rule_of(table, f.get("code")), f, row.checked_at, hist.get((row.validation_id, i)))[1]
+    old = legacy(cutoff(db), row.payload, row.checked_at)
+    return any(not _state(rule_of(table, f.get("code")), f, row.checked_at, hist.get((row.validation_id, i)), old)[1]
                and f.get("severity") != "pass" for i, f in enumerate(row.payload.get("findings") or []))
 
 
 # ══════════════════════════════════════════════════════════════════════
 #  Admin: „საეჭვო ხარვეზები“ (admin/preqc_suspicious.html — handoff/preqc-suspicious/CONTRACT.md)
 # ══════════════════════════════════════════════════════════════════════
-STATES = ("pending", "approved", "rejected")
+STATES = ("pending", "approved", "rejected", "archived")      # archived — მხოლოდ სანახავად (decide მხოლოდ pending-ზე)
 TBILISI = dt.timedelta(hours=4)
 ID_RE = re.compile(r"^(pqv1-[0-9a-f]{40})\.([0-9]{1,3})$")
 ALREADY = "ეს ხარვეზი უკვე გადაწყვეტილია — გვერდი განაახლეთ."
@@ -353,13 +441,15 @@ def suspicious(db, status="pending", page=1, size=30) -> dict:
     status = status if status in STATES else "pending"
     vals = db.scalars(select(PreqcValidation).order_by(PreqcValidation.checked_at.desc(),
                                                        PreqcValidation.validation_id.desc())).all()
-    table = rules(db)
+    table, cut = rules(db), cutoff(db)
     hist = decisions(db, [v.validation_id for v in vals])
     counts = {k: 0 for k in STATES}
     picked = []
     for v in vals:
+        old = legacy(cut, v.payload, v.checked_at)
         for i, f in enumerate(v.payload.get("findings") or []):
-            state, _, text, rev = _state(rule_of(table, f.get("code")), f, v.checked_at, hist.get((v.validation_id, i)))
+            state, _, text, rev = _state(rule_of(table, f.get("code")), f, v.checked_at,
+                                         hist.get((v.validation_id, i)), old)
             if state in counts:
                 counts[state] += 1
                 if state == status:
@@ -402,7 +492,9 @@ def suspicious(db, status="pending", page=1, size=30) -> dict:
                      "decided_by": names.get(last["by"]) if last else None, "decided_at": last["at"] if last else None,
                      "reason": last["reason"] if last and last["op"] == "reject" else None, "history": history,
                      "validation_id": v.validation_id})
-    return {"status": status, "counts": counts, "rows": rows, "page": page, "pages": pages, "total": len(picked)}
+    # counts — არსებული კონტრაქტი (pending/approved/rejected) უცვლელია; არქივი ცალკე
+    return {"status": status, "counts": {k: counts[k] for k in ("pending", "approved", "rejected")},
+            "archived": counts["archived"], "rows": rows, "page": page, "pages": pages, "total": len(picked)}
 
 
 def _rows_for(db, vid, index):
@@ -422,7 +514,8 @@ def decide(db, user, fid, op, version, text=None, reason=None, request=None) -> 
     if row is None or not 0 <= index < len(findings):
         raise LookupError("ხარვეზი ვერ მოიძებნა.")
     f = findings[index]
-    state, _, _, rev = _state(rule_of(rules(db), f.get("code")), f, row.checked_at, decisions(db, [vid]).get((vid, index)))
+    state, _, _, rev = _state(rule_of(rules(db), f.get("code")), f, row.checked_at, decisions(db, [vid]).get((vid, index)),
+                              legacy(cutoff(db), row.payload, row.checked_at))      # archived → არა pending → ALREADY
     try:
         version = int(version)
     except (TypeError, ValueError):

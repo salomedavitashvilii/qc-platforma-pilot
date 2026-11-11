@@ -8,7 +8,7 @@
             history: [{action, at, by, text, reason}]}]
     POST /admin/preqc-suspicious/{id}/approve  (version, text)   ·   POST /admin/preqc-suspicious/{id}/reject (version, reason) -#}
 {% set BASE = '/admin/preqc-suspicious' %}
-{% set ST = {'pending': 'განსახილველი', 'approved': 'დადასტურებული', 'rejected': 'უარყოფილი'} %}
+{% set ST = {'pending': 'განსახილველი', 'approved': 'დადასტურებული', 'rejected': 'უარყოფილი', 'archived': 'არქივი'} %}
 {% set ACT = {'created': 'დაემატა განსახილველად', 'edited': 'ტექსტი შეიცვალა', 'approved': 'დადასტურდა', 'rejected': 'უარყოფილია'} %}
 {% set SEV = {'fail': 'FAIL', 'warn': 'WARN', 'unknown': 'UNKNOWN', 'pass': 'PASS'} %}
 {% block content %}
@@ -16,10 +16,21 @@
 {% include "admin/_nav.html" %}
 
 <nav class="wtabs pq-sus-tabs" aria-label="სტატუსის ფილტრი">
-{% for k in ('pending', 'approved', 'rejected') %}
+{% for k in ('pending', 'approved', 'rejected', 'archived') %}
   <a class="wtab {% if status == k %}active{% endif %}" href="{{ BASE }}?status={{ k }}"{% if status == k %} aria-current="page"{% endif %}>{{ ST[k] }} <span class="cnt">{{ ((counts or {}).get(k) or 0)|num }}</span></a>
 {% endfor %}
 </nav>
+{#- ერთჯერადი ზღვარი (preqc_review.set_cutoff): ზღვრამდე შემოწმებული ძველი (v≤6) გადაუწყვეტელი ხარვეზები → არქივი. -#}
+{% if cutoff %}
+<p class="small muted pq-sus-cutoff">ძველი რიგი დაარქივებულია: {{ (cutoff.archived or 0)|num }} ხარვეზი · ზღვარი {{ (cutoff.before + tbilisi)|dt }}{% if cutoff.by %} · {{ cutoff.by }}{% endif %}{% if cutoff.at %} · {{ (cutoff.at + tbilisi)|dt }}{% endif %}. v7-ის შედეგები არქივში არასოდეს გადადის.</p>
+{% else %}
+<div class="card pq-sus-cutoff"><div class="card-body">
+  <p class="small">REVIEW-ის ჩართვამდე მიღებული ძველი შედეგების აქტიური რიგიდან გატანა: დაარქივდება {{ (to_archive or 0)|num }} განსახილველი ხარვეზი. ჩანაწერები არ იშლება — „არქივის“ ჩანართში დარჩება. ახალი (v7) შემოწმებები რიგში ჩვეულებრივ მოხვდება. მოქმედება ერთჯერადია.</p>
+  <form method="post" action="{{ BASE }}/cutoff">
+    <div class="form-actions"><button class="btn btn-ghost btn-sm" type="submit" data-confirm="დაარქივდეს ძველი რიგი ({{ (to_archive or 0)|num }} ხარვეზი)? ზღვარი მეორედ ვეღარ დაყენდება.">ძველი რიგის დაარქივება</button></div>
+  </form>
+</div></div>
+{% endif %}
 
 {% for r in rows %}
 {% set text = r.edited_text or r.original_text or '' %}
