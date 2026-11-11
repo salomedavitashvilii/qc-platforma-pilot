@@ -50,9 +50,9 @@ def test_coordinator_reads_checked_items_head_sees_stats_only(db, people, item):
     # სტატისტიკისთვის ყველა ჩანაწერი შედის ორივესთვის
     assert db.scalar(select(QcItem.id).where(scope.item_filter(h))) == item.id
     assert not scope.can_see_operator_stats(h)
-    assert not scope.can_see_operator_stats(c)                 # T-015: კოორდინატორს — ველის ჭრილი
+    assert scope.can_see_operator_stats(c)                     # 2026-11-11: კოორდინატორს — ოპერატორების ცხრილიც
     for role in D.ROLES:
-        assert scope.can_see_operator_stats(ctx(people["admin"], role)) == (role in D.QC_ROLES)
+        assert scope.can_see_operator_stats(ctx(people["admin"], role)) == (role in (*D.QC_ROLES, D.COORDINATOR))
 
 
 def test_preqc_for_field_roles_and_admin(db, people):
