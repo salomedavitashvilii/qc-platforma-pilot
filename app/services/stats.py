@@ -74,8 +74,16 @@ def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> di
 def parse_filters(q) -> dict:
     g = lambda k: (q.get(k) or "").strip()
     f = {k: g(k) for k in ("date_from", "date_to", "kind", "operator", "manager", "surveyor",
-                           "zone", "verdict", "code", "cad", "protocol", "group", "severity")}
+                           "zone", "verdict", "code", "cad", "protocol", "group", "severity", "source")}
+    if f["source"] not in SOURCES:
+        f["source"] = SOURCE_NEW
     return f
+
+
+# წყარო (სალომე, 2026-11-16): ნაგულისხმევი — „ახალი“ (პლატფორმაში); „ისტორიული“ (`is_legacy` — ძველი ცხრილი /
+# Excel); „ყველა“. ისტორიული მიმდინარე სამუშაოს სტატისტიკაში არ ერევა, სანამ მომხმარებელი თავად არ აირჩევს.
+SOURCE_NEW, SOURCE_LEGACY, SOURCE_ALL = "new", "legacy", "all"
+SOURCES = (SOURCE_NEW, SOURCE_LEGACY, SOURCE_ALL)
 
 
 def _date(s, end=False):
@@ -108,6 +116,10 @@ def conditions(ctx, f, checked_only=True, db=None):
         c.append(QcItem.checked_at <= _date(f["date_to"], True))
     if f.get("kind") in (D.SYSTEMATIC, D.SPORADIC):
         c.append(QcItem.kind == f["kind"])
+    if f.get("source") == SOURCE_LEGACY:
+        c.append(QcItem.is_legacy.is_(True))
+    elif f.get("source") == SOURCE_NEW:
+        c.append(QcItem.is_legacy.is_not(True))
     if f.get("operator", "").isdigit() and scope.can_see_operator_stats(ctx):
         c.append(QcItem.operator_id == int(f["operator"]))
     if f.get("manager", "").isdigit():

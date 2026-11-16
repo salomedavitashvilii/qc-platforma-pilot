@@ -25,6 +25,7 @@ from .routes import (admin, api, auth, distribution, distributor_import, field, 
 from .routes import feedback
 from .routes import preqc_review
 from .routes import preqc_ingest
+from .routes import legacy_review
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
 from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F2_VIEW_PATH
 from .services.preqc_map import PATH_RE as PREQC_MAP_PATH
@@ -50,6 +51,7 @@ for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_
 app.include_router(preqc_ingest.router)
 app.include_router(feedback.router)
 app.include_router(preqc_review.router)
+app.include_router(legacy_review.router)
 
 
 @app.middleware("http")

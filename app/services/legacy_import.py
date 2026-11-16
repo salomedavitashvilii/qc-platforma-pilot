@@ -199,6 +199,18 @@ def fill_people_from_source(db) -> int:
     return n
 
 
+def own_legacy_ids(db) -> list[int]:
+    """ამ (Google-ის ნედლი JSON) იმპორტერის ჩანაწერები: is_legacy და **არა** ისტორიული Excel-ის იმპორტი
+    (`legacy_source` „xlsx:“-ით ან `legacy_extra.import_run`). მხოლოდ is_legacy-ს არ ვეყრდნობით."""
+    out = []
+    for iid, src, extra in db.execute(select(QcItem.id, QcItem.legacy_source, QcItem.legacy_extra)
+                                      .where(QcItem.is_legacy.is_(True))):
+        if (src or "").startswith("xlsx:") or (isinstance(extra, dict) and "import_run" in extra):
+            continue
+        out.append(iid)
+    return out
+
+
 def import_control(db, raw_dir: Path = RAW_DIR / "control"):
     manifest = json.loads((raw_dir / "manifest.json").read_text(encoding="utf-8"))
     ppl = People(db)
@@ -236,14 +248,13 @@ def import_control(db, raw_dir: Path = RAW_DIR / "control"):
                                "dropped": [f"{r['_tab']}:{r['_row']}" for r in recs if r is not keep]})
 
     # ── 3. ჩაწერა ──
-    db.execute(delete(QcItemCode).where(QcItemCode.item_id.in_(
-        select(QcItem.id).where(QcItem.is_legacy.is_(True)))))
-    db.execute(delete(QcEvent).where(QcEvent.item_id.in_(
-        select(QcItem.id).where(QcItem.is_legacy.is_(True)))))
-    for model in (ItemPerson, QcReview):
-        db.execute(delete(model).where(model.item_id.in_(
-            select(QcItem.id).where(QcItem.is_legacy.is_(True)))))
-    db.execute(delete(QcItem).where(QcItem.is_legacy.is_(True)))
+    # 🔐 იშლება მხოლოდ ამ იმპორტერის საკუთარი ჩანაწერები — არა ისტორიული Excel-ის (`legacy_write`, „xlsx:“)
+    own = own_legacy_ids(db)
+    for i in range(0, len(own), 400):
+        chunk = own[i:i + 400]
+        for model in (QcItemCode, QcEvent, ItemPerson, QcReview):
+            db.execute(delete(model).where(model.item_id.in_(chunk)))
+        db.execute(delete(QcItem).where(QcItem.id.in_(chunk)))
     db.flush()
 
     states, verdicts, unmatched = Counter(), Counter(), Counter()
