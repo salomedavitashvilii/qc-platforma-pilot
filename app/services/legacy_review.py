@@ -169,12 +169,37 @@ def team_sheets(content: bytes) -> list[str]:
         wb.close()
 
 
+OPERATOR_SHEET_SHARE = 0.9          # ≥90% ხაზში „QC სპეციალისტი“ = ფურცლის სახელი → ფურცელი ოპერატორისაა
+
+
+def sheet_layout(ws) -> str:
+    """"operator" — ფურცლის სახელი QC ოპერატორია, გუნდი (საველე მენეჯერი) „მენეჯერი“ სვეტშია (ძველი
+    `legacy_import`-ის წესი: ოპერატორი = qc ან ფურცელი, მენეჯერი = manager); "manager" — ფურცელი მენეჯერის გუნდია."""
+    rows = ws.iter_rows(values_only=True)
+    header = [str(h or "").strip() for h in next(rows, ())]
+    if "QC სპეციალისტი" not in header:
+        return "manager"
+    qi, title, same = header.index("QC სპეციალისტი"), name_key(ws.title), 0
+    filled = 0
+    for vals in rows:
+        v = name_key(clean_name(vals[qi])) if qi < len(vals) and vals[qi] not in (None, "") else ""
+        if v:
+            filled += 1
+            same += v == title
+    return "operator" if filled and same >= OPERATOR_SHEET_SHARE * filled else "manager"
+
+
 def _read(content: bytes, teams: list[str]) -> list[dict]:
     wb = open_workbook(content)
     notes = _sheet_notes(content)
     recs = []
     try:
-        names = [n for n in teams if n in wb.sheetnames] + ([SPORADIC_TAB] if SPORADIC_TAB in wb.sheetnames else [])
+        selected = [n for n in teams if n in wb.sheetnames]
+        layout = {n: sheet_layout(wb[n]) for n in selected}
+        # სპორადულის ხაზი არჩეულ ფურცელს ეკუთვნის: მენეჯერის ფურცელს — „მენეჯერი“ სვეტით, ოპერატორისას — „QC სპეციალისტით“
+        by_manager = {n for n in selected if layout[n] == "manager"}
+        by_operator = {name_key(n) for n in selected if layout[n] == "operator"}
+        names = selected + ([SPORADIC_TAB] if SPORADIC_TAB in wb.sheetnames else [])
         for name in names:
             ws = wb[name]
             rows = ws.iter_rows()
@@ -192,9 +217,12 @@ def _read(content: bytes, teams: list[str]) -> list[dict]:
                     r["codes"] = r["extra"].pop("col8")
                 row_no = next(c.row for c in cells if getattr(c, "row", None))
                 r["_sheet"], r["_row"] = name, row_no
-                r["_team"] = name if name != SPORADIC_TAB else clean_name(r.get("manager"))
-                if name == SPORADIC_TAB and r["_team"] not in teams:
-                    continue
+                if name == SPORADIC_TAB:
+                    r["_team"] = clean_name(r.get("manager"))
+                    if r["_team"] not in by_manager and name_key(clean_name(r.get("qc"))) not in by_operator:
+                        continue
+                else:
+                    r["_team"] = clean_name(r.get("manager")) if layout[name] == "operator" else name
                 marks = []
                 for c in cells:
                     fill = getattr(c, "fill", None)

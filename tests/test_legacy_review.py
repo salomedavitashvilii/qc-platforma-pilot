@@ -115,6 +115,39 @@ def test_decisions_rules_blocking_and_revalidation(db, setup):
     assert changed["cats"]["surveyor_unmatched"]["pending"] == 1
 
 
+def operator_workbook():
+    """ფურცელი = QC ოპერატორი (რეალური ცხრილის ფორმა): მენეჯერი — „მენეჯერი“ სვეტში, სპორადული — ოპერატორით."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = OP
+    ws.append(HEAD)
+    ws.append(row(1, manager=MGR))
+    ws.append(row(2, status="უარყოფითი", codes="GEO-01", manager=MGR))
+    other = wb.create_sheet("სხვა ოპერატორი")
+    other.append(HEAD)
+    other.append(row(50, op="სხვა ოპერატორი", manager=MGR))
+    sp = wb.create_sheet(LR.SPORADIC_TAB)
+    sp.append(HEAD[:7] + ["ხარვეზის ტიპი"] + HEAD[8:])
+    sp.append(row(9, manager=MGR))                                  # ჩვენი ოპერატორის სპორადული
+    sp.append(row(60, op="სხვა ოპერატორი", manager=MGR))            # სხვა ოპერატორის — არ შედის
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_operator_sheets_take_the_team_from_the_manager_column(db, setup):
+    content = operator_workbook()
+    wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True)
+    assert LR.sheet_layout(wb[OP]) == "operator"
+    assert LR.sheet_layout(openpyxl.load_workbook(io.BytesIO(workbook()), read_only=True)[MGR]) == "manager"
+    before = counts(db)
+    res = LR.analyze(db, content, [OP])
+    assert counts(db) == before
+    assert res["records"] == 3 and res["teams"] == {MGR: 3}                    # 2 ხაზი + 1 სპორადული
+    assert {r["proto"] for r in res["rows"]} == {"7000001", "7000002", "7000009"}
+    assert not [i for i in res["issues"] if i["cat"] in ("manager_unmatched", "hist_operator_unmatched")]
+
+
 def test_import_is_technically_blocked(db, setup):
     assert LR.IMPORT_ENABLED is False
     with pytest.raises(PermissionError):
