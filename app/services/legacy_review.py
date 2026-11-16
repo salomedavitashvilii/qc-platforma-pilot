@@ -9,6 +9,7 @@
 ⚠️ ძველი `legacy_import.import_control()` აქ არ გამოიყენება (ის legacy ჩანაწერებს შლის). ვიყენებთ მხოლოდ მის
    წმინდა ფუნქციებს: `row_to_rec`, `derive_state`, `parse_dt` — შეთანხმებული წესები (ARCHITECTURE.md).
 """
+import os
 import datetime as dt
 import hashlib
 import io
@@ -30,7 +31,9 @@ from .codes import parse_codes
 from .people import clean_name, name_key, split_names
 from .seed import People
 
-IMPORT_ENABLED = False                       # 🔐 რეალური ჩაწერა გამორთულია, სანამ სალომე ცალკე არ დაადასტურებს
+# 🔐 რეალური ჩაწერა ჩაირთვება მხოლოდ CLI-ის ერთჯერად გარემოში (QCP_LEGACY_IMPORT_ENABLED=1, სალომეს თანხმობით);
+#    სერვერზე / Admin-ის გვერდზე ეს ცვლადი არ დგება → იქ ჩაწერა ისევ ბლოკირებულია.
+IMPORT_ENABLED = os.environ.get("QCP_LEGACY_IMPORT_ENABLED") == "1"
 SETTING_KEY = "legacy_review"
 SPORADIC_TAB = L.SPORADIC_TAB
 SIGNATURE = ("ოქმის N", "CADCODE", "QC სპეციალისტი", "დამატების თარიღი", "შემოწმების სტატუსი")
