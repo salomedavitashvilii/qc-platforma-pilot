@@ -74,8 +74,12 @@ def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> di
 def parse_filters(q) -> dict:
     g = lambda k: (q.get(k) or "").strip()
     f = {k: g(k) for k in ("date_from", "date_to", "kind", "operator", "manager", "surveyor",
-                           "zone", "verdict", "code", "cad", "protocol", "group", "severity")}
+                           "zone", "verdict", "code", "cad", "protocol", "group", "severity", "source")}
     return f
+
+
+# წყარო: ისტორიული (ძველი ცხრილიდან / Excel-იდან, `is_legacy`) · ახალი (პლატფორმაში) · ცარიელი = საერთო (ნაგულისხმევი)
+SOURCE_LEGACY, SOURCE_NEW = "legacy", "new"
 
 
 def _date(s, end=False):
@@ -108,6 +112,10 @@ def conditions(ctx, f, checked_only=True, db=None):
         c.append(QcItem.checked_at <= _date(f["date_to"], True))
     if f.get("kind") in (D.SYSTEMATIC, D.SPORADIC):
         c.append(QcItem.kind == f["kind"])
+    if f.get("source") == SOURCE_LEGACY:
+        c.append(QcItem.is_legacy.is_(True))
+    elif f.get("source") == SOURCE_NEW:
+        c.append(QcItem.is_legacy.is_not(True))
     if f.get("operator", "").isdigit() and scope.can_see_operator_stats(ctx):
         c.append(QcItem.operator_id == int(f["operator"]))
     if f.get("manager", "").isdigit():

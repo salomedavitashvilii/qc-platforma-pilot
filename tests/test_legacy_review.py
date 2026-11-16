@@ -94,8 +94,11 @@ def test_decisions_rules_blocking_and_revalidation(db, setup):
     dup = [i["key"] for i in res["issues"] if i["cat"] == "dup_identical"]
     assert LR.decide(db, setup["admin"], dup, "merge_identical", by_key) == 2
     assert LR.decide(db, setup["admin"], dup, "keep_sporadic", by_key) == 0        # სხვა კატეგორიის ვარიანტი
-    for c in {i["cat"] for i in res["issues"]}:
+    for c in {i["cat"] for i in res["issues"]} - LR.MANUAL_ONLY:          # უსტატუსო — მხოლოდ ჩანაწერზე
         LR.set_rule(db, setup["admin"], c, LR.CATS[c][1][0])
+    for i in res["issues"]:
+        if i["cat"] in LR.MANUAL_ONLY:
+            LR.decide(db, setup["admin"], [i["key"]], "fix_in_excel" if i["cat"] == "status_unknown" else "exclude", by_key)
     rv = LR.review(res, LR.load_decisions(db))
     assert rv["pending"] == 0 and rv["blocking"] > 0 and not rv["ready"]           # fix_in_excel / register… ბლოკავს
     stored = json.dumps(db.get(Setting, LR.SETTING_KEY).value, ensure_ascii=False)

@@ -20,6 +20,7 @@ from collections import Counter, defaultdict
 from xml.etree import ElementTree as ET
 
 import openpyxl
+from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 
 from .. import domain as D
@@ -48,6 +49,10 @@ OPT = {
     "reassign_by_rule": ("გადანაწილდეს მოქმედ QC ოპერატორებზე (წესი შესათანხმებელია)", True),
     "exclude": ("არ გადმოვიდეს", False),
     "as_pending": ("გადმოვიდეს QC შეფასების გარეშე („გასავლელი“)", False),
+    # უსტატუსო — საბოლოო სტატუსი ხელით (მხოლოდ ჩანაწერზე, გადასამოწმებელი Excel-იდან; legacy_book)
+    "status_positive": ("საბოლოო სტატუსი: დადებითი", False),
+    "status_negative": ("საბოლოო სტატუსი: უარყოფითი", False),
+    "status_recommendation": ("საბოლოო სტატუსი: რეკომენდაცია", False),
     "ignore_field_status": ("საველე სტატუსი არ გადმოვიდეს (ნედლად შეინახოს)", False),
     "keep_unknown": ("შემოწმების თარიღი დარჩეს უცნობი (Q/S სინქრონის დრო თარიღად არ გამოიყენება)", False),
     "sent_at_import_time": ("ველზე გაგზავნის თარიღად ჩაიწეროს იმპორტის დრო, „მიახლოებით“ ნიშნით", False),
@@ -69,7 +74,9 @@ OPT = {
 }
 CATS = {
     "bad_key": ("ოქმის ნომერი ან საკადასტრო კოდი არასწორია / ცარიელია", ("fix_in_excel", "exclude")),
-    "status_unknown": ("შემოწმების სტატუსი ცარიელია ან უცნობია", ("as_pending", "fix_in_excel", "exclude")),
+    "status_unknown": ("შემოწმების სტატუსი ცარიელია ან უცნობია",
+                       ("status_positive", "status_negative", "status_recommendation", "as_pending", "fix_in_excel",
+                        "exclude")),
     "field_status_unknown": ("საველე სტატუსი უცნობია", ("ignore_field_status", "fix_in_excel", "exclude")),
     "date_missing": ("შემოწმების თარიღი ცარიელია ან ვერ წაიკითხა", ("keep_unknown", "fix_in_excel")),
     "open_without_date": ("დაუსრულებელი ოქმი უცნობი თარიღით — ველზე გაგზავნის თარიღის გარეშე ამზომველს არ გამოუჩნდება",
@@ -101,6 +108,11 @@ CATS = {
     "cell_marked": ("ხაზში შეფერილი უჯრა ან Excel-ის შენიშვნაა — ეს ინფორმაცია ავტომატურად არ გადმოვა",
                     ("ignore", "fix_in_excel")),
 }
+# 🔐 მხოლოდ ჩანაწერ-ჩანაწერ (სალომე, 2026-11-16): უსტატუსო და ორაზროვანი დუბლიკატი საერთო წესით არ წყდება —
+#    თითოეული ხელით, გადასამოწმებელ Excel-ში (legacy_book) ან ადმინის გვერდზე ცალკე.
+MANUAL_ONLY = frozenset({"status_unknown", "dup_in_file"})
+STATUS_FROM_OPT = {"status_positive": "დადებითი", "status_negative": "უარყოფითი",
+                   "status_recommendation": "რეკომენდაცია"}
 
 
 def _norm_val(v):
@@ -208,11 +220,18 @@ def _read(content: bytes, teams: list[str]) -> list[dict]:
             if tuple(header[:len(SIGNATURE)]) != SIGNATURE:
                 raise ValueError(f"ფურცელს „{name}“ ძველი ცხრილის სათაურები არ აქვს.")
             sheet_notes = notes.get(name, set())
+            uniq, seen_h = [], Counter()                 # განმეორებული სათაური („სინქრონის დრო“ ×2) → „… (2)“
+            for h in header:
+                seen_h[h] += 1
+                uniq.append(h if not h or seen_h[h] == 1 else f"{h} ({seen_h[h]})")
             for cells in rows:
                 vals = [_norm_val(c.value) for c in cells]
                 if not any(vals[:2]):
                     continue
                 r = L.row_to_rec(header, vals)
+                # სრული ორიგინალი ხაზი (სვეტი, სათაური, მნიშვნელობა) — ცარიელი უჯრების გარეშე; არაფერი იკარგება
+                r["_raw"] = [[get_column_letter(i + 1), uniq[i] if i < len(uniq) else "", v]
+                             for i, v in enumerate(vals) if v != ""]
                 if "codes" not in r and r["extra"].get("col8"):          # H სვეტს სათაური არ აქვს
                     r["codes"] = r["extra"].pop("col8")
                 row_no = next(c.row for c in cells if getattr(c, "row", None))
@@ -421,6 +440,8 @@ def decide(db, user, keys, option, issues_by_key) -> int:
 def set_rule(db, user, cat, option) -> None:
     if cat not in CATS or option not in CATS[cat][1]:
         raise ValueError("უცნობი კატეგორია ან ვარიანტი.")
+    if cat in MANUAL_ONLY:
+        raise ValueError("ეს კატეგორია საერთო წესით არ წყდება — თითოეული ჩანაწერი ხელით.")
     data = load_decisions(db)
     data["rules"][cat] = {"o": option, "by": user.id, "at": dt.datetime.now().isoformat(timespec="seconds")}
     _save(db, data)
@@ -441,7 +462,7 @@ def resolve(issue, data):
     if d:
         return d["o"], "ჩანაწერზე"
     r = data["rules"].get(issue["cat"])
-    if r:
+    if r and issue["cat"] not in MANUAL_ONLY:           # ადრე შენახული საერთო წესიც აქ არ მოქმედებს
         return r["o"], "საერთო წესით"
     return None, ""
 

@@ -3,6 +3,7 @@
 
 🔐 რეალური იმპორტი ამ ეტაპზე ტექნიკურად დაბლოკილია: `POST …/import` ყოველთვის 403-ს აბრუნებს და
    ჩაწერის მოდული (`legacy_write`) `IMPORT_ENABLED=False`-ით ბლოკირებულია ადმინისთვისაც."""
+import hashlib
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,6 +12,7 @@ from fastapi.responses import Response
 from .. import domain as D
 from ..db import get_db
 from ..security import audit, require, same_origin
+from ..services import legacy_book as LB
 from ..services import legacy_review as LR
 from .common import redirect, render
 
@@ -35,7 +37,14 @@ def _filtered(issues, cat, status, q):
 def _result(db, pv):
     if pv["result"] is None and pv["teams"]:
         pv["result"] = LR.analyze(db, pv["content"], pv["teams"])
+        pv["answers"] = None                     # Dry Run თავიდან → წიგნი ხელახლა უნდა აიტვირთოს
     return pv["result"]
+
+
+def _data(db, pv):
+    """შენახული გადაწყვეტილებები + ატვირთული გადასამოწმებელი წიგნის პასუხები (მხოლოდ მეხსიერებაში)."""
+    data = LR.load_decisions(db)
+    return LB.with_answers(data, pv["answers"]) if pv.get("answers") else data
 
 
 @router.get(BASE)
@@ -48,7 +57,7 @@ def page(request: Request, t: str = "", cat: str = "", status: str = "", q: str 
         kw["sheets"] = LR.team_sheets(pv["content"])
     if pv is not None and pv["teams"]:
         res = _result(db, pv)
-        data = LR.load_decisions(db)
+        data = _data(db, pv)
         rv = LR.review(res, data)
         items = _filtered(res["issues"], cat, status, q)
         p = max(1, p)
@@ -139,6 +148,43 @@ def export(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)):
     body = LR.export_xlsx(_result(db, pv), LR.load_decisions(db))
     return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="legacy-review.xlsx"'})
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get(BASE + "/review-book.xlsx")
+def review_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)):
+    """გაურკვეველი ჩანაწერები ხელით შესავსებად — ორიგინალი სვეტებით, Sheet Name-ით და Row Number-ით."""
+    pv = LR.get(t, ctx.user)
+    if pv is None or not pv["teams"]:
+        raise HTTPException(404, "ფაილის ვადა გავიდა — ატვირთეთ თავიდან.")
+    body = LB.build(_result(db, pv), _data(db, pv))
+    audit(db, ctx.user, "legacy_review_book_export", "settings", None, {"sha256": pv["sha"]}, request)
+    db.commit()
+    return Response(body, media_type=XLSX,
+                    headers={"Content-Disposition": 'attachment; filename="legacy-review-book.xlsx"'})
+
+
+@router.post(BASE + "/review-book")
+async def review_book_upload(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+    """შევსებული წიგნი → შემოწმება; შეცდომის გარეშე პასუხები გადაწყვეტილებად ითვლება (მხოლოდ მეხსიერებაში)."""
+    same_origin(request)
+    async with request.form() as form:
+        t, up = form.get("t"), form.get("file")
+        content = await up.read(LR.MAX_MB * 1024 * 1024 + 1) if up is not None and hasattr(up, "read") else b""
+    pv = LR.get(t, ctx.user)
+    if pv is None or not pv["teams"]:
+        return redirect(BASE, err="ფაილის ვადა გავიდა — ატვირთეთ თავიდან.")
+    try:
+        answers, errors = LB.read(content, _result(db, pv))
+    except ValueError as e:
+        return redirect(_url(t), err=str(e))
+    if errors:
+        pv["answers"] = None
+        return redirect(_url(t), err=f"წიგნში {len(errors)} შეცდომაა (არაფერი მიღებულა): " + "; ".join(errors[:3]))
+    pv["answers"], pv["review_sha"] = answers, hashlib.sha256(content).hexdigest()
+    return redirect(_url(t), ok=f"წიგნიდან მიღებულია {len(answers)} გადაწყვეტილება.")
 
 
 @router.post(BASE + "/import")

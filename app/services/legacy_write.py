@@ -108,20 +108,41 @@ def _snapshot(item) -> dict:
             "people": sorted([p.kind, p.user_id, p.name or ""] for p in item.people)}
 
 
-def _build(db, c, run_id, ppl, now):
-    r, o = c["current"], c["opts"]
+def _effective(r, o) -> dict:
+    """ხაზი + ხელით მიღებული გადაწყვეტილება (ორიგინალი `_raw` უცვლელია და ცალკე ინახება)."""
     r = dict(r)
     if o.get("field_status_unknown") == "ignore_field_status":
         r["jstatus"] = ""
+    st = o.get("status_unknown")
+    if st in LR.STATUS_FROM_OPT:                                   # უსტატუსო → ხელით არჩეული საბოლოო სტატუსი
+        r["status"] = LR.STATUS_FROM_OPT[st]
+    elif st == "as_pending":
+        r["status"] = ""
+    return r
+
+
+def _build(db, c, run_id, ppl, now, review_notes=None):
+    r, o = c["current"], c["opts"]
+    r = _effective(r, o)
     state, reason, verdict = L.derive_state(r)
     added = L.parse_dt(r.get("added"))
     ldate = L.parse_dt(r.get("ldate")) if "წაიშალ" not in (r.get("ldate") or "") else None
+    stime = L.parse_dt(r.get("stime"))
+    drawing = L.parse_dt(r.get("drawing"))
     resp = D.RESPONSE_FROM_SHEET.get((r.get("jstatus") or "").strip())
     fixed = L.parse_bool(r.get("fixed"))
     returned = (r.get("returned") or "").strip() or None
+    answered = L.qc_answered_last(r)
     sent = added if verdict else None
     extra = {"import_run": run_id, "rows": [f"{x['_sheet']}:{x['_row']}" for x in c["rows"]],
-             "sync": {"q": r.get("qtime") or None, "s": r.get("stime") or None}}
+             "sync": {"q": r.get("qtime") or None, "s": r.get("stime") or None},
+             # 🔐 სრული ორიგინალი ხაზი — Excel-ის ყოველი არაცარიელი უჯრა უცვლელად (მათ შორის, რისთვისაც ველი არ არის)
+             "raw": r.get("_raw") or []}
+    if (r.get("status") or "").strip() != (c["current"].get("status") or "").strip():
+        extra["status_set_by_review"] = r.get("status") or "გასავლელი"
+    notes = [n for x in c["rows"] for n in (review_notes or {}).get((x["_sheet"], x["_row"]), [])]
+    if notes:
+        extra["review"] = notes
     if state != D.CLOSED and added is None and o.get("open_without_date") == "sent_at_import_time":
         sent, extra["sent_at_import_time"] = now, True
     op_name = clean_name(r.get("qc"))
@@ -140,14 +161,23 @@ def _build(db, c, run_id, ppl, now):
         protocol_number=r["proto"], cadcode=(r.get("cad") or "").strip(),
         kind=D.SPORADIC if r["_sheet"] == LR.SPORADIC_TAB else D.SYSTEMATIC,
         block_key=block_key(r["cad"]), zone=zone_of(r["cad"]), sector=sector_of(r["cad"]),
-        operator_id=operator_id, field_manager_id=mgr.id if mgr else None, assigned_at=added,
+        operator_id=operator_id, field_manager_id=mgr.id if mgr else None, assigned_at=drawing or added,
+        drawing_date=drawing,
         verdict=verdict, original_verdict=verdict, qc_comment=(r.get("comment") or "").strip() or None,
         checked_at=added if verdict else None, first_sent_at=sent, sent_at=sent,
-        state=state, close_reason=reason, closed_at=added if reason == D.CR_POSITIVE else None,
-        field_response=resp, field_comment=(r.get("kcomment") or "").strip() or None, field_responded_at=ldate,
+        # დახურვის დრო — ძველი იმპორტის შეთანხმებული წესით (D / უკუკავშირი / ველის სინქრონი — უგვიანესი)
+        state=state, close_reason=reason,
+        closed_at=(max(x for x in (added, ldate, stime) if x) if state == D.CLOSED and any((added, ldate, stime))
+                   else None),
+        field_response=resp, field_comment=(r.get("kcomment") or "").strip() or None,
+        field_responded_at=ldate or (stime if resp else None),
         corrected_confirmed=fixed and verdict in (D.NEGATIVE, D.RECOMMENDATION),
         returned_comment=returned, return_count=1 if returned else 0,
+        false_fix_count=1 if returned and resp == D.R_CORRECTED else 0,
         dispute_count=1 if resp == D.R_DISAGREE else 0,
+        # არ დათანხმებული: QC-ის პასუხი (O) — QC მენეჯერის ახსნა; უკვე უპასუხა → „ხარვეზი რჩება“ (ძველი წესი)
+        qcm_explanation=returned if resp == D.R_DISAGREE else None,
+        qcm_decision=D.QCM_STAND if resp == D.R_DISAGREE and answered else None,
         manager_required=state == D.RETURNED_TO_MANAGER,
         is_legacy=True, legacy_source=f"xlsx:{r['_sheet']}"[:120], legacy_row=r["_row"], legacy_extra=extra)
     people = []
@@ -161,8 +191,11 @@ def _build(db, c, run_id, ppl, now):
     return item, codes, added, r
 
 
-def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: str = "", request=None) -> ImportRun:
-    """🔐 ერთი ტრანზაქცია. IMPORT_ENABLED=False → PermissionError (ადმინისთვისაც)."""
+def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: str = "", request=None,
+               review_content: bytes | None = None, expected_review_sha: str | None = None) -> ImportRun:
+    """🔐 ერთი ტრანზაქცია. IMPORT_ENABLED=False → PermissionError (ადმინისთვისაც).
+    `review_content` — შევსებული გადასამოწმებელი წიგნი (legacy_book); ერთი შეცდომაც → PlanError, არაფერი იწერება."""
+    from . import legacy_book as LB
     if not LR.IMPORT_ENABLED:
         raise PermissionError("ისტორიული ხარვეზების რეალური იმპორტი გამორთულია (საჭიროა ცალკე ნებართვა).")
     sha = hashlib.sha256(content).hexdigest()
@@ -170,19 +203,29 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
         raise PlanError("ფაილი შეიცვალა — გაუშვით Dry Run თავიდან.")
     result = LR.analyze(db, content, teams)                         # ყოველთვის ახალი შემოწმება ჩაწერის წინ
     data = LR.load_decisions(db)
+    answers, review_sha = {}, None
+    if review_content is not None:
+        review_sha = hashlib.sha256(review_content).hexdigest()
+        if review_sha != expected_review_sha:
+            raise PlanError("გადასამოწმებელი ფაილი შეიცვალა — ატვირთეთ თავიდან.")
+        answers, errors = LB.read(review_content, result)
+        if errors:
+            raise PlanError(f"გადასამოწმებელ ფაილში {len(errors)} შეცდომაა: " + "; ".join(errors[:5]))
+        data = LB.with_answers(data, answers)
+    review_notes = LB.notes_by_row(answers)
     pl = plan(result, data)
     known_codes = set(db.scalars(select(DefectCode.code)))
     now = dt.datetime.now()
     ppl = People(db)
     try:
         run = ImportRun(at=now, kind=KIND, item_count=0, report={},
-                        source={"sha256": sha, "filename": filename, "teams": list(teams),
+                        source={"sha256": sha, "filename": filename, "teams": list(teams), "review_sha256": review_sha,
                                 "decisions_sha": hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()})
         db.add(run)
         db.flush()
         created = 0
         for c in pl["creates"]:
-            item, codes, added, r = _build(db, c, run.id, ppl, now)
+            item, codes, added, r = _build(db, c, run.id, ppl, now, review_notes)
             text_codes = [x for x in codes if x not in known_codes]
             if text_codes or ((r.get("codes") or "").strip() and not codes):
                 item.legacy_extra["codes_text"] = (r.get("codes") or "").strip()
@@ -195,13 +238,21 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
                            to_state=item.state, comment=f"ისტორიული Excel — {r['_sheet']}, სტრიქონი {r['_row']}",
                            data={"import_run": run.id, "row": f"{r['_sheet']}:{r['_row']}",
                                  "date_unknown": added is None}))
+            mark = D.LEGACY_TYPE_TO_MARK.get((r.get("type") or "").strip().lower())
+            if mark:                                   # V/W (TYPE/anot) → QC მენეჯერის შეფასება (ძველი წესი; შეზღუდული)
+                db.add(QcReview(item_id=item.id, marks=[mark], comment=(r.get("anot") or "").strip() or None,
+                                source=SRC, at=added or now))
             for h in c["history"]:
-                db.add(QcEvent(item_id=item.id, at=now, approx=True, action="legacy_history",
+                hd = L.parse_dt(h.get("added"))
+                db.add(QcEvent(item_id=item.id, at=hd or now, approx=True, action="legacy_history",
                                comment=(h.get("kcomment") or "").strip() or None,
-                               data={"import_run": run.id, "row": f"{h['_sheet']}:{h['_row']}", "date_unknown": True,
+                               data={"import_run": run.id, "row": f"{h['_sheet']}:{h['_row']}", "date_unknown": hd is None,
                                      "status": (h.get("status") or "").strip(), "jstatus": (h.get("jstatus") or "").strip(),
                                      "fixed": L.parse_bool(h.get("fixed")),
-                                     "returned": bool((h.get("returned") or "").strip())}))
+                                     "returned": bool((h.get("returned") or "").strip()),
+                                     # 🔐 ისტორიის ხაზი სრულად — QC კომენტარი, კოდები, თარიღები, ყველა სვეტი
+                                     "raw": h.get("_raw") or [],
+                                     "review": review_notes.get((h["_sheet"], h["_row"])) or None}))
             if "წაიშალ" in (r.get("ldate") or "") and c["opts"].get("comment_deleted") == "record_as_deleted":
                 db.add(QcEvent(item_id=item.id, at=now, approx=True, action="legacy_history",
                                comment="მენეჯერმა კომენტარი წაშალა (ძველი ცხრილი)",
@@ -253,7 +304,10 @@ def _touched(db, it, run_id) -> list[str]:
     if any((data or {}).get("import_run") != run_id
            for (data,) in db.execute(select(QcEvent.data).where(QcEvent.item_id == it.id))):
         why.append("ახალი მოვლენა ისტორიაში")
-    for model, label in ((QcReview, "შეფასება"), (Attachment, "ფაილი"), (VerdictRequest, "სტატუსის მოთხოვნა"),
+    rv = db.get(QcReview, it.id)
+    if rv is not None and (rv.source != SRC or rv.reviewer_id is not None):   # იმპორტისას შექმნილი შეფასება სამუშაო არ არის
+        why.append("შეფასება")
+    for model, label in ((Attachment, "ფაილი"), (VerdictRequest, "სტატუსის მოთხოვნა"),
                          (EmailMessage, "წერილი"), (PreqcCheck, "Pre-QC შემოწმება"),
                          (PreqcValidation, "Pre-QC ვალიდაცია")):
         if db.scalar(select(model.item_id).where(model.item_id == it.id).limit(1)) is not None:
@@ -290,7 +344,7 @@ def rollback(db, run_id: int, user, *, expected_hash: str, request=None) -> dict
         ids = [x["id"] for x in pl["delete"]]
         for i in range(0, len(ids), 400):
             chunk = ids[i:i + 400]
-            for model in (Presence, QcItemCode, ItemPerson, QcEvent):
+            for model in (Presence, QcItemCode, ItemPerson, QcEvent, QcReview):
                 db.query(model).filter(model.item_id.in_(chunk)).delete(synchronize_session=False)
             db.query(QcItem).filter(QcItem.id.in_(chunk)).delete(synchronize_session=False)
         if pl["notes"]:
