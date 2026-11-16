@@ -46,7 +46,7 @@ def release(db):
         db.commit()
 
 
-def dry_run(db, content, review, phase1=False):
+def dry_run(db, content, review, phase1=False, scenario=None):
     """→ (result, data, plan | None, ანგარიშის რიცხვები, წიგნის შეცდომები). ბაზაში არაფერი იწერება.
     `phase1` — გაურკვეველი ოქმები გადაიდება (review), ერთმნიშვნელოვანი შედის."""
     res = LR.analyze(db, content, LR.team_sheets(content))
@@ -55,6 +55,8 @@ def dry_run(db, content, review, phase1=False):
     if review is not None:
         answers, errors = LB.read(review, res)
         data = LB.with_answers(data, answers)
+    if scenario == "C":
+        data = W.scenario_c(res, data)
     rv = LR.review(res, data)
     pl, plan_error = None, None
     if not errors and (rv["ready"] or phase1):
@@ -137,6 +139,8 @@ def main(argv=None) -> int:
     ap.add_argument("--expect-created", type=int)
     ap.add_argument("--phase1", action="store_true",
                     help="პირველი ეტაპი: გაურკვეველი ოქმები გადაიდება (review), ერთმნიშვნელოვანი შედის")
+    ap.add_argument("--scenario", choices=["C"],
+                    help="C: შენახვის წესები + დახურულზე ისტორიული სახელი; აქტიური გაურკვეველი → review")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     for p in (a.report,):
@@ -153,7 +157,7 @@ def main(argv=None) -> int:
         with SessionLocal() as db:
             read_only(db)
             try:
-                _res, _data, pl, rep, errors = dry_run(db, content, review, phase1=a.phase1)
+                _res, _data, pl, rep, errors = dry_run(db, content, review, phase1=a.phase1, scenario=a.scenario)
                 if a.report:
                     write_report(a.report, rep, errors, pl)
             finally:
@@ -180,7 +184,7 @@ def main(argv=None) -> int:
                                expected_sha=hashlib.sha256(content).hexdigest(), filename=Path(a.file).name,
                                review_content=review,
                                expected_review_sha=hashlib.sha256(review).hexdigest() if review else None,
-                               defer_unresolved=a.phase1)
+                               defer_unresolved=a.phase1, scenario=a.scenario)
             print(f"ჩაიწერა: იმპორტი #{run.id}, ოქმები {run.item_count}. გაუქმება — rollback_plan({run.id}).")
     except PermissionError as exc:
         print(f"შეჩერდა: {exc}")

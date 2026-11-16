@@ -49,6 +49,30 @@ def _issue_opts(r, data):
     return out
 
 
+# ── სცენარი C (სალომე, 2026-11-16) — გადაწყვეტილებები მხოლოდ მეხსიერებაში (Production-ის settings-ში არ იწერება) ──
+#   • შენახვის წესები: ფერი ოქმზე, Excel-ის შენიშვნა და „წაიშალა“ ისტორიაში (არაფერი იკარგება, სამუშაოს არ ცვლის);
+#   • **მხოლოდ დახურულ** ოქმზე: ვერმოძებნილი / ყოფილი ამზომველი — ისტორიული სახელით; ამზომველის გარეშე — ასევე;
+#     ვერმოძებნილი ოპერატორი — სახელით ისტორიაში;
+#   • აქტიურ ოქმზე პიროვნების / სტატუსის გაურკვევლობა **არ წყდება** → ოქმი გადაიდება (review); უსტატუსო — review.
+SCENARIO_C_RULES = {"mark_repeat": "keep_mark", "mark_surveyor": "keep_mark", "mark_band": "keep_mark",
+                    "mark_green": "keep_mark", "excel_note": "note_to_history", "comment_deleted": "record_as_deleted"}
+SCENARIO_C_CLOSED = {"surveyor_unmatched": "keep_name_only", "no_surveyor": "keep_without_surveyor",
+                     "hist_operator_unmatched": "keep_name_in_history"}
+
+
+def scenario_c(result, data) -> dict:
+    """შენახული გადაწყვეტილებები + სცენარი C. ადამიანის ცალკე გადაწყვეტილება (ჩანაწერზე / წესით) უპირატესია."""
+    out = {"decisions": dict(data["decisions"]), "rules": dict(data["rules"])}
+    for c, o in SCENARIO_C_RULES.items():
+        out["rules"].setdefault(c, {"o": o, "by": "scenario_c"})
+    closed = {(r["_sheet"], r["_row"]) for r in result["recs"] if L.derive_state(r)[0] == D.CLOSED}
+    for i in result["issues"]:
+        o = SCENARIO_C_CLOSED.get(i["cat"])
+        if o and (i["sheet"], i["row"]) in closed and i["key"] not in out["decisions"]:
+            out["decisions"][i["key"]] = {"o": o, "by": "scenario_c"}
+    return out
+
+
 def _unresolved(r, data) -> list:
     """ამ ხაზის გადაუწყვეტელი ან ბლოკირებადი პრობლემები (კატეგორიები)."""
     out = []
@@ -232,7 +256,7 @@ def _build(db, c, run_id, ppl, now, review_notes=None):
 
 def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: str = "", request=None,
                review_content: bytes | None = None, expected_review_sha: str | None = None,
-               defer_unresolved: bool = False) -> ImportRun:
+               defer_unresolved: bool = False, scenario: str | None = None) -> ImportRun:
     """🔐 ერთი ტრანზაქცია. IMPORT_ENABLED=False → PermissionError (ადმინისთვისაც).
     `review_content` — შევსებული გადასამოწმებელი წიგნი (legacy_book); ერთი შეცდომაც → PlanError, არაფერი იწერება."""
     from . import legacy_book as LB
@@ -253,6 +277,10 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
         if errors:
             raise PlanError(f"გადასამოწმებელ ფაილში {len(errors)} შეცდომაა: " + "; ".join(errors[:5]))
         data = LB.with_answers(data, answers)
+    if scenario == "C":
+        data = scenario_c(result, data)
+    elif scenario is not None:
+        raise PlanError("უცნობი სცენარი.")
     review_notes = LB.notes_by_row(answers)
     pl = plan(result, data, defer_unresolved=defer_unresolved)
     known_codes = set(db.scalars(select(DefectCode.code)))
@@ -261,6 +289,7 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
     try:
         run = ImportRun(at=now, kind=KIND, item_count=0, report={},
                         source={"sha256": sha, "filename": filename, "teams": list(teams), "review_sha256": review_sha,
+                                "scenario": scenario, "phase1": defer_unresolved,
                                 "decisions_sha": hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()})
         db.add(run)
         db.flush()

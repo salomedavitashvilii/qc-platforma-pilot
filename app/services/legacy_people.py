@@ -37,6 +37,44 @@ ACTIONS = ("დაემატოს ახალი მომხმარებ
            "გააქტიურდეს არსებული (ID)", "ფსევდონიმი არსებულზე (ID)", "არ არის საჭირო")
 
 
+class AliasError(ValueError):
+    pass
+
+
+ALIAS_SOURCE = "legacy_confirmed"
+
+
+def alias_plan(db, alias_name: str, target_name: str, role: str) -> dict:
+    """ადამიანის მიერ დადასტურებული ფსევდონიმი: ისტორიული Excel-ის დაწერილობა → **არსებული** მომხმარებელი.
+    🔐 მომხმარებელს არაფერი ეცვლება (სახელი, როლი, ელფოსტა); მხოლოდ `person_aliases`-ში ემატება ერთი ჩანაწერი.
+    შემოწმება: სამიზნე — ზუსტად ერთი აქტიური მომხმარებელი ამ სახელით და როლით; ფსევდონიმის დაწერილობა არცერთი
+    სხვა მომხმარებლის სახელი არ არის; არსებული ფსევდონიმი სხვაზე არ მიუთითებს. → {"action": add|exists, ...}"""
+    ak, tk = name_key(clean_name(alias_name)), name_key(clean_name(target_name))
+    if not ak or not tk or ak == tk:
+        raise AliasError("ფსევდონიმი და სამიზნე სახელი ცარიელი ან იდენტურია.")
+    targets = [u for u in db.scalars(select(User).where(User.name_key == tk)) if u.active and role in u.role_set]
+    if len(targets) != 1:
+        raise AliasError(f"სამიზნე უნდა იყოს ზუსტად ერთი აქტიური მომხმარებელი ამ როლით (ნაპოვნია {len(targets)}).")
+    if db.scalar(select(User.id).where(User.name_key == ak)) is not None:
+        raise AliasError("ფსევდონიმის დაწერილობით უკვე არის მომხმარებელი — გაერთიანება შეუძლებელია.")
+    cur = db.scalar(select(PersonAlias).where(PersonAlias.alias_key == ak))
+    if cur is not None and cur.user_id != targets[0].id:
+        raise AliasError("ეს დაწერილობა უკვე სხვა მომხმარებელზეა მიბმული.")
+    return {"action": "exists" if cur is not None else "add", "alias_key": ak, "user_id": targets[0].id}
+
+
+def alias_apply(db, plan: dict, actor=None) -> bool:
+    """მხოლოდ INSERT (ან არაფერი, თუ უკვე არის). ერთი ტრანზაქცია, აუდიტი."""
+    from ..models import AuditLog
+    if plan["action"] == "exists":
+        return False
+    db.add(PersonAlias(alias_key=plan["alias_key"], user_id=plan["user_id"], source=ALIAS_SOURCE))
+    db.add(AuditLog(actor_id=getattr(actor, "id", None), action="person_alias_added", entity="user",
+                    entity_id=plan["user_id"], detail={"source": ALIAS_SOURCE}))
+    db.commit()
+    return True
+
+
 def people_in(result) -> dict:
     """{(name_key, role): {"names": Counter, "rows": n, "open": n, "sheets": set}} — Dry Run-ის ჩანაწერებიდან."""
     out = defaultdict(lambda: {"names": Counter(), "rows": 0, "open": 0, "sheets": set()})
