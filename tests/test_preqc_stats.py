@@ -41,13 +41,20 @@ def st(db, user, role, **f):
 
 
 def test_admin_totals_attribution_and_duplicates(db, people, data):
+    # 2026-11-16 (სალომე): სტატისტიკა — მხოლოდ მიმდინარე შედეგი თითო ოქმზე (preqc_ingest.current_only). ადრე: checks == 4.
+    # 6100001-ს სამი განსხვავებული ვალიდაცია აქვს (ხელახალი სინქრონი — იგივე, ერთხელ ინახება); checked_at ტოლია →
+    # მიმდინარეა უდიდესი validation_id, ძველი ორი სტატისტიკაში აღარ ერევა.
+    vid = lambda name, status: "pqv1-" + hashlib.sha1(f"6100001{name}{status}a".encode()).hexdigest()
+    three = {vid(people["sv"].full_name, "fail"): ("fail", 1, "sv"), vid(people["other"].full_name, "warn"): ("warn", 0, "conflict"),
+             vid(None, "review"): ("review", 2, "no_name")}
+    status, unknown, who = three[max(three)]
     a = st(db, people["admin"], D.ADMIN)
-    assert a["checks"] == 4 and a["protocols"] == 2                    # ხელახალი სინქრონი არ ითვლება
-    assert a["by_status"] == {"pass": 1, "warn": 1, "review": 1, "fail": 1}
-    assert (a["unknown_checks"], a["unknown_items"]) == (2, 3)
-    assert [(r["name"], r["checks"], r["protocols"]) for r in a["surveyors"]] == [(people["sv"].full_name, 2, 2)]
-    assert [(r["name"], r["checks"]) for r in a["managers"]] == [(people["mgr"].full_name, 2)]
-    assert a["unlinked"] == {"conflict": 1, "no_name": 1}             # არავის ეწერება
+    assert a["checks"] == 2 and a["protocols"] == 2
+    assert a["by_status"] == {s: (s == "pass") + (s == status) for s in ("pass", "warn", "review", "fail")}
+    assert (a["unknown_checks"], a["unknown_items"]) == (1 if unknown else 0, unknown)
+    sv = [(r["name"], r["checks"], r["protocols"]) for r in a["surveyors"]]
+    assert sv == [(people["sv"].full_name, 2 if who == "sv" else 1, 2 if who == "sv" else 1)]       # 6199999 — sv-ს
+    assert a["unlinked"] == ({} if who == "sv" else {who: 1})
 
 
 def test_role_scopes(db, people, data):

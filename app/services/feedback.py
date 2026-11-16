@@ -111,8 +111,7 @@ def preqc_list(db, ctx, q: str = "", status: str = "", offset=0, limit: int = PA
     """ბოლო 10 ხელმისაწვდომი ვალიდაცია (უახლესი ზემოთ); ძებნა/სტატუსი — სერვერზე, მთელ ნებადართულ ნაკრებზე."""
     if not preqc_allowed(ctx):
         return {"items": [], "more": False, "next": 0}
-    stmt = preqc_ingest.visible_validations(ctx).order_by(PreqcValidation.checked_at.desc(),
-                                                          PreqcValidation.validation_id.desc())
+    stmt = preqc_ingest.visible_validations(ctx).where(preqc_ingest.current_only()).order_by(*preqc_ingest.CURRENT_ORDER)
     q = "".join((q or "").split())[:12]
     if q.isdigit():
         stmt = stmt.where(preqc_ingest.payload_protocol().like(f"{q}%"))

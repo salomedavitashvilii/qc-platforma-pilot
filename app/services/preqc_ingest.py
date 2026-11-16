@@ -104,6 +104,19 @@ def payload_protocol():
     return PreqcValidation.payload["protocol"]["protocol_number"].as_string()
 
 
+# 🕒 მიმდინარე შედეგი — თითო ოქმზე ერთი: უახლესი **შემოწმების დრო** (`checked_at`, Validator-ის დრო; არა მიღების დრო),
+#    ტოლობისას — უდიდესი validation_id (სტაბილური, დეტერმინისტული). ითვლება **ყველა** მიღებულ ვალიდაციაზე და არა როლის
+#    ხილულ ნაწილზე: უფრო ახალი, მაგრამ ამ როლისთვის დახურული შედეგი ძველს „მიმდინარედ“ არ აქცევს. დაგვიანებით მოსული
+#    ძველი payload ინახება (ისტორია, append-only), მაგრამ მიმდინარე არ ხდება. წვდომას არ ცვლის — visible_validations-თან ერთად.
+CURRENT_ORDER = (PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
+
+
+def current_only():
+    ranked = select(PreqcValidation.validation_id,
+                    func.row_number().over(partition_by=payload_protocol(), order_by=CURRENT_ORDER).label("pos")).subquery()
+    return PreqcValidation.validation_id.in_(select(ranked.c.validation_id).where(ranked.c.pos == 1))
+
+
 def visible_validations(ctx):
     """The one gate for every Pre-QC read (list, detail, history, map, statistics, notes).
 
@@ -183,5 +196,10 @@ def history(db, item_id, ctx):
     match = payload_protocol() == number
     if ctx.role == D.ADMIN:                                 # Admin also keeps the link stored at receipt
         match = or_(match, PreqcValidation.item_id == item_id)
-    return db.scalars(visible_validations(ctx).where(match)
-                      .order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
+    rows = db.scalars(visible_validations(ctx).where(match).order_by(*CURRENT_ORDER)).all()
+    # 🕒 გვერდი rows[0]-ს მიმდინარედ აჩვენებს: საველე როლს ის ოქმის ნამდვილად უახლესი უნდა იყოს. თუ უფრო ახალი
+    #    შედეგი ამ როლისთვის დახურულია, ძველი „მიმდინარედ“ არ ჩანს — შედეგი არ არის (404). წინა შემოწმებები — ისტორია.
+    if rows and ctx.role != D.ADMIN and db.scalar(select(func.count()).where(
+            PreqcValidation.validation_id == rows[0].validation_id, current_only())) == 0:
+        return []
+    return rows

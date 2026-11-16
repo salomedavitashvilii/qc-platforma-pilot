@@ -18,7 +18,7 @@ from .. import scope
 from ..services import preqc_f2, preqc_map, preqc_present, preqc_review
 from ..db import get_db
 from ..models import Mission, PreqcCheck, PreqcFinding, Setting, User, QcItem, PreqcValidation
-from ..services.preqc_ingest import (history as validation_history, link_status, link_statuses, payload_protocol,
+from ..services.preqc_ingest import (CURRENT_ORDER, current_only, history as validation_history, link_status, link_statuses, payload_protocol,
                                      visible_validations)
 from ..security import current
 from ..services.preqc_demo import mission_day, schedule_for
@@ -131,12 +131,8 @@ class _Matched:
 
 def _validator_context(db, ctx, p):
     # Latest per protocol; field roles only see protocols that match exactly one authorized case at read time.
-    order = (PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
-    ranked = visible_validations(ctx).with_only_columns(
-        PreqcValidation.validation_id,
-        func.row_number().over(partition_by=payload_protocol(), order_by=order).label("position")
-    ).subquery()
-    latest = PreqcValidation.validation_id.in_(select(ranked.c.validation_id).where(ranked.c.position == 1))
+    order = CURRENT_ORDER
+    latest = current_only()                     # ყველა ვალიდაციით (არა როლის ხილულით) — ძველი არასოდეს ხდება „მიმდინარე“
     if ctx.role == D.ADMIN:
         # „დაუკავშირებელი" — მიმდინარე მდგომარეობით (წაკითხვისას), არა მიღების მომენტის item_id-ით:
         # ოქმი შეიძლება მოგვიანებით იმპორტდეს. ბაზაში არაფერი იწერება.
@@ -230,7 +226,7 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
     protocol = received.payload["protocol"]["protocol_number"]
     snapshots = db.scalars(visible_validations(ctx).where(
         PreqcValidation.payload["protocol"]["protocol_number"].as_string() == protocol
-    ).order_by(PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())).all()
+    ).order_by(*CURRENT_ORDER)).all()
     # The page shows preqc_history[0]: here that is the opened snapshot, not the protocol's newest one, so a newer
     # check never hides an older one's map/F2. The rest stays newest first; summaries cover every snapshot by id.
     latest_id = snapshots[0].validation_id if snapshots else validation_id

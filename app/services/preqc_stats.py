@@ -19,7 +19,7 @@ from .. import domain as D
 from .. import scope
 from ..models import PreqcSurveyorLink, PreqcSurveyorRef, PreqcValidation, Team, TeamMember, User
 from . import preqc_identity
-from .preqc_ingest import visible_validations
+from .preqc_ingest import current_only, visible_validations
 
 STATUSES = ("pass", "warn", "review", "fail")
 LABELS = {"pass": "PASS — წესრიგშია", "warn": "WARN — გაფრთხილება", "review": "REVIEW — ხელით გადასამოწმებელი",
@@ -71,7 +71,7 @@ def options(db, ctx) -> dict:
 
 
 def compute(db, ctx, f: dict) -> dict:
-    q = visible_validations(ctx).outerjoin(
+    q = visible_validations(ctx).where(current_only()).outerjoin(    # 🕒 მხოლოდ მიმდინარე შედეგი თითო ოქმზე
         PreqcSurveyorLink, PreqcSurveyorLink.validation_id == PreqcValidation.validation_id
     ).with_only_columns(
         PreqcValidation.validation_id, PreqcValidation.checked_at,
