@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from .. import domain as D
 from .. import scope
 from ..db import get_db
-from ..models import ItemPerson, QcItem, VerdictRequest
+from ..models import ItemPerson, QcEvent, QcItem, VerdictRequest
 from ..security import require
 from ..services import stats as S
 from ..services.listfilter import ListFilter
@@ -46,8 +46,13 @@ def default_kind(ctx):
 
 
 def next_pending(db, ctx, after_id=None):
-    """ოპერატორის რიგის შემდეგი ოქმი (გასავლელი)."""
-    stmt = select(QcItem.id).where(scope.item_filter(ctx), QcItem.state == D.PENDING)
+    """ოპერატორის რიგის შემდეგი **გაუვლელი** ოქმი: გასავლელი (PENDING) და ჯერ არც შენახული (`review_saved` მოვლენა
+    არ აქვს). შენახული ოქმი სიაში „გასავლელში“ რჩება, მაგრამ „შემდეგზე“ აღარ ბრუნდება — შენახულ ოქმებს შორის ციკლი
+    არ იქმნება (2026-11-16). რიგი და წვდომა — უცვლელი (QUEUE_ORDER, scope.item_filter); ბაზაში არაფერი იწერება."""
+    saved = select(QcEvent.item_id).where(QcEvent.action == "review_saved")
+    stmt = select(QcItem.id).where(scope.item_filter(ctx), QcItem.state == D.PENDING, QcItem.id.not_in(saved))
+    if default_kind(ctx) in (D.SYSTEMATIC, D.SPORADIC):          # = /qc სიის ნაგულისხმევი მიმართულება
+        stmt = stmt.where(QcItem.kind == default_kind(ctx))
     if after_id:
         stmt = stmt.where(QcItem.id != after_id)
     return db.scalar(stmt.order_by(*QUEUE_ORDER).limit(1))
@@ -140,7 +145,7 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
 def qc_next(request: Request, after: int = 0, ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
     nid = next_pending(db, ctx, after or None)
     if nid is None:
-        return redirect("/qc?tab=todo", ok="გასავლელი ოქმი აღარ დარჩა.")
+        return redirect("/qc?tab=todo", ok="გაუვლელი ოქმი აღარ დარჩა. შენახული ოქმები ჩანს „გასავლელში“.")
     return redirect(f"/items/{nid}?back=/qc%3Ftab%3Dtodo&queue=1")
 
 
