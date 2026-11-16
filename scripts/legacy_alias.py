@@ -45,10 +45,9 @@ def main(argv=None) -> int:
                     print("ჩაიწერა." if p["action"] == "add" else "ცვლილება არ იყო.")
             finally:
                 if not a.apply:
-                    db.rollback()
-                    if sqlite:
+                    if sqlite:                                  # იმავე კავშირზე, rollback-მდე
                         db.execute(text("PRAGMA query_only = OFF"))
-                        db.commit()
+                    db.rollback()
     except LP.AliasError as exc:
         print(f"შეჩერდა: {exc}")
         return 1

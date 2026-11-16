@@ -40,10 +40,9 @@ def read_only(db):
 
 
 def release(db):
-    db.rollback()
-    if db.get_bind().dialect.name != "postgresql":
+    if db.get_bind().dialect.name != "postgresql":      # იმავე კავშირზე, rollback-მდე (pool-ში დაბრუნებამდე)
         db.execute(text("PRAGMA query_only = OFF"))
-        db.commit()
+    db.rollback()
 
 
 def dry_run(db, content, review, phase1=False, scenario=None):
