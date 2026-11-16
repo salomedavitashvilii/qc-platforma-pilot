@@ -75,11 +75,15 @@ def parse_filters(q) -> dict:
     g = lambda k: (q.get(k) or "").strip()
     f = {k: g(k) for k in ("date_from", "date_to", "kind", "operator", "manager", "surveyor",
                            "zone", "verdict", "code", "cad", "protocol", "group", "severity", "source")}
+    if f["source"] not in SOURCES:
+        f["source"] = SOURCE_NEW
     return f
 
 
-# წყარო: ისტორიული (ძველი ცხრილიდან / Excel-იდან, `is_legacy`) · ახალი (პლატფორმაში) · ცარიელი = საერთო (ნაგულისხმევი)
-SOURCE_LEGACY, SOURCE_NEW = "legacy", "new"
+# წყარო (სალომე, 2026-11-16): ნაგულისხმევი — „ახალი“ (პლატფორმაში); „ისტორიული“ (`is_legacy` — ძველი ცხრილი /
+# Excel); „ყველა“. ისტორიული მიმდინარე სამუშაოს სტატისტიკაში არ ერევა, სანამ მომხმარებელი თავად არ აირჩევს.
+SOURCE_NEW, SOURCE_LEGACY, SOURCE_ALL = "new", "legacy", "all"
+SOURCES = (SOURCE_NEW, SOURCE_LEGACY, SOURCE_ALL)
 
 
 def _date(s, end=False):

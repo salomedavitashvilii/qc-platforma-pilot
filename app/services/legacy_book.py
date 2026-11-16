@@ -24,8 +24,9 @@ from . import legacy_import as L
 from . import legacy_review as LR
 
 S_STATUS, S_DUP, S_OTHER, S_LISTS, S_HELP = "უსტატუსო", "დუბლიკატები", "სხვა საკითხები", "სიები", "ინსტრუქცია"
+# ფერები/შენიშვნები აქ მხოლოდ ის ხვდება, რაც საერთო წესით ვერ წყდება (mark_other) — დანარჩენი წესით (დასადასტურებელი)
 OTHER_CATS = ("bad_key", "field_status_unknown", "date_missing", "open_without_date", "also_in_sporadic",
-              "codes_freetext", "comment_deleted", "cell_marked")
+              "codes_freetext", "comment_deleted", "mark_other")
 
 STATUS_CHOICES = {"დადებითი": "status_positive", "უარყოფითი": "status_negative",
                   "რეკომენდაცია": "status_recommendation", "გასავლელი (QC შეფასების გარეშე)": "as_pending",

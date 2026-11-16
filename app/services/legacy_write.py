@@ -20,7 +20,8 @@ import json
 from sqlalchemy import select
 
 from .. import domain as D
-from ..models import (Attachment, DefectCode, EmailMessage, ImportRun, ItemPerson, PreqcCheck, PreqcValidation,
+from ..models import (Attachment, DefectCode, EmailMessage, ImportRun, ItemPerson, PreqcCheck, PreqcValidation, User,
+                      UserRole,
                       Presence, QcEvent, QcItem, QcItemCode, QcReview, VerdictRequest)
 from ..security import audit
 from . import legacy_import as L
@@ -108,6 +109,16 @@ def _snapshot(item) -> dict:
             "people": sorted([p.kind, p.user_id, p.name or ""] for p in item.people)}
 
 
+def _active_operators(db) -> set:
+    """აქტიური QC ოპერატორები (ერთი იმპორტის განმავლობაში ერთხელ ითვლება; run_import თავიდან ასუფთავებს)."""
+    cache = db.info.get("legacy_active_ops")
+    if cache is None:
+        cache = {u for (u,) in db.execute(select(UserRole.user_id).join(User, User.id == UserRole.user_id)
+                                          .where(UserRole.role == D.QC_OPERATOR, User.active.is_(True)))}
+        db.info["legacy_active_ops"] = cache
+    return cache
+
+
 def _effective(r, o) -> dict:
     """ხაზი + ხელით მიღებული გადაწყვეტილება (ორიგინალი `_raw` უცვლელია და ცალკე ინახება)."""
     r = dict(r)
@@ -145,16 +156,18 @@ def _build(db, c, run_id, ppl, now, review_notes=None):
         extra["review"] = notes
     if state != D.CLOSED and added is None and o.get("open_without_date") == "sent_at_import_time":
         sent, extra["sent_at_import_time"] = now, True
-    op_name = clean_name(r.get("qc"))
+    if r.get("_marks"):
+        extra["marks"] = r["_marks"]                     # 🔐 ფერი + Excel-ის შენიშვნის ტექსტი — ყველა, უცვლელად
+    op_name = r.get("_op") or clean_name(r.get("qc"))   # ვის ფურცელზეც იყო (გადანაწილება არ ხდება)
     op = ppl.get(op_name) if op_name else None
     if state == D.CLOSED:
         operator_id = op.id if op else None
         if op is None and op_name:
             extra["operator_name"] = op_name
     else:
-        operator_id = op.id if o.get("open_operator_active") == "keep_original_operator" and op else None
+        operator_id = op.id if op and op.id in _active_operators(db) else None
         if operator_id is None:
-            raise PlanError(f"{r['proto']}: დაუსრულებელ ოქმს ოპერატორი არ აქვს (განაწილების წესი შეუთანხმებელია)")
+            raise PlanError(f"{r['proto']}: ფურცლის QC ოპერატორი პლატფორმაში აქტიური ოპერატორი არ არის")
     mgr = ppl.get(r["_team"])
     codes = parse_codes(r.get("codes"))
     item = QcItem(
@@ -201,6 +214,7 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
     sha = hashlib.sha256(content).hexdigest()
     if sha != expected_sha:
         raise PlanError("ფაილი შეიცვალა — გაუშვით Dry Run თავიდან.")
+    db.info.pop("legacy_active_ops", None)
     result = LR.analyze(db, content, teams)                         # ყოველთვის ახალი შემოწმება ჩაწერის წინ
     data = LR.load_decisions(db)
     answers, review_sha = {}, None
@@ -253,6 +267,13 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
                                      # 🔐 ისტორიის ხაზი სრულად — QC კომენტარი, კოდები, თარიღები, ყველა სვეტი
                                      "raw": h.get("_raw") or [],
                                      "review": review_notes.get((h["_sheet"], h["_row"])) or None}))
+            if c["opts"].get("excel_note") == "note_to_history":
+                for m in r.get("_marks") or []:                     # Excel-ის შენიშვნა — სრული ტექსტი ისტორიაში
+                    if m.get("note"):
+                        db.add(QcEvent(item_id=item.id, at=added or now, approx=True, action="legacy_history",
+                                       comment=m["note"],
+                                       data={"import_run": run.id, "row": f"{r['_sheet']}:{r['_row']}",
+                                             "date_unknown": True, "excel_note": m["col"], "header": m["header"]}))
             if "წაიშალ" in (r.get("ldate") or "") and c["opts"].get("comment_deleted") == "record_as_deleted":
                 db.add(QcEvent(item_id=item.id, at=now, approx=True, action="legacy_history",
                                comment="მენეჯერმა კომენტარი წაშალა (ძველი ცხრილი)",

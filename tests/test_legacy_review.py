@@ -79,7 +79,8 @@ def test_dry_run_finds_every_problem_and_writes_nothing(db, setup):
     assert res["teams"] == {MGR: 10}
     cats = {i["cat"] for i in res["issues"]}
     assert {"status_unknown", "dup_identical", "surveyor_unmatched", "codes_unknown", "exists_differs",
-            "comment_deleted", "cell_marked", "open_operator_active"} <= cats
+            "comment_deleted", "mark_other"} <= cats
+    assert "open_operator_active" not in cats and "open_needs_operator" not in cats    # აქტიური — თავის ოპერატორთან
     assert not [i for i in res["issues"] if i["cat"] == "date_missing"]       # მიკროწამები წაიკითხა
     clean = [r for r in res["rows"] if not r["issues"]]
     assert {r["proto"] for r in clean} >= {"7000001"}

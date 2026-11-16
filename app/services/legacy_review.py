@@ -36,7 +36,9 @@ SPORADIC_TAB = L.SPORADIC_TAB
 SIGNATURE = ("ოქმის N", "CADCODE", "QC სპეციალისტი", "დამატების თარიღი", "შემოწმების სტატუსი")
 MAX_MB = 40
 PREVIEW_TTL = 30 * 60
-KNOWN_STATUS = set(D.VERDICT_FROM_SHEET)
+# „დაზუსტება“ არც ძველ Excel-შია, არც ახლა გამოიყენება (სალომე, 2026-11-16) — ახალი workflow არ იქმნება;
+# თუ ახალ Excel-ში მაინც შეგვხვდა, უსტატუსოსავით ხელით წყდება.
+KNOWN_STATUS = set(D.VERDICT_FROM_SHEET) - {"დაზუსტება"}
 KNOWN_FIELD = set(D.RESPONSE_FROM_SHEET)
 WHITE = {"FFFFFFFF", "00000000", None}
 _PREVIEWS: dict[str, dict] = {}
@@ -70,6 +72,8 @@ OPT = {
     "keep_original_operator": ("დარჩეს თავდაპირველ ოპერატორზე", False),
     "keep_as_text": ("კოდი შეინახოს ტექსტად (კოდების სიაში არ დაემატება)", False),
     "record_as_deleted": ("ისტორიაში ჩაიწეროს: „მენეჯერმა კომენტარი წაშალა“", False),
+    "keep_mark": ("ფერი შეინახოს ოქმზე ორიგინალის ნაწილად; სამუშაოს მდგომარეობას არ ცვლის", False),
+    "note_to_history": ("შენიშვნის სრული ტექსტი ჩაიწეროს ოქმის ისტორიაში", False),
     "ignore": ("არ გაითვალისწინოს", False),
 }
 CATS = {
@@ -96,18 +100,49 @@ CATS = {
     "no_surveyor": ("ამზომველი მითითებული არ არის", ("keep_without_surveyor", "fix_in_excel", "exclude")),
     "manager_unmatched": ("საველე მენეჯერი ვერ მოიძებნა (ან არ აქვს საველე მენეჯერის აქტიური როლი)",
                           ("register_user_first", "exclude")),
-    "open_needs_operator": ("დაუსრულებელი ოქმი — ოპერატორი Pilot-ის აქტიური QC ოპერატორი არ არის",
-                            ("reassign_by_rule", "exclude")),
-    "open_operator_active": ("დაუსრულებელი ოქმი — ოპერატორი აქტიურია; დარჩეს მასზე თუ გადანაწილდეს",
-                             ("keep_original_operator", "reassign_by_rule")),
+    # ოქმი რჩება იმ ოპერატორთან, ვის ფურცელზეც იყო (სალომე, 2026-11-16: ყველა ძველი ოპერატორი მუშაობს;
+    # გადანაწილება არ ხდება). ოპერატორი ჯერ უნდა იყოს რეგისტრირებული აქტიური QC ოპერატორი.
+    "open_needs_operator": ("დაუსრულებელი ოქმი — ფურცლის ოპერატორი პლატფორმის აქტიური QC ოპერატორი ჯერ არ არის",
+                            ("register_user_first", "exclude")),
+    "open_operator_active": ("(აღარ გამოიყენება) დაუსრულებელი ოქმი — ოპერატორი აქტიურია",
+                             ("keep_original_operator",)),
     "hist_operator_unmatched": ("დასრულებული ოქმი — ოპერატორი მომხმარებლებში ვერ მოიძებნა",
                                 ("keep_name_in_history", "exclude")),
     "codes_unknown": ("ხარვეზის კოდი პლატფორმის კოდების სიაში არ არის", ("keep_as_text", "fix_in_excel", "exclude")),
     "codes_freetext": ("ხარვეზის კოდის სვეტში ტექსტია და არა კოდი", ("keep_as_text", "fix_in_excel")),
     "comment_deleted": ("უკუკავშირის თარიღის ნაცვლად წერია „წაიშალა“", ("record_as_deleted", "ignore")),
-    "cell_marked": ("ხაზში შეფერილი უჯრა ან Excel-ის შენიშვნაა — ეს ინფორმაცია ავტომატურად არ გადმოვა",
-                    ("ignore", "fix_in_excel")),
+    # ფერები და შენიშვნები (ძველი Excel-ის შესწავლა, 2026-11-16). ფერი / შენიშვნა **ყოველთვის** ინახება ოქმზე
+    # (legacy_extra.marks); კატეგორია მხოლოდ იმას წყვეტს, ცვლის თუ არა ის რამეს. წესი — სალომეს დადასტურებით.
+    "mark_repeat": ("CADCODE წითლად — განმეორებული საკადასტრო კოდის / ოქმის ნიშანი (დუბლიკატს ცალკე ვამოწმებთ)",
+                    ("keep_mark", "fix_in_excel")),
+    "mark_surveyor": ("ამზომველის უჯრა ვარდისფრად — სავარაუდოდ, რომელი ამზომველის ხარვეზია (დასადასტურებელი)",
+                      ("keep_mark", "fix_in_excel")),
+    "mark_band": ("მთელი ხაზი ღია ნაცრისფრად (F6F8F9) — ვიზუალური მონიშვნა", ("keep_mark", "fix_in_excel")),
+    "mark_green": ("მენეჯერის კომენტარი მწვანედ — დასრულებული / მიღებული პასუხის ნიშანი", ("keep_mark", "fix_in_excel")),
+    "mark_other": ("სხვა ფერი — მნიშვნელობა გაურკვეველია (ხელით)", ("keep_mark", "fix_in_excel")),
+    "excel_note": ("უჯრას Excel-ის შენიშვნა აქვს (ხშირად წინა ტექსტი)", ("note_to_history", "fix_in_excel")),
 }
+MARK_KINDS = ("mark_repeat", "mark_surveyor", "mark_band", "mark_green", "mark_other", "excel_note")
+GREENS = {"FF00FF00", "FFB6D7A8", "FF00B050", "FFD9EAD3", "FF34A853"}
+
+
+def mark_kinds(marks) -> dict:
+    """{კატეგორია: [სვეტი, …]} — ფერის ტიპი რეალური Excel-ის შესწავლით (ფერი + სვეტი)."""
+    out = {}
+    for m in marks or ():
+        h, rgb = m.get("header") or "", m.get("rgb")
+        if m.get("note") is not None:
+            out.setdefault("excel_note", []).append(m["col"])
+        if not rgb:
+            continue
+        kind = ("mark_repeat" if rgb == "FFFF0000" and h == "CADCODE" else
+                "mark_surveyor" if rgb == "FFF8D7DA" and h.startswith("ამგეგმავი") else
+                "mark_band" if rgb == "FFF6F8F9" else
+                "mark_green" if rgb in GREENS and h == "საველე მენეჯერის კომენტარი" else "mark_other")
+        out.setdefault(kind, [])
+        if m["col"] not in out[kind]:
+            out[kind].append(m["col"])
+    return out
 # 🔐 მხოლოდ ჩანაწერ-ჩანაწერ (სალომე, 2026-11-16): უსტატუსო და ორაზროვანი დუბლიკატი საერთო წესით არ წყდება —
 #    თითოეული ხელით, გადასამოწმებელ Excel-ში (legacy_book) ან ადმინის გვერდზე ცალკე.
 MANUAL_ONLY = frozenset({"status_unknown", "dup_in_file"})
@@ -133,7 +168,7 @@ def _norm_val(v):
 
 
 def _sheet_notes(content: bytes) -> dict:
-    """{ფურცლის სახელი: {უჯრა, …}} — Excel-ის შენიშვნები (read_only რეჟიმი მათ ვერ კითხულობს)."""
+    """{ფურცლის სახელი: {უჯრა: ტექსტი}} — Excel-ის შენიშვნები (read_only რეჟიმი მათ ვერ კითხულობს)."""
     out = {}
     try:
         z = zipfile.ZipFile(io.BytesIO(content))
@@ -151,8 +186,9 @@ def _sheet_notes(content: bytes) -> dict:
             for r in ET.fromstring(z.read(rel_path)):
                 if r.get("Type", "").endswith("/comments"):
                     cpath = "xl/" + r.get("Target").replace("../", "")
-                    refs = {c.get("ref") for c in ET.fromstring(z.read(cpath)).iter(f"{{{ns['m']}}}comment")}
-                    out[s.get("name")] = refs
+                    out[s.get("name")] = {
+                        c.get("ref"): "".join(t.text or "" for t in c.iter(f"{{{ns['m']}}}t")).strip()
+                        for c in ET.fromstring(z.read(cpath)).iter(f"{{{ns['m']}}}comment")}
     except (KeyError, zipfile.BadZipFile, ET.ParseError):
         pass
     return out
@@ -219,7 +255,7 @@ def _read(content: bytes, teams: list[str]) -> list[dict]:
             header = [str(c.value or "").strip() for c in head]
             if tuple(header[:len(SIGNATURE)]) != SIGNATURE:
                 raise ValueError(f"ფურცელს „{name}“ ძველი ცხრილის სათაურები არ აქვს.")
-            sheet_notes = notes.get(name, set())
+            sheet_notes = notes.get(name, {})
             uniq, seen_h = [], Counter()                 # განმეორებული სათაური („სინქრონის დრო“ ×2) → „… (2)“
             for h in header:
                 seen_h[h] += 1
@@ -242,14 +278,16 @@ def _read(content: bytes, teams: list[str]) -> list[dict]:
                         continue
                 else:
                     r["_team"] = clean_name(r.get("manager")) if layout[name] == "operator" else name
-                marks = []
-                for c in cells:
+                # QC ოპერატორი — ვის ფურცელზეც იყო ოქმი (ოპერატორის ფურცელი); სპორადული / მენეჯერის ფურცელი — „QC სპეციალისტი“
+                r["_op"] = name if name != SPORADIC_TAB and layout[name] == "operator" else clean_name(r.get("qc"))
+                marks = []                                   # 🔐 ყველა ფერი და შენიშვნა ინახება ოქმზე (legacy_extra.marks)
+                for i, c in enumerate(cells):
                     fill = getattr(c, "fill", None)
                     rgb = fill.fgColor.rgb if fill is not None and fill.fill_type == "solid" and fill.fgColor.type == "rgb" else None
-                    if rgb not in WHITE:
-                        marks.append(f"{c.column_letter}:ფერი")
-                    if getattr(c, "coordinate", None) in sheet_notes:
-                        marks.append(f"{c.column_letter}:შენიშვნა")
+                    note = sheet_notes.get(getattr(c, "coordinate", None))
+                    if rgb not in WHITE or note is not None:
+                        marks.append({"col": get_column_letter(i + 1), "header": uniq[i] if i < len(uniq) else "",
+                                      "rgb": rgb if rgb not in WHITE else None, "note": note})
                 r["_marks"] = marks
                 recs.append(r)
     finally:
@@ -326,7 +364,7 @@ def analyze(db, content: bytes, teams: list[str]) -> dict:
         status = (r.get("status") or "").strip()
         jstatus = (r.get("jstatus") or "").strip()
         surveyors = split_names(r.get("p1")) + split_names(r.get("p2"))
-        op_name = clean_name(r.get("qc"))
+        op_name = r.get("_op") or clean_name(r.get("qc"))
         found = []
 
         def add(cat, detail=""):
@@ -370,10 +408,8 @@ def analyze(db, content: bytes, teams: list[str]) -> dict:
         if mgr is None or mgr.id not in active_mgrs:
             add("manager_unmatched", r["_team"] or "ცარიელი")
         op = ppl.get(op_name) if op_name else None
-        if state != D.CLOSED:
-            if op is not None and op.id in active_ops:
-                add("open_operator_active", op_name)
-            else:
+        if state != D.CLOSED:                         # აქტიური → თავისთავად მასთან რჩება (გადანაწილება არ არის)
+            if op is None or op.id not in active_ops:
                 add("open_needs_operator", op_name or "ცარიელი")
         elif op_name and op is None:
             add("hist_operator_unmatched", op_name)
@@ -386,8 +422,8 @@ def analyze(db, content: bytes, teams: list[str]) -> dict:
             add("codes_unknown", ", ".join(unknown))
         if "წაიშალ" in (r.get("ldate") or ""):
             add("comment_deleted")
-        if r["_marks"]:
-            add("cell_marked", ", ".join(sorted(set(r["_marks"]))))
+        for kind, cols in mark_kinds(r["_marks"]).items():
+            add(kind, ", ".join(cols))
 
         teams_cnt[r["_team"]] += 1
         states_cnt[state] += 1

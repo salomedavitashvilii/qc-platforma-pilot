@@ -139,4 +139,4 @@ def test_stats_source_filter(db, env):
     db.commit()
     ctx = make_ctx(env["admin"], D.ADMIN)
     n = lambda src: S.kpi(db, ctx, S.parse_filters({"source": src}))["checked"]
-    assert (n(""), n("legacy"), n("new")) == (2, 1, 1)
+    assert (n(""), n("new"), n("legacy"), n("all"), n("xyz")) == (1, 1, 1, 2, 1)       # ნაგულისხმევი — „ახალი“
