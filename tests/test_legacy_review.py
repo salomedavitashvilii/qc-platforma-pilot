@@ -190,5 +190,9 @@ def test_browser_flow_admin_only(db, setup):
     assert rv["cats"]["surveyor_unmatched"]["pending"] == 0
     x = c.get(f"/admin/legacy-import/export.xlsx?t={token}")
     assert x.status_code == 200 and openpyxl.load_workbook(io.BytesIO(x.content)).active.max_row > 1
+    for path in ("review-book.xlsx", "people.xlsx"):                     # გადასამოწმებელი წიგნი, ადამიანები
+        x = c.get(f"/admin/legacy-import/{path}?t={token}")
+        assert x.status_code == 200 and len(openpyxl.load_workbook(io.BytesIO(x.content)).sheetnames) >= 2
+    assert login(setup["op"], D.QC_OPERATOR).get(f"/admin/legacy-import/people.xlsx?t={token}").status_code == 403
     assert c.post("/admin/legacy-import/import", headers=SAME).status_code == 403
     assert counts(db) == before

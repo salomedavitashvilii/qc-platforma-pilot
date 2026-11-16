@@ -13,6 +13,7 @@ from .. import domain as D
 from ..db import get_db
 from ..security import audit, require, same_origin
 from ..services import legacy_book as LB
+from ..services import legacy_people as LP
 from ..services import legacy_review as LR
 from .common import redirect, render
 
@@ -164,6 +165,20 @@ def review_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)
     db.commit()
     return Response(body, media_type=XLSX,
                     headers={"Content-Disposition": 'attachment; filename="legacy-review-book.xlsx"'})
+
+
+@router.get(BASE + "/people.xlsx")
+def people_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)):
+    """Excel-ის ადამიანები ↔ პლატფორმის მომხმარებლები (მხოლოდ შედარება; მომხმარებელი არ იქმნება)."""
+    pv = LR.get(t, ctx.user)
+    if pv is None or not pv["teams"]:
+        raise HTTPException(404, "ფაილის ვადა გავიდა — ატვირთეთ თავიდან.")
+    rows = LP.plan(db, _result(db, pv))
+    db.rollback()
+    audit(db, ctx.user, "legacy_people_export", "settings", None, {"sha256": pv["sha"], "people": len(rows)}, request)
+    db.commit()
+    return Response(LP.book(rows), media_type=XLSX,
+                    headers={"Content-Disposition": 'attachment; filename="legacy-people.xlsx"'})
 
 
 @router.post(BASE + "/review-book")
