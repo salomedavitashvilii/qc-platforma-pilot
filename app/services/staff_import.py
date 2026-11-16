@@ -9,8 +9,8 @@
 ფაილის ფორმა (`Gmail თანამშრომლების.xlsx`):
   • გუნდის ფურცელი — სახელი = საველე მენეჯერი; „სახელი/გვარი“ · „პოზიცია“ · „GMAIL“ (· „პირადი #“);
   • „QC ოპერატორები“ — პოზიცია „QC ოპერატორი“;
-  • როსტერი (ელფოსტის გარეშე, „მენეჯერი“ სვეტით) — ჯვარედინი შემოწმება **და** იმ თანამშრომლების წყარო,
-    რომლებსაც ფურცელი/ელფოსტა არ აქვთ (ისინიც აღირიცხებიან — ელფოსტის გარეშე).
+  • როსტერი (ელფოსტის გარეშე, „მენეჯერი“ სვეტით) — ჯვარედინი შემოწმება; ვინც მხოლოდ როსტერშია, Production-ზე
+    უკვე რეგისტრირებულია და ახალი ანგარიში არ ექმნება (ქვემოთ 🔐).
 
 როლი (არ გამოიცნობა): „ამგეგმავი“ → ამზომველი; „მენეჯერი“ / „მენეჯერ/მძღოლი“ (მძღოლის როლი არ გვჭირდება) →
 საველე მენეჯერი (გუნდის ფურცელზე — მხოლოდ ფურცლის მფლობელი); „QC ოპერატორი“ → QC ოპერატორი; სხვა → განსახილველი.
@@ -24,6 +24,7 @@
   ambiguous         — სავარაუდოდ იგივე ადამიანი (მსგავსი სახელი / იგივე სახელი სხვა ელფოსტით / რამდენიმე) → ხელით;
   review            — მონაცემის პრობლემა (არასწორი ელფოსტა, როლი ვერ დადგინდა, ფაილში წინააღმდეგობა) → ხელით.
 🔐 პირადი ნომრის სვეტი არ იკითხება.  🔐 ეკრანზე — რაოდენობები; სრული სია მხოლოდ ადამიანის Excel-ში.
+🔐 მხოლოდ როსტერში მყოფი (ფურცელზე ელფოსტით არ არის) — ახალი არ იქმნება: ბაზაში არსებობს → exists, არა → review.
 """
 import difflib
 import io
@@ -140,10 +141,24 @@ def _sheet_role(p: Person, qc_sheet: bool):
     return None
 
 
-def plan(db, content: bytes) -> StaffPlan:
-    """Dry Run — მხოლოდ კითხვა."""
+def _fix_emails(sheet_people, fixes, errors):
+    """ადამიანის მიერ დადასტურებული ელფოსტის შესწორება (OLD → NEW). მოქმედებს მხოლოდ მაშინ, როცა OLD ფაილში ზუსტად
+    ერთ უჯრაშია; სხვა ელფოსტა არ იცვლება. რეალური მისამართი კოდში / git-ში არ ინახება — მხოლოდ გაშვებისას."""
+    for old, new in (fixes or {}).items():
+        o, n = normalize_email(old), normalize_email(new)
+        hit = [p for p in sheet_people if p.email == o]
+        if len(hit) != 1 or not EMAIL_RE.fullmatch(n):
+            errors.append(f"ელფოსტის შესწორება ვერ გამოიყენება (ნაპოვნია {len(hit)} უჯრა ან ახალი მისამართი არასწორია)")
+            continue
+        hit[0].email = n
+        hit[0].review.append("ელფოსტა შესწორდა ადამიანის დადასტურებით")
+
+
+def plan(db, content: bytes, email_fixes=None) -> StaffPlan:
+    """Dry Run — მხოლოდ კითხვა. `email_fixes` — {ფაილში არსებული: სწორი}, მხოლოდ ადამიანის დადასტურებით."""
     sp = StaffPlan()
     sheet_people, roster, sp.errors = read_workbook(content)
+    _fix_emails(sheet_people, email_fixes, sp.errors)
     qc_sheets = {s for s in {p.sheet for p in sheet_people}
                  if all(p.position == POS_QC for p in sheet_people if p.sheet == s)}
     roster_by = {name_key(r.name): r for r in roster if r.name}
@@ -256,6 +271,10 @@ def _compare(db, sp):
             if near:
                 p.action, p.issues = "ambiguous", ["მსგავსი სახელით არის მომხმარებელი (შეიძლება იგივე ადამიანია)"]
                 p.user_id = min(i for n in near for i in by_key[n])
+            elif p.from_roster:
+                # 🔐 სალომე, 2026-11-16: ვინც მხოლოდ როსტერშია (ფურცელზე ელფოსტით არ არის), Production-ზე უკვე
+                #    დარეგისტრირებულია — ახალი ანგარიში არ იქმნება; ბაზაში თუ ვერ მოიძებნა → ხელით
+                p.action, p.issues = "review", ["მხოლოდ როსტერშია და ბაზაში ვერ მოიძებნა — ახალი არ იქმნება, ხელით"]
             else:
                 p.action = "create" if p.email else "create_no_email"
 

@@ -39,6 +39,8 @@ def main(argv=None) -> int:
     ap.add_argument("--expect-new", type=int)
     ap.add_argument("--expect-no-email", type=int)
     ap.add_argument("--leave-unresolved", action="store_true")
+    ap.add_argument("--fix-email", action="append", default=[], metavar="OLD=NEW",
+                    help="ადამიანის მიერ დადასტურებული შესწორება; მხოლოდ ერთ უჯრაზე")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     if a.apply and (a.expect_new is None or a.expect_no_email is None):
@@ -53,7 +55,8 @@ def main(argv=None) -> int:
         with SessionLocal() as db:
             if not a.apply:
                 read_only(db)
-            sp = S.plan(db, content)
+            fixes = dict(x.split("=", 1) for x in a.fix_email if "=" in x)
+            sp = S.plan(db, content, email_fixes=fixes)
             print("DRY-RUN (read-only) — ბაზაში არაფერი ჩაწერილა" if not a.apply else "APPLY — გეგმა:")
             print("\n".join(S.summary_lines(sp)))
             if a.book:

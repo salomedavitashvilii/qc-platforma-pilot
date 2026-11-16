@@ -73,8 +73,9 @@ def test_dry_run_categories_driver_is_manager_no_email_kept(db, base):
     assert p["ახალი ამზომველი"].action == "create"
     assert p["არსებული ამზომველი"].action == "exists" and p["არსებული ამზომველი"].user_id == base["old"].id
     assert p["უელფოსტო ამზომველი"].action == "create_no_email"
-    assert (p["როსტერის ამზომველი"].action, p["როსტერის ამზომველი"].from_roster) == ("create_no_email", True)
-    assert (p["როსტერის მენეჯერი"].role, p["როსტერის მენეჯერი"].action) == (D.FIELD_MANAGER, "create_no_email")
+    # მხოლოდ როსტერში (ფურცელზე ელფოსტით არ არის) და ბაზაში არ არის → ახალი არ იქმნება, ხელით (სალომე, 2026-11-16)
+    assert (p["როსტერის ამზომველი"].action, p["როსტერის ამზომველი"].from_roster) == ("review", True)
+    assert (p["როსტერის მენეჯერი"].role, p["როსტერის მენეჯერი"].action) == (D.FIELD_MANAGER, "review")
     assert p["ცუდი ელფოსტა"].action == "review" and p["სხვა მენეჯერი"].action == "review"
     assert (p["ტესტის ოპერატორი"].role, p["ტესტის ოპერატორი"].action) == (D.QC_OPERATOR, "create")
     wb = openpyxl.load_workbook(io.BytesIO(S.book(sp)))
@@ -113,7 +114,7 @@ def test_apply_inserts_only_and_repeat_creates_nothing(db, base):
         S.apply(db, sp, n + 1, m, leave_unresolved=True)
     assert snapshot(db) == before
     r = S.apply(db, sp, n, m, leave_unresolved=True)
-    assert r["created"] == n and r["created_no_email"] == m and r["left_unresolved"] == 2
+    assert r["created"] == n and r["created_no_email"] == m and r["left_unresolved"] == 4    # + როსტერის ორი
     after = snapshot(db)
     assert all(after[i] == v for i, v in before.items())                    # არსებული — ბაიტ-ბაიტ უცვლელი
     assert after[base["untouched"].id][2] is False                           # არააქტიური დარჩა არააქტიური
@@ -190,3 +191,23 @@ def test_managers_keep_their_role(db, base):
     mgr = db.scalar(select(User).where(User.email == "mgr@example.com"))
     assert mgr.role_set == {D.FIELD_MANAGER}                                         # ამზომველის როლი არ ემატება
     assert db.scalar(select(func.count()).select_from(UserRole).where(UserRole.user_id == mgr.id)) == 1
+
+
+def test_roster_only_people_are_never_created(db, base):
+    """Production-ზე უკვე რეგისტრირებული (მხოლოდ როსტერში) → exists; ვერ მოიძებნა → review. არასოდეს create*."""
+    known = make_user(db, "როსტერის ამზომველი", D.SURVEYOR, email="already@example.com")
+    db.commit()
+    p = by_name(S.plan(db, workbook()))
+    assert (p["როსტერის ამზომველი"].action, p["როსტერის ამზომველი"].user_id) == ("exists", known.id)
+    assert p["როსტერის მენეჯერი"].action == "review"
+    assert not [x for x in S.plan(db, workbook()).people if x.from_roster and x.action in S.NEW]
+
+
+def test_confirmed_email_fix_applies_to_exactly_one_cell(db, base):
+    fixed = by_name(S.plan(db, workbook(), email_fixes={"not-an-email": "bad.fixed@example.com"}))
+    assert (fixed["ცუდი ელფოსტა"].email, fixed["ცუდი ელფოსტა"].action) == ("bad.fixed@example.com", "create")
+    assert fixed["ახალი ამზომველი"].email == "new.sv@example.com"                     # others untouched
+    none = S.plan(db, workbook(), email_fixes={"missing@x": "y@example.com"})        # no such cell → error, no write
+    assert none.errors and by_name(none)["ცუდი ელფოსტა"].action == "review"
+    bad = S.plan(db, workbook(), email_fixes={"not-an-email": "still-bad"})          # new must be valid
+    assert bad.errors and by_name(bad)["ცუდი ელფოსტა"].email == "not-an-email"
