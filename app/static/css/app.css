@@ -1942,3 +1942,16 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 .qcm-code-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .qcm-code-list .d-stand { color: var(--text); }
 .qcm-code-list .d-field_right { color: var(--text-2); }
+
+/* არ დათანხმებული: 1 — გადაწყვეტილება ამზომველისთვის, 2 — ოპერატორის შეფასება (ორი ცალკე მოქმედება) */
+.qcm-part .card-head h2 { display: flex; align-items: center; gap: 10px; }
+.qcm-step { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  font-size: 12.5px; font-weight: 700; background: var(--text); color: var(--inverse); }
+.qcm-lead { margin: 0 0 10px; }
+.qcm-choice { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.qcm-choice .check { min-height: 32px; }
+.qcm-unified { margin-top: 14px; }
+.qcm-unified > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--text-2); padding: 6px 0; }
+.qcm-unified[open] > summary { margin-bottom: 8px; }
+.qcm-review-form { margin-top: 8px; }
+#qcm-decision, #qc-review { scroll-margin-top: 80px; }

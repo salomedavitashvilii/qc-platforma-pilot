@@ -299,77 +299,84 @@
   </div>
   {% endif %}
 
-  {# ── QC მენეჯერის გადაწყვეტილება ─────────────────────────────── #}
+  {# ── QC მენეჯერის გადაწყვეტილება (ამზომველისთვის) — ოპერატორის შეფასებისგან დამოუკიდებელი მოქმედება ── #}
   {% if 'qcm_stand' in acts %}
-  <div class="card card-blue">
-    <div class="card-head"><h2>არ დათანხმებული — QC მენეჯერის გადაწყვეტილება</h2></div>
+  <div class="card card-blue qcm-part" id="qcm-decision">
+    <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">1</span>არ დათანხმებული — გადაწყვეტილება ამზომველისთვის</h2></div>
     <div class="card-body">
+      <p class="qcm-lead small muted">ინახება ცალკე ღილაკით.{% if 'review' in acts %} ოპერატორის შეფასება — <a href="#qc-review">ქვემოთ, ნაწილი 2</a>.{% endif %}</p>
+      {% if item.qc_comment %}<div class="label">ოპერატორის შენიშვნა</div><div class="quote">{{ item.qc_comment }}</div>{% endif %}
       {% if item.codes %}
       <form method="post" action="/items/{{ item.id }}/action" class="qcm-codes" aria-labelledby="qcm-codes-h">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-        <h3 id="qcm-codes-h">გადაწყვეტილება ხარვეზის კოდების მიხედვით</h3>
-        <p class="small muted">თითოეულ კოდზე აირჩიეთ ცალ-ცალკე. ერთ კოდზე მაინც „ხარვეზი რჩება“ — ახსნა მიდის ველზე. ყველა კოდზე „არ დასტურდება“ — ოქმი დადებითით იხურება და აღირიცხება ოპერატორის შეცდომად. თუ ერთი კოდი რამდენიმე დამოუკიდებელ შენიშვნას მოიცავს, ახსნაში მიუთითეთ, რომელი ნაწილი რჩება.</p>
-        {% if item.qc_comment %}<div class="label">ოპერატორის შენიშვნა</div><div class="quote">{{ item.qc_comment }}</div>{% endif %}
+        <h3 id="qcm-codes-h">ხარვეზები კოდების მიხედვით</h3>
         {% for c in item.codes|sort(attribute='code') %}{% set cm = catalog_map.get(c.code) %}
         <fieldset class="qcm-code">
           <legend><span class="code">{{ c.code }}</span>{% if cm %} {{ cm.name }}{% endif %}</legend>
-          <label class="check"><input type="radio" name="code__{{ c.code }}" value="stand" required> QC ოპერატორი სწორია — ამზომველის ხარვეზია</label>
-          <label class="check"><input type="radio" name="code__{{ c.code }}" value="field_right" required> QC ოპერატორი არასწორია — ამზომველის ხარვეზი არ დასტურდება</label>
+          <div class="qcm-choice">
+            <label class="check"><input type="radio" name="code__{{ c.code }}" value="stand" required> ხარვეზი დადასტურდა</label>
+            <label class="check"><input type="radio" name="code__{{ c.code }}" value="field_right" required> ხარვეზი არ დადასტურდა</label>
+          </div>
         </fieldset>
         {% endfor %}
-        <div class="form-row"><label class="label" for="c-qcm-codes">ახსნა <span class="muted small">(სავალდებულო, თუ ერთ კოდზე მაინც ხარვეზი რჩება)</span></label><textarea id="c-qcm-codes" name="comment" rows="4"></textarea></div>
+        <div class="form-row"><label class="label" for="c-qcm-codes">განმარტება ამზომველისთვის</label><textarea id="c-qcm-codes" name="comment" rows="3" aria-describedby="h-qcm-codes"></textarea>
+          <p class="hint" id="h-qcm-codes">ჩანს ამზომველსა და საველე მენეჯერს. სავალდებულოა, თუ ერთი ხარვეზი მაინც დადასტურდა.</p></div>
         {% include "items/_return_flags.html" %}
-        <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>თუ ყველა კოდზე ხარვეზი არ დასტურდება — ოქმი <b>დადებითად</b> ინიშნება (ამ შემთხვევაში სავალდებულო)</span></label>
-        <div class="form-actions"><button class="btn btn-primary" name="action" value="qcm_codes" type="submit">კოდების მიხედვით შენახვა</button></div>
+        <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>არცერთი ხარვეზი თუ არ დადასტურდა — ოქმი <b>დადებითად</b> ინიშნება (ამ შემთხვევაში სავალდებულო)</span></label>
+        <div class="form-actions"><button class="btn btn-primary" name="action" value="qcm_codes" type="submit">გადაწყვეტილების გაგზავნა</button></div>
       </form>
-      <h3 class="qcm-or">ან ერთიანი გადაწყვეტილება მთელ შენიშვნაზე</h3>
       {% endif %}
-      <form method="post" action="/items/{{ item.id }}/action">
-        <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-        <div class="form-row"><label class="label" for="c-qcm">ახსნა <span class="muted small">(„ხარვეზი რჩება“-ზე სავალდებულო — რატომ არის გასასწორებელი)</span></label><textarea id="c-qcm" name="comment" rows="5"></textarea></div>
-        <div class="decision-grid">
-          <div class="decision">
-            <h3>ხარვეზი რჩება</h3>
-            <p class="small muted">ახსნა მიდის ველზე. მონიშვნით — მხოლოდ საველე მენეჯერი პასუხობს.</p>
-            {% include "items/_return_flags.html" %}
-            <button class="btn btn-primary" name="action" value="qcm_stand" type="submit">ახსნის გაგზავნა</button>
+      <details class="qcm-unified"{% if not item.codes %} open{% endif %}>
+        <summary>{{ 'ან ერთიანი გადაწყვეტილება მთელ შენიშვნაზე' if item.codes else 'გადაწყვეტილება მთელ შენიშვნაზე' }}</summary>
+        <form method="post" action="/items/{{ item.id }}/action">
+          <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+          <div class="form-row"><label class="label" for="c-qcm">განმარტება ამზომველისთვის</label><textarea id="c-qcm" name="comment" rows="3" aria-describedby="h-qcm"></textarea>
+            <p class="hint" id="h-qcm">ჩანს ამზომველსა და საველე მენეჯერს. „ხარვეზი რჩება“-ზე სავალდებულოა.</p></div>
+          <div class="decision-grid">
+            <div class="decision">
+              <h3>ხარვეზი რჩება</h3>
+              <p class="small muted">ოქმი ველზე ბრუნდება.</p>
+              {% include "items/_return_flags.html" %}
+              <button class="btn btn-primary" name="action" value="qcm_stand" type="submit">ახსნის გაგზავნა</button>
+            </div>
+            <div class="decision">
+              <h3>ველი მართალია</h3>
+              <p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება.</p>
+              <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>ოქმი <b>დადებითად</b> ინიშნება (სავალდებულო)</span></label>
+              <button class="btn btn-warning" name="action" value="qcm_field_right" type="submit">ველი მართალია</button>
+            </div>
+            <div class="decision">
+              <h3>ორივე მართალია</h3>
+              <p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p>
+              <label class="check must"><input type="checkbox" name="confirm_both_right" value="on"> <span>ოქმი <b>დადებითად</b> ინიშნება (სავალდებულო)</span></label>
+              <button class="btn btn-secondary" name="action" value="qcm_both_right" type="submit">ორივე მართალია</button>
+            </div>
           </div>
-          <div class="decision">
-            <h3>ველი მართალია</h3>
-            <p class="small muted">ოქმი დადებითით იხურება; აღირიცხება ოპერატორის შეცდომად (ცალკე სტატისტიკა).</p>
-            <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>ოქმი <b>დადებითად</b> ინიშნება (სავალდებულო)</span></label>
-            <button class="btn btn-warning" name="action" value="qcm_field_right" type="submit">ველი მართალია</button>
-          </div>
-          <div class="decision">
-            <h3>ორივე მართალია</h3>
-            <p class="small muted">ოქმი დადებითით იხურება; არც ველს და არც ოპერატორს არ ეთვლება.</p>
-            <label class="check must"><input type="checkbox" name="confirm_both_right" value="on"> <span>ოქმი <b>დადებითად</b> ინიშნება (სავალდებულო)</span></label>
-            <button class="btn btn-secondary" name="action" value="qcm_both_right" type="submit">ორივე მართალია</button>
-          </div>
-        </div>
-      </form>
+        </form>
+      </details>
     </div>
   </div>
   {% endif %}
 
-  {# ── QC მენეჯერის შეფასება (შეზღუდული) ───────────────────────── #}
+  {# ── QC ოპერატორის შეფასება (შეზღუდული) — გადაწყვეტილებისგან დამოუკიდებელი მოქმედება ── #}
   {% if 'review' in acts or (review and ctx.role == D.QC_OPERATOR) %}
-  <div class="card">
-    <div class="card-head"><h2>QC მენეჯერის შეფასება</h2>{% if review %}<span class="muted small">{{ review.reviewer.full_name if review.reviewer else ('ძველი ცხრილი (TYPE)' if review.source == 'legacy' else '') }} · {{ review.at|date }}</span>{% endif %}</div>
+  <div class="card qcm-part" id="qc-review">
+    <div class="card-head"><h2>{% if 'qcm_stand' in acts %}<span class="qcm-step" aria-hidden="true">2</span>{% endif %}QC ოპერატორის შეფასება</h2>{% if review %}<span class="muted small">{{ review.reviewer.full_name if review.reviewer else ('ძველი ცხრილი (TYPE)' if review.source == 'legacy' else '') }} · {{ review.at|date }}</span>{% endif %}</div>
     <div class="card-body">
       {% if review %}<p>{% for m in review.marks %}<span class="mark mark-{{ m }}">{{ MARK_LABELS[m] }}</span> {% endfor %}</p>{% if review.comment %}<div class="quote">{{ review.comment }}</div>{% endif %}{% endif %}
       {#- მიმდინარე შედეგი = ბოლო QC მენეჯერის გადაწყვეტილება; ერთიანზე კოდების ბლოკი არ ჩანს (წინა — მხოლოდ ისტორიაში) -#}
       {% set lastc = namespace(e=none) %}{% for e in events if e.action in ('qcm_stand', 'qcm_field_right', 'qcm_both_right') %}{% set lastc.e = e %}{% endfor %}
       {% if lastc.e and lastc.e.data and lastc.e.data.code_decisions %}<div class="qcm-codes-last"><div class="label">არ დათანხმებული — ბოლო გადაწყვეტილება კოდების მიხედვით</div>{{ code_decisions(lastc.e.data.code_decisions, false) }}<p class="small muted">{{ actor_name(lastc.e.actor, lastc.e.actor_role) if lastc.e.actor else '—' }} · {{ lastc.e.at|dt }}</p></div>{% endif %}
       {% if 'review' in acts %}
-      <form method="post" action="/items/{{ item.id }}/action" style="margin-top:8px">
+      <form method="post" action="/items/{{ item.id }}/action" class="qcm-review-form">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+        {% if 'qcm_stand' in acts %}<p class="qcm-lead small muted">ინახება ცალკე — „გადაწყვეტილების გაგზავნა“ შეფასებას არ ინახავს.</p>{% endif %}
         <div class="marks">
           {% for m in D.REVIEW_MARKS %}<label class="check mark-opt mark-{{ m }}"><input type="checkbox" name="marks" value="{{ m }}" {% if review and m in review.marks %}checked{% endif %}> {{ MARK_LABELS[m] }}</label>{% endfor %}
         </div>
-        <div class="form-row"><label class="label" for="c-rv">შენიშვნა ოპერატორისთვის</label><input id="c-rv" type="text" name="comment" value="{{ review.comment if review and review.comment else '' }}"></div>
-        <button class="btn btn-secondary" name="action" value="review" type="submit">შეფასების შენახვა</button>
-        <span class="hint">ჩანს ოპერატორის ბარათზე; სტატისტიკაში — მხოლოდ QC მენეჯერსა და ადმინს.</span>
+        <div class="form-row"><label class="label" for="c-rv">შენიშვნა ოპერატორისთვის</label><input id="c-rv" type="text" name="comment" value="{{ review.comment if review and review.comment else '' }}" aria-describedby="h-rv">
+          <p class="hint" id="h-rv">ჩანს ოპერატორს მის ბარათზე; სტატისტიკაში — QC მენეჯერსა და ადმინს. ამზომველს არ უჩანს.</p></div>
+        <div class="form-actions"><button class="btn btn-secondary" name="action" value="review" type="submit">შეფასების შენახვა</button></div>
       </form>
       {% endif %}
     </div>
