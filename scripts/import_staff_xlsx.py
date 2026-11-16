@@ -60,6 +60,8 @@ def main(argv=None) -> int:
                 Path(a.book).write_bytes(S.book(sp))
                 print("Excel:", a.book)
             if not a.apply:
+                if db.get_bind().dialect.name != "postgresql":  # იმავე კავშირზე, rollback-მდე
+                    db.execute(text("PRAGMA query_only = OFF"))
                 db.rollback()
                 return 0 if not sp.unresolved and not sp.errors else 1
             try:
