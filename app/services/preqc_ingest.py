@@ -11,6 +11,7 @@ from sqlalchemy import false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from .. import scope
 from . import preqc_identity
+from . import preqc_text
 from .. import domain as D
 from ..config import PREQC_FIELD_VISIBLE, PREQC_REQUIRE_SURVEYOR, SESSION_COOKIE
 from ..db import SessionLocal
@@ -62,6 +63,7 @@ def receive(db, payload, key, token_id):
         raise HTTPException(422, "Surveyor names do not match the contract")
     if key != payload["validation_id"]:
         raise HTTPException(422, "Idempotency-Key must equal validation_id")
+    preqc_text.scrub_payload(payload)          # ხარვეზის ტექსტი — მეორე ფილტრი შენახვამდე და digest-მდე
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     previous = db.get(PreqcValidation, key)

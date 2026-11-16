@@ -8,7 +8,8 @@ categories and hide rules are the Validator's own static catalogue (`preqc_catal
 🔒 No finding is merged or dropped: every finding keeps its own position (`uid` = validation_id#index). The ones the
    Validator does not list (a PASS of GIS_CORNER, the TRANSACTION_SCOPE context) go to `hidden`, with the reason.
 🔒 Nothing is invented: no catalogue label → the Validator's own fallback (`<category> — შემოწმება`), title_source says so.
-   The finding's dynamic headline / message never reach the platform (contract), so they are never shown.
+   Since 2026-11-16 a finding may carry the Validator's own privacy-filtered text (`text`, see preqc_text): its headline
+   becomes the title (title_source = "validator") and message / recommendation / location are shown as detail.
 🔒 A title never contradicts its status. Where the Validator has no wording for that status and its fallback would claim
    the opposite (UNKNOWN → „TAG აკლია“, PASS → „სერვიტუტი შენიშვნაში არ არის“), a neutral platform text from
    `preqc_wording.json` is used instead; title_source = "platform_pending" until Lead approves those texts.
@@ -100,12 +101,16 @@ def present(validation_id, payload):
         i = f.get("_index", pos)                  # საველე ხედი (preqc_review): თავდაპირველი ინდექსი რჩება
         sev = f.get("severity") if f.get("severity") in SEV_ORDER else "unknown"
         t, source = title(f.get("code") or "", sev)
+        txt = f.get("text") if isinstance(f.get("text"), dict) else {}
+        if txt.get("headline"):                   # Validator-ის საკუთარი (ფილტრირებული) სათაური — იმავე სტატუსისთვისაა დაწერილი
+            t, source = txt["headline"], "validator"
         items.append({"uid": f"{validation_id}#{i}", "index": i, "code": f.get("code") or "", "severity": sev,
                       "critical": f.get("critical"), "advisory": f.get("advisory"),
                       "official_code": f.get("official_code"), "official_title": f.get("official_title"),
                       "official": official(f.get("official_code"), f.get("official_title"), sev),
                       "title": t, "title_source": source, "category": category(f.get("code") or ""),
-                      "location": catalog()["code_location"].get(f.get("code") or ""),
+                      "location": txt.get("location") or catalog()["code_location"].get(f.get("code") or ""),
+                      "message": txt.get("message"), "recommendation": txt.get("recommendation"),
                       "blocking": sev == "fail" and bool(f.get("critical")) and not f.get("advisory"),
                       # Admin-ის დადასტურებული ტექსტი (preqc_review; მხოლოდ თუ ორიგინალისგან განსხვავდება), სხვაგან None
                       "review_text": f.get("_text"),

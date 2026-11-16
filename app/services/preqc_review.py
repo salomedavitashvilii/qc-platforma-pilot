@@ -481,6 +481,10 @@ def suspicious(db, status="pending", page=1, size=30) -> dict:
                             "by": names.get(h["by"]), "text": (h["text"] or original) if h["op"] == "approve" else None,
                             "reason": h["reason"]})
         evidence = [{"label": "კატეგორია", "value": _cat(f), "url": None}]
+        txt = f.get("text") if isinstance(f.get("text"), dict) else {}
+        for k, lbl in (("message", "Validator-ის აღწერა"), ("recommendation", "Validator-ის რეკომენდაცია")):
+            if txt.get(k):                        # Admin-მა დამტკიცებამდე კონკრეტული ტექსტი ნახოს (ფილტრირებული)
+                evidence.append({"label": lbl, "value": txt[k], "url": None})
         if f.get("official_title"):
             evidence.append({"label": "ოფიციალური კრიტერიუმი", "value": f["official_title"], "url": None})
         evidence.append({"label": "კრიტიკული", "value": "კი" if _critical(f) else "არა", "url": None})

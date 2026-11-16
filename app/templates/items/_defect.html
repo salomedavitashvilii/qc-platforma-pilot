@@ -20,6 +20,9 @@
 {% if item %}    <div class="pq-name">{{ item.title }}{% if item.title_source == 'category_fallback' %} <span class="pq-rule">{{ internal_code }}</span>{% endif %}</div>
     <div class="pq-category">{{ item.category.label }}</div>
 {% if item.review_text %}    <p class="pq-review-text" data-preqc-review>{{ item.review_text }}</p>
+{% elif item.message %}    <p class="pq-review-text" data-preqc-message>{{ item.message }}</p>
+{% endif %}{% if item.recommendation %}    <p class="small" data-preqc-recommendation><b>რეკომენდაცია:</b> {{ item.recommendation }}</p>
+{% endif %}{% if item.location and item.title_source == 'validator' %}    <p class="small muted" data-preqc-location>ადგილი: {{ item.location }}</p>
 {% endif %}{% else %}    <div class="pq-name">{% if is_problem and title %}{{ title }}{% elif is_problem %}<span class="muted">დასახელება არ მოჰყვა — შიდა კოდი ტექნიკურ დეტალებშია</span>{% elif outcome == 'unknown' %}ავტომატურად ვერ შემოწმდა{% else %}შემოწმება გავლილია{% endif %}</div>
 {% endif %}    <div class="pq-code-row"><span class="pq-code-label">{% if item and item.official %}{{ item.official.label }}{% else %}{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი){% endif %}</span>
       <span class="pq-code-value">{% if code %}<span class="code">{{ code }}</span>{% if title and (item or not is_problem) %} <span class="d-name">{{ title }}</span>{% endif %}{% else %}<span class="muted">არ არის მიკუთვნებული</span>{% endif %}</span></div>
@@ -35,7 +38,7 @@
       <dt>კრიტიკული წესი (critical)</dt><dd>{{ 'უცნობია' if critical is none else ('კი' if critical else 'არა') }}</dd>
       <dt>სარეკომენდაციო წესი (advisory)</dt><dd>{{ 'უცნობია' if advisory is none else ('კი' if advisory else 'არა') }}</dd>
     </dl>
-    <p class="small muted">ეს მხოლოდ Validator-ის გამოგზავნილი ნიშნებია. ხარვეზის დეტალური აღწერა ამ შედეგს არ მოჰყვება.</p>
+    <p class="small muted">{% if item and item.title_source == 'validator' %}აღწერა — Validator-ის ტექსტი, პერსონალური მონაცემების გარეშე.{% else %}ეს მხოლოდ Validator-ის გამოგზავნილი ნიშნებია. ხარვეზის დეტალური აღწერა ამ შედეგს არ მოჰყვება.{% endif %}</p>
   </details>
 </div>
 {%- endif %}
