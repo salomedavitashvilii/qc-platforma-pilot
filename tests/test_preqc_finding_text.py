@@ -125,3 +125,21 @@ def test_admin_edited_text_replaces_validator_message(db, people, item, text_cas
     assert approve(admin, text_case, 1, text="SYNTHADMIN დამტკიცებული ტექსტი").status_code == 303
     page = login(people["sv"], D.SURVEYOR).get(f"/preqc/validator/{item.id}").text
     assert "SYNTHADMIN დამტკიცებული ტექსტი" in page and REVIEW_MSG not in page
+
+
+def test_message_and_location_without_headline_are_visible_escaped_and_filtered(db, people, item):
+    sent_case(db, item)
+    _, token = issue_token(db, "synthetic-location")
+    message = "SYNTHMESSAGE <script>alert(1)</script>"
+    location = 'SYNTHLOCATION <img src=x onerror="alert(1)"> 01.18.04.001.002'
+    p = payload(item.protocol_number, n=95, findings=[
+        with_text(finding("GIS_GAP", "warn", None, None), message=message, location=location),
+        with_text(finding("DOC_001", "fail", None, None, critical=True),
+                  message="SYNTHHIDDENMESSAGE", location="SYNTHHIDDENLOCATION")])
+    assert post(copy.deepcopy(p), token).status_code == 201
+    page = login(people["sv"], D.SURVEYOR).get(f"/preqc/validator/{item.id}").text
+    assert "data-preqc-message" in page and "data-preqc-location" in page
+    assert "SYNTHMESSAGE &lt;script&gt;" in page and "SYNTHLOCATION &lt;img" in page
+    assert T.CAD_MASK in page and "01.18.04.001.002" not in page
+    assert "<script>alert(1)</script>" not in page and '<img src=x onerror="alert(1)">' not in page
+    assert "SYNTHHIDDENMESSAGE" not in page and "SYNTHHIDDENLOCATION" not in page

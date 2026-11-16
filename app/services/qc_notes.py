@@ -15,7 +15,6 @@ from .. import scope
 from ..models import QcEvent, QcItem
 
 LIMIT = 5
-SCAN = 60                     # ერთნაირი ტექსტი ერთხელ ჩანს — ამიტომ ცოტა მეტს ვკითხულობთ
 VERDICTS = (D.NEGATIVE, D.RECOMMENDATION)
 TBILISI = dt.timezone(dt.timedelta(hours=4))    # Asia/Tbilisi — საათი არ გადადის
 
@@ -37,16 +36,19 @@ def recent_notes(db, ctx, limit=LIMIT, now=None) -> list[dict]:
     q = (select(QcEvent.comment, QcEvent.data)
          .join(QcItem, QcItem.id == QcEvent.item_id)
          .where(QcEvent.action == "sent", QcEvent.actor_id == ctx.user.id, QcEvent.actor_role == D.QC_OPERATOR,
-                QcEvent.comment.is_not(None), scope.item_filter(ctx))
-         .order_by(QcEvent.at.desc(), QcEvent.id.desc()).limit(SCAN))
+                QcEvent.comment.is_not(None), QcEvent.data["verdict"].as_string().in_(VERDICTS), scope.item_filter(ctx))
+         .order_by(QcEvent.at.desc(), QcEvent.id.desc()))
     out, seen = [], set()
-    for text, data in db.execute(q):
-        verdict = (data or {}).get("verdict")
-        text = (text or "").strip()
-        if verdict not in VERDICTS or not text or text in seen:
-            continue
-        seen.add(text)
-        out.append({"text": text, "verdict": verdict})
-        if len(out) >= limit:
-            break
+    # Stream bounded batches, without capping the history searched. Closing the
+    # result on early exit also releases PostgreSQL's server-side cursor.
+    with db.execute(q.execution_options(yield_per=64)) as rows:
+        for text, data in rows:
+            verdict = (data or {}).get("verdict")
+            text = (text or "").strip()
+            if verdict not in VERDICTS or not text or text in seen:
+                continue
+            seen.add(text)
+            out.append({"text": text, "verdict": verdict})
+            if len(out) >= limit:
+                break
     return out

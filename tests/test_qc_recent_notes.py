@@ -79,6 +79,25 @@ def test_last_five_from_all_dates_newest_first(db, people):
         "ნოემბრის 12", "ნოემბრის 11", "ნოემბრის 10", "ნოემბრის 9", "ნოემბრის 5"]
 
 
+def test_repeated_events_do_not_truncate_older_distinct_notes(db, people):
+    item = make_item(db, people, protocol="6300500", cad="202.51.12.40.009.500")
+    now = dt.datetime(2026, 11, 16, 12)
+    for k in range(5):
+        db.add(QcEvent(item_id=item.id, actor_id=people["op"].id, actor_role=D.QC_OPERATOR,
+                       action="sent", comment=f"older distinct {k}", data={"verdict": D.NEGATIVE},
+                       at=now - dt.timedelta(days=k + 1)))
+    # More than the old 60-event cap and more than one streaming batch. Equal
+    # timestamps also verify that the highest event ID supplies the verdict.
+    for k in range(129):
+        db.add(QcEvent(item_id=item.id, actor_id=people["op"].id, actor_role=D.QC_OPERATOR,
+                       action="sent", comment="  repeated note  ",
+                       data={"verdict": D.RECOMMENDATION if k == 128 else D.NEGATIVE}, at=now))
+    db.commit()
+    notes = qc_notes.recent_notes(db, Ctx(people["op"], D.QC_OPERATOR))
+    assert notes == [{"text": "repeated note", "verdict": D.RECOMMENDATION}] + [
+        {"text": f"older distinct {k}", "verdict": D.NEGATIVE} for k in range(4)]
+
+
 def test_empty_today_and_no_access_after_reassignment(db, people):
     page_item = make_item(db, people, protocol="6300100", cad="202.51.12.40.009.100")
     gone = make_item(db, people, protocol="6300101", cad="202.51.12.40.009.101")
