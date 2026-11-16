@@ -49,12 +49,9 @@ app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="stati
 for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api, help):
     app.include_router(r.router)
 app.include_router(preqc_ingest.router)
-<<<<<<< HEAD
 app.include_router(feedback.router)
 app.include_router(preqc_review.router)
-=======
 app.include_router(legacy_review.router)
->>>>>>> 7292111 (Legacy defects: browser Dry Run and decision review (no import, no writes))
 
 
 @app.middleware("http")
