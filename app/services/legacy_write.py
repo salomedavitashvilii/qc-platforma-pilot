@@ -49,13 +49,33 @@ def _issue_opts(r, data):
     return out
 
 
-def plan(result, data) -> dict:
-    """გადაწყვეტილებები → რა შეიქმნება. ბაზაში არაფერი იწერება. ნებისმიერი გაურკვევლობა → PlanError."""
+def _unresolved(r, data) -> list:
+    """ამ ხაზის გადაუწყვეტელი ან ბლოკირებადი პრობლემები (კატეგორიები)."""
+    out = []
+    for cat, detail in r.get("_issues", []):
+        key = LR._sig(r["_sheet"], r["_row"], r.get("proto", ""), (r.get("cad") or "").strip(), cat, detail)
+        opt, _src = LR.resolve({"key": key, "cat": cat}, data)
+        if opt is None or LR.OPT[opt][1]:
+            out.append(cat)
+    return out
+
+
+def plan(result, data, defer_unresolved=False) -> dict:
+    """გადაწყვეტილებები → რა შეიქმნება. ბაზაში არაფერი იწერება.
+    ნაგულისხმევად ნებისმიერი გაურკვევლობა → PlanError.
+    `defer_unresolved` (პირველი ეტაპი): ოქმი, რომლის **რომელიმე** ხაზს გადაუწყვეტელი / ბლოკირებადი პრობლემა აქვს,
+    ან რომლის გეგმაც წინააღმდეგობრივია, **მთლიანად** გადაიდება (`deferred`) — ბაზაში არ შედის, რჩება review-სთვის.
+    დანარჩენი — ერთმნიშვნელოვანი — შედის. ერთი ოქმის ნაწილი არასოდეს შედის."""
     rv = LR.review(result, data)
-    if rv["pending"] or rv["blocking"]:
+    if (rv["pending"] or rv["blocking"]) and not defer_unresolved:
         raise PlanError(f"იმპორტი დაბლოკილია: გადასაწყვეტია {rv['pending']}, ბლოკავს {rv['blocking']}.")
-    creates, notes, excluded, errors = [], [], [], []
+    creates, notes, excluded, errors, deferred = [], [], [], [], []
     for key, group in result["groups"].items():
+        if defer_unresolved:
+            why = sorted({c for r in group for c in _unresolved(r, data)})
+            if why:
+                deferred.append({"key": key, "rows": group, "why": why})
+                continue
         opts = {id(r): _issue_opts(r, data) for r in group}
         if any(o.get("exists_same") or o.get("exists_differs") for o in opts.values()):
             for r in group:                                         # არსებული ოქმი — არასოდეს იცვლება
@@ -78,7 +98,10 @@ def plan(result, data) -> dict:
                 want = LR.SPORADIC_TAB if choice == {"keep_sporadic"} else None
                 pick = [r for r in live if (r["_sheet"] == LR.SPORADIC_TAB) == (want is not None)]
                 if len(choice) != 1 or len(pick) != 1:
-                    errors.append(f"{key[0]}: სპორადულის არჩევანი ერთმნიშვნელოვანი არ არის")
+                    if defer_unresolved:
+                        deferred.append({"key": key, "rows": group, "why": ["also_in_sporadic"]})
+                    else:
+                        errors.append(f"{key[0]}: სპორადულის არჩევანი ერთმნიშვნელოვანი არ არის")
                     continue
                 current, history = pick[0], [r for r in live if r is not pick[0]]
             else:
@@ -87,7 +110,10 @@ def plan(result, data) -> dict:
                 if not cur and all(opts[id(r)].get("dup_in_file") == "exclude" for r in group):
                     current, history = None, []
                 elif len(cur) != 1:
-                    errors.append(f"{key[0]}: ზუსტად ერთი სტრიქონი უნდა იყოს „მიმდინარე“ (ახლა {len(cur)})")
+                    if defer_unresolved:
+                        deferred.append({"key": key, "rows": group, "why": ["dup_in_file"]})
+                    else:
+                        errors.append(f"{key[0]}: ზუსტად ერთი სტრიქონი უნდა იყოს „მიმდინარე“ (ახლა {len(cur)})")
                     continue
                 else:
                     current, history = cur[0], [r for r in hist if r in live]
@@ -99,7 +125,7 @@ def plan(result, data) -> dict:
         creates.append({"current": current, "history": history, "rows": group, "opts": opts[id(current)]})
     if errors:
         raise PlanError("გეგმაში შეცდომაა: " + "; ".join(errors[:10]))
-    return {"creates": creates, "notes": notes, "excluded": excluded}
+    return {"creates": creates, "notes": notes, "excluded": excluded, "deferred": deferred}
 
 
 def _snapshot(item) -> dict:
@@ -205,7 +231,8 @@ def _build(db, c, run_id, ppl, now, review_notes=None):
 
 
 def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: str = "", request=None,
-               review_content: bytes | None = None, expected_review_sha: str | None = None) -> ImportRun:
+               review_content: bytes | None = None, expected_review_sha: str | None = None,
+               defer_unresolved: bool = False) -> ImportRun:
     """🔐 ერთი ტრანზაქცია. IMPORT_ENABLED=False → PermissionError (ადმინისთვისაც).
     `review_content` — შევსებული გადასამოწმებელი წიგნი (legacy_book); ერთი შეცდომაც → PlanError, არაფერი იწერება."""
     from . import legacy_book as LB
@@ -227,7 +254,7 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
             raise PlanError(f"გადასამოწმებელ ფაილში {len(errors)} შეცდომაა: " + "; ".join(errors[:5]))
         data = LB.with_answers(data, answers)
     review_notes = LB.notes_by_row(answers)
-    pl = plan(result, data)
+    pl = plan(result, data, defer_unresolved=defer_unresolved)
     known_codes = set(db.scalars(select(DefectCode.code)))
     now = dt.datetime.now()
     ppl = People(db)
@@ -293,7 +320,7 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
                                  "status": (r.get("status") or "").strip()}))
         run.item_count = created
         run.report = {"created": created, "notes": len(pl["notes"]), "excluded": len(pl["excluded"]),
-                      "records": result["records"]}
+                      "deferred": len(pl["deferred"]), "phase1": defer_unresolved, "records": result["records"]}
         audit(db, user, "legacy_xlsx_import", "import_run", run.id, run.report, request)
         db.commit()
         return run

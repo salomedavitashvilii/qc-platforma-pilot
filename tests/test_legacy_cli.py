@@ -56,3 +56,26 @@ def test_cli_dry_run_is_read_only_and_apply_is_gated(db, tmp_path, monkeypatch, 
     assert n_items(db) == created
     assert cli.main([str(f), "--review", str(review)]) == 1                 # ხელახლა: ყველა უკვე არსებობს → გადასაწყვეტი
     assert n_items(db) == created                                           # დუბლიკატი არ შეიქმნა
+
+
+def test_phase1_imports_unambiguous_and_defers_the_rest(db, tmp_path, monkeypatch, capsys):
+    f, admin = setup(db, tmp_path)
+    monkeypatch.setattr(LR, "IMPORT_ENABLED", True)
+    res = LR.analyze(db, f.read_bytes(), [MGR])
+    unclear = {i["proto"] for i in res["issues"]}                           # წესი არცერთზე — ყველა პრობლემური გადაიდება
+    assert cli.main([str(f), "--phase1", "--report", str(tmp_path / "r.xlsx")]) == 0
+    out = capsys.readouterr().out
+    num = lambda k: int(next(line for line in out.splitlines() if line.strip().startswith(k + ":")).split(":")[1])
+    created, deferred = num("created"), num("deferred")
+    assert created + deferred == len(res["groups"]) and deferred >= 1 and n_items(db) == 0
+    import openpyxl
+    wb = openpyxl.load_workbook(tmp_path / "r.xlsx")
+    assert {"აქტიური სამუშაო — შედის", "გადადებული — review"} <= set(wb.sheetnames)
+    assert cli.main([str(f), "--phase1", "--apply", "--expect-created", str(created)]) == 0
+    got = {i.protocol_number for i in db.scalars(select(QcItem))}
+    assert len(got) == created and not got & unclear                         # გაურკვეველი არ შევიდა
+    capsys.readouterr()
+    assert cli.main([str(f), "--phase1"]) == 0                               # განმეორება: უკვე შესული → არსებული
+    again = capsys.readouterr().out
+    assert int(next(line for line in again.splitlines() if line.strip().startswith("created:")).split(":")[1]) == 0
+    assert n_items(db) == created                                            # დუბლიკატი არა

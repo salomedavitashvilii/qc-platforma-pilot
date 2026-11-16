@@ -46,8 +46,9 @@ def release(db):
         db.commit()
 
 
-def dry_run(db, content, review):
-    """→ (result, data, plan | None, ანგარიშის რიცხვები). ბაზაში არაფერი იწერება."""
+def dry_run(db, content, review, phase1=False):
+    """→ (result, data, plan | None, ანგარიშის რიცხვები, წიგნის შეცდომები). ბაზაში არაფერი იწერება.
+    `phase1` — გაურკვეველი ოქმები გადაიდება (review), ერთმნიშვნელოვანი შედის."""
     res = LR.analyze(db, content, LR.team_sheets(content))
     data = LR.load_decisions(db)
     answers, errors = ({}, [])
@@ -56,9 +57,9 @@ def dry_run(db, content, review):
         data = LB.with_answers(data, answers)
     rv = LR.review(res, data)
     pl, plan_error = None, None
-    if not errors and rv["ready"]:
+    if not errors and (rv["ready"] or phase1):
         try:
-            pl = W.plan(res, data)
+            pl = W.plan(res, data, defer_unresolved=phase1)
         except W.PlanError as e:
             plan_error = str(e)
     rep = {"records": res["records"], "keys": len(res["groups"]), "pending": rv["pending"], "blocking": rv["blocking"],
@@ -67,9 +68,20 @@ def dry_run(db, content, review):
            "blocking_by_cat": {c: v["blocking"] for c, v in rv["cats"].items() if v["blocking"]}}
     if pl is not None:
         states = Counter(L_state(c) for c in pl["creates"])
+        dstates = Counter(_row_state(d["rows"][-1]) for d in pl["deferred"])
         rep.update(created=len(pl["creates"]), history_rows=sum(len(c["history"]) for c in pl["creates"]),
-                   notes_on_existing=len(pl["notes"]), excluded=len(pl["excluded"]), created_by_state=dict(states))
+                   notes_on_existing=len(pl["notes"]), excluded=len(pl["excluded"]), created_by_state=dict(states),
+                   active_created=sum(n for s, n in states.items() if s != D.CLOSED),
+                   deferred=len(pl["deferred"]), deferred_rows=sum(len(d["rows"]) for d in pl["deferred"]),
+                   deferred_active=sum(n for s, n in dstates.items() if s != D.CLOSED),
+                   deferred_by_state=dict(dstates),
+                   deferred_by_reason=dict(Counter(c for d in pl["deferred"] for c in d["why"])))
     return res, data, pl, rep, errors
+
+
+def _row_state(r):
+    from app.services import legacy_import as L
+    return L.derive_state(r)[0]
 
 
 def L_state(c):
@@ -77,13 +89,38 @@ def L_state(c):
     return L.derive_state(W._effective(c["current"], c["opts"]))[0]
 
 
-def write_report(path, rep, errors):
+def write_report(path, rep, errors, pl=None):
+    """ადამიანის ანგარიში (რეალური მონაცემი — რეპოს გარეთ): შეჯამება · აქტიური სამუშაო (შედის) ·
+    გადადებული (review) · წიგნის შეცდომები."""
     import openpyxl
+    from app.services.people import clean_name, split_names
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "შეჯამება"
     for k, v in rep.items():
         ws.append([k, str(v)])
+    head = ["Sheet Name", "Row Number", "ოქმი", "საკადასტრო კოდი", "ეტაპი", "QC ოპერატორი", "ამზომველ(ებ)ი",
+            "საველე მენეჯერი", "QC სტატუსი", "საველე სტატუსი"]
+
+    def line(r, state):
+        return [r["_sheet"], r["_row"], r.get("proto"), r.get("cad"), D.STATE_LABELS.get(state, state),
+                r.get("_op") or clean_name(r.get("qc")), ", ".join(split_names(r.get("p1")) + split_names(r.get("p2"))),
+                r.get("_team"), r.get("status"), r.get("jstatus")]
+    if pl is not None:
+        act = wb.create_sheet("აქტიური სამუშაო — შედის")
+        act.append(head)
+        for c in pl["creates"]:
+            s = L_state(c)
+            if s != D.CLOSED:
+                act.append(line(W._effective(c["current"], c["opts"]), s))
+        dfr = wb.create_sheet("გადადებული — review")
+        dfr.append(head + ["მიზეზი", "აქტიურია?"])
+        for d in pl["deferred"]:
+            for r in d["rows"]:
+                s = _row_state(r)
+                dfr.append(line(r, s) + [", ".join(d["why"]), "კი" if s != D.CLOSED else ""])
+        for w in (act, dfr):
+            w.freeze_panes = "C2"
     es = wb.create_sheet("წიგნის შეცდომები")
     es.append(["შეცდომა"])
     for e in errors:
@@ -98,14 +135,16 @@ def main(argv=None) -> int:
     ap.add_argument("--report")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--expect-created", type=int)
+    ap.add_argument("--phase1", action="store_true",
+                    help="პირველი ეტაპი: გაურკვეველი ოქმები გადაიდება (review), ერთმნიშვნელოვანი შედის")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     for p in (a.report,):
         if p and ROOT in Path(p).resolve().parents:
             print("ანგარიში რეპოს გარეთ შეინახეთ (რეალური მონაცემია).")
             return 2
-    if a.apply and (a.expect_created is None or not a.review):
-        print("--apply-სთან სავალდებულოა --review და --expect-created N (Dry Run-ის „created“).")
+    if a.apply and (a.expect_created is None or not (a.review or a.phase1)):
+        print("--apply-სთან სავალდებულოა --expect-created N (Dry Run-ის „created“) და --review ან --phase1.")
         return 2
     content = Path(a.file).read_bytes()
     review = Path(a.review).read_bytes() if a.review else None
@@ -114,14 +153,15 @@ def main(argv=None) -> int:
         with SessionLocal() as db:
             read_only(db)
             try:
-                _res, _data, pl, rep, errors = dry_run(db, content, review)
+                _res, _data, pl, rep, errors = dry_run(db, content, review, phase1=a.phase1)
+                if a.report:
+                    write_report(a.report, rep, errors, pl)
             finally:
                 release(db)
-        print("DRY-RUN (read-only) — ბაზაში არაფერი ჩაწერილა")
+        print("DRY-RUN (read-only) — ბაზაში არაფერი ჩაწერილა" + (" · პირველი ეტაპი" if a.phase1 else ""))
         for k, v in rep.items():
             print(f"  {k}: {v}")
         if a.report:
-            write_report(a.report, rep, errors)
             print("ანგარიში:", a.report)
         if not a.apply:
             return 0 if pl is not None else 1
@@ -138,7 +178,9 @@ def main(argv=None) -> int:
                               .order_by(User.id).limit(1))           # აუდიტის ავტორი
             run = W.run_import(db, content, LR.team_sheets(content), admin,
                                expected_sha=hashlib.sha256(content).hexdigest(), filename=Path(a.file).name,
-                               review_content=review, expected_review_sha=hashlib.sha256(review).hexdigest())
+                               review_content=review,
+                               expected_review_sha=hashlib.sha256(review).hexdigest() if review else None,
+                               defer_unresolved=a.phase1)
             print(f"ჩაიწერა: იმპორტი #{run.id}, ოქმები {run.item_count}. გაუქმება — rollback_plan({run.id}).")
     except PermissionError as exc:
         print(f"შეჩერდა: {exc}")
