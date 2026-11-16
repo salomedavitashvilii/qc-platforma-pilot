@@ -12,6 +12,7 @@ from app.services import staff_import as S
 from app.services import stats as ST
 from conftest import ctx as make_ctx
 from conftest import make_user
+from app.models import Team, TeamMember
 
 MGR = "ტესტის მენეჯერი"
 HEAD = ["სახელი/გვარი", "პირადი #", "პოზიცია", "GMAIL"]
@@ -56,6 +57,11 @@ def base(db):
     return p
 
 
+def tc(sp):
+    c = S.team_counts(sp)
+    return {"expect_teams": c["create"], "expect_members": c["add"]}
+
+
 def by_name(sp):
     return {p.name: p for p in sp.people}
 
@@ -79,7 +85,7 @@ def test_dry_run_categories_driver_is_manager_no_email_kept(db, base):
     assert p["ცუდი ელფოსტა"].action == "review" and p["სხვა მენეჯერი"].action == "review"
     assert (p["ტესტის ოპერატორი"].role, p["ტესტის ოპერატორი"].action) == (D.QC_OPERATOR, "create")
     wb = openpyxl.load_workbook(io.BytesIO(S.book(sp)))
-    assert wb.sheetnames == ["დაემატება", "ელფოსტის გარეშე", "უკვე არსებობს", "ორაზროვანი", "განსახილველი", "ყველა"]
+    assert wb.sheetnames == ["დაემატება", "ელფოსტის გარეშე", "უკვე არსებობს", "ორაზროვანი", "განსახილველი", "ყველა", "გუნდები"]
     assert all(FAKE_PID not in str(c.value) for ws in wb.worksheets for r in ws.iter_rows() for c in r)
     assert FAKE_PID not in repr(sp)
 
@@ -111,9 +117,9 @@ def test_apply_inserts_only_and_repeat_creates_nothing(db, base):
     with pytest.raises(S.StaffImportAborted):                               # გაურკვეველი დარჩა
         S.apply(db, sp, n, m)
     with pytest.raises(S.StaffImportAborted):                               # რიცხვი არ ემთხვევა
-        S.apply(db, sp, n + 1, m, leave_unresolved=True)
+        S.apply(db, sp, n + 1, m, leave_unresolved=True, **tc(sp))
     assert snapshot(db) == before
-    r = S.apply(db, sp, n, m, leave_unresolved=True)
+    r = S.apply(db, sp, n, m, leave_unresolved=True, **tc(sp))
     assert r["created"] == n and r["created_no_email"] == m and r["left_unresolved"] == 4    # + როსტერის ორი
     after = snapshot(db)
     assert all(after[i] == v for i, v in before.items())                    # არსებული — ბაიტ-ბაიტ უცვლელი
@@ -122,7 +128,7 @@ def test_apply_inserts_only_and_repeat_creates_nothing(db, base):
     total = db.scalar(select(func.count()).select_from(User))
     again = S.plan(db, workbook())
     assert not again.by("create") and not again.by("create_no_email")
-    S.apply(db, again, 0, 0, leave_unresolved=True)
+    S.apply(db, again, 0, 0, leave_unresolved=True, **tc(again))
     assert db.scalar(select(func.count()).select_from(User)) == total        # დუბლიკატი არ შეიქმნა
 
 
@@ -139,7 +145,7 @@ def test_guard_blocks_update_and_delete(db, base):
     S._snapshot = sneaky
     try:
         with pytest.raises(S.StaffImportAborted):
-            S.apply(db, sp, n, m, leave_unresolved=True)
+            S.apply(db, sp, n, m, leave_unresolved=True, **tc(sp))
     finally:
         S._snapshot = orig
     db.expire_all()
@@ -149,7 +155,7 @@ def test_guard_blocks_update_and_delete(db, base):
 
 def test_no_email_user_cannot_log_in_but_counts_and_keeps_history(db, base):
     sp, n, m = _clean(db)
-    S.apply(db, sp, n, m, leave_unresolved=True)
+    S.apply(db, sp, n, m, leave_unresolved=True, **tc(sp))
     u = db.scalar(select(User).where(User.name_key == S.name_key("უელფოსტო ამზომველი")))
     assert u.email is None and u.role_set == {D.SURVEYOR}
     # Google-ის შესვლის ზუსტად იგივე ძებნა (routes/google_auth.py) — ცარიელი ელფოსტა ვერავის პოულობს
@@ -181,13 +187,13 @@ def test_dry_run_session_is_read_only_at_database_level(db, base):
     S.plan(db, workbook())                                                  # კითხვა მუშაობს
     with pytest.raises(Exception):                                          # ჩაწერას ბაზა თავად უარყოფს
         db.execute(text("UPDATE users SET active = 0"))
+    db.execute(text("PRAGMA query_only = OFF"))                          # same connection, before rollback
     db.rollback()
-    db.execute(text("PRAGMA query_only = OFF"))
 
 
 def test_managers_keep_their_role(db, base):
     sp, n, m = _clean(db)
-    S.apply(db, sp, n, m, leave_unresolved=True)
+    S.apply(db, sp, n, m, leave_unresolved=True, **tc(sp))
     mgr = db.scalar(select(User).where(User.email == "mgr@example.com"))
     assert mgr.role_set == {D.FIELD_MANAGER}                                         # ამზომველის როლი არ ემატება
     assert db.scalar(select(func.count()).select_from(UserRole).where(UserRole.user_id == mgr.id)) == 1
@@ -211,3 +217,54 @@ def test_confirmed_email_fix_applies_to_exactly_one_cell(db, base):
     assert none.errors and by_name(none)["ცუდი ელფოსტა"].action == "review"
     bad = S.plan(db, workbook(), email_fixes={"not-an-email": "still-bad"})          # new must be valid
     assert bad.errors and by_name(bad)["ცუდი ელფოსტა"].email == "not-an-email"
+
+
+# ── გუნდები: ფურცლის მფლობელი = მენეჯერი, ფურცლის ამზომველები = წევრები; მხოლოდ დამატება ──────────────────
+def test_teams_new_manager_new_team_and_members(db, base):
+    sp = S.plan(db, workbook())
+    t, = sp.teams
+    assert (t.action, t.manager.name) == ("create", MGR)
+    assert {x.name for x in t.add} == {"ახალი ამზომველი", "არსებული ამზომველი", "უელფოსტო ამზომველი"}
+    assert {x.name for x in t.unresolved} == {"ცუდი ელფოსტა"}                     # review → no link
+    assert S.team_counts(sp)["create"] == 1 and S.team_counts(sp)["add"] == 3
+    with pytest.raises(S.StaffImportAborted):                                      # team numbers must be given
+        S.apply(db, sp, len(sp.by("create")), len(sp.by("create_no_email")), leave_unresolved=True)
+    r = S.apply(db, sp, len(sp.by("create")), len(sp.by("create_no_email")), leave_unresolved=True, **tc(sp))
+    assert (r["teams_created"], r["members_added"]) == (1, 3)
+    team = db.scalar(select(Team).where(Team.name == MGR))
+    assert team.kind == "field" and team.active and team.manager.full_name == MGR
+    assert {m.user.full_name for m in team.members} == {"ახალი ამზომველი", "არსებული ამზომველი", "უელფოსტო ამზომველი"}
+    again = S.plan(db, workbook())                                                 # repeat: nothing new
+    assert again.teams[0].action == "exists" and not again.teams[0].add and len(again.teams[0].already) == 3
+    S.apply(db, again, 0, 0, leave_unresolved=True, **tc(again))
+    assert db.scalar(select(func.count()).select_from(Team)) == 1
+    assert db.scalar(select(func.count()).select_from(TeamMember)) == 3
+
+
+def test_existing_links_are_never_moved_or_changed(db, base):
+    mgr = make_user(db, MGR, D.FIELD_MANAGER, email="mgr@example.com")
+    other_mgr = make_user(db, "სხვა გუნდის მენეჯერი", D.FIELD_MANAGER)
+    db.flush()
+    own = Team(name="ძველი სახელი", kind="field", manager_id=mgr.id, active=True)
+    foreign = Team(name="სხვა", kind="field", manager_id=other_mgr.id, active=True)
+    db.add_all([own, foreign])
+    db.flush()
+    db.add(TeamMember(team_id=foreign.id, user_id=base["old"].id, valid_from=S.dt.date(2026, 1, 1), source="field_group"))
+    db.commit()
+    before = S._team_snapshot(db)
+    sp = S.plan(db, workbook())
+    t, = sp.teams
+    assert (t.action, t.team_id) == ("exists", own.id)                            # existing team reused, not renamed
+    assert [x.name for x in t.other] == ["არსებული ამზომველი"]                    # in another team → shown, not moved
+    S.apply(db, sp, len(sp.by("create")), len(sp.by("create_no_email")), leave_unresolved=True, **tc(sp))
+    after = S._team_snapshot(db)
+    assert all(after[k] == v for k, v in before.items())                          # nothing existing changed
+    assert db.scalar(select(func.count()).select_from(Team)) == 2                  # no duplicate team
+    assert {m.user.full_name for m in db.get(Team, own.id).members} == {"ახალი ამზომველი", "უელფოსტო ამზომველი"}
+
+
+def test_skipped_team_gets_nothing(db, base):
+    sp = S.plan(db, workbook(), skip_teams=[MGR])
+    assert [t.action for t in sp.teams] == ["skip"] and S.team_counts(sp)["add"] == 0
+    S.apply(db, sp, len(sp.by("create")), len(sp.by("create_no_email")), leave_unresolved=True, **tc(sp))
+    assert db.scalar(select(func.count()).select_from(Team)) == 0

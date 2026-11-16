@@ -39,6 +39,10 @@ def main(argv=None) -> int:
     ap.add_argument("--expect-new", type=int)
     ap.add_argument("--expect-no-email", type=int)
     ap.add_argument("--leave-unresolved", action="store_true")
+    ap.add_argument("--skip-team", action="append", default=[], metavar="MANAGER",
+                    help="მენეჯერი, რომლის გუნდს ადამიანი ხელით ავსებს — არაფერი ემატება")
+    ap.add_argument("--expect-teams", type=int)
+    ap.add_argument("--expect-members", type=int)
     ap.add_argument("--fix-email", action="append", default=[], metavar="OLD=NEW",
                     help="ადამიანის მიერ დადასტურებული შესწორება; მხოლოდ ერთ უჯრაზე")
     a = ap.parse_args(argv)
@@ -56,7 +60,7 @@ def main(argv=None) -> int:
             if not a.apply:
                 read_only(db)
             fixes = dict(x.split("=", 1) for x in a.fix_email if "=" in x)
-            sp = S.plan(db, content, email_fixes=fixes)
+            sp = S.plan(db, content, email_fixes=fixes, skip_teams=a.skip_team)
             print("DRY-RUN (read-only) — ბაზაში არაფერი ჩაწერილა" if not a.apply else "APPLY — გეგმა:")
             print("\n".join(S.summary_lines(sp)))
             if a.book:
@@ -68,7 +72,8 @@ def main(argv=None) -> int:
                 db.rollback()
                 return 0 if not sp.unresolved and not sp.errors else 1
             try:
-                r = S.apply(db, sp, a.expect_new, a.expect_no_email, leave_unresolved=a.leave_unresolved)
+                r = S.apply(db, sp, a.expect_new, a.expect_no_email, leave_unresolved=a.leave_unresolved,
+                            expect_teams=a.expect_teams, expect_members=a.expect_members)
             except S.StaffImportAborted as exc:
                 print(f"შეჩერდა: {exc}")
                 return 1
@@ -76,7 +81,8 @@ def main(argv=None) -> int:
         print(f"ბაზის შეცდომა ({type(exc).__name__}) — ჩაწერა არ მოხდა, ცვლილებები უკან დაბრუნდა.")
         return 3
     print(f"ჩაიწერა: ახალი {r['created']}, ელფოსტის გარეშე {r['created_no_email']}, "
-          f"გამოტოვდა არსებული {r['skipped_existing']}, გაურკვეველი დარჩა {r['left_unresolved']}.")
+          f"გამოტოვდა არსებული {r['skipped_existing']}, გაურკვეველი დარჩა {r['left_unresolved']}, "
+          f"გუნდი შეიქმნა {r['teams_created']}, TeamMember დაემატა {r['members_added']}.")
     return 0
 
 
