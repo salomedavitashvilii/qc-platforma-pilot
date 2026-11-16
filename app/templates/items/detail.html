@@ -320,33 +320,35 @@
         </fieldset>
         {% endfor %}
         <div class="form-row"><label class="label" for="c-qcm-codes">განმარტება ამზომველისთვის</label><textarea id="c-qcm-codes" name="comment" rows="3" aria-describedby="h-qcm-codes"></textarea>
-          <p class="hint" id="h-qcm-codes">ჩანს ამზომველსა და საველე მენეჯერს. სავალდებულოა, თუ ერთი ხარვეზი მაინც დადასტურდა.</p></div>
+          <p class="hint" id="h-qcm-codes">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. სავალდებულოა, თუ ერთი ხარვეზი მაინც დადასტურდა.</p></div>
         {% include "items/_return_flags.html" %}
         <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>არცერთი ხარვეზი თუ არ დადასტურდა — ოქმი <b>დადებითად</b> ინიშნება (ამ შემთხვევაში სავალდებულო)</span></label>
+        <p class="qcm-warn small" data-all-rejected-warn role="note">ყველა კოდზე „არ დადასტურდა“ ოპერატორს ავტომატურად ეთვლება შეცდომად („ველი მართალია“). ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ — შეცდომა ორჯერ ჩაითვლება.</p>
         <div class="form-actions"><button class="btn btn-primary" name="action" value="qcm_codes" type="submit">გადაწყვეტილების გაგზავნა</button></div>
       </form>
       {% endif %}
       <details class="qcm-unified"{% if not item.codes %} open{% endif %}>
-        <summary>{{ 'ან ერთიანი გადაწყვეტილება მთელ შენიშვნაზე' if item.codes else 'გადაწყვეტილება მთელ შენიშვნაზე' }}</summary>
+        <summary>{{ 'ერთიანი გადაწყვეტილება — ყველა კოდზე ერთად' if item.codes else 'ერთიანი გადაწყვეტილება მთელ შენიშვნაზე (ოქმს კოდი არ აქვს)' }}</summary>
         <form method="post" action="/items/{{ item.id }}/action">
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+          {% if item.codes %}<p class="qcm-lead small muted">ერთი შედეგი ყველა კოდზე; კოდების მიხედვით შედეგი არ ინახება. თუ კოდებზე შედეგი განსხვავდება, გამოიყენეთ ზედა ფორმა.</p>{% endif %}
           <div class="form-row"><label class="label" for="c-qcm">განმარტება ამზომველისთვის</label><textarea id="c-qcm" name="comment" rows="3" aria-describedby="h-qcm"></textarea>
-            <p class="hint" id="h-qcm">ჩანს ამზომველსა და საველე მენეჯერს. „ხარვეზი რჩება“-ზე სავალდებულოა.</p></div>
+            <p class="hint" id="h-qcm">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. „ხარვეზი რჩება“-ზე სავალდებულოა.</p></div>
           <div class="decision-grid">
             <div class="decision">
-              <h3>ხარვეზი რჩება</h3>
+              <h3><span class="tag qcm-uni">ერთიანი</span> ხარვეზი რჩება</h3>
               <p class="small muted">ოქმი ველზე ბრუნდება.</p>
               {% include "items/_return_flags.html" %}
               <button class="btn btn-primary" name="action" value="qcm_stand" type="submit">ახსნის გაგზავნა</button>
             </div>
             <div class="decision">
-              <h3>ველი მართალია</h3>
-              <p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება.</p>
+              <h3><span class="tag qcm-uni">ერთიანი</span> ველი მართალია</h3>
+              <p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება — ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ.</p>
               <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>ოქმი <b>დადებითად</b> ინიშნება (სავალდებულო)</span></label>
               <button class="btn btn-warning" name="action" value="qcm_field_right" type="submit">ველი მართალია</button>
             </div>
             <div class="decision">
-              <h3>ორივე მართალია</h3>
+              <h3><span class="tag qcm-uni">ერთიანი</span> ორივე მართალია</h3>
               <p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p>
               <label class="check must"><input type="checkbox" name="confirm_both_right" value="on"> <span>ოქმი <b>დადებითად</b> ინიშნება (სავალდებულო)</span></label>
               <button class="btn btn-secondary" name="action" value="qcm_both_right" type="submit">ორივე მართალია</button>
@@ -371,6 +373,7 @@
       <form method="post" action="/items/{{ item.id }}/action" class="qcm-review-form">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
         {% if 'qcm_stand' in acts %}<p class="qcm-lead small muted">ინახება ცალკე — „გადაწყვეტილების გაგზავნა“ შეფასებას არ ინახავს.</p>{% endif %}
+        {% if item.qc_error %}<p class="qcm-warn small" role="note">ეს ოქმი უკვე ითვლება ოპერატორის შეცდომად („ველი მართალია“). „არასწორი ხარვეზის“ დამატებით მონიშვნა შეცდომას ორჯერ დათვლის.</p>{% endif %}
         <div class="marks">
           {% for m in D.REVIEW_MARKS %}<label class="check mark-opt mark-{{ m }}"><input type="checkbox" name="marks" value="{{ m }}" {% if review and m in review.marks %}checked{% endif %}> {{ MARK_LABELS[m] }}</label>{% endfor %}
         </div>

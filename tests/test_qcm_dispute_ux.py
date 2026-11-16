@@ -6,7 +6,7 @@ import re
 
 from app import domain as D
 from test_preqc_access import login
-from test_qcm_code_decisions import disputed
+from test_qcm_code_decisions import disputed, post
 
 
 def forms(html):
@@ -30,7 +30,8 @@ def test_two_parts_two_separate_actions_and_unchanged_contract(db, people):
     assert by_action["review"] is not by_action["qcm_codes"] and by_action["review"] is not by_action["qcm_stand"]
     assert 'name="marks"' in by_action["review"] and 'name="marks"' not in by_action["qcm_codes"]
     assert "code__" not in by_action["review"]                                     # no fake combined save
-    assert "ჩანს ამზომველსა და საველე მენეჯერს" in by_action["qcm_codes"]
+    assert "ამზომველს, საველე მენეჯერს და QC ოპერატორს" in by_action["qcm_codes"]          # real visibility
+    assert "ამზომველს, საველე მენეჯერს და QC ოპერატორს" in by_action["qcm_stand"]
     assert "ამზომველს არ უჩანს" in by_action["review"]
     assert 'name="confirm_field_right"' in by_action["qcm_codes"] and 'name="confirm_both_right"' in by_action["qcm_both_right"]
 
@@ -41,3 +42,22 @@ def test_item_without_codes_shows_the_unified_decision_open(db, people):
         html = c.get(f"/items/{iid}").text
     assert 'value="qcm_codes"' not in html and '<details class="qcm-unified" open>' in html
     assert 'value="qcm_stand"' in html
+
+
+def test_double_count_warning_and_unified_labels(db, people):
+    iid = disputed(db, people)
+    with login(people["qcm"], D.QC_MANAGER) as c:
+        html = c.get(f"/items/{iid}").text
+        f = {a: x for x in forms(html) for a in re.findall(r'name="action" value="(\w+)"', x)}
+        assert "data-all-rejected-warn" in f["qcm_codes"] and "შეცდომა ორჯერ ჩაითვლება" in f["qcm_codes"]
+        assert html.count('<span class="tag qcm-uni">ერთიანი</span>') == 3 and "ერთიანი გადაწყვეტილება — ყველა კოდზე ერთად" in html
+        assert "აღარ მონიშნოთ" in f["qcm_field_right"]
+        assert "ეს ოქმი უკვე ითვლება ოპერატორის შეცდომად" not in html                  # nothing decided yet
+        r = post(c, db, iid, action="qcm_codes", comment="x", confirm_field_right="on",
+                 **{"code__SLR-03": "field_right", "code__ATR-04": "field_right"})
+        assert "ok=" in r.headers["location"]
+        after = c.get(f"/items/{iid}").text
+    review_form = next(x for x in forms(after) if 'value="review"' in x)
+    assert "ეს ოქმი უკვე ითვლება ოპერატორის შეცდომად" in review_form               # warning next to the marks
+    with login(people["qcm"], D.QC_MANAGER) as c:
+        assert "კოდების მიხედვით (თითო კოდზე" in c.get("/qc/disagreements").text

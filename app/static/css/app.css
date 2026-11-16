@@ -1955,3 +1955,6 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 .qcm-unified[open] > summary { margin-bottom: 8px; }
 .qcm-review-form { margin-top: 8px; }
 #qcm-decision, #qc-review { scroll-margin-top: 80px; }
+.qcm-warn { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn-ink); }
+.qcm-warn[hidden] { display: none; }
+.tag.qcm-uni { font-size: 11px; vertical-align: 2px; margin-right: 4px; }

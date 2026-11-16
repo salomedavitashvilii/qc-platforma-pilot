@@ -411,3 +411,19 @@ document.addEventListener('click', function (e) {
     });
   });
 })();
+
+/* არ დათანხმებული: გაფრთხილება ორმაგ დათვლაზე — მხოლოდ როცა ყველა კოდზე „არ დადასტურდა“ (JS-ის გარეშე ყოველთვის ჩანს) */
+(function () {
+  document.querySelectorAll('form.qcm-codes').forEach(function (f) {
+    var warn = f.querySelector('[data-all-rejected-warn]');
+    if (!warn) return;
+    var names = Array.from(new Set(Array.from(f.querySelectorAll('input[type=radio][name^="code__"]')).map(function (r) { return r.name; })));
+    function update() {
+      warn.hidden = !(names.length && names.every(function (n) {
+        var c = f.querySelector('input[name="' + n + '"]:checked'); return c && c.value === 'field_right';
+      }));
+    }
+    f.addEventListener('change', update);
+    update();
+  });
+})();
