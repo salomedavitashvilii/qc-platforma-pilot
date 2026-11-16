@@ -158,8 +158,9 @@ def test_new_checks_after_cutoff_enter_the_queue_and_are_decidable(db, people, i
 
 
 @pytest.mark.parametrize("checked,ruleset,state", [
-    ("2026-11-01T09:00:00+04:00", 7, "pending"),      # v7, მანქანის საათი ჩამორჩება / გვიან ატვირთული → არ იკარგება
-    ("2026-11-02T09:00:00+04:00", 8, "pending"),      # მომავალი ruleset-იც
+    # 2026-11-16: OLD-ზე (03.11) ადრე შემოწმებული, გვიან ატვირთული — ჩანაცვლებულია: ინახება, მაგრამ აქტიურ რიგში აღარ არის
+    ("2026-11-01T09:00:00+04:00", 7, "superseded"),
+    ("2026-11-02T09:00:00+04:00", 8, "superseded"),
     ("2026-11-02T09:00:00+04:00", 6, "archived"),     # ძველი v6 შემოწმება, ზღვრის შემდეგ ატვირთული → ისტორია
     ("2026-11-02T09:00:00+04:00", None, "archived"),  # ruleset უცნობია → ძველად ითვლება
     ("FUTURE", 6, "pending"),                         # ახალი შემოწმება (თუნდაც v6) ზღვრის შემდეგ → რიგში
@@ -170,6 +171,10 @@ def test_late_upload_and_wrong_clock(db, people, item, old, checked, ruleset, st
         checked = iso(now() + dt.timedelta(minutes=5))
     receive(db, versioned(item.protocol_number, 9, checked, ruleset))
     c = counts(db)
+    if state == "superseded":
+        assert c["pending"] == 0 and c["archived"] == PENDING_IN_SAMPLE                 # მხოლოდ OLD-ის არქივი
+        assert db.get(PreqcValidation, versioned(item.protocol_number, 9, checked, ruleset)["validation_id"])
+        return
     assert c[state] == (2 if state == "archived" else 1) * PENDING_IN_SAMPLE
     assert c["pending" if state == "archived" else "archived"] == (0 if state == "archived" else PENDING_IN_SAMPLE)
 

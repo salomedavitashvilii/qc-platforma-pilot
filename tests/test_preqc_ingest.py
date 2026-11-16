@@ -207,8 +207,9 @@ def test_preqc_georgian_source_and_placement(db,people,item,setup):
     with field_client(people) as c:
         html=c.get(f"/preqc/validator/{item.id}").text
         item_html=c.get(f"/items/{item.id}").text
-    for text in ("უახლესი შემოწმება","ბლოკირება (blocking)","შემოწმების შედეგები","F2 შენიშვნა","არა ხარვეზი","ნაწილობრივ შემოწმდა"):
+    for text in ("უახლესი შემოწმება","ბლოკირება (blocking)","შემოწმების შედეგები","F2 შენიშვნა","ნაწილობრივ შემოწმდა"):
         assert text in html
+    assert "არა ხარვეზი" not in html          # 2026-11-16: UNKNOWN ველზე არასოდეს ჩანს (Admin-ის შიდა დიაგნოსტიკა)
     assert "????" not in html
     assert 'id="preqc-validation"' not in item_html
     assert 'class="tag tag-bad"' in html
@@ -220,11 +221,10 @@ def test_shared_defect_ui_without_official_mutation(db,people,item,setup):
     p,t=setup; assert send(p,t).status_code==201
     with field_client(people) as c:
         html=c.get(f"/preqc/validator/{item.id}").text
-    for outcome in ("fail","warn","unknown","pass"):
+    for outcome in ("fail","warn","pass"):
         assert f'data-preqc-outcome="{outcome}"' in html
-    assert html.count("Pre-QC · ავტომატური შემოწმება")>=5
-    unknown=html.split('data-preqc-outcome="unknown"',1)[1].split("</details>",1)[0]
-    assert "არა ხარვეზი" in unknown and "sev-Critical" not in unknown and "tag-bad" not in unknown
+    assert 'data-preqc-outcome="unknown"' not in html     # 2026-11-16: UNKNOWN ველზე არასოდეს ჩანს
+    assert html.count("Pre-QC · ავტომატური შემოწმება")>=4
     assert db.scalar(select(func.count()).select_from(QcItemCode))==0
     template=(Path(__file__).parents[1]/"app/templates/items/detail.html").read_text(encoding="utf-8")
     assert "defect_card(c.code" in template
@@ -263,7 +263,7 @@ def test_validator_refresh_latest_and_legacy_preserved(db,people,item,setup):
 
 @pytest.mark.parametrize("query,present",[
     ("v_status=fail",True),("v_status=pass",False),
-    ("v_code=DOC-01",True),("v_code=GIS_GAP",True),("v_code=missing",False),
+    ("v_code=DOC-01",True),("v_code=GIS_GAP",False),("v_code=missing",False),   # GIS_GAP — UNKNOWN: ველზე არ ჩანს
     ("v_day=2026-11-03",True),("v_day=2026-11-04",False),("v_day=bad",True),
     ("v_protocol=6100001",True),("v_protocol=88888",False),
 ])

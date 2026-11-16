@@ -276,12 +276,14 @@ def test_nothing_hidden_keeps_the_validator_result(db, people, item):
     assert v.payload["result"] == stored and stored["score"] == 40          # დამალული არაფერია → Validator-ის შედეგი
 
 
-def test_critical_unknown_gives_review_status(db, people, item):
+def test_critical_unknown_is_never_shown_and_gives_no_review_status(db, people, item):
+    # 2026-11-16 (სალომე): UNKNOWN ველზე არასოდეს ჩანს — ადრე კრიტიკული UNKNOWN ამზომველს „review“ სტატუსს აძლევდა
     sent_case(db, item)
     f = [finding("GIS_TOPO", "unknown", SHOWN, "QB-02", critical=True), finding("DOC_001", "fail", HIDDEN_A, "QA-01", True)]
     vid, = receive(db, payload(item.protocol_number, n=6, findings=f))
     v = R.one_for_ctx(db, Ctx(people["sv"], D.SURVEYOR), db.get(PreqcValidation, vid))
-    assert v.payload["result"]["status"] == "review" and v.payload["result"]["score"] is None
+    assert v.payload["result"]["status"] is None and v.payload["result"]["score"] is None
+    assert v.payload["findings"] == [] and v.payload["result"]["counts"]["unknown"] == 0
 
 
 def test_map_hidden_from_field_roles_while_an_issue_is_hidden(db, people, item, case, monkeypatch):

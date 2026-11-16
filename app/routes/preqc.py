@@ -274,4 +274,8 @@ def received_map(validation_id: str, request: Request, db=Depends(get_db)):
     doc = preqc_map.read(db, validation_id)
     if doc is None:
         raise HTTPException(404, "Map not found")
+    if ctx.role != D.ADMIN:
+        # 🔐 ბმული ხარვეზის კოდს ატარებს — საველე როლს მხოლოდ მისთვის ხილული ხარვეზისა (UNKNOWN და დამალული — არა)
+        shown = {f.get("code") for f in preqc_review.one_for_ctx(db, ctx, row).payload.get("findings") or []}
+        doc["links"] = [link for link in doc["links"] if link["code"] in shown]
     return JSONResponse(doc, headers={"Cache-Control": "no-store"})

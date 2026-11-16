@@ -80,7 +80,8 @@ def test_field_role_of_the_case_gets_the_map_markup_and_assets(db, people, item,
     with field_client(people) as c:
         r = c.get(f"/preqc/validator/{item.id}")
     assert r.status_code == 200 and BLOCK in r.text and all(a in r.text for a in ASSETS)
-    assert "data-preqc-code" in r.text                                              # the card attribute alone reveals nothing new
+    # 2026-11-16: the sample's only field-visible issue was an UNKNOWN — now never shown; the map stays (UNKNOWN does not hide it)
+    assert 'data-preqc-outcome="unknown"' not in r.text
 
 
 def test_cards_expose_their_code_and_official_card_stays_clean():

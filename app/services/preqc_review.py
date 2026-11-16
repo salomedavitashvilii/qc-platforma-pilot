@@ -304,10 +304,15 @@ def _state(rule, f, checked_at, hist, archived=False):
     verdict = next((h["op"] for h in reversed(hist) if h["op"] in OPS), None)
     if rule["tier"] == DISABLED:
         return "disabled", False, text, rev
+    # 🔐 UNKNOWN (ავტომატურად ვერ შემოწმდა) ხარვეზი არ არის: ველზე არასოდეს ჩანს — არც TRUSTED-ით, არც დამტკიცებით;
+    #    Admin-ის შიდა დიაგნოსტიკაა. ძველი გადაწყვეტილება და მონაცემი უცვლელია, PASS-ად არ იქცევა (2026-11-16).
+    unknown = f.get("severity") == "unknown"
     if verdict == "approve":
-        return "approved", True, text, rev
+        return "approved", not unknown, text, rev
     if verdict == "reject":
         return "rejected", False, text, rev
+    if unknown:
+        return "hidden_unknown", False, text, rev        # რიგში არ შედის: დამტკიცება ველზე მაინც არაფერს აქვეყნებს
     if _trusted_at(rule, checked_at):
         return "trusted", True, text, rev
     if f.get("severity") == "pass":
@@ -338,13 +343,14 @@ def field_payload(payload, vid, checked_at, table, hist_map, cut=None) -> dict:
     """საველე როლის payload-ის ასლი: მხოლოდ ხილული ხარვეზები (`_index` = თავდაპირველი ინდექსი, `_text` = Admin-ის ტექსტი).
     archived ხარვეზი pending-ის იდენტურად დამალულია: blocking/status/counts მხოლოდ ხილულით ითვლება, ქულა — არა."""
     p = copy.deepcopy(payload)
-    visible, hidden_issue, hidden_any = [], False, False
+    visible, hidden_issue, hidden_any, hidden_unknown = [], False, False, False
     old = legacy(cut, payload, checked_at)
     for i, f in enumerate(payload.get("findings") or []):
         _, show, text, _ = _state(rule_of(table, f.get("code")), f, checked_at, hist_map.get((vid, i)), old)
         if not show:
             hidden_any = True
-            hidden_issue = hidden_issue or f.get("severity") != "pass"
+            hidden_unknown = hidden_unknown or f.get("severity") == "unknown"
+            hidden_issue = hidden_issue or f.get("severity") in ("fail", "warn")
             continue
         g = dict(f, _index=i)
         if text:
@@ -353,6 +359,9 @@ def field_payload(payload, vid, checked_at, table, hist_map, cut=None) -> dict:
     p["findings"] = visible
     if hidden_any:
         p["gis"] = _gis(visible)
+        if hidden_unknown and (payload.get("gis") or {}).get("status"):
+            # დამალული UNKNOWN შემოწმებას „სრულად შემოწმებულად“ არ აქცევს: Validator-ის GIS სტატუსი რჩება, კოდების გარეშე
+            p["gis"]["status"] = payload["gis"]["status"]
     if hidden_issue:
         counts = {s: sum(1 for f in visible if f.get("severity") == s) for s in ("fail", "warn", "unknown")}
         blocking = any(f.get("severity") == "fail" and _critical(f) for f in visible)
@@ -363,6 +372,15 @@ def field_payload(payload, vid, checked_at, table, hist_map, cut=None) -> dict:
         else:
             status = None                                    # ქულა წყვეტს — ქულა კი სანდოდ აღარ ითვლება
         p["result"] = {"status": status, "score": None, "blocking": blocking, "counts": counts}
+    elif hidden_unknown:
+        # მხოლოდ UNKNOWN დაიმალა (ხარვეზი არ არის): ქულა და სტატუსი რჩება; UNKNOWN-ის რაოდენობა, კრიტიკული UNKNOWN-ით
+        # მიღებული „review“ და blocking ველზე აღარ ჩანს (PASS-ად არ იქცევა — status None, თუ review იყო)
+        r = dict(p.get("result") or {})
+        r["counts"] = dict(r.get("counts") or {}, unknown=0)
+        r["blocking"] = bool(r.get("blocking")) and any(f.get("severity") == "fail" and _critical(f) for f in visible)
+        if r.get("status") == "review":
+            r["status"] = "fail" if r["blocking"] else None
+        p["result"] = r
     return p
 
 
@@ -390,12 +408,14 @@ def one_for_ctx(db, ctx, row):
 
 
 def issue_hidden(db, row) -> bool:
-    """არის თუ არა ამ ვალიდაციაში საველე როლისთვის დამალული არა-PASS ხარვეზი (რუკის დასამალად)."""
+    """არის თუ არა ამ ვალიდაციაში საველე როლისთვის დამალული FAIL/WARN ხარვეზი (რუკის დასამალად).
+    UNKNOWN აქ არ ითვლება: ის ყოველთვის დამალულია და რუკას თავისთავად არ მალავს — მისი კოდი რუკის ბმულებიდან ცალკე
+    იფილტრება (routes/preqc.received_map)."""
     table = rules(db)
     hist = decisions(db, [row.validation_id])
     old = legacy(cutoff(db), row.payload, row.checked_at)
     return any(not _state(rule_of(table, f.get("code")), f, row.checked_at, hist.get((row.validation_id, i)), old)[1]
-               and f.get("severity") != "pass" for i, f in enumerate(row.payload.get("findings") or []))
+               and f.get("severity") in ("fail", "warn") for i, f in enumerate(row.payload.get("findings") or []))
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -441,6 +461,10 @@ def suspicious(db, status="pending", page=1, size=30) -> dict:
     status = status if status in STATES else "pending"
     vals = db.scalars(select(PreqcValidation).order_by(PreqcValidation.checked_at.desc(),
                                                        PreqcValidation.validation_id.desc())).all()
+    # 🕒 აქტიური რიგი („მოლოდინში“) — მხოლოდ ოქმის მიმდინარე ვალიდაცია (preqc_ingest.current_only). ჩანაცვლებულის
+    #    გადაუწყვეტელი ხარვეზი აღარ ფასდება; დამტკიცებული / უარყოფილი / არქივი — ისტორია, უცვლელად. audit_log არ იცვლება.
+    from .preqc_ingest import current_only
+    current = set(db.scalars(select(PreqcValidation.validation_id).where(current_only())))
     table, cut = rules(db), cutoff(db)
     hist = decisions(db, [v.validation_id for v in vals])
     counts = {k: 0 for k in STATES}
@@ -450,6 +474,8 @@ def suspicious(db, status="pending", page=1, size=30) -> dict:
         for i, f in enumerate(v.payload.get("findings") or []):
             state, _, text, rev = _state(rule_of(table, f.get("code")), f, v.checked_at,
                                          hist.get((v.validation_id, i)), old)
+            if state == "pending" and v.validation_id not in current:
+                continue
             if state in counts:
                 counts[state] += 1
                 if state == status:

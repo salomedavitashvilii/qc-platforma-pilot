@@ -53,7 +53,9 @@ def test_surveyor_no_buttons_until_hmac_pilot_and_no_foreign_prefill(db, people,
     db.commit()
     mine, other = send_ref(db, "6100011", [ref("sv")]), send_ref(db, "6100012", [ref("other")])
     assert "pq-note-btn" not in sv.get(f"/preqc/received/{mine_name}").text              # ref-ის გარეშე — არა
-    assert "pq-note-btn" in sv.get(f"/preqc/received/{mine}").text
+    # 2026-11-16: ნიმუშის ერთადერთი ველზე ხილული ხარვეზი UNKNOWN იყო — აღარ ჩანს, ამიტომ ბარათის ღილაკი აღარ არის;
+    # საკუთარი შედეგი იხსნება და შენიშვნის კონტექსტი მიიღება (ქვემოთ, data-pre-vid)
+    assert sv.get(f"/preqc/received/{mine}").status_code == 200
     assert f'data-pre-vid="{mine}"' in sv.get(f"/notes?validation={mine}").text
     assert 'data-pre-vid=""' in sv.get(f"/notes?validation={other}").text                # სხვისი — იგნორირდება
     r = sv.post("/notes", headers=SAME, follow_redirects=False,
