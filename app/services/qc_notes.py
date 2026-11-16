@@ -2,7 +2,7 @@
 """QC ოპერატორის „ბოლო შენიშვნები“ — საკუთარი გაგზავნილი უარყოფითი / რეკომენდაციის ტექსტები, სწრაფი კოპირებისთვის.
 
 წყარო: `qc_events` (action = "sent") — გაგზავნის მომენტის ტექსტი (`comment`) და ვერდიქტი (`data.verdict`);
-მოგვიანებით რედაქტირება ამ ჩანაწერს არ ცვლის. მხოლოდ მიმდინარე დღე თბილისის დროით. 🔐 მხოლოდ ავტორიზებული ოპერატორის საკუთარი ჩანაწერები და მხოლოდ
+მოგვიანებით რედაქტირება ამ ჩანაწერს არ ცვლის. ბოლო 5 — ყველა თარიღიდან (2026-11-16; ადრე — მხოლოდ დღევანდელი). 🔐 მხოლოდ ავტორიზებული ოპერატორის საკუთარი ჩანაწერები და მხოლოდ
 იმ ოქმებიდან, რომლებიც მას ახლაც ეკუთვნის (`scope.item_filter`). გვერდზე მიდის მხოლოდ ტექსტი და ვერდიქტი —
 ოქმის ნომერი, საკადასტრო კოდი და პირები არა. ბაზაში არაფერი იწერება.
 """
@@ -30,14 +30,14 @@ def tbilisi_day(now=None) -> tuple[dt.datetime, dt.datetime]:
 
 
 def recent_notes(db, ctx, limit=LIMIT, now=None) -> list[dict]:
-    """[{"text", "verdict"}] — დღევანდელი (თბილისის დრო), უახლესიდან უძველესისკენ, ერთნაირი ტექსტი ერთხელ."""
+    """[{"text", "verdict"}] — ბოლო `limit` ყველა თარიღიდან, უახლესიდან უძველესისკენ, ერთნაირი ტექსტი ერთხელ.
+    `now` — თავსებადობისთვის (აღარ გამოიყენება)."""
     if ctx.role != D.QC_OPERATOR:
         return []
-    start, end = tbilisi_day(now)
     q = (select(QcEvent.comment, QcEvent.data)
          .join(QcItem, QcItem.id == QcEvent.item_id)
          .where(QcEvent.action == "sent", QcEvent.actor_id == ctx.user.id, QcEvent.actor_role == D.QC_OPERATOR,
-                QcEvent.comment.is_not(None), QcEvent.at >= start, QcEvent.at < end, scope.item_filter(ctx))
+                QcEvent.comment.is_not(None), scope.item_filter(ctx))
          .order_by(QcEvent.at.desc(), QcEvent.id.desc()).limit(SCAN))
     out, seen = [], set()
     for text, data in db.execute(q):

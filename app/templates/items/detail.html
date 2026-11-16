@@ -423,7 +423,7 @@
 
 <div class="ws-side">
   {% if recent_notes is not none %}
-  {# QC ოპერატორი: საკუთარი დღევანდელი შენიშვნები (უარყოფითი / რეკომენდაცია) — მხოლოდ ტექსტი და სტატუსი, სწრაფი კოპირებისთვის #}
+  {# QC ოპერატორი: საკუთარი ბოლო 5 შენიშვნა ყველა თარიღიდან (უარყოფითი / რეკომენდაცია) — მხოლოდ ტექსტი და სტატუსი, სწრაფი კოპირებისთვის #}
   <section class="card recent-notes" aria-labelledby="recent-notes-h">
     <div class="card-head"><h2 id="recent-notes-h">ბოლო შენიშვნები</h2><span class="muted small">{{ recent_notes|length }}</span></div>
     <div class="card-body">
@@ -441,7 +441,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      <p class="muted small rn-empty">დღეს შენიშვნები ჯერ არ არის</p>
+      <p class="muted small rn-empty">შენიშვნები ჯერ არ არის</p>
       {% endif %}
     </div>
   </section>

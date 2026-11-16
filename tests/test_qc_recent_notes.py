@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""QC ოპერატორის „ბოლო შენიშვნები“: მხოლოდ დღევანდელი (თბილისის დრო) საკუთარი უარყოფითი / რეკომენდაცია, უახლესი პირველი,
+"""QC ოპერატორის „ბოლო შენიშვნები“: ბოლო 5 ყველა თარიღიდან — საკუთარი უარყოფითი / რეკომენდაცია, უახლესი პირველი,
 ≤5 განსხვავებული ტექსტი, ტექსტი + სტატუსი; სხვისი, წინა დღის და მიუწვდომელი ოქმის ჩანაწერი არა; სხვა როლებს რუკა რჩება.
 დრო ინახება სერვერის ლოკალურ naive დროში — ტესტები ნებისმიერი ზონის მანქანაზე ერთნაირად მუშაობს. სინთეტიკური მონაცემი."""
 import datetime as dt
@@ -69,20 +69,14 @@ def test_page_today_own_negative_and_recommendation_newest_first_max_five(db, pe
     assert "ზონა რუკაზე" not in html and html.index("recent-notes") < html.index("<h2>ისტორია</h2>")
 
 
-def test_tbilisi_day_boundary_2359_and_0000(db, people):
+def test_last_five_from_all_dates_newest_first(db, people):
+    # 2026-11-16: ბოლო 5 — ყველა თარიღიდან (ადრე — მხოლოდ დღევანდელი, თბილისის დრო)
     item = make_item(db, people, protocol="6300300", cad="202.51.12.40.009.300")
     ctx = Ctx(people["op"], D.QC_OPERATOR)
-    for text, t in (("10-ის 00:00:00", dt.datetime(2026, 11, 10, 0, 0, 0, tzinfo=TB)),
-                    ("10-ის 23:59:00", dt.datetime(2026, 11, 10, 23, 59, 0, tzinfo=TB)),
-                    ("09-ის 23:59:59", dt.datetime(2026, 11, 9, 23, 59, 59, tzinfo=TB)),
-                    ("11-ის 00:00:00", dt.datetime(2026, 11, 11, 0, 0, 0, tzinfo=TB))):
-        sent(db, item, people["op"], D.NEGATIVE, text, local(t))
-    shown = lambda now: [n["text"] for n in qc_notes.recent_notes(db, ctx, now=now)]   # noqa: E731
-    assert shown(dt.datetime(2026, 11, 10, 23, 59, 59, tzinfo=TB)) == ["10-ის 23:59:00", "10-ის 00:00:00"]
-    assert shown(dt.datetime(2026, 11, 11, 0, 0, 0, tzinfo=TB)) == ["11-ის 00:00:00"]
-    assert shown(dt.datetime(2026, 11, 10, 0, 0, 0, tzinfo=TB)) == ["10-ის 23:59:00", "10-ის 00:00:00"]
-    # UTC-ით მოცემული „ახლა“ — იგივე თბილისის დღე (10 ნოემბრის 20:30 UTC = 11-ის 00:30 თბილისში)
-    assert shown(dt.datetime(2026, 11, 10, 20, 30, tzinfo=dt.timezone.utc)) == ["11-ის 00:00:00"]
+    for k, day in enumerate((1, 3, 5, 9, 10, 11, 12)):
+        sent(db, item, people["op"], D.NEGATIVE, f"ნოემბრის {day}", local(dt.datetime(2026, 11, day, 10, k, tzinfo=TB)))
+    assert [n["text"] for n in qc_notes.recent_notes(db, ctx)] == [
+        "ნოემბრის 12", "ნოემბრის 11", "ნოემბრის 10", "ნოემბრის 9", "ნოემბრის 5"]
 
 
 def test_empty_today_and_no_access_after_reassignment(db, people):
@@ -92,7 +86,7 @@ def test_empty_today_and_no_access_after_reassignment(db, people):
     gone.operator_id = people["op2"].id                                          # ოქმი სხვას გადაეცა
     db.commit()
     html = login(people["op"], D.QC_OPERATOR).get(f"/items/{page_item.id}").text
-    assert "დღეს შენიშვნები ჯერ არ არის" in block(html) and "გადანაწილებულ ოქმზე" not in html
+    assert "შენიშვნები ჯერ არ არის" in block(html) and "გადანაწილებულ ოქმზე" not in html
 
 
 def test_other_roles_keep_the_zone_map_and_see_no_notes(db, people):
