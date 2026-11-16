@@ -166,6 +166,10 @@ def _pilot_manager_ids(raw):
 PREQC_NAME_ACCESS = os.environ.get("QCP_PREQC_NAME_ACCESS", "0") == "1"
 # 🔐 Pre-QC-ის პილოტი: 1–3 საველე მენეჯერის users.id. მნიშვნელობა კონფიგურაციაშია და კოდში არ იწერება.
 PREQC_PILOT_MANAGER_IDS = _pilot_manager_ids(os.environ.get("QCP_PREQC_PILOT_MANAGER_IDS", ""))
+# 🔐 Pre-QC (სალომე, 2026-11-16): 1 → **ამზომველი** ხედავს მხოლოდ საკუთარ შედეგს (HMAC ref ან Admin-ის დადასტურებული
+#    სახელი) პილოტის გუნდის წევრობის გარეშე. სხვა ყველა შემოწმება რჩება (სახელის უნიკალურობა, სეხნია, QC შემთხვევის
+#    ამზომველი, TRUSTED/REVIEW, UNKNOWN). საველე მენეჯერის გუნდის ხედი — უცვლელად, მხოლოდ პილოტის მენეჯერებს.
+PREQC_ALL_SURVEYORS = os.environ.get("QCP_PREQC_ALL_SURVEYORS", "0") == "1"
 # 🗺 Pre-QC რუკა (map v1): მიღება და Admin-ის წაკითხვა. ნაგულისხმევად გამორთულია → ორივე endpoint 404.
 #    QCP_PREQC_MAP_SINCE — ISO დრო ზონით; რუკა მიიღება მხოლოდ ამ დროის შემდეგ შემოწმებულ ვალიდაციაზე
 #    (ისტორიული backfill არ ხდება). ცარიელი/არასწორი → არცერთი რუკა არ მიიღება.

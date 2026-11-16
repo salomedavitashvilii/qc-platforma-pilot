@@ -61,10 +61,15 @@ def _pilot_managers(db) -> list[int]:
 
 
 def _visible_user_ids(db, ctx) -> list[int]:
-    """Whose results this user may read: a pilot surveyor — himself; a pilot field manager — his active team. Else []."""
+    """Whose results this user may read: a pilot surveyor — himself; a pilot field manager — his active team. Else [].
+    QCP_PREQC_ALL_SURVEYORS=1: any active surveyor — himself only (never anyone else), without the pilot team."""
     pilot = _pilot_managers(db)
     if ctx.role == D.FIELD_MANAGER:
         return list(db.scalars(scope._team_members(ctx.user.id))) if ctx.user.id in pilot else []
+    if ctx.role != D.SURVEYOR:
+        return []
+    if config.PREQC_ALL_SURVEYORS and ctx.user.active:
+        return [ctx.user.id]
     return [ctx.user.id] if any(ctx.user.id in db.scalars(scope._team_members(m)).all() for m in pilot) else []
 
 

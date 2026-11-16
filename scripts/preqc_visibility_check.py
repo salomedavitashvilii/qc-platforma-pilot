@@ -61,6 +61,7 @@ def run(db, user_id: int, role: str) -> dict:
     out["ENV_REQUIRE_SURVEYOR"] = I.PREQC_REQUIRE_SURVEYOR
     out["ENV_NAME_ACCESS"] = config.PREQC_NAME_ACCESS
     out["ENV_PILOT_MANAGER_IDS_valid"] = ID.pilot_ids_ok()
+    out["ENV_ALL_SURVEYORS"] = config.PREQC_ALL_SURVEYORS        # 1 → ამზომველს პილოტის გუნდი არ სჭირდება
     out["ENV_SURVEYOR_KEY_set"] = bool(ID.keys())
     # მომხმარებელი
     u = db.get(User, user_id)
@@ -124,7 +125,7 @@ def main(argv=None) -> int:
     gates = [("ENV_FIELD_VISIBLE", True), ("ENV_REQUIRE_SURVEYOR", True), ("ENV_NAME_ACCESS", True),
              ("ENV_PILOT_MANAGER_IDS_valid", True), ("user_active", True), ("user_has_role", True)]
     failed = [g for g, want in gates if out.get(g) is not want]
-    if a.role == D.SURVEYOR and out.get("member_of_pilot_team_today") is False:
+    if a.role == D.SURVEYOR and out.get("member_of_pilot_team_today") is False and not out.get("ENV_ALL_SURVEYORS"):
         failed.append("member_of_pilot_team_today")
     if out.get("approved_mappings_still_valid") == 0:
         failed.append("approved_mappings_still_valid")
