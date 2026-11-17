@@ -2047,33 +2047,6 @@ table.rep td.r-sum { background: var(--sunk); }
 .ops-metric-row .ops-metric-sel { width: auto; min-width: 240px; max-width: 100%; }
 .op-table input[type=number] { min-width: 8.5em; }
 
-/* ოქმის არქივი — შეტყობინება, „წაშლა“, მოთხოვნების სია */
-.arch-note { margin-top: 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: var(--warn-soft); color: var(--warn-ink);
-  border: 1px solid color-mix(in srgb, var(--warn-ink) 22%, transparent); overflow-wrap: anywhere; }
-.arch-note.gone { background: var(--crit-soft); color: var(--crit-ink); border-color: color-mix(in srgb, var(--crit-ink) 25%, transparent); }
-.arch-why { display: block; margin-top: 2px; color: var(--text-2); }
-.arch-act { position: relative; }
-.arch-act > summary { list-style: none; cursor: pointer; color: var(--crit-ink); }
-.arch-act > summary::-webkit-details-marker { display: none; }
-.arch-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 45; width: min(360px, calc(100vw - 32px)); padding: 12px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12));
-  display: grid; gap: 8px; text-align: left; }
-.arch-pop textarea { min-height: 84px; }
-.arch-lead { margin: 0; font-size: 12.5px; color: var(--text-2); line-height: 1.5; }
-.dr-list { display: grid; gap: 10px; }
-.dr-item { padding: 14px 16px; }
-.dr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.dr-proto { font-weight: 650; }
-.dr-st { margin-left: auto; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--sunk); color: var(--text-2); }
-.dr-st.dr-pending { background: var(--crit-soft); color: var(--crit-ink); }
-.dr-st.dr-approved { background: var(--sunk); color: var(--text-2); }
-.dr-meta { margin: 6px 0; font-size: 12.5px; color: var(--muted); }
-.dr-reason { margin: 4px 0 10px; }
-.dr-decide { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.dr-decide input { flex: 1 1 260px; }
-.arch-cell { max-width: 320px; white-space: normal; overflow-wrap: anywhere; }
-@media (max-width: 760px) { .arch-pop { right: auto; left: 0; } .dr-st { margin-left: 0; } }
-
 /* სტატისტიკა — დროის ფანჯრის ნავიგაცია (30 დღე / 8 კვირა) */
 .trend-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
 .trend-nav .trend-range { font-size: 12.5px; color: var(--text-2); text-align: center; font-variant-numeric: tabular-nums; }
@@ -2126,6 +2099,33 @@ table.rep td.r-sum { background: var(--sunk); }
   background: var(--warn-ink); color: var(--warn-soft); font-size: 11px; font-weight: 700; margin-top: 1px; }
 .sv-unres { color: var(--warn-ink); }
 .sp-unres { color: var(--warn-ink); margin-top: 8px; }
+
+/* ოქმის არქივი — შეტყობინება, „წაშლა“, მოთხოვნების სია */
+.arch-note { margin-top: 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: var(--warn-soft); color: var(--warn-ink);
+  border: 1px solid color-mix(in srgb, var(--warn-ink) 22%, transparent); overflow-wrap: anywhere; }
+.arch-note.gone { background: var(--crit-soft); color: var(--crit-ink); border-color: color-mix(in srgb, var(--crit-ink) 25%, transparent); }
+.arch-why { display: block; margin-top: 2px; color: var(--text-2); }
+.arch-act { position: relative; }
+.arch-act > summary { list-style: none; cursor: pointer; color: var(--crit-ink); }
+.arch-act > summary::-webkit-details-marker { display: none; }
+.arch-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 45; width: min(360px, calc(100vw - 32px)); padding: 12px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12));
+  display: grid; gap: 8px; text-align: left; }
+.arch-pop textarea { min-height: 84px; }
+.arch-lead { margin: 0; font-size: 12.5px; color: var(--text-2); line-height: 1.5; }
+.dr-list { display: grid; gap: 10px; }
+.dr-item { padding: 14px 16px; }
+.dr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.dr-proto { font-weight: 650; }
+.dr-st { margin-left: auto; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--sunk); color: var(--text-2); }
+.dr-st.dr-pending { background: var(--crit-soft); color: var(--crit-ink); }
+.dr-st.dr-approved { background: var(--sunk); color: var(--text-2); }
+.dr-meta { margin: 6px 0; font-size: 12.5px; color: var(--muted); }
+.dr-reason { margin: 4px 0 10px; }
+.dr-decide { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dr-decide input { flex: 1 1 260px; }
+.arch-cell { max-width: 320px; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .arch-pop { right: auto; left: 0; } .dr-st { margin-left: 0; } }
 
 /* ── QC შეფასება: ფორმის რედიზაინი (2026-11-18) — მხოლოდ ვიზუალი; ველები / სახელები / ქცევა უცვლელი ── */
 /* კოდები (ორივე ფორმაში): არჩეული კოდები + დამატება ერთ ბლოკში */
