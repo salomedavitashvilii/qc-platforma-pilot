@@ -1989,6 +1989,7 @@ table.rep td.r-sum { background: var(--sunk); }
 
 /* QC სია — შენახვის ჩიპები, Excel-ის სტატუსი; ოქმი — განმეორებითი ხარვეზი */
 .draft-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.page-more { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--hairline); }
 .exp-status { position: relative; }
 .exp-status > summary { list-style: none; cursor: pointer; }
 .exp-status > summary::-webkit-details-marker { display: none; }

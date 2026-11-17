@@ -582,3 +582,24 @@ document.addEventListener('click', function (e) {
     document.querySelectorAll('.ms-drop[open], .exp-status[open]').forEach(function (d) { d.open = false; var s = d.querySelector('summary'); if (s) s.focus(); });
   });
 })();
+
+/* გრძელი სია (მაგ. ადმინი → მომხმარებლის ხედი): ჯერ 15 სტრიქონი, „მეტის ჩვენება“ — კიდევ 15; „ნაჩვენებია X / Y“.
+   სია სერვერიდან სრულადაა (ძებნა / როლი მთელ შედეგზე); JS-ის გარეშე ყველა სტრიქონი ჩანს. */
+(function () {
+  document.querySelectorAll('table[data-page-size]').forEach(function (t) {
+    var size = parseInt(t.dataset.pageSize, 10) || 15;
+    var rows = Array.from(t.tBodies[0] ? t.tBodies[0].rows : []);
+    var box = t.parentNode.querySelector('.page-more');
+    if (!box || rows.length <= size) return;
+    var shown = size, label = box.querySelector('[data-shown]'), more = box.querySelector('[data-more]');
+    function draw() {
+      rows.forEach(function (r, i) { r.hidden = i >= shown; });
+      label.textContent = 'ნაჩვენებია ' + Math.min(shown, rows.length) + ' / ' + rows.length;
+      more.hidden = shown >= rows.length;
+      more.textContent = 'მეტის ჩვენება (+' + Math.min(size, rows.length - shown) + ')';
+    }
+    box.hidden = false;
+    more.addEventListener('click', function () { shown += size; draw(); });
+    draw();
+  });
+})();

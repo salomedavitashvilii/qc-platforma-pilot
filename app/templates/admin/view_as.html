@@ -15,7 +15,7 @@
   <div class="card-head"><h2>{{ ROLE_LABELS[r] }}</h2><span class="tag">{{ users|length }}</span></div>
   <div class="card-body flush table-wrap">
     {% if users %}
-    <table class="data cards">
+    <table class="data cards" data-page-size="15">{# ჩვენება 15-15 (JS); ძებნა / როლი — სერვერზე, მთელ შედეგზე #}
       <thead><tr><th>სახელი, გვარი</th><th>ელფოსტა</th><th>როლი</th><th></th></tr></thead>
       <tbody>
       {% for u in users %}
@@ -28,6 +28,7 @@
       {% endfor %}
       </tbody>
     </table>
+    <div class="page-more" hidden><span class="muted small" data-shown></span><button type="button" class="btn btn-ghost btn-sm" data-more>მეტის ჩვენება</button></div>
     {% else %}<p class="muted small" style="margin:12px 16px">ამ როლით მომხმარებელი არ მოიძებნა.</p>{% endif %}
   </div>
 </div>
