@@ -11,6 +11,9 @@ try:                                    # კორპორატიული �
 except ImportError:                     # pragma: no cover
     pass
 
+import logging
+import time
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -91,9 +94,20 @@ from .path_guard import CanonicalPathGuard  # noqa: E402
 app.add_middleware(CanonicalPathGuard)
 
 
+_perf_log = logging.getLogger("qcp.perf")
+SLOW_MS = 1500
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    t0 = time.perf_counter()
     resp = await call_next(request)
+    # ⏱ გვერდის სერვერული დრო (წარმადობა, 2026-11-17): DevTools → Network → Timing → Server Timing; ნელი —
+    #    Render-ის ლოგში. მხოლოდ მეთოდი / გზა (query string-ის გარეშე) / სტატუსი / ms — პირის მონაცემი არა.
+    ms = (time.perf_counter() - t0) * 1000
+    resp.headers.setdefault("Server-Timing", f"app;dur={ms:.0f}")
+    if ms >= SLOW_MS and not request.url.path.startswith("/static/"):
+        _perf_log.warning("slow request %s %s %s %.0f ms", request.method, request.url.path, resp.status_code, ms)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Referrer-Policy", "same-origin")

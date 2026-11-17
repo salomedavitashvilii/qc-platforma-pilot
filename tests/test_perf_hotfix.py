@@ -95,3 +95,36 @@ def test_new_indexes_exist_on_a_fresh_database():
     names = {i["name"] for t in ("qc_items", "qc_events") for i in inspect(fresh).get_indexes(t)}
     assert {"ix_item_new_checked", "ix_item_state_updated", "ix_item_state_kind_draft", "ix_item_operator_sent",
             "ix_event_action_item"} <= names
+
+
+def test_perf_script_ddl_matches_models_and_is_standalone():
+    """scripts/perf_indexes.py — ტექსტი = მოდელის ინდექსები (PostgreSQL); app-ს არ აიმპორტებს; კავშირი — მხოლოდ კითხვით."""
+    import importlib.util
+    from pathlib import Path
+
+    from sqlalchemy.dialects import postgresql
+    from sqlalchemy.schema import CreateIndex
+    path = Path(__file__).resolve().parents[1] / "scripts" / "perf_indexes.py"
+    src = path.read_text(encoding="utf-8")
+    assert "from app" not in src and "import app" not in src
+    assert "default_transaction_read_only=on" in src and "EXPLAIN ANALYZE" not in src.replace("**ANALYZE-ის", "")
+    spec = importlib.util.spec_from_file_location("perf_indexes", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    model = {ix.name: str(CreateIndex(ix, if_not_exists=True).compile(dialect=postgresql.dialect()))
+             .replace("CREATE INDEX IF NOT EXISTS", "CREATE INDEX CONCURRENTLY IF NOT EXISTS", 1)
+             for t in Base.metadata.sorted_tables for ix in t.indexes if ix.name in m.INDEXES}
+    assert model == m.INDEXES and set(m.PLANS) == set(m.INDEXES)
+
+
+def test_server_timing_header_and_slow_log(db, caplog, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    with TestClient(main.app) as c:
+        r = c.get("/login")
+        assert r.headers["Server-Timing"].startswith("app;dur=")
+        monkeypatch.setattr(main, "SLOW_MS", 0)
+        with caplog.at_level("WARNING", logger="qcp.perf"):
+            c.get("/login?next=/qc%3Fprotocol%3D6100001")
+    assert any(m.startswith("slow request GET /login 200") and "6100001" not in m for m in caplog.messages)
