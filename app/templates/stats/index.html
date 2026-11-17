@@ -70,9 +70,14 @@
         <span class="sec-tools"><span class="seg" id="trend-by" role="group" aria-label="დაჯგუფება"><button type="button" data-by="day" aria-pressed="true">დღიურად</button><button type="button" data-by="week" aria-pressed="false">კვირეულად</button></span><span class="seg" id="trend-mode" role="group" aria-label="ჩვენების ერთეული"><button type="button" data-mode="pct" aria-pressed="true">პროცენტი</button><button type="button" data-mode="cnt" aria-pressed="false">რაოდენობა</button></span></span></h2>
       <p id="trend-sub" data-day="კალენდარული დღე, თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები." data-week="კალენდარული კვირა (ორშაბათი–კვირა), თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები.">კალენდარული დღე, თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები.</p>
     </div>
+    <div class="trend-nav" id="trend-nav" hidden>
+      <button type="button" class="btn btn-ghost btn-sm" id="trend-prev">← <span>წინა</span></button>
+      <span class="trend-range" id="trend-range" aria-live="polite"></span>
+      <button type="button" class="btn btn-ghost btn-sm" id="trend-next"><span>შემდეგი</span> →</button>
+    </div>
     <div class="grid-2">
-      <div class="card chart-card has-info">{{ info("trend", "შემოწმების შედეგების დიაგრამა") }}<div class="chart" id="ch-trend" role="img" aria-label="შემოწმებული ოქმები დღეების მიხედვით"></div><p class="chart-note" id="trend-note" hidden></p><p class="chart-note trend-avg" id="trend-avg" hidden></p></div>
-      <div class="card chart-card has-info">{{ info("rate", "უარყოფითი გადაწყვეტილებების პროცენტი დროის მიხედვით") }}<div class="card-head chart-title"><h3 id="rate-title">უარყოფითი გადაწყვეტილებების % დღეების მიხედვით</h3><span class="muted small">უარყოფითი ÷ შემოწმებული</span></div><div class="chart" id="ch-rate" role="img" aria-label="უარყოფითი გადაწყვეტილებების პროცენტი დღეების მიხედვით"></div></div>
+      <div class="card chart-card has-info">{{ info("trend", "შემოწმების შედეგების დიაგრამა") }}<div class="chart-scroll"><div class="chart" id="ch-trend" role="img" aria-label="შემოწმებული ოქმები დღეების მიხედვით"></div></div><p class="chart-note" id="trend-note" hidden></p><p class="chart-note trend-avg" id="trend-avg" hidden></p></div>
+      <div class="card chart-card has-info">{{ info("rate", "უარყოფითი გადაწყვეტილებების პროცენტი დროის მიხედვით") }}<div class="card-head chart-title"><h3 id="rate-title">უარყოფითი გადაწყვეტილებების % დღეების მიხედვით</h3><span class="muted small">უარყოფითი ÷ შემოწმებული</span></div><div class="chart-scroll"><div class="chart" id="ch-rate" role="img" aria-label="უარყოფითი გადაწყვეტილებების პროცენტი დღეების მიხედვით"></div></div></div>
     </div>
   </section>
 

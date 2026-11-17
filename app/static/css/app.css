@@ -2087,3 +2087,15 @@ table.rep td.r-sum { background: var(--sunk); }
   background: var(--warn-ink); color: var(--warn-soft); font-size: 11px; font-weight: 700; margin-top: 1px; }
 .sv-unres { color: var(--warn-ink); }
 .sp-unres { color: var(--warn-ink); margin-top: 8px; }
+
+/* სტატისტიკა — დროის ფანჯრის ნავიგაცია (30 დღე / 8 კვირა) */
+.trend-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.trend-nav .trend-range { font-size: 12.5px; color: var(--text-2); text-align: center; font-variant-numeric: tabular-nums; }
+.trend-nav .btn[disabled] { opacity: .45; cursor: default; }
+.chart-scroll { position: relative; }
+@media (max-width: 600px) {
+  .chart-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .chart-scroll > #ch-trend { min-width: 560px; }
+  .trend-nav .btn span { display: none; }
+  .chart-card.has-info > .chart-scroll { margin-top: 22px; }
+}
