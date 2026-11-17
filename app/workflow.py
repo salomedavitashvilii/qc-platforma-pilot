@@ -236,10 +236,50 @@ def _codes_from_form(db, item, form, verdict, qc_comment):
 MAX_SURVEYORS = 2
 
 
-def _set_surveyors(db, item, ids):
+def _set_surveyors(db, item, ids, user=None, role=None):
     """ოპერატორი ასწორებს ოქმის ამზომველებს (ყველა ხედავს შემთხვევას)."""
     ids = [int(x) for x in ids if str(x).strip().isdigit()]
     ids = list(dict.fromkeys(ids))
+    before = [p.user_id for p in item.surveyors if p.user_id]
+    _apply_surveyors(db, item, ids)
+    if _unresolved_sporadic(item) and ids and set(ids) - set(before):
+        _assign_unresolved(db, item, ids, before, user, role)
+
+
+def _unresolved_sporadic(item) -> bool:
+    return item.kind == D.SPORADIC and bool((item.sporadic_meta or {}).get("surveyor_unresolved"))
+
+
+def _assign_unresolved(db, item, ids, before, user, role):
+    """სპორადული ოქმი, რომლის ამზომველი იმპორტისას ვერ მოიძებნა (sporadic_meta.surveyor_unresolved): QC ოპერატორმა
+    ხელით მიუთითა (სალომე, 2026-11-17). მენეჯერი — ამზომველის მიმდინარე გუნდიდან (იგივე წესი, რაც განაწილებაში:
+    seed.manager_map), მხოლოდ თუ ოქმს მენეჯერი ჯერ არ ჰყავს — რომ ოქმი ამზომველისა და მისი მენეჯერის ხედში ჩანდეს.
+    QC-ის შიდა მოვლენა (ვინ / როდის / რომელი) + audit. ახალი მომხმარებელი არ იქმნება."""
+    from .models import AuditLog
+    from .services.seed import manager_map
+    mgr_of = manager_map(db)
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids)))}
+    managers = []
+    for uid in ids:
+        m = mgr_of.get(users[uid].name_key) if uid in users else None
+        if m is not None and all(m.id != x.id for x in managers):
+            managers.append(m)
+    if item.field_manager_id is None and managers:
+        item.field_manager_id = managers[0].id
+        have = {p.user_id for p in item.people if p.kind == D.P_MANAGER}
+        for pos, m in enumerate(managers):
+            if m.id not in have:
+                item.people.append(ItemPerson(kind=D.P_MANAGER, user_id=m.id, position=pos, is_primary=pos == 0,
+                                              source="manual"))
+    data = {"surveyors": ids, "before": before, "file_surveyor": (item.sporadic_meta or {}).get("file_surveyor"),
+            "manager_id": item.field_manager_id}
+    if user is not None:
+        _event(db, item, user, role, "surveyor_assigned", item.state, item.state, None, data)
+        db.add(AuditLog(actor_id=user.id, action="sporadic_surveyor_assigned", entity="qc_item", entity_id=item.id,
+                        detail=data))
+
+
+def _apply_surveyors(db, item, ids):
     if not ids and item.surveyors:
         raise WorkflowError("ოქმს მინიმუმ ერთი ამზომველი უნდა ჰყავდეს.")
     # იგივე წესი, რაც ბარათის სიაში: მხოლოდ აქტიური ამზომველი ან საველე მენეჯერი
@@ -437,7 +477,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.qc_comment = qc_comment or None
         _codes_from_form(db, item, form, verdict, qc_comment)
         if form.get("surveyors") is not None:
-            _set_surveyors(db, item, form.get("surveyors") or [])
+            _set_surveyors(db, item, form.get("surveyors") or [], user, role)
         db.flush()
         db.refresh(item)
         data = {"verdict": verdict, "codes": item.code_list}
@@ -466,7 +506,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.qc_comment = qc_comment or None
         _codes_from_form(db, item, form, item.verdict, qc_comment)
         if form.get("surveyors") is not None:
-            _set_surveyors(db, item, form.get("surveyors") or [])
+            _set_surveyors(db, item, form.get("surveyors") or [], user, role)
         db.flush()
         db.refresh(item)
         data = {"before": old, "codes": item.code_list}

@@ -132,7 +132,13 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
         show_qc_error=scope.can_see_restricted_stats(ctx), back=back,
         # ℹ განმეორებითი ხარვეზი ამზომველთან — მხოლოდ QC მხარეს, საინფორმაციოდ (services/repeat_codes)
         repeat_warnings=repeat_codes.warnings(db, item)
-        if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) else [])
+        if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) else [],
+        # სპორადული: ამზომველი იმპორტისას ვერ მოიძებნა — ფაილის სახელი (მხოლოდ QC მხარეს); ამზომველს ოპერატორი ირჩევს
+        unresolved_surveyor=({"file_name": (item.sporadic_meta or {}).get("file_surveyor"),
+                              "assigned": bool(item.surveyors)}
+                             if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN)
+                             and item.kind == D.SPORADIC and (item.sporadic_meta or {}).get("surveyor_unresolved")
+                             else None))
 
 
 MESSAGES = {

@@ -68,10 +68,11 @@ def test_sporadic_list_mode_validates_groups_blocks_and_is_idempotent(db, people
     ops = {str(people["op"].id): 0, str(people["op2"].id): 0}
     pv = sporadic.prepare_list(db, recs, {"operators": ops, "seed": 7})
     c = pv["counts"]
-    assert (c["ready"], c["duplicates"], c["empty"], c["unknown_surveyor"], c["already"]) == (6, 1, 1, 1, 1)
-    assert c["assigned"] == 6 and c["problems"] == 4 and db.scalar(select(func.count()).select_from(QcItem)) == 1
+    assert (c["ready"], c["duplicates"], c["empty"], c["unknown_surveyor"], c["already"]) == (7, 1, 1, 0, 1)
+    assert c["without_surveyor"] == 1                                  # უცნობი ამზომველი — ნაწილდება (2026-11-17)
+    assert c["assigned"] == 7 and c["problems"] == 3 and db.scalar(select(func.count()).select_from(QcItem)) == 1
     per_op = {o["operator_id"]: o["protocols"] for o in pv["operators"]}
-    assert sorted(per_op.values()) == [3, 3]                           # თანაბრად
+    assert sorted(per_op.values()) == [3, 4]                           # თანაბრად (სხვაობა ≤ 1)
     owner = {}
     for r in pv["rows"]:                                               # ბლოკი ერთ ოპერატორთან
         owner.setdefault(r["cadcode"].rsplit(".", 1)[0], set()).add(r["operator_id"])
@@ -80,16 +81,16 @@ def test_sporadic_list_mode_validates_groups_blocks_and_is_idempotent(db, people
     imp = sporadic.confirm(db, pv["token"], people["qcm"], D.QC_MANAGER,
                            audit_fn=lambda i: db.add(AuditLog(actor_id=people["qcm"].id, action="sporadic_distributed",
                                                               entity="sporadic_import", entity_id=i.id)))
-    assert imp.item_count == 6
+    assert imp.item_count == 7
     assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.entity_id == imp.id)) == 1
     new = db.scalars(select(QcItem).where(QcItem.kind == D.SPORADIC)).all()
-    assert len(new) == 6 and all(i.state == D.PENDING and not i.is_legacy and i.operator_id for i in new)
+    assert len(new) == 7 and all(i.state == D.PENDING and not i.is_legacy and i.operator_id for i in new)
     assert {p.user_id for i in new for p in i.people if p.kind == D.P_SURVEYOR} == {people["sv"].id, people["sv2"].id}
     assert db.get(QcItem, legacy.id).kind == D.SYSTEMATIC                # ისტორიული — უცვლელი
     assert sporadic.confirm(db, pv["token"], people["qcm"], D.QC_MANAGER).id == imp.id      # მეორედ — იგივე
     again = sporadic.prepare_list(db, recs, {"operators": ops, "seed": 7})                 # იგივე ფაილი თავიდან
-    assert again["counts"]["ready"] == 0 and again["counts"]["already"] == 7
-    assert db.scalar(select(func.count()).select_from(QcItem)) == 7
+    assert again["counts"]["ready"] == 0 and again["counts"]["already"] == 8
+    assert db.scalar(select(func.count()).select_from(QcItem)) == 8
 
 
 def test_sporadic_list_mode_rejects_non_operators_and_confirm_skips_new_duplicates(db, people, tmp_path):
@@ -106,7 +107,7 @@ def test_sporadic_list_mode_rejects_non_operators_and_confirm_skips_new_duplicat
 def test_sporadic_routes_preview_problems_and_confirm(db, people, tmp_path):
     _team(db, people)
     path = _xlsx(tmp_path / "s.xlsx", [(7200001, "202.03.01.01.001.001", people["sv"].full_name),
-                                       (7200002, "202.03.01.01.001.002", "უცნობი")])
+                                       (7200001, "202.03.01.01.001.001", people["sv"].full_name)])   # დუბლიკატი
     c = login(people["qcm"], D.QC_MANAGER)
     with open(path, "rb") as fh:
         r = c.post("/distribution/sporadic/preview", headers=ORIGIN,
@@ -118,7 +119,7 @@ def test_sporadic_routes_preview_problems_and_confirm(db, people, tmp_path):
     x = c.get(f"/distribution/sporadic/problems/{token}.xlsx")
     assert x.status_code == 200
     ws = openpyxl.load_workbook(io.BytesIO(x.content)).active
-    assert ws.max_row == 2 and ws.cell(2, 5).value == sporadic.P_UNKNOWN
+    assert ws.max_row == 2 and ws.cell(2, 5).value == sporadic.P_DUP
     assert login(people["op"], D.QC_OPERATOR).get(f"/distribution/sporadic/problems/{token}.xlsx").status_code == 403
     r = c.post("/distribution/sporadic/confirm", headers=ORIGIN, data={"token": token}, follow_redirects=False)
     assert r.status_code == 303

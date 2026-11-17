@@ -210,6 +210,7 @@ EVENT_LABELS = {
     "converted_to_sporadic": "გადავიდა სპორადულში",
     "comment": "კომენტარი",
     "operator_note_to_qcm": "QC ოპერატორის კომენტარი QC მენეჯერს",
+    "surveyor_assigned": "ამზომველი მიეთითა ხელით (სპორადული)",
     "legacy_import": "გადმოტანილია ძველი ცხრილიდან",
 }
 

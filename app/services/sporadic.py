@@ -161,7 +161,12 @@ def prepare(db, rows, params, today=None) -> dict:
         r["field_status"] = hit["status"]
         r["created"] = hit["created"]
         r["zone"] = algo.zone_of(r["cadcode"])
-        (not_field if res.status == NOT_FIELD else unsorted if res.status == UNSORTED else ok).append(r)
+        if res.status == NOT_FIELD:                     # ამზომველი ვერ მოიძებნა → მაინც ნაწილდება, ამზომველის გარეშე
+            _unresolved(r, clean_name(hit["moxaz"]))
+            not_field.append(r)
+            ok.append(r)
+        else:
+            (unsorted if res.status == UNSORTED else ok).append(r)
 
     ops_in = {int(k): (int(v) if str(v).strip().isdigit() else 0)
               for k, v in (params.get("operators") or {}).items()}
@@ -188,7 +193,8 @@ def prepare(db, rows, params, today=None) -> dict:
         "counts": {"rows": len(rows), "with_day": funnel["with_day"], "day_ok": funnel["day_ok"],
                    "call_status": funnel["call_status"], "open_status": funnel["open_status"],
                    "tr_name": funnel["tr_name"], "already": funnel["already"],
-                   "convert": len(convert), "missing": len(missing), "not_field": len(not_field),
+                   "convert": len(convert), "missing": len(missing), "not_field": 0,
+                   "without_surveyor": len(not_field),     # ამზომველი ვერ მოიძებნა — ნაწილდება, ამზომველს QC ირჩევს
                    "unsorted": len(unsorted), "ready": len(ok), "assigned": len(out_rows),
                    "overflow": overflow_n},
         "days": sorted(Counter(r["survey_day"].isoformat() for r in sel).items()),
@@ -351,6 +357,14 @@ def _read_list(rows, header):
     return out
 
 
+def _unresolved(r, file_name):
+    """ამზომველი ვერ მოიძებნა: ოქმი ნაწილდება ამზომველის / მენეჯერის გარეშე (NULL); ფაილის სახელი → sporadic_meta.
+    ახალი მომხმარებელი არ იქმნება და სხვა ამზომველი არ ენიჭება."""
+    r.update(creator=None, creator_id=None, surveyors=[], manager_ids=[], manager_id=None, manager="",
+             field_status=r.get("field_status"), created=r.get("created"),
+             file_surveyor=(file_name or "").strip() or None, unresolved=True)
+
+
 def _problem(r, reason):
     return {"row": r.get("row"), "protocol": r.get("protocol"), "cadcode": r.get("cadcode"),
             "surveyor": r.get("surveyor"), "reason": reason}
@@ -394,13 +408,16 @@ def prepare_list(db, rows, params) -> dict:
             problems.append(_problem(r, P_EXISTS_LEGACY if it.is_legacy else P_EXISTS))
     directory = FieldDirectory(db)
     ok = []
+    without_surveyor = 0
     for r in ready:
-        if not r["surveyor"]:
-            problems.append(_problem(r, P_NO_SURVEYOR))
-            continue
-        res = directory.resolve([r["surveyor"]])
-        if res.status == NOT_FIELD or not res.surveyors or res.surveyors[0][1] is None:
-            problems.append(_problem(r, P_UNKNOWN))
+        res = directory.resolve([r["surveyor"]]) if r["surveyor"] else None
+        if res is None or res.status == NOT_FIELD or not res.surveyors or res.surveyors[0][1] is None:
+            # ამზომველი არ არის / ვერ მოიძებნა → განაწილება არ ჩერდება (სალომე, 2026-11-17): ოქმი ოპერატორთან მიდის
+            # ამზომველისა და მენეჯერის გარეშე; ფაილის სახელი ინახება, ამზომველს QC ოპერატორი ირჩევს ხელით
+            _unresolved(r, r["surveyor"])
+            r["zone"] = algo.zone_of(r["cadcode"])
+            ok.append(r)
+            without_surveyor += 1
             continue
         if res.status == UNSORTED:
             problems.append(_problem(r, P_NO_MANAGER))
@@ -434,12 +451,12 @@ def prepare_list(db, rows, params) -> dict:
         "mode": "list", "token": uuid.uuid4().hex, "seed": seed, "params": dict(params),
         "counts": {"rows": len(rows), "valid": len(valid), "empty": reasons[P_EMPTY], "duplicates": reasons[P_DUP],
                    "already": reasons[P_EXISTS] + reasons[P_EXISTS_LEGACY], "convert": convert,
-                   "unknown_surveyor": reasons[P_UNKNOWN] + reasons[P_NO_SURVEYOR],
+                   "unknown_surveyor": 0, "without_surveyor": without_surveyor,   # აღარ არის პრობლემა — ნაწილდება
                    "no_manager": reasons[P_NO_MANAGER], "overflow": reasons[P_OVERFLOW],
                    "problems": len(problems), "ready": len(ok), "assigned": len(out_rows),
                    # სრული ფორმატის მრიცხველები — არსებული შაბლონისთვის (სიის რეჟიმში ფილტრი არ არის)
                    "with_day": len(rows), "day_ok": len(rows), "call_status": 0, "open_status": 0, "tr_name": 0,
-                   "missing": 0, "not_field": reasons[P_UNKNOWN] + reasons[P_NO_SURVEYOR],
+                   "missing": 0, "not_field": 0,
                    "unsorted": reasons[P_NO_MANAGER]},
         "problems": problems, "problem_reasons": reasons.most_common(),
         "operators": [{"operator_id": o, "operator": ops[o].full_name, "quota": q, "protocols": loads.get(o, 0),
@@ -499,6 +516,8 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
                 "scheduler": r["scheduler"], "regnumber": r["regnumber"], "import": imp.id}
         if r.get("mode") == "list":
             meta = {"import": imp.id, "mode": "list", "row": r.get("row")}
+        if r.get("unresolved"):                        # ამზომველი ვერ მოიძებნა — QC ოპერატორი ირჩევს ხელით
+            meta.update(surveyor_unresolved=True, file_surveyor=r.get("file_surveyor"))
         if r.get("convert_item_id"):
             item = db.get(QcItem, r["convert_item_id"])
             if item is None or item.state != D.PENDING or item.is_legacy or item.kind != D.SYSTEMATIC:
@@ -506,6 +525,8 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
                 continue
             item.kind = D.SPORADIC
             item.operator_id = r["operator_id"]
+            if item.surveyors:                         # არსებულ ოქმს ამზომველი უკვე ჰყავს — ნიშანი არ სჭირდება
+                meta = {k: v for k, v in meta.items() if k not in ("surveyor_unresolved", "file_surveyor")}
             item.sporadic_meta = meta
             db.add(QcEvent(item_id=item.id, at=now, actor_id=user.id, actor_role=role,
                            action="converted_to_sporadic", from_state=D.PENDING,
