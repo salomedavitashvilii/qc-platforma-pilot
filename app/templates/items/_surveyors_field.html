@@ -16,6 +16,10 @@
             </select>
             <label class="check sv-all-l"><input type="checkbox" class="sv-all"{% if not sv_team %} checked{% endif %}> ყველა ამზომველის ჩვენება</label>
           </div>
+          {% if unresolved_surveyor and not unresolved_surveyor.assigned %}
+          <p class="hint sv-unres">ფაილში მითითებული: <b>{{ unresolved_surveyor.file_name or '—' }}</b> — პლატფორმაში ვერ მოიძებნა. აირჩიეთ ამზომველი სიიდან (ნაჩვენებია ყველა). თუ საჭირო პირი სიაში არ არის, ნუ მიუთითებთ სხვას.</p>
+          {% else %}
           <p class="hint sv-note"{% if sv_team %} hidden{% endif %}>ოქმის მენეჯერის გუნდში დასამატებელი ამზომველი არ არის — ნაჩვენებია ყველა აქტიური ამზომველი.</p>
+          {% endif %}
           <p class="hint sv-full"{% if sv_n < 2 %} hidden{% endif %}>არჩეულია 2 ამზომველი — სხვის დასამატებლად ჯერ ერთი მოხსენით.</p>
         </div>
