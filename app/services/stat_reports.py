@@ -5,7 +5,7 @@
 ფილტრები = `stats.conditions` (ახალი / ისტორიული / ყველა — ნაგულისხმევი „ახალი“, ზონა, ოპერატორი, მდგომარეობა, სახეობა,
 ვერდიქტი, კოდი…), ამიტომ რიცხვები /stats-ის იმავე ფილტრებით ემთხვევა:
   A daily     ოპერატორი × დღე — **შემოწმებული** (სტატუსი მიენიჭა, checked_at; = /api/stats `trend_by_operator` და
-              `trend_daily`) არჩეულ პერიოდში; „სულ“, „ხარვეზი %“ (უარყოფითი ÷ შემოწმებული) და „აქტიური დღის საშუალო“ —
+              `trend_daily`) არჩეულ პერიოდში; „სულ“, „უარყოფითი გადაწყვეტილებების %“ (უარყოფითი ÷ შემოწმებული; ნიმუშის „ხარვეზი %“ არ არის — მისი ფორმულა დაუდგენელია) და „აქტიური დღის საშუალო“ —
               `since`-იდან (ნაგულისხმევად პერიოდის დასაწყისი) date_to-მდე. აქტიური დღის საშუალო = შემოწმებული ÷ დღეები,
               როცა ≥1 ოქმი შემოწმდა (სალომე, 2026-11-17).
   B weekly    ოპერატორი × კვირა (ორშაბათი–კვირა) — შემოწმებული, კვირის ჯამი; მეორე ფურცელზე — კვირის აქტიური დღის
@@ -128,14 +128,14 @@ def build(db, ctx, f, kind) -> dict:
         rows.append({"operator_id": i, "label": ops[i].full_name if i in ops else UNASSIGNED, "values": per[i],
                      "total": n, "negative": neg.get(i, 0), "active_days": len(active.get(i, ())),
                      "active_day_avg": round(n / len(active[i]), 1) if active.get(i) else 0,
-                     "defect_pct": round(100.0 * neg.get(i, 0) / n, 1) if n else None,
+                     "negative_pct": round(100.0 * neg.get(i, 0) / n, 1) if n else None,
                      "week_avg": [round(v / len(col_days[i][k]), 1) if col_days[i].get(k) else 0
                                   for k, v in enumerate(per[i])]})
     col_tot = [sum(r["values"][k] for r in rows) for k in range(len(cols))]
     out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows)},
                leave="მონაცემი არ არის",
                definitions="შემოწმებული = სტატუსი მიენიჭა (checked_at), თბილისის დროით — /stats-ის იგივე ჭრილი. "
-                           "აქტიური დღის საშუალო = შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა. ხარვეზი % = უარყოფითი ÷ "
+                           "აქტიური დღის საშუალო = შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა. უარყოფითი გადაწყვეტილებების % = უარყოფითი ÷ "
                            f"შემოწმებული. სულ — {since.isoformat()}-იდან {hi.isoformat()}-მდე. "
                            "შვებულება / ტექნიკური: მონაცემი არ არის.")
     return out
@@ -158,12 +158,12 @@ def workbook(data):
             if r["pct"] is not None:
                 ws.cell(ws.max_row, len(labels) + 3).number_format = "0.00%"
     else:
-        extra = [f"აქტიური დღის საშუალო ({since}-იდან)", f"სულ შემოწმებული ოქმი ({since}-იდან)", "ხარვეზი %",
+        extra = [f"აქტიური დღის საშუალო ({since}-იდან)", f"სულ შემოწმებული ოქმი ({since}-იდან)", "უარყოფითი გადაწყვეტილებების %",
                  "აქტიური დღეები"]
         ws.append(["სპეციალისტი"] + labels + extra)
         for r in data["rows"]:
             ws.append([r["label"]] + r["values"] + [r["active_day_avg"], r["total"],
-                                                    (r["defect_pct"] / 100) if r["defect_pct"] is not None else None,
+                                                    (r["negative_pct"] / 100) if r["negative_pct"] is not None else None,
                                                     r["active_days"]])
             ws.cell(ws.max_row, len(labels) + 4).number_format = "0.0%"
         ws.append(["სულ"] + data["totals"]["columns"] + [None, data["totals"]["total"]])

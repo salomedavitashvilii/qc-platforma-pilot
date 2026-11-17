@@ -352,7 +352,7 @@ def test_reports_match_ui_numbers(db, people):
     daily = c.get(f"/api/stats/reports/daily?{q}").json()
     me = next(r for r in daily["rows"] if r["operator_id"] == people["op"].id)
     assert me["values"] == [4] and me["total"] == 4 and me["active_days"] == 1 and me["active_day_avg"] == 4.0
-    assert me["defect_pct"] == 25.0 and daily["leave"] == "მონაცემი არ არის"
+    assert me["negative_pct"] == 25.0 and daily["leave"] == "მონაცემი არ არის"
     tb = next(o for o in ui["trend_by_operator"] if o["id"] == people["op"].id)        # = UI-ის ოპერატორის დღე
     assert tb["checked"] == me["total"] and tb["days"][0]["checked"] == me["values"][0]
     assert me["total"] == S.operator_daily(db, people["op"].id)["today"] - 1      # UI მრიცხველი: ახალი + ისტორიული
