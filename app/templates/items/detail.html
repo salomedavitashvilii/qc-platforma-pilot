@@ -135,30 +135,32 @@
     <div class="card-head"><h2>QC შეფასება</h2>{% if item.corrected_confirmed %}<span class="chip c-green">M — გასწორება დადასტურებულია</span>{% endif %}</div>
     <div class="card-body">
     {% if 'save_review' in acts %}
-      <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data" id="review-form">
+      <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data" id="review-form" class="qc-review">
         <input type="hidden" name="version" value="{{ item.version }}">
         <input type="hidden" name="back" value="{{ back }}">
-        <div class="form-row">
-          <span class="label">ვერდიქტი</span>
-          <div class="verdicts">
+        <div class="form-row qr-verdict">
+          <span class="label" id="qr-verdict-l">ვერდიქტი</span>
+          <div class="verdicts" role="radiogroup" aria-labelledby="qr-verdict-l">
             {% for v, hint in [(D.POSITIVE, 'ველზე არ იგზავნება'), (D.NEGATIVE, 'ხარვეზი — გასასწორებელი'), (D.RECOMMENDATION, 'ველი წერს „გავითვალისწინებთ“'), (D.CLARIFICATION, 'კითხვა — სტატუსი პასუხის შემდეგ')] if v in VERDICT_CHOICES %}
-            <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if item.verdict == v %}checked{% endif %}><label for="v-{{ v }}">{{ VERDICT_LABELS[v] }}<small>{{ hint }}</small></label></div>
+            <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if item.verdict == v %}checked{% endif %}><label for="v-{{ v }}"><span class="v-txt">{{ VERDICT_LABELS[v] }}<small>{{ hint }}</small></span></label></div>
             {% endfor %}
           </div>
         </div>
-        <div class="form-row">
+        <div class="form-row qr-comment">
           <label class="label" for="qc_comment">QC კომენტარი <span class="muted small" id="cmt-hint">(უარყოფით / რეკომენდაციაზე{% if CLARIFICATION_ENABLED %} / დაზუსტებაზე{% endif %} სავალდებულო)</span></label>
           <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" placeholder="რა არის ხარვეზი, სად, რა უნდა გასწორდეს…">{{ item.qc_comment or '' }}</textarea>
         </div>
         {% include "items/_codes_field.html" %}
         {% include "items/_surveyors_field.html" %}
         {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-r">ფოტო / ფაილი <span class="muted small">— ხარვეზის საჩვენებლად (JPG, PNG, PDF; ≤10 MB)</span></label><input id="files-r" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
-        <div class="form-actions">
-          <button class="btn btn-secondary" name="action" value="save_review" type="submit">შენახვა (გაგზავნის გარეშე)</button>
-          <button class="btn btn-primary" name="action" value="send" type="submit">✓ დადასტურება და გაგზავნა</button>
-          {% if queue %}<label class="check small"><input type="checkbox" name="go_next" value="1" id="go-next" checked> შემდეგი ოქმის ავტომატურად გახსნა</label>{% endif %}
+        <div class="qr-footer">
+          <div class="qr-meta">{% if queue %}<label class="check small"><input type="checkbox" name="go_next" value="1" id="go-next" checked> შემდეგი ოქმის ავტომატურად გახსნა</label>{% endif %}</div>
+          <div class="form-actions qr-buttons">
+            <button class="btn btn-secondary" name="action" value="save_review" type="submit" title="შენახვა გაგზავნის გარეშე" aria-label="შენახვა (გაგზავნის გარეშე)">შენახვა</button>
+            <button class="btn btn-primary" name="action" value="send" type="submit">✓ დადასტურება და გაგზავნა</button>
+          </div>
+          <p class="hint qr-note">„შენახვა“ ოქმს არ აგზავნის. დღის რაოდენობაში და რეპორტში (D) ოქმი გაგზავნის მომენტიდან ითვლება.</p>
         </div>
-        <p class="hint">დღის რაოდენობაში და რეპორტში (D) ოქმი გაგზავნის მომენტიდან ითვლება — შენახვით არა.</p>
       </form>
     {% else %}
       <dl class="kv">
