@@ -7,18 +7,19 @@
     <div class="sub">{% if ctx.role == D.QC_OPERATOR %}ჩემზე დანიშნული ოქმები — რიგით, ღილაკით „შემდეგი ოქმი“{% else %}ყველა ოპერატორის ოქმები{% endif %}</div>
   </div>
   <div class="qc-export">
-    <form class="qc-export" method="get" action="/qc/export.xlsx" aria-label="გავლილი ოქმების Excel">
-      <label class="small"><span class="sr">დან</span><input type="date" name="date_from" value="{{ today_iso }}" aria-label="დან"></label>
-      <label class="small"><span class="sr">მდე</span><input type="date" name="date_to" value="{{ today_iso }}" aria-label="მდე"></label>
-      <details class="exp-status"><summary class="btn btn-ghost btn-sm">სტატუსი…</summary>
+    {# Excel (2026-11-18): მხოლოდ სტატუსი + ტიპი; თარიღის გარეშე — სრული შესაბამისი არჩევანი (Backend: kind, source=new) #}
+    <form class="qc-export exp-bar" method="get" action="/qc/export.xlsx" aria-label="ოქმების Excel">
+      <input type="hidden" name="source" value="new">
+      <details class="exp-status"><summary class="ms-sum exp-sum" aria-label="სტატუსი">სტატუსი: ყველა</summary>
         <div class="exp-pop">
           {# ღილაკები (aria-pressed) — გაგზავნისას JS ამატებს state= / verdict= ველებს; JS-ის გარეშე — ძველი ქცევა #}
           <div class="exp-group" role="group" aria-label="მდგომარეობა"><span class="label">მდგომარეობა</span>{% for st, lbl in state_labels.items() %}<button type="button" class="kchip" data-exp="state" data-v="{{ st }}" aria-pressed="false">{{ lbl }}</button>{% endfor %}</div>
           <div class="exp-group" role="group" aria-label="QC სტატუსი"><span class="label">QC სტატუსი</span>{% for v in VERDICT_CHOICES %}<button type="button" class="kchip" data-exp="verdict" data-v="{{ v }}" aria-pressed="false">{{ VERDICT_LABELS[v] }}</button>{% endfor %}</div>
-          <p class="hint">არაფერი მონიშნული — გავლილი ოქმები პერიოდში (როგორც აქამდე). გასავლელზე თარიღი — დანიშვნის, დანარჩენზე — გაგზავნის.</p>
+          <p class="hint">არაფერი მონიშნული — ყველა გაგზავნილი (გავლილი) ოქმი. ჩამოიტვირთება ყველა შესაბამისი ჩანაწერი, არა მხოლოდ მიმდინარე გვერდი.</p>
         </div>
       </details>
-      <button class="btn btn-secondary" type="submit" title="ოქმები Excel-ად">⤓ Excel</button>
+      <select name="kind" class="exp-kind" aria-label="ტიპი"><option value="all">ყველა ტიპი</option><option value="{{ D.SYSTEMATIC }}">სისტემური</option><option value="{{ D.SPORADIC }}">სპორადული</option></select>
+      <button class="btn btn-secondary" type="submit" title="ოქმები Excel-ად — არჩეული სტატუსითა და ტიპით">⤓ Excel</button>
     </form>
     {% if ctx.role == D.QC_OPERATOR and counts.todo %}
     <a class="btn btn-primary btn-lg" href="/qc/next">▶ შემდეგი ოქმი</a>
@@ -87,7 +88,7 @@
       {% set st_opts = state_labels.items()|list if tab == 'all' else [] %}
       {% if tab == 'sent' %}{% for st in sent_states %}{% set _ = st_opts.append((st, state_labels.get(st, st))) %}{% endfor %}{% endif %}
       {% set st_counts = counts.states if tab == 'all' else counts.sent_states %}
-      <div class="field"><span class="label" id="f-state-l">მდგომარეობა</span>
+      <div class="field f-state"><span class="label" id="f-state-l">მდგომარეობა</span>
         <details class="ms-drop state-multi">
           <summary class="ms-sum" aria-labelledby="f-state-l">{% if states %}{% if states|length == 1 %}{{ state_labels.get(states[0], states[0]) }}{% else %}არჩეულია {{ states|length }}{% endif %}{% else %}— ყველა —{% endif %}</summary>
           <div class="ms-pop" role="group" aria-labelledby="f-state-l">

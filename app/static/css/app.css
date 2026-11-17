@@ -1728,6 +1728,9 @@ table.data th { overflow-wrap: normal; }
 .rb-form { display: grid; gap: 8px; max-width: 440px; margin-top: 14px; }
 .qc-export { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .qc-export input[type=date] { width: auto; }
+.exp-bar { flex-wrap: nowrap; align-items: center; }
+.exp-bar .exp-sum, .exp-bar .exp-kind { width: 190px; min-height: 38px; }
+@media (max-width: 760px) { .exp-bar { flex-wrap: wrap; width: 100%; } .exp-bar .exp-status, .exp-bar .exp-kind { flex: 1 1 140px; width: auto; } .exp-bar .exp-sum { width: 100%; } }
 .guide-other-role { margin-top: 18px; }
 .guide-other-role > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
 .guide-other-role > summary::-webkit-details-marker { display: none; }
@@ -1989,14 +1992,27 @@ table.rep td.r-sum { background: var(--sunk); }
 
 /* QC სია — შენახვის ჩიპები, Excel-ის სტატუსი; ოქმი — განმეორებითი ხარვეზი */
 .draft-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-.exp-status { position: relative; }
+.draft-chips .kchip .muted { margin-left: 6px; font-variant-numeric: tabular-nums; }
+.exp-status { position: relative; z-index: 45; }
+/* .page-head-ს isolation აქვს — გახსნილი ჩამოსაშლელი ჩანართებსა და ფილტრებზე მაღლა რომ დადგეს (ადრე ქვეშ ექცეოდა) */
+.page-head:has(.exp-status[open]) { z-index: 50; }
 .exp-status > summary { list-style: none; cursor: pointer; }
 .exp-status > summary::-webkit-details-marker { display: none; }
-.exp-status .exp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: min(320px, 86vw);
-  background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12)); }
-.exp-status .exp-group { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-.exp-status .exp-group .label { flex-basis: 100%; }
-.exp-status .kchip[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.exp-status .exp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 45; width: min(420px, calc(100vw - 32px));
+  max-height: min(70vh, 560px); overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+  box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12)); }
+.exp-status .exp-group { display: grid; grid-template-columns: 1fr; gap: 2px; margin: 0 0 10px; }
+.exp-status .exp-group .label { margin: 2px 0 4px; }
+/* სტატუსის ვარიანტი — სტრიქონად, გრძელი ქართული ტექსტი იშლება და არ იჭრება */
+.exp-status .exp-group .kchip { height: auto; min-height: 32px; width: 100%; justify-content: flex-start; text-align: left; white-space: normal;
+  line-height: 1.35; padding: 6px 10px 6px 30px; position: relative; color: var(--text-2); font-weight: 550;
+  border: 0; background: transparent; box-shadow: none; font: inherit; font-size: 13px; cursor: pointer; }
+.exp-status .exp-group .kchip::before { content: ""; position: absolute; left: 10px; top: 50%; width: 12px; height: 12px; margin-top: -6px;
+  border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--border-strong); background: var(--card); }
+.exp-status .exp-group .kchip:hover { background: var(--sunk); }
+.exp-status .kchip[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.exp-status .kchip[aria-pressed=true]::before { background: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+@media (max-width: 760px) { .exp-status .exp-pop { right: auto; left: 0; } }
 .op-blocks { max-width: 360px; white-space: normal; }
 .reports .seg, .ops-cmp .seg { flex-wrap: wrap; max-width: 100%; }
 @media (max-width: 400px) { .form-actions .btn { white-space: normal; text-align: center; } }
@@ -2012,13 +2028,15 @@ table.rep td.r-sum { background: var(--sunk); }
   border: 1px solid var(--border-strong); border-radius: 9px; background: var(--card); color: var(--text); font-size: 13.5px; white-space: nowrap; overflow: hidden; }
 .ms-sum::after { content: "▾"; color: var(--muted); font-size: 12px; }
 .ms-drop[open] > .ms-sum { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ms-pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 100%; width: max-content; max-width: min(360px, 90vw);
+.ms-pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 100%; width: max-content; max-width: min(440px, 90vw);
   max-height: 320px; overflow: auto; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: var(--shadow-2, 0 10px 28px rgba(0,0,0,.14)); }
 .ms-opt { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; font-size: 13px; cursor: pointer; }
 .ms-opt:hover { background: var(--sunk); }
 .ms-n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .ms-pop { position: static; width: auto; max-width: none; margin-top: 6px; box-shadow: none; } }
+@media (max-width: 760px) { .ms-pop { position: static; width: auto; max-width: none; margin-top: 6px; box-shadow: none; }
+  .qc-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qc-filters .f-state { grid-column: 1 / -1; } }                 /* ტელეფონზე მდგომარეობა — მთელ სიგანეზე, ტექსტი ერთ ხაზად */
 
 /* ოქმი: განმეორებითი ხარვეზი — ერთხაზიანი შეჯამება, დეტალი სიმაღლის ზღვრით */
 .repeat-sum { margin-top: 10px; border: 1px solid color-mix(in srgb, var(--warn-ink) 22%, transparent); background: var(--warn-soft);
