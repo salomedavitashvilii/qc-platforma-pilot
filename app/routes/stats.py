@@ -2,6 +2,7 @@
 """სტატისტიკა — როლის მიხედვით განსხვავებული განყოფილებები, ერთიანი გამოთვლით."""
 import datetime as dt
 import io
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -62,7 +63,11 @@ def compute(db, ctx, f):
         tb = S.trend_by_operator(db, ctx, f)
         out["trend_by_operator"] = tb["operators"]
         out["trend_by_operator_range"] = {"date_from": tb["date_from"], "date_to": tb["date_to"]}
-        out["report_exports"] = {k: f"/stats/reports/{k}.xlsx" for k in SR.KINDS}   # + მიმდინარე ფილტრების query
+        # URL უკვე შეიცავს მიმდინარე ფილტრებს (UI მას პირდაპირ იყენებს — Excel = ეკრანის ჭრილი)
+        params = [(k, v) for k, v in f.items() if k != "operators" and v not in (None, "", [])]
+        params += [("operator", o) for o in f.get("operators") or []]
+        query = urlencode(params)
+        out["report_exports"] = {k: f"/stats/reports/{k}.xlsx" + (f"?{query}" if query else "") for k in SR.KINDS}
     return out
 
 

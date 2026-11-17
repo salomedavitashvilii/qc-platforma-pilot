@@ -421,3 +421,10 @@ def test_export_pending_verdict_alias_and_trend_by_operator(db, people):
     assert set(j["report_exports"]) == {"daily", "weekly", "decisions"}
     assert "trend_by_operator" not in c.get("/api/stats").json()           # ოპერატორს — არა
     assert m.get("/stats/report.xlsx?type=weekly").status_code == 200
+
+
+def test_report_export_links_carry_current_filters(db, people):
+    j = login(people["qcm"], D.QC_MANAGER).get("/api/stats?source=all&zone=43&date_from=2026-11-01").json()
+    url = j["report_exports"]["daily"]
+    assert url.startswith("/stats/reports/daily.xlsx?") and "source=all" in url and "zone=43" in url \
+        and "date_from=2026-11-01" in url
