@@ -22,7 +22,7 @@
       <button class="btn btn-secondary" type="submit" title="ოქმები Excel-ად — არჩეული სტატუსითა და ტიპით">⤓ Excel</button>
     </form>
     {% if ctx.role == D.QC_OPERATOR and counts.todo %}
-    <a class="btn btn-primary btn-lg" href="/qc/next">▶ შემდეგი ოქმი</a>
+    <a class="btn btn-primary btn-lg" href="/qc/next{% if p.kind in (D.SYSTEMATIC, D.SPORADIC) %}?kind={{ p.kind }}{% endif %}"{% if p.kind in (D.SYSTEMATIC, D.SPORADIC) %} title="შემდეგი ოქმი ამ განყოფილებიდან: {{ KIND_LABELS[p.kind] }}"{% endif %}>▶ შემდეგი ოქმი</a>
     {% endif %}
   </div>
 </div>
