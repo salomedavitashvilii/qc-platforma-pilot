@@ -17,7 +17,7 @@ from ..db import get_db
 from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
-from ..services import anon, legacy_privacy, notify, qc_notes, repeat_codes
+from ..services import anon, decision_change, legacy_privacy, notify, qc_notes, repeat_codes
 from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
@@ -141,6 +141,8 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) else [],
         # სპორადული: ამზომველი იმპორტისას ვერ მოიძებნა — ფაილის სახელი (მხოლოდ QC მხარეს); ამზომველს ოპერატორი ირჩევს
         archive=archive_routes.detail_context(db, ctx, item),   # წაშლის მოთხოვნა / არქივი (QCP_ARCHIVE)
+        # QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE; services/decision_change.detail_context — UI კონტრაქტი)
+        decision_change=decision_change.detail_context(db, ctx, item),
         unresolved_surveyor=({"file_name": (item.sporadic_meta or {}).get("file_surveyor"),
                               "assigned": bool(item.surveyors)}
                              if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN)

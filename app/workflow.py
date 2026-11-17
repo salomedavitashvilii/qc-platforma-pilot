@@ -641,6 +641,9 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
     elif action == "qc_return":
         if not comment:
             raise WorkflowError("დაწერეთ, რა დარჩა გასასწორებელი.")
+        # წინა მდგომარეობა — გადაწყვეტილების შეცვლისთვის (services/decision_change): გაუქმება ისტორიით, გამოგონების გარეშე
+        prev = {"field_response": item.field_response, "returned_comment": item.returned_comment,
+                "manager_required": item.manager_required}
         item.returned_comment = comment
         item.return_count += 1
         if item.field_response == D.R_CORRECTED:
@@ -649,7 +652,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.field_response = None
         item.state = D.RETURNED_TO_MANAGER if item.manager_required else D.AWAITING_FIELD
         ev_action, to = "qc_returned", item.state
-        data = {"manager_required": item.manager_required}
+        data = {"manager_required": item.manager_required, "prev": prev}
 
     elif action == "resolve_clarification":                    # დაზუსტდა → საბოლოო სტატუსი
         new = form.get("new_verdict")
@@ -738,4 +741,10 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         save_files(db, item, ev, user, files)
     item.updated_at = now                            # version უკვე გაიზარდა (_bump_version) ან არ იზრდება
     db.flush()
+    if frm != item.state or ev_action in ("field_responded", "manager_approved", "manager_rejected",
+                                          "manager_responded"):
+        # QC გადაწყვეტილების შეცვლის ღია მოთხოვნა, რომელიც ოქმს აღარ შეესაბამება (მაგ. ველმა ახალი პასუხი გაგზავნა) →
+        # ბათილი, ისტორიით (services/decision_change). ველის პასუხი არ იბლოკება. ფუნქცია გამორთულია → არაფერი.
+        from .services import decision_change
+        decision_change.void_stale(db, item, user, role)
     return ev

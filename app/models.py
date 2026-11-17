@@ -440,6 +440,43 @@ class ItemArchive(Base):
     request: Mapped[ItemDeleteRequest | None] = relationship()
 
 
+class DecisionChangeRequest(Base):
+    """QC გადაწყვეტილების („გასწორდა — დადასტურება“ / „არ არის გასწორებული — დაბრუნება“) შეცვლა (2026-11-17, სალომე):
+    QC ოპერატორის მოთხოვნა → QC მენეჯერის / ადმინის განხილვა, ან QC მენეჯრის პირდაპირი შეცვლა საკუთარ გადაწყვეტილებაზე
+    (direct). მოთხოვნის განხილვამდე ძველი გადაწყვეტილება ძალაშია. ჩანაწერი არ იშლება (სრული ისტორია) — services/decision_change."""
+    __tablename__ = "decision_change_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("qc_items.id"), index=True)
+    decision_event_id: Mapped[int] = mapped_column(ForeignKey("qc_events.id"))     # შესაცვლელი (ბოლო) გადაწყვეტილება
+    from_decision: Mapped[str] = mapped_column(String(16))                       # confirm | return
+    to_decision: Mapped[str] = mapped_column(String(16))
+    requested_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    requested_by_role: Mapped[str] = mapped_column(String(32))
+    requested_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    reason: Mapped[str] = mapped_column(Text)
+    data: Mapped[dict | None] = mapped_column(JSON)                             # manager_required და სხვ.
+    direct: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending")           # pending | approved | rejected | void
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_by_role: Mapped[str | None] = mapped_column(String(32))
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    decision_comment: Mapped[str | None] = mapped_column(Text)
+
+    item: Mapped[QcItem] = relationship()
+    requested_by: Mapped[User] = relationship(foreign_keys=[requested_by_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'approved', 'rejected', 'void')", name="ck_decision_change_status"),
+        CheckConstraint("from_decision IN ('confirm', 'return') AND to_decision IN ('confirm', 'return') "
+                        "AND from_decision <> to_decision", name="ck_decision_change_values"),
+        # ერთ ოქმზე ერთი ღია მოთხოვნა — ბაზის დონეზე
+        Index("uq_decision_change_pending", "item_id", unique=True,
+              postgresql_where=sql_text("status = 'pending'"), sqlite_where=sql_text("status = 'pending'")),
+    )
+
+
 class VerdictRequest(Base):
     """ოპერატორის მოთხოვნა: გაგზავნილი სტატუსის შეცვლა — QC მენეჯერის დადასტურებით."""
     __tablename__ = "verdict_requests"

@@ -1,0 +1,387 @@
+# -*- coding: utf-8 -*-
+"""
+QC გადაწყვეტილების შეცვლა (2026-11-17, სალომე): „გასწორდა — დადასტურება“ (qc_confirmed) ⇄ „არ არის გასწორებული —
+დაბრუნება“ (qc_returned).
+
+  • მოთხოვნა — მხოლოდ QC ოპერატორი, საკუთარ ოქმზე (operator_id), მიზეზი სავალდებულოა.
+  • განხილვა (დამტკიცება / უარყოფა) — QC მენეჯერი და ადმინი; უარყოფას მიზეზი სჭირდება.
+  • QC მენეჯერი / ადმინი საკუთარ (ბოლო) გადაწყვეტილებას პირდაპირ ცვლის — მიზეზით, იმავე ჩანაწერით (direct).
+  • „მომხმარებლის ხედი“ — მხოლოდ ნახვა (main.csrf_guard ყველა POST-ს ბლოკავს).
+  • განხილვამდე ძველი გადაწყვეტილება ძალაშია — ოქმში არაფერი იცვლება; ველის პასუხი არ იბლოკება.
+  • იცვლება მხოლოდ ბოლო გადაწყვეტილება და მხოლოდ შესაბამის მდგომარეობაში:
+      დადასტურება → დაბრუნება: ოქმი დახურულია (გასწორდა / გათვალისწინებულია) და მას შემდეგ მდგომარეობა არ შეცვლილა;
+      დაბრუნება → დადასტურება: ოქმი ისევ ველზე / მენეჯერთანაა და ველს ახალი პასუხი არ გაუგზავნია.
+    სხვა შემთხვევაში (მათ შორის არქივი) — დაბლოკილია; ღია მოთხოვნა ბათილდება (void), მიზეზით ისტორიაში.
+  • ერთ ოქმზე ერთი ღია მოთხოვნა — ბაზის unique (status = pending); განხილვა ატომურია (UPDATE … WHERE pending).
+  • მთვლელები ასახავს მიმდინარე შედეგს: return_count / false_fix_count — იგივე წესით, რაც qc_return-ში; დაბრუნების
+    გაუქმებისას ბრუნდება უკან მხოლოდ ისტორიით დადასტურებული წინა მდგომარეობით (გამოგონება — არა; ისტორია თუ
+    არასრულია → დაბლოკილია). ისტორიის მოვლენები არ იშლება და არ იცვლება.
+  • სტატისტიკა (services/stats.rechecks_by_operator): გადამოწმების რაოდენობა არ ორმაგდება; დადასტურება / დაბრუნება
+    ითვლება მიმდინარე შედეგით, შეცვლილი გადაწყვეტილებები — ცალკე (`changed`).
+  • დაბრუნების გაუქმებისას ველს ახალი შეტყობინება („დაბრუნება გაუქმდა“); დადასტურების შეცვლისას — „დაბრუნდა“.
+ფუნქცია ჩართულია მხოლოდ `QCP_DECISION_CHANGE=1`-ით და migration-ის (scripts/migrate_decision_change.py) შემდეგ.
+"""
+import datetime as dt
+
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+
+from .. import config
+from .. import domain as D
+from ..models import AuditLog, DecisionChangeRequest, QcEvent, QcItem
+
+TABLES = ("decision_change_requests",)          # main.create_all მას არ ქმნის — მხოლოდ migration
+REASON_MAX = 2000
+MANAGERS = (D.QC_MANAGER, D.ADMIN)
+CONFIRM, RETURN = "confirm", "return"
+DECISION_EVENTS = ("qc_confirmed", "qc_returned", "decision_changed")
+LABELS = {CONFIRM: "გასწორდა — დადასტურება", RETURN: "არ არის გასწორებული — დაბრუნება"}
+CONFIRM_REASONS = (D.CR_CORRECTED, D.CR_ACKNOWLEDGED)
+RETURN_STATES = (D.AWAITING_FIELD, D.RETURNED_TO_MANAGER)
+# ველის მხარის ახალი პასუხი დაბრუნების შემდეგ — დაბრუნების გაუქმება აღარ შეიძლება
+CANCELLED_TEXT = "დაბრუნება გაუქმდა — ოქმი დადასტურებულია (გასწორებულად ჩაითვალა)."
+FIELD_ACTIONS = ("field_responded", "manager_approved", "manager_rejected", "manager_responded")
+
+
+class DecisionChangeError(Exception):
+    """მომხმარებლისთვის გასაგები შეცდომა (route — rollback + შეტყობინება)."""
+
+
+def enabled() -> bool:
+    return config.DECISION_CHANGE_ENABLED
+
+
+def _decision_of(ev) -> str | None:
+    if ev.action == "qc_confirmed":
+        return CONFIRM
+    if ev.action == "qc_returned":
+        return RETURN
+    return (ev.data or {}).get("to")                    # decision_changed
+
+
+def last_decision(db, item_id):
+    """(ბოლო გადაწყვეტილების მოვლენა, confirm | return) ან (None, None)."""
+    ev = db.scalar(select(QcEvent).where(QcEvent.item_id == item_id, QcEvent.action.in_(DECISION_EVENTS))
+                   .order_by(QcEvent.id.desc()).limit(1))
+    return (ev, _decision_of(ev)) if ev is not None else (None, None)
+
+
+def _later(db, item_id, ev_id):
+    return db.scalars(select(QcEvent).where(QcEvent.item_id == item_id, QcEvent.id > ev_id)
+                      .order_by(QcEvent.id)).all()
+
+
+def blocked_reason(db, item, ev, decision) -> str | None:
+    """None — გადაწყვეტილება შეიძლება შეიცვალოს; სხვა შემთხვევაში — მიზეზი (ქართულად)."""
+    if item.state == D.ARCHIVED:
+        return "ოქმი არქივირებულია."
+    if ev is None or decision not in (CONFIRM, RETURN):
+        return "ოქმზე QC-ის გადაწყვეტილება („დადასტურება“ / „დაბრუნება“) არ არის."
+    later = _later(db, item.id, ev.id)
+    if decision == CONFIRM:
+        if item.state != D.CLOSED or item.close_reason not in CONFIRM_REASONS or \
+                any(e.from_state != e.to_state for e in later):
+            return "დადასტურების შემდეგ ოქმის მდგომარეობა შეიცვალა."
+    else:
+        if any(e.action in FIELD_ACTIONS for e in later) or item.field_response is not None:
+            return "დაბრუნების შემდეგ ველმა უკვე ახალი პასუხი გაგზავნა — დაბრუნების გაუქმება შეუძლებელია."
+        if item.state not in RETURN_STATES or any(e.from_state != e.to_state for e in later):
+            return "დაბრუნების შემდეგ ოქმის მდგომარეობა შეიცვალა."
+    return None
+
+
+def pending(db, item_id):
+    return db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == item_id,
+                                                         DecisionChangeRequest.status == "pending"))
+
+
+def _reason(text, what="მიუთითეთ მიზეზი."):
+    r = (text or "").strip()
+    if not r:
+        raise DecisionChangeError(what)
+    return r[:REASON_MAX]
+
+
+def _log(db, item, user, role, action, frm, to, comment, data):
+    db.add(QcEvent(item_id=item.id, at=dt.datetime.now(), actor_id=user.id, actor_role=role, action=action,
+                   from_state=frm, to_state=to, comment=comment, data=data))
+    db.add(AuditLog(actor_id=user.id, action=action, entity="qc_item", entity_id=item.id,
+                    detail={"comment": comment, **(data or {})}))
+
+
+def _flag(v) -> bool:
+    return str(v).lower() in ("1", "on", "true", "yes")
+
+
+def _prev_field_state(db, item, ret_ev):
+    """დაბრუნებამდე ველის პასუხი და წინა მნიშვნელობები — მხოლოდ ისტორიიდან. ახალი დაბრუნება მათ თავად ინახავს
+    (workflow qc_return → data.prev); ძველზე — ბოლო field_responded მოვლენა დაბრუნებამდე. ვერ დგინდება → None."""
+    data = ret_ev.data or {}
+    if ret_ev.action == "qc_returned" and "prev" in data:
+        return data["prev"]
+    if ret_ev.action == "decision_changed" and "prev" in data:   # დადასტურება → დაბრუნება (ამ სერვისით)
+        return data["prev"]
+    if ret_ev.action != "qc_returned":
+        return None
+    fr = db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action == "field_responded",
+                                         QcEvent.id < ret_ev.id).order_by(QcEvent.id.desc()).limit(1))
+    resp = (fr.data or {}).get("response") if fr is not None else None
+    if resp is None:
+        return None
+    return {"field_response": resp}                    # returned_comment / manager_required — უცნობია, არ იცვლება
+
+
+def can_request(db, item, user, role) -> bool:
+    if not enabled() or role != D.QC_OPERATOR or item.operator_id != user.id or item.is_legacy:
+        return False
+    ev, dec = last_decision(db, item.id)
+    return blocked_reason(db, item, ev, dec) is None and pending(db, item.id) is None
+
+
+def can_change_directly(db, item, user, role) -> bool:
+    if not enabled() or role not in MANAGERS or item.is_legacy:
+        return False
+    ev, dec = last_decision(db, item.id)
+    return ev is not None and ev.actor_id == user.id and blocked_reason(db, item, ev, dec) is None \
+        and pending(db, item.id) is None
+
+
+def request(db, item, user, role, reason, manager_required=False) -> DecisionChangeRequest:
+    """QC ოპერატორი → QC მენეჯერი. ოქმი არ იცვლება."""
+    if not enabled():
+        raise DecisionChangeError("ფუნქცია გამორთულია.")
+    reason = _reason(reason, "მიუთითეთ, რატომ უნდა შეიცვალოს გადაწყვეტილება.")
+    if role != D.QC_OPERATOR or item.operator_id != user.id:
+        raise DecisionChangeError("გადაწყვეტილების შეცვლა შეუძლია მხოლოდ ოქმის QC ოპერატორს.")
+    if item.is_legacy:
+        raise DecisionChangeError("ისტორიულ ოქმზე გადაწყვეტილება არ იცვლება.")
+    ev, dec = last_decision(db, item.id)
+    why = blocked_reason(db, item, ev, dec)
+    if why:
+        raise DecisionChangeError(why)
+    if pending(db, item.id) is not None:
+        raise DecisionChangeError("ამ ოქმზე გადაწყვეტილების შეცვლის მოთხოვნა უკვე განხილვის მოლოდინშია.")
+    to = RETURN if dec == CONFIRM else CONFIRM
+    req = DecisionChangeRequest(item_id=item.id, decision_event_id=ev.id, from_decision=dec, to_decision=to,
+                                requested_by_id=user.id, requested_by_role=role, reason=reason, status="pending",
+                                data={"manager_required": bool(manager_required)} if to == RETURN else {})
+    db.add(req)
+    try:
+        db.flush()                                      # ერთდროული მოთხოვნა → unique (item_id, status=pending)
+    except IntegrityError:
+        db.rollback()
+        raise DecisionChangeError("ამ ოქმზე გადაწყვეტილების შეცვლის მოთხოვნა უკვე განხილვის მოლოდინშია.") from None
+    _log(db, item, user, role, "decision_change_requested", item.state, item.state, reason,
+         {"request_id": req.id, "from": dec, "to": to, "decision_event_id": ev.id})
+    return req
+
+
+def _decide(db, req_id, user, role, status, comment):
+    n = db.execute(update(DecisionChangeRequest)
+                   .where(DecisionChangeRequest.id == req_id, DecisionChangeRequest.status == "pending")
+                   .values(status=status, decided_by_id=user.id, decided_by_role=role, decided_at=dt.datetime.now(),
+                           decision_comment=comment)).rowcount
+    if n != 1:
+        raise DecisionChangeError("მოთხოვნა უკვე განხილულია ან ვერ მოიძებნა.")
+    req = db.get(DecisionChangeRequest, req_id)
+    db.refresh(req)
+    return req
+
+
+def reject(db, req_id, user, role, comment) -> DecisionChangeRequest:
+    if not enabled() or role not in MANAGERS:
+        raise DecisionChangeError("მოთხოვნის განხილვა მხოლოდ QC მენეჯერსა და ადმინს შეუძლია.")
+    comment = _reason(comment, "მიუთითეთ უარის მიზეზი.")
+    req = _decide(db, req_id, user, role, "rejected", comment)
+    item = db.get(QcItem, req.item_id)
+    _log(db, item, user, role, "decision_change_rejected", item.state, item.state, comment,
+         {"request_id": req.id, "from": req.from_decision, "to": req.to_decision,
+          "requested_by_id": req.requested_by_id})
+    return req
+
+
+def void_stale(db, item, user, role, why=None):
+    """ღია მოთხოვნა, რომელიც ოქმს აღარ შეესაბამება (მაგ. ველმა ახალი პასუხი გაგზავნა) → void, ისტორიით.
+    workflow.apply იძახებს ველის მოქმედების შემდეგ; ფუნქცია გამორთულია / ცხრილი ჯერ არ არის → არაფერი."""
+    if not enabled():
+        return None
+    req = pending(db, item.id)
+    if req is None:
+        return None
+    if why is None:
+        ev, dec = last_decision(db, item.id)
+        why = blocked_reason(db, item, ev, dec) if ev is not None and ev.id == req.decision_event_id else \
+            "ბოლო გადაწყვეტილება შეიცვალა."
+        if why is None:
+            return None
+    req.status, req.decided_at, req.decision_comment = "void", dt.datetime.now(), why
+    req.decided_by_id, req.decided_by_role = user.id, role
+    _log(db, item, user, role, "decision_change_void", item.state, item.state, why,
+         {"request_id": req.id, "from": req.from_decision, "to": req.to_decision})
+    return req
+
+
+def _bump(db, item):
+    """ოპტიმისტური ბლოკი — ღია ფორმები (სხვა ჩანართი) მოძველდება; ერთდროული ცვლილება → შეცდომა."""
+    n = db.execute(update(QcItem).where(QcItem.id == item.id, QcItem.version == item.version)
+                   .values(version=QcItem.version + 1)).rowcount
+    if n != 1:
+        raise DecisionChangeError("ოქმი ამასობაში შეიცვალა — განაახლეთ გვერდი.")
+    db.refresh(item)
+
+
+def _counters(item):
+    return {"return_count": item.return_count, "false_fix_count": item.false_fix_count,
+            "field_response": item.field_response, "state": item.state, "close_reason": item.close_reason}
+
+
+def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
+    """გადაწყვეტილების შეცვლა ოქმზე (ერთ ტრანზაქციაში მოთხოვნასთან ერთად). აბრუნებს decision_changed მოვლენას."""
+    why = blocked_reason(db, item, ev, frm_dec)
+    if why:
+        raise DecisionChangeError(why)
+    _bump(db, item)
+    now, frm, before = dt.datetime.now(), item.state, _counters(item)
+    # 🔐 decision_changed ველსაც უჩანს (მდგომარეობა იცვლება): მომთხოვნი / შიდა მიზეზი / განმხილველის კომენტარი —
+    # მხოლოდ decision_change_requests-სა და audit_log-ში. ველს — დაბრუნების ტექსტი ან ნეიტრალური შეტყობინება.
+    data = {"request_id": req.id, "from": frm_dec, "to": to_dec, "decision_event_id": ev.id, "direct": req.direct}
+    if to_dec == RETURN:                                # დადასტურება → დაბრუნება (= qc_return)
+        mr = bool((req.data or {}).get("manager_required"))
+        data["prev"] = {"field_response": item.field_response, "returned_comment": item.returned_comment,
+                        "manager_required": item.manager_required}
+        item.corrected_confirmed, item.confirmed_at = False, None
+        item.close_reason, item.closed_at = None, None
+        item.returned_comment = req.reason
+        item.return_count += 1
+        if item.field_response == D.R_CORRECTED:
+            item.false_fix_count += 1
+        item.manager_required = mr
+        item.field_response = None
+        item.state = D.RETURNED_TO_MANAGER if mr else D.AWAITING_FIELD
+        data["manager_required"] = mr
+    else:                                               # დაბრუნება → დადასტურება (დაბრუნების გაუქმება)
+        prev = _prev_field_state(db, item, ev)
+        if not prev or prev.get("field_response") is None:
+            raise DecisionChangeError("ოქმის ისტორია არასრულია (დაბრუნებამდე ველის პასუხი ვერ დგინდება) — "
+                                      "დაბრუნების გაუქმება ავტომატურად ვერ შესრულდება.")
+        item.return_count = max(0, (item.return_count or 0) - 1)
+        if prev["field_response"] == D.R_CORRECTED:
+            item.false_fix_count = max(0, (item.false_fix_count or 0) - 1)
+        item.field_response = prev["field_response"]
+        if "returned_comment" in prev:
+            item.returned_comment = prev["returned_comment"]
+        if "manager_required" in prev:
+            item.manager_required = bool(prev["manager_required"])
+        item.corrected_confirmed, item.confirmed_at = True, now
+        item.state, item.closed_at = D.CLOSED, now
+        item.close_reason = D.CR_CORRECTED if item.verdict == D.NEGATIVE else D.CR_ACKNOWLEDGED
+    data["before"], data["after"] = before, _counters(item)
+    field_text = req.reason if to_dec == RETURN else CANCELLED_TEXT
+    _log(db, item, user, role, "decision_changed", frm, item.state, field_text, data)
+    db.add(AuditLog(actor_id=user.id, action="decision_change_applied", entity="qc_item", entity_id=item.id,
+                    detail={"request_id": req.id, "reason": req.reason, "decision_comment": comment,
+                            "requested_by_id": req.requested_by_id}))
+    db.flush()
+    return db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action == "decision_changed")
+                     .order_by(QcEvent.id.desc()).limit(1))
+
+
+def approve(db, req_id, user, role, comment=None):
+    """დამტკიცება → (მოთხოვნა, decision_changed მოვლენა). ოქმი აღარ შეესაბამება → void + შეცდომა არა (შედეგი void)."""
+    if not enabled() or role not in MANAGERS:
+        raise DecisionChangeError("მოთხოვნის განხილვა მხოლოდ QC მენეჯერსა და ადმინს შეუძლია.")
+    comment = (comment or "").strip()[:REASON_MAX] or None
+    req = db.get(DecisionChangeRequest, req_id)
+    if req is None or req.status != "pending":
+        raise DecisionChangeError("მოთხოვნა უკვე განხილულია ან ვერ მოიძებნა.")
+    item = db.get(QcItem, req.item_id)
+    ev, dec = last_decision(db, item.id)
+    why = "ბოლო გადაწყვეტილება შეიცვალა." if ev is None or ev.id != req.decision_event_id else \
+        blocked_reason(db, item, ev, dec)
+    if why:
+        return void_stale(db, item, user, role, why), None
+    req = _decide(db, req_id, user, role, "approved", comment)
+    return req, _change(db, item, ev, dec, req.to_decision, req, user, role, comment)
+
+
+def change_directly(db, item, user, role, reason, manager_required=False):
+    """QC მენეჯერი / ადმინი — საკუთარი ბოლო გადაწყვეტილება, მიზეზით. ჩანაწერი — იმავე ცხრილში (direct, approved)."""
+    if not enabled() or role not in MANAGERS:
+        raise DecisionChangeError("პირდაპირ შეცვლა შეუძლია მხოლოდ QC მენეჯერს / ადმინს.")
+    reason = _reason(reason, "მიუთითეთ შეცვლის მიზეზი.")
+    ev, dec = last_decision(db, item.id)
+    why = blocked_reason(db, item, ev, dec)
+    if why:
+        raise DecisionChangeError(why)
+    if ev.actor_id != user.id:
+        raise DecisionChangeError("პირდაპირ შეიცვლება მხოლოდ საკუთარი გადაწყვეტილება; სხვისზე — ოპერატორის მოთხოვნით.")
+    if pending(db, item.id) is not None:
+        raise DecisionChangeError("ამ ოქმზე ღია მოთხოვნაა — ჯერ ის განიხილეთ.")
+    to = RETURN if dec == CONFIRM else CONFIRM
+    now = dt.datetime.now()
+    req = DecisionChangeRequest(item_id=item.id, decision_event_id=ev.id, from_decision=dec, to_decision=to,
+                                requested_by_id=user.id, requested_by_role=role, reason=reason, direct=True,
+                                status="approved", decided_by_id=user.id, decided_by_role=role, decided_at=now,
+                                data={"manager_required": bool(manager_required)} if to == RETURN else {})
+    db.add(req)
+    db.flush()
+    return req, _change(db, item, ev, dec, to, req, user, role, reason)
+
+
+def detail_context(db, ctx, item):
+    """ოქმის გვერდისთვის (UI): None — ფუნქცია გამორთულია; სხვა შემთხვევაში dict (UI კონტრაქტი)."""
+    if not enabled() or ctx.role not in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN):
+        return None
+    ev, dec = last_decision(db, item.id)
+    req = pending(db, item.id)
+    history = db.scalars(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == item.id)
+                         .order_by(DecisionChangeRequest.id)).all()
+    return {"decision": dec, "decision_label": LABELS.get(dec), "decision_event_id": ev.id if ev else None,
+            "target": (RETURN if dec == CONFIRM else CONFIRM) if dec else None,
+            "target_label": LABELS.get(RETURN if dec == CONFIRM else CONFIRM) if dec else None,
+            "blocked": blocked_reason(db, item, ev, dec) if ev else None,
+            "can_request": can_request(db, item, ctx.user, ctx.role),
+            "can_change": can_change_directly(db, item, ctx.user, ctx.role),
+            "can_decide": ctx.role in MANAGERS and req is not None,
+            "pending": req, "history": history}
+
+
+def changed_by_operator(db, item_cond=None, date_from=None, date_to=None) -> dict:
+    """სტატისტიკისთვის: {ოპერატორის id: {"confirmed": Δ, "returned": Δ, "changed": n}} — QC ოპერატორის (როლით)
+    თავდაპირველი qc_confirmed / qc_returned მოვლენის მიმდინარე შედეგი (შეცვლების ჯაჭვის ბოლო), ამ მოვლენის თარიღით.
+    გადამოწმების რაოდენობა (rechecked) არ იცვლება — ერთი გადამოწმება ერთხელ ითვლება. გამორთულია → {}."""
+    if not enabled():
+        return {}
+    reqs = db.execute(select(DecisionChangeRequest.id, DecisionChangeRequest.decision_event_id,
+                             DecisionChangeRequest.to_decision, DecisionChangeRequest.item_id)
+                      .where(DecisionChangeRequest.status == "approved")
+                      .order_by(DecisionChangeRequest.id)).all()
+    if not reqs:
+        return {}
+    ev_ids = {r.decision_event_id for r in reqs}
+    evs = {e.id: e for e in db.scalars(select(QcEvent).where(QcEvent.id.in_(ev_ids)))}
+    final, chain = {}, {}
+    for r in reqs:                                       # ჯაჭვი: decision_changed → წინა გადაწყვეტილება → … → root
+        root, seen = r.decision_event_id, set()
+        while root in evs and evs[root].action == "decision_changed" and root not in seen:
+            seen.add(root)
+            root = (evs[root].data or {}).get("decision_event_id")
+            if root not in evs:
+                evs.update({e.id: e for e in db.scalars(select(QcEvent).where(QcEvent.id == root))})
+        final[root] = r.to_decision
+        chain[root] = chain.get(root, 0) + 1
+    roots = [evs[k] for k in final if k in evs and evs[k].action in ("qc_confirmed", "qc_returned")
+             and evs[k].actor_role == D.QC_OPERATOR and (not date_from or evs[k].at >= date_from)
+             and (not date_to or evs[k].at <= date_to)]
+    if item_cond is not None and roots:
+        ok = set(db.scalars(select(QcItem.id).where(QcItem.id.in_({e.item_id for e in roots}), item_cond)))
+        roots = [e for e in roots if e.item_id in ok]
+    out = {}
+    for e in roots:
+        d = out.setdefault(e.actor_id, {"confirmed": 0, "returned": 0, "changed": 0})
+        d["changed"] += chain[e.id]
+        orig = CONFIRM if e.action == "qc_confirmed" else RETURN
+        if final[e.id] != orig:
+            d["confirmed" if orig == CONFIRM else "returned"] -= 1
+            d["returned" if orig == CONFIRM else "confirmed"] += 1
+    return out

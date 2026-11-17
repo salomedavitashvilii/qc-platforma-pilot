@@ -219,6 +219,10 @@ EVENT_LABELS = {
     "delete_rejected": "წაშლის მოთხოვნა უარყოფილია",
     "archived": "ოქმი არქივირებულია (წაშლილი)",
     "surveyor_assigned": "ამზომველი მიეთითა ხელით (სპორადული)",
+    "decision_change_requested": "გადაწყვეტილების შეცვლის მოთხოვნა",
+    "decision_change_rejected": "გადაწყვეტილების შეცვლის მოთხოვნა უარყოფილია",
+    "decision_change_void": "გადაწყვეტილების შეცვლის მოთხოვნა ბათილია",
+    "decision_changed": "QC-მ გადაწყვეტილება შეცვალა",
     "legacy_import": "გადმოტანილია ძველი ცხრილიდან",
 }
 

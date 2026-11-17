@@ -195,6 +195,8 @@ PREQC_MAP_SINCE = _utc_naive(os.environ.get("QCP_PREQC_MAP_SINCE", ""))
 PREQC_F2 = os.environ.get("QCP_PREQC_F2", "0") == "1"
 # ოქმის წაშლის მოთხოვნა / არქივირება (services/archive) — მხოლოდ migration-ის (scripts/migrate_archive.py) შემდეგ
 ARCHIVE_ENABLED = os.environ.get("QCP_ARCHIVE", "0") == "1"
+# QC გადაწყვეტილების შეცვლა (services/decision_change) — მხოლოდ migration-ის (scripts/migrate_decision_change.py) შემდეგ
+DECISION_CHANGE_ENABLED = os.environ.get("QCP_DECISION_CHANGE", "0") == "1"
 PREQC_F2_SINCE = _utc_naive(os.environ.get("QCP_PREQC_F2_SINCE", ""))
 
 # 📧 მეილი — SMTP (IT-ის საფოსტო სერვერი). ცარიელი → მეილი მხოლოდ ინახება („preview")

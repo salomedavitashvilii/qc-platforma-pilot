@@ -69,6 +69,14 @@ def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> di
         d = out[uid]
         d["rechecked"] += n
         d["confirmed" if action in RECHECK_CONFIRM else "returned" if action in RECHECK_RETURN else "clarified"] += n
+    # QC გადაწყვეტილების შეცვლა (services/decision_change): დადასტურება / დაბრუნება — მიმდინარე შედეგით; გადამოწმების
+    # რაოდენობა უცვლელია (არ ორმაგდება); შეცვლები — ცალკე (`changed`). ფუნქცია გამორთულია → არაფერი იცვლება.
+    from . import decision_change
+    for uid, adj in decision_change.changed_by_operator(db, item_cond, date_from, date_to).items():
+        d = out[uid]
+        d["confirmed"] += adj["confirmed"]
+        d["returned"] += adj["returned"]
+        d["changed"] = d.get("changed", 0) + adj["changed"]
     return dict(out)
 
 
