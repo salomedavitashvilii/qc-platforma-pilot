@@ -1962,4 +1962,15 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 /* ოქმის ამზომველები — დამატება + „ყველა ამზომველის ჩვენება“ (ერთ ხაზზე, ვიწროზე — ქვეშ) */
 .sv-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
 .sv-add .sv-select { max-width: 360px; flex: 1 1 220px; }
+.sv-add .sv-search { max-width: 360px; flex: 1 1 100%; }
+.sv-add .sv-select[size] { padding-block: 4px; height: auto; }
 .sv-picker .hint { margin-top: 4px; }
+
+/* სპორადული — ოპერატორების ინსტრუმენტები და ბლოკების ჭრილი */
+.op-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding-block: 10px; }
+.op-tools .op-search { flex: 1 1 200px; max-width: 320px; }
+.blocks-card tr.split td:first-child { box-shadow: inset 3px 0 0 var(--warn-ink); }
+
+/* სტატისტიკა — სწრაფი პერიოდი და დღიური საშუალო */
+.quick-field .seg { flex-wrap: wrap; }
+.chart-note.trend-avg { color: var(--text-2); }

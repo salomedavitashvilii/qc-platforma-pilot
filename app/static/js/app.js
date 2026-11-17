@@ -439,33 +439,54 @@ document.addEventListener('click', function (e) {
     var opts = Array.from(sel.options).filter(function (o) { return o.value; })
       .map(function (o) { return { v: o.value, t: o.textContent, team: o.dataset.team === '1' }; });
     var placeholder = sel.options[0];
+    // ძებნა (2026-11-17): ველი JS-ით ემატება — JS-ის გარეშე ჩვეულებრივი სია რჩება
+    var search = document.createElement('input');
+    search.type = 'search'; search.className = 'sv-search'; search.autocomplete = 'off';
+    search.placeholder = 'ამზომველის ძებნა…'; search.setAttribute('aria-label', 'ამზომველის ძებნა');
+    sel.parentNode.insertBefore(search, sel);
+    var hit = document.createElement('p'); hit.className = 'hint sv-hit'; hit.hidden = true; hit.setAttribute('aria-live', 'polite');
+    box.insertBefore(hit, note || full || null);
+    function norm(t) { return (t || '').toLocaleLowerCase().replace(/\s+/g, ' ').trim(); }
     function count() { return chosen.querySelectorAll('input[name=surveyors]:checked').length; }
     function picked() { return new Set(Array.from(chosen.querySelectorAll('input[name=surveyors]')).map(function (i) { return i.value; })); }
     function render() {
       var have = picked(), anyTeam = opts.some(function (o) { return o.team && !have.has(o.v); });
       if (!anyTeam) all.checked = true;                 // გუნდში დასამატებელი არავინაა — ყველა, შეტყობინებით
       if (note) note.hidden = anyTeam;
+      var q = norm(search.value), shown = 0, elsewhere = 0;
       sel.innerHTML = '';
       sel.appendChild(placeholder);
       opts.forEach(function (o) {
-        if (have.has(o.v) || (!all.checked && !o.team)) return;
-        var el = document.createElement('option'); el.value = o.v; el.textContent = o.t; sel.appendChild(el);
+        if (have.has(o.v) || (q && norm(o.t).indexOf(q) < 0)) return;
+        if (!all.checked && !o.team) { elsewhere++; return; }
+        var el = document.createElement('option'); el.value = o.v; el.textContent = o.t; sel.appendChild(el); shown++;
       });
       sel.value = '';
+      if (q && shown) sel.size = Math.min(6, shown + 1); else sel.removeAttribute('size');   // ძებნისას — სია ღიად
+      placeholder.textContent = q ? (shown ? 'ნაპოვნია: ' + shown + ' — აირჩიეთ' : 'ვერ მოიძებნა') : '+ ამზომველის დამატება…';
+      hit.hidden = !(q && !shown);
+      hit.textContent = !shown && elsewhere ? 'ოქმის მენეჯერის გუნდში ვერ მოიძებნა; სხვა გუნდებში — ' + elsewhere +
+        '. ჩართეთ „ყველა ამზომველის ჩვენება“.' : 'ასეთი აქტიური ამზომველი ვერ მოიძებნა.';
       var n = count();
-      sel.disabled = n >= max;
+      sel.disabled = search.disabled = n >= max;
       if (full) full.hidden = n < max;
     }
-    sel.addEventListener('change', function () {
-      var o = opts.find(function (x) { return x.v === sel.value; });
+    function listbox() { return sel.size > 1; }
+    sel.addEventListener('change', function () {                  // ღია სიაში ისრებით მოძრაობა არ ამატებს
+      if (!listbox()) add(sel.value);
+    });
+    sel.addEventListener('click', function () { if (listbox() && sel.value) add(sel.value); });
+    function add(v) {
+      var o = opts.find(function (x) { return x.v === v; });
       if (!o || count() >= max) { render(); return; }
       var lab = document.createElement('label'); lab.className = 'pchip'; lab.dataset.added = '1';
       var cb = document.createElement('input'); cb.type = 'checkbox'; cb.name = 'surveyors'; cb.value = o.v; cb.checked = true;
       lab.appendChild(cb); lab.appendChild(document.createTextNode(' ' + o.t));
       chosen.appendChild(lab);
+      search.value = '';
       render();
       cb.focus();
-    });
+    }
     chosen.addEventListener('change', function (e) {
       var cb = e.target;
       if (!(cb instanceof HTMLInputElement) || cb.name !== 'surveyors') return;
@@ -475,6 +496,46 @@ document.addEventListener('click', function (e) {
       render();
     });
     all.addEventListener('change', render);
+    search.addEventListener('input', render);
+    search.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {                                    // ფორმა არ გაიგზავნოს; პირველი ნაპოვნი — დამატება
+        e.preventDefault();
+        if (sel.options.length > 1 && !sel.disabled) add(sel.options[1].value);
+      } else if (e.key === 'ArrowDown' && sel.options.length > 1) {
+        e.preventDefault(); sel.focus(); sel.selectedIndex = 1;
+      } else if (e.key === 'Escape' && search.value) {
+        e.preventDefault(); search.value = ''; render();
+      }
+    });
+    sel.addEventListener('keydown', function (e) {               // ღია სიაში Enter — არჩევა, ფორმა არ იგზავნება
+      if (e.key === 'Enter' && listbox() && sel.value) { e.preventDefault(); add(sel.value); }
+    });
     render();
+  });
+})();
+
+/* სპორადული განაწილება — ოპერატორების ძებნა, ყველას მონიშვნა / მოხსნა (ხილულებზე), მონიშნულების რაოდენობა */
+(function () {
+  document.querySelectorAll('[data-op-tools]').forEach(function (tools) {
+    var table = tools.parentNode.querySelector('.op-table');
+    if (!table) return;
+    tools.hidden = false;
+    var q = tools.querySelector('.op-search'), cnt = tools.querySelector('[data-op-count]');
+    var rows = Array.from(table.querySelectorAll('tbody tr'));
+    function box(tr) { return tr.querySelector('input[type=checkbox]'); }
+    function update() {
+      var n = rows.filter(function (tr) { return box(tr) && box(tr).checked; }).length;
+      cnt.textContent = 'მონიშნულია: ' + n + ' / ' + rows.length;
+    }
+    q.addEventListener('input', function () {
+      var t = q.value.toLocaleLowerCase().trim();
+      rows.forEach(function (tr) { tr.hidden = !!t && tr.textContent.toLocaleLowerCase().indexOf(t) < 0; });
+    });
+    q.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+    function setAll(v) { rows.forEach(function (tr) { if (!tr.hidden && box(tr)) box(tr).checked = v; }); update(); }
+    tools.querySelector('[data-op-all]').addEventListener('click', function () { setAll(true); });
+    tools.querySelector('[data-op-none]').addEventListener('click', function () { setAll(false); });
+    table.addEventListener('change', update);
+    update();
   });
 })();

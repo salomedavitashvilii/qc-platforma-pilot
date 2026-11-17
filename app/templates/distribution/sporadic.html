@@ -32,6 +32,12 @@
   </div>
   <div class="card">
     <div class="card-head"><h2>ოპერატორები</h2><span class="muted small">რაოდენობის გარეშე — თანაბრად</span></div>
+    <div class="card-body op-tools" data-op-tools hidden>
+      <input type="search" class="op-search" placeholder="ოპერატორის ძებნა…" aria-label="ოპერატორის ძებნა" autocomplete="off">
+      <button type="button" class="btn btn-secondary btn-sm" data-op-all>ყველას მონიშვნა</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-op-none>მოხსნა</button>
+      <span class="muted small" data-op-count aria-live="polite"></span>
+    </div>
     <div class="card-body flush table-wrap" style="max-height:360px;overflow:auto">
       <table class="data compact op-table">
         <thead><tr><th style="width:40px"></th><th>ოპერატორი</th><th>მაქსიმუმი</th></tr></thead>

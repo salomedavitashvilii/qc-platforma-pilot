@@ -37,6 +37,29 @@
     </tbody></table></div></div>
 </div>
 {% if pv.rows %}
+{% set bs = pv.rows|block_split %}
+<div class="card blocks-card">
+  <div class="card-head"><h2>ბლოკების მიხედვით</h2>
+    <span class="muted small">{{ bs.blocks|length|num }} ბლოკი · ბლოკები ოპერატორებზე: {% for o, n in bs.ops %}{{ o }}: {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</span></div>
+  <div class="card-body">
+    {% if bs.split %}
+    <div class="notice demo">⚠ {{ bs.split|num }} ბლოკის ოქმები რამდენიმე ოპერატორზე გადანაწილდა (ერთი ბლოკი — სხვადასხვა ოპერატორი). ეს გადახედვა მხოლოდ აჩვენებს მიმდინარე ალგორითმის შედეგს.</div>
+    {% else %}
+    <p class="hint">ყოველი ბლოკი ერთ ოპერატორზეა.</p>
+    {% endif %}
+  </div>
+  <div class="card-body flush table-wrap" style="max-height:320px;overflow:auto">
+    <table class="data compact">
+      <thead><tr><th>ბლოკი</th><th class="num">ოქმი</th><th>ოპერატორ(ებ)ი</th></tr></thead>
+      <tbody>
+      {% for b in bs.blocks %}
+        <tr{% if b.ops|length > 1 %} class="split"{% endif %}><td class="cad">{{ b.block }}</td><td class="num">{{ b.n }}</td>
+          <td>{% for o, n in b.ops %}<span class="tag{% if b.ops|length > 1 %} tag-warn{% endif %}">{{ o }} · {{ n }}</span> {% endfor %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 <div class="card"><div class="card-body" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
   <form method="post" action="/distribution/sporadic/confirm" style="display:inline">
     <input type="hidden" name="token" value="{{ pv.token }}">

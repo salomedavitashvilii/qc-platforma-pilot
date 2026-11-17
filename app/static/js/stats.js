@@ -78,18 +78,30 @@
   const range = document.getElementById('s-range');
   const dFrom = document.getElementById('s-from');
   const dTo = document.getElementById('s-to');
-  const iso = (d) => d.toISOString().slice(0, 10);
+  // ადგილობრივი თარიღი (არა UTC) — თბილისში 00:00–04:00 შუალედში „დღეს“ წინა დღეზე აღარ გადადის
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   function applyRange() {
     const v = range.value;
     const today = new Date();
     if (v === 'all') { dFrom.value = ''; dTo.value = ''; }
+    else if (v === 'today') { dFrom.value = iso(today); dTo.value = iso(today); }
+    else if (v === 'yesterday') { const y = new Date(today); y.setDate(y.getDate() - 1); dFrom.value = iso(y); dTo.value = iso(y); }
+    else if (v === 'thismonth') { dFrom.value = iso(new Date(today.getFullYear(), today.getMonth(), 1)); dTo.value = iso(today); }
     else if (/^\d+$/.test(v)) { const f = new Date(today); f.setDate(f.getDate() - Number(v) + 1); dFrom.value = iso(f); dTo.value = iso(today); }
     else if (v === 'year') { dFrom.value = `${today.getFullYear()}-01-01`; dTo.value = iso(today); }
     else if (v.startsWith('m')) { const o = range.selectedOptions[0]; dFrom.value = o.dataset.from; dTo.value = o.dataset.to; }
   }
-  range.addEventListener('change', () => { applyRange(); if (range.value !== 'custom') load(); });
-  [dFrom, dTo].forEach((i) => i.addEventListener('change', () => { range.value = 'custom'; }));
+  range.addEventListener('change', () => { applyRange(); syncQuick(); if (range.value !== 'custom') load(); });
+  // სწრაფი პერიოდი — იგივე „პერიოდის“ არჩევანი, ერთი დაჭერით
+  const quick = document.getElementById('s-quick');
+  function syncQuick() { if (quick) quick.querySelectorAll('[data-range]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.range === range.value ? 'true' : 'false')); }
+  if (quick) quick.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-range]');
+    if (!b) return;
+    range.value = b.dataset.range; range.dispatchEvent(new Event('change'));
+  });
+  [dFrom, dTo].forEach((i) => i.addEventListener('change', () => { range.value = 'custom'; syncQuick(); }));
   form.addEventListener('submit', (e) => { e.preventDefault(); load(); });
   form.addEventListener('reset', () => setTimeout(() => { range.value = 'all'; applyRange(); load(); }, 0));
   form.querySelectorAll('select:not(#s-range)').forEach((s) => s.addEventListener('change', load));
@@ -131,6 +143,8 @@
       parts.push(`${esc(lbl ? lbl.textContent.replace(/\s*\(.*\)/, '') : f.name)}: <b>${esc(val)}</b>`);
     });
     el.innerHTML = parts.length ? parts.join(' · ') : 'ჭრილი: <b>მთელი სისტემა, მთელი პერიოდი</b>';
+    const x = document.getElementById('xlsx');            // Excel — იგივე ჭრილი, რაც ეკრანზე
+    if (x) x.title = 'ჩამოიტვირთება მიმდინარე ფილტრებით: ' + (el.textContent || '');
   }
 
   async function load() {
@@ -237,6 +251,22 @@
           formatter: (p) => (k === 2 && !asPct ? (tot[p.dataIndex] ? fmt(tot[p.dataIndex]) : '') : (p.value ? (asPct ? `${p.value}%` : fmt(p.value)) : '')) },
       })),
     }), true);
+
+    // დღიური საშუალო (მხოლოდ „დღიურად“): შემოწმებული ოქმების ჯამი ÷ დღეები, როცა ≥1 ოქმი შემოწმდა (ცარიელი დღე არ ითვლება)
+    const avgEl = document.getElementById('trend-avg');
+    if (avgEl) {
+      const active = tot.filter((v) => v > 0);
+      const sum = active.reduce((a, v) => a + v, 0);
+      const davg = active.length ? Math.round(10 * sum / active.length) / 10 : null;
+      avgEl.hidden = trendBy !== 'day' || davg === null;
+      if (davg !== null) avgEl.innerHTML = `დღიური საშუალო: <b>${fmt(davg)}</b> შემოწმებული ოქმი დღეში ` +
+        `<span class="muted">(${fmt(sum)} ოქმი ÷ ${fmt(active.length)} დღე; ითვლება მხოლოდ დღეები, როცა ≥1 ოქმი შემოწმდა)</span>`;
+      if (davg !== null && trendBy === 'day' && !asPct) {
+        ch.setOption({ series: [{}, {}, { markLine: { silent: true, symbol: 'none', data: [{ yAxis: davg }],
+          lineStyle: { color: C.muted, type: 'dashed', width: 1 },
+          label: { formatter: `საშუალო ${fmt(davg)}`, color: C.muted, fontSize: 10.5, position: 'insideEndTop' } } }] });
+      }
+    }
 
     const ch2 = chart('ch-rate');
     if (!ch2) return;

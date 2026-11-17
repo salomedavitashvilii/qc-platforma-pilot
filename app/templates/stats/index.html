@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}სტატისტიკა{% endblock %}
 {% block content %}
+{% from "_icons.html" import icon %}
 {# განმარტება: ერთი პატარა info-ღილაკი ბლოკის ზედა მარჯვენა კუთხეში. ტექსტი — ქვემოთ <template id="tip-…">-ში;
    stats.js-ის ერთი popover: hover / focus (კლავიატურა) / დაჭერა (მობილური), Esc ხურავს. #}
 {% macro info(id, label) %}<button type="button" class="info-btn" data-tip-for="tip-{{ id }}" aria-label="განმარტება: {{ label }}" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.25"/><path d="M12 16.25v-5"/><path d="M12 7.75h.01"/></svg></button>{% endmacro %}
@@ -9,7 +10,7 @@
     <h1>ხარვეზების სტატისტიკა</h1>
     <div class="sub">{{ ROLE_LABELS[ctx.role] }} — {% if ctx.role in (D.COORDINATOR, D.ADMIN, D.QC_MANAGER) %}მთელი სისტემა{% elif ctx.role == D.FIELD_MANAGER %}თქვენი გუნდი{% else %}თქვენი ოქმები{% endif %} · ყველა რიცხვი ერთი და იმავე წესით ითვლება</div>
   </div>
-  <div class="form-actions"><a class="btn btn-secondary" id="xlsx" href="/stats/export.xlsx">Excel-ად ჩამოტვირთვა</a></div>
+  <div class="form-actions"><a class="btn btn-secondary" id="xlsx" href="/stats/export.xlsx" aria-describedby="stats-scope" title="ჩამოიტვირთება მიმდინარე ფილტრებით">{{ icon('arrow-down-to-line', 16) }} Excel — მიმდინარე ფილტრებით</a></div>
 </div>
 
 <div class="card filterbar">
@@ -18,11 +19,14 @@
       <div class="field"><label for="s-range">პერიოდი (D — შემოწმების თარიღი)</label>
         <select id="s-range" name="range" data-nocount>
           <option value="all">მთელი პერიოდი</option>
+          <option value="today">დღეს</option><option value="yesterday">გუშინ</option>
           <option value="7">ბოლო 7 დღე</option><option value="30">ბოლო 30 დღე</option><option value="90">ბოლო 90 დღე</option>
-          <option value="year">მიმდინარე წელი</option>
+          <option value="thismonth">მიმდინარე თვე</option><option value="year">მიმდინარე წელი</option>
           {% for m in missions %}{% if m.start <= today %}<option value="m{{ m.n }}" data-from="{{ m.start }}" data-to="{{ m.end }}">მივლინება {{ m.n }} ({{ m.start|date }}–{{ m.end|date }})</option>{% endif %}{% endfor %}
           <option value="custom">სხვა დიაპაზონი…</option>
         </select></div>
+      <div class="field quick-field"><span class="label" id="s-quick-l">სწრაფად</span>
+        <span class="seg" id="s-quick" role="group" aria-labelledby="s-quick-l"><button type="button" data-range="today" aria-pressed="false">დღეს</button><button type="button" data-range="yesterday" aria-pressed="false">გუშინ</button><button type="button" data-range="7" aria-pressed="false">7 დღე</button><button type="button" data-range="30" aria-pressed="false">30 დღე</button><button type="button" data-range="thismonth" aria-pressed="false">ეს თვე</button></span></div>
       <div class="field"><label for="s-from">დან</label><input id="s-from" type="date" name="date_from"></div>
       <div class="field"><label for="s-to">მდე</label><input id="s-to" type="date" name="date_to"></div>
       <div class="field"><label for="s-kind">სახეობა</label><select id="s-kind" name="kind"><option value="">სისტემური + სპორადული</option><option value="systematic">სისტემური</option><option value="sporadic">სპორადული</option></select></div>
@@ -59,7 +63,7 @@
       <p id="trend-sub" data-day="კალენდარული დღე, თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები." data-week="კალენდარული კვირა (ორშაბათი–კვირა), თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები.">კალენდარული დღე, თბილისის დროით, შემოწმების თარიღით: დადებითი, რეკომენდაცია და უარყოფითი ოქმები.</p>
     </div>
     <div class="grid-2">
-      <div class="card chart-card has-info">{{ info("trend", "შემოწმების შედეგების დიაგრამა") }}<div class="chart" id="ch-trend" role="img" aria-label="შემოწმებული ოქმები დღეების მიხედვით"></div><p class="chart-note" id="trend-note" hidden></p></div>
+      <div class="card chart-card has-info">{{ info("trend", "შემოწმების შედეგების დიაგრამა") }}<div class="chart" id="ch-trend" role="img" aria-label="შემოწმებული ოქმები დღეების მიხედვით"></div><p class="chart-note" id="trend-note" hidden></p><p class="chart-note trend-avg" id="trend-avg" hidden></p></div>
       <div class="card chart-card has-info">{{ info("rate", "ხარვეზის პროცენტი დროის მიხედვით") }}<div class="card-head chart-title"><h3 id="rate-title">ხარვეზის % დღეების მიხედვით</h3><span class="muted small">უარყოფითი ÷ შემოწმებული</span></div><div class="chart" id="ch-rate" role="img" aria-label="ხარვეზის პროცენტი დღეების მიხედვით"></div></div>
     </div>
   </section>
