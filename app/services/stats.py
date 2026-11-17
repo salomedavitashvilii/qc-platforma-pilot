@@ -205,7 +205,7 @@ def _pending(db, ctx, f):
 def _in_clarification(db, ctx, f):
     cond = conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False, db=db)
     return db.scalar(select(func.count(QcItem.id)).where(cond, QcItem.verdict == D.CLARIFICATION,
-                                                         QcItem.state != D.CLOSED)) or 0
+                                                         QcItem.state.notin_((D.CLOSED, D.ARCHIVED)))) or 0
 
 
 def kpi(db, ctx, f):

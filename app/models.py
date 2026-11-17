@@ -274,7 +274,7 @@ class QcItem(Base):
 
     __table_args__ = (
         UniqueConstraint("protocol_number", "cadcode", name="uq_item_protocol_cad"),
-        CheckConstraint(_in("state", D.STATES), name="ck_item_state"),
+        CheckConstraint(_in("state", D.ALL_STATES), name="ck_item_state"),     # + archived (migrate_archive.py)
         CheckConstraint("verdict IS NULL OR " + _in("verdict", D.VERDICTS), name="ck_item_verdict"),
         CheckConstraint(_in("kind", (D.SYSTEMATIC, D.SPORADIC)), name="ck_item_kind"),
         Index("ix_item_operator_state", "operator_id", "state"),
@@ -395,6 +395,49 @@ class Attachment(Base):
 
     item: Mapped[QcItem] = relationship(back_populates="attachments")
     uploaded_by: Mapped[User | None] = relationship()
+
+
+class ItemDeleteRequest(Base):
+    """QC ოპერატორის მოთხოვნა: გასავლელი ოქმის წაშლა (არქივირება) — QC მენეჯერის გადაწყვეტილებით (services/archive)."""
+    __tablename__ = "item_delete_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("qc_items.id"), index=True)
+    requested_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    requested_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="pending")   # pending | approved | rejected
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+
+    item: Mapped[QcItem] = relationship()
+    requested_by: Mapped[User] = relationship(foreign_keys=[requested_by_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="ck_delete_request_status"),
+        # ერთ ოქმზე ერთი აქტიური მოთხოვნა — ერთდროული / განმეორებითი submit-ისგან დაცვა ბაზის დონეზე
+        Index("uq_delete_request_pending", "item_id", unique=True,
+              postgresql_where=sql_text("status = 'pending'"), sqlite_where=sql_text("status = 'pending'")),
+    )
+
+
+class ItemArchive(Base):
+    """არქივირების ჩანაწერი (ერთხელ იწერება): ვინ, როდის, რატომ; მოთხოვნა — თუ იყო. ოქმი თავად qc_items-შია (archived)."""
+    __tablename__ = "item_archive"
+
+    item_id: Mapped[int] = mapped_column(ForeignKey("qc_items.id"), primary_key=True)
+    archived_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now, index=True)
+    archived_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    archived_by_role: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(Text)
+    previous_state: Mapped[str] = mapped_column(String(24))
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("item_delete_requests.id"))
+
+    item: Mapped[QcItem] = relationship()
+    archived_by: Mapped[User] = relationship(foreign_keys=[archived_by_id])
+    request: Mapped[ItemDeleteRequest | None] = relationship()
 
 
 class VerdictRequest(Base):

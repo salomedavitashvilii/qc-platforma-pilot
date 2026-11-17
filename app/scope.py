@@ -54,7 +54,8 @@ def field_visible():
 # QC-ს შიდა ჩანაწერები — ველს არ უჩანს (დანიშვნა, სამუშაო ვერსია, გადანაწილება,
 # სტატუსის შეცვლის მოთხოვნა, QC მენეჯერის შეფასება)
 QC_INTERNAL_EVENTS = ("assigned", "review_saved", "reassigned", "verdict_change_requested",
-                      "verdict_change_rejected", "qc_reviewed", "operator_note_to_qcm", "surveyor_assigned")
+                      "verdict_change_rejected", "qc_reviewed", "operator_note_to_qcm", "surveyor_assigned",
+                      "delete_requested", "delete_rejected", "archived")
 
 
 def event_filter(ctx):
@@ -66,7 +67,7 @@ def event_filter(ctx):
 
 def items_query(ctx):
     from sqlalchemy import select
-    q = select(QcItem).where(item_filter(ctx))
+    q = select(QcItem).where(item_filter(ctx), QcItem.state != D.ARCHIVED)     # არქივი — სიებსა და API-ში არა
     if ctx.role in D.FIELD_ROLES:
         q = q.where(field_visible())
     elif ctx.role == D.COORDINATOR:
@@ -80,6 +81,8 @@ def can_view(ctx, item) -> bool:
     r, u = ctx.role, ctx.user
     if r == D.HEAD_OF_SERVICE:
         return False
+    if item.state == D.ARCHIVED:                         # არქივი — მხოლოდ QC მენეჯერი / ადმინი, ნახვით
+        return r in (D.ADMIN, D.QC_MANAGER)
     if r == D.COORDINATOR:
         return item.first_sent_at is not None          # გავლილი — მხოლოდ ნახვით
     if r in (D.ADMIN, D.QC_MANAGER):
@@ -137,7 +140,7 @@ def preqc_items_query(ctx):
     """Admin — ყველა; ამზომველი — საკუთარი (შემდგენი/ამზომველი); საველე მენეჯერი — მისი ოქმები და მისი გუნდის.
     ველის წესი (field_visible: გაგზავნილი, არა დადებითი) და ორაზროვანი ნომრის აკრძალვა უცვლელია."""
     if ctx.role == D.ADMIN:
-        return select(QcItem)
+        return select(QcItem).where(QcItem.state != D.ARCHIVED)
     if not can_see_preqc(ctx):
         return select(QcItem).where(false())
     other = aliased(QcItem)

@@ -162,6 +162,8 @@ def _primary_manager_side(item, user, role):
 def available_actions(db, item, user, role) -> list[str]:
     """რა ღილაკები უნდა გამოჩნდეს ამ მომხმარებლისთვის ამ მდგომარეობაში."""
     s = item.state
+    if s == D.ARCHIVED:                                  # არქივი — მხოლოდ ნახვა (კომენტარიც არა)
+        return []
     acts = []
     qcm = role in (D.QC_MANAGER, D.ADMIN)
     if _qc_side(item, user, role):
