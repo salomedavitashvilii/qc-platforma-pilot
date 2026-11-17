@@ -146,22 +146,34 @@ def archive_direct(db, item, user, role, reason):
     _archive(db, item, user, role, reason, req)
 
 
-def request_json(r):
+def _iso(row, *keys):
+    return {**row, **{k: row[k].isoformat(timespec="minutes") if row[k] else None for k in keys}}
+
+
+def request_row(r) -> dict:
+    """მოთხოვნის სტრიქონი (HTML — თარიღები datetime-ად, `|dt` ფილტრისთვის)."""
     it = r.item
     return {"id": r.id, "item_id": r.item_id, "protocol": it.protocol_number, "cadcode": it.cadcode,
             "kind": it.kind, "item_state": it.state, "operator": it.operator.full_name if it.operator else None,
             "requested_by": r.requested_by.full_name if r.requested_by else None, "reason": r.reason,
-            "requested_at": r.requested_at.isoformat(timespec="minutes") if r.requested_at else None,
-            "status": r.status, "decided_by": r.decided_by.full_name if r.decided_by else None,
-            "decided_at": r.decided_at.isoformat(timespec="minutes") if r.decided_at else None,
+            "requested_at": r.requested_at, "status": r.status,
+            "decided_by": r.decided_by.full_name if r.decided_by else None, "decided_at": r.decided_at,
             "decision_reason": r.decision_reason}
 
 
-def archive_json(a):
+def request_json(r) -> dict:
+    return _iso(request_row(r), "requested_at", "decided_at")
+
+
+def archive_row(a) -> dict:
+    """არქივის სტრიქონი (HTML — archived_at datetime-ად)."""
     it, req = a.item, a.request
     return {"item_id": a.item_id, "protocol": it.protocol_number, "cadcode": it.cadcode, "kind": it.kind,
             "requested_by": req.requested_by.full_name if req is not None and req.requested_by else None,
             "request_reason": req.reason if req is not None else None,
             "archived_by": a.archived_by.full_name if a.archived_by else None, "archived_by_role": a.archived_by_role,
-            "reason": a.reason, "archived_at": a.archived_at.isoformat(timespec="minutes") if a.archived_at else None,
-            "direct": req is None}
+            "reason": a.reason, "archived_at": a.archived_at, "direct": req is None}
+
+
+def archive_json(a) -> dict:
+    return _iso(archive_row(a), "archived_at")

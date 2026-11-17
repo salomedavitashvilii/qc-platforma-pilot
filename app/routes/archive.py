@@ -21,7 +21,7 @@ from ..db import get_db
 from ..models import ItemArchive, ItemDeleteRequest, QcItem
 from ..security import current, require, same_origin
 from ..services import archive as A
-from .common import redirect
+from .common import redirect, render
 
 router = APIRouter()
 MANAGERS = (D.QC_MANAGER, D.ADMIN)
@@ -93,26 +93,56 @@ def requests_count(ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
     return {"pending": A.pending_count(db)}
 
 
-@router.get("/api/qc/delete-requests")
-def requests_list(status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
-    _on()
+STATUSES = ("pending", "approved", "rejected", "all")
+
+
+def _requests(db, status):
     q = select(ItemDeleteRequest).options(
         selectinload(ItemDeleteRequest.item).selectinload(QcItem.operator),
         selectinload(ItemDeleteRequest.requested_by), selectinload(ItemDeleteRequest.decided_by))
     if status in ("pending", "approved", "rejected"):
         q = q.where(ItemDeleteRequest.status == status)
-    rows = db.scalars(q.order_by(ItemDeleteRequest.requested_at.desc(), ItemDeleteRequest.id.desc()).limit(500)).all()
-    return {"requests": [A.request_json(r) for r in rows], "pending": A.pending_count(db)}
+    return db.scalars(q.order_by(ItemDeleteRequest.requested_at.desc(), ItemDeleteRequest.id.desc()).limit(500)).all()
+
+
+def _archive_rows(db):
+    return db.scalars(select(ItemArchive).options(
+        selectinload(ItemArchive.item), selectinload(ItemArchive.archived_by),
+        selectinload(ItemArchive.request).selectinload(ItemDeleteRequest.requested_by))
+        .order_by(ItemArchive.archived_at.desc()).limit(1000)).all()
+
+
+def _status(status):
+    return status if status in STATUSES else "pending"
+
+
+@router.get("/api/qc/delete-requests")
+def requests_list(status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+    _on()
+    return {"requests": [A.request_json(r) for r in _requests(db, _status(status))], "pending": A.pending_count(db)}
 
 
 @router.get("/api/qc/archive")
 def archive_list(ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
     _on()
-    rows = db.scalars(select(ItemArchive).options(
-        selectinload(ItemArchive.item), selectinload(ItemArchive.archived_by),
-        selectinload(ItemArchive.request).selectinload(ItemDeleteRequest.requested_by))
-        .order_by(ItemArchive.archived_at.desc()).limit(1000)).all()
-    return {"archive": [A.archive_json(a) for a in rows]}
+    return {"archive": [A.archive_json(a) for a in _archive_rows(db)]}
+
+
+# ── HTML გვერდები (UI: qc/delete_requests.html, qc/archive.html) — იგივე მონაცემი, რაც JSON-ში (ბაზიდან) ──
+@router.get("/qc/delete-requests")
+def requests_page(request: Request, status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+    """წაშლის მოთხოვნები: ფილტრი pending | approved | rejected | all; `pending` — წითელი მრიცხველი."""
+    _on()
+    status = _status(status)
+    return render(request, ctx, "qc/delete_requests.html", active="delrequests", status=status,
+                  requests=[A.request_row(r) for r in _requests(db, status)], pending=A.pending_count(db))
+
+
+@router.get("/qc/archive")
+def archive_page(request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+    """არქივირებული ოქმები — მხოლოდ ნახვა."""
+    _on()
+    return render(request, ctx, "qc/archive.html", active="archive", archive=[A.archive_row(a) for a in _archive_rows(db)])
 
 
 def detail_context(db, ctx, item):
