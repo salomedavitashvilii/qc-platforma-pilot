@@ -34,8 +34,8 @@
         </select></div>
       <div class="field"><label for="s-from">დან</label><input id="s-from" type="date" name="date_from"></div>
       <div class="field"><label for="s-to">მდე</label><input id="s-to" type="date" name="date_to"></div>
-      <div class="field"><label for="s-kind">სახეობა</label><select id="s-kind" name="kind"><option value="">სისტემური + სპორადული</option><option value="systematic">სისტემური</option><option value="sporadic">სპორადული</option></select></div>
-      <div class="field"><label for="s-source">ოქმები</label><select id="s-source" name="source"><option value="new">ახალი (პლატფორმაში)</option><option value="legacy">ისტორიული</option><option value="all">ყველა</option></select></div>
+      <div class="field"><label for="s-kind">სახეობა</label><select id="s-kind" name="kind" title="ორივე = სისტემური და სპორადული ერთად"><option value="">ორივე</option><option value="systematic">სისტემური</option><option value="sporadic">სპორადული</option></select></div>
+      <div class="field"><label for="s-source">ოქმები</label><select id="s-source" name="source" title="ახალი — პლატფორმაში დამუშავებული; ისტორიული — ძველი Excel-იდან გადმოტანილი"><option value="new">ახალი</option><option value="legacy">ისტორიული</option><option value="all">ყველა</option></select></div>
       {% if opts.operators|length > 1 %}
       <div class="field"><label for="s-op">QC ოპერატორი</label><select id="s-op" name="operator"><option value="">— ყველა —</option>{% for o in opts.operators %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
       {% endif %}
