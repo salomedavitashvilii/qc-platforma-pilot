@@ -20,7 +20,7 @@ router = APIRouter()
 
 def _color_counts(db, cond):
     draft = QcItem.draft_saved_at.is_not(None)
-    rows = db.execute(select(QcItem.state, QcItem.kind, draft, func.count()).where(cond)
+    rows = db.execute(select(QcItem.state, QcItem.kind, draft, func.count()).where(cond, QcItem.state != D.ARCHIVED)
                       .group_by(QcItem.state, QcItem.kind, draft)).all()
     out = {"gray": 0, "draft": 0, "lightgreen": 0, "green": 0, "yellow": 0}
     kinds = {D.SYSTEMATIC: dict(out), D.SPORADIC: dict(out)}
@@ -72,7 +72,8 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db)):
         data["source"] = source.source_info()
     recent = db.execute(select(QcEvent).join(QcItem).where(scope.item_filter(ctx),
                                                           scope.event_filter(ctx),
-                                                          QcEvent.action != "legacy_import")
+                                                          QcEvent.action != "legacy_import",
+                                                          QcItem.state != D.ARCHIVED)      # არქივი — მთავარზე არა
                         .order_by(QcEvent.id.desc()).limit(8)).scalars().all() \
         if r not in (D.COORDINATOR, D.HEAD_OF_SERVICE) else []
     return render(request, ctx, "home.html", active="home", data=data, recent=recent)

@@ -193,6 +193,8 @@ PREQC_MAP_SINCE = _utc_naive(os.environ.get("QCP_PREQC_MAP_SINCE", ""))
 # 🔐 Pre-QC F2 შენიშვნის სრული ტექსტი (f2 v1): მიღება და Admin-ის ნახვა (აუდიტით). ნაგულისხმევად გამორთულია.
 #    ტექსტი პირად მონაცემს შეიცავს — რეალურ მონაცემზე ჩართვამდე შენახვისა და წვდომის პოლიტიკა უნდა შეთანხმდეს.
 PREQC_F2 = os.environ.get("QCP_PREQC_F2", "0") == "1"
+# ოქმის წაშლის მოთხოვნა / არქივირება (services/archive) — მხოლოდ migration-ის (scripts/migrate_archive.py) შემდეგ
+ARCHIVE_ENABLED = os.environ.get("QCP_ARCHIVE", "0") == "1"
 PREQC_F2_SINCE = _utc_naive(os.environ.get("QCP_PREQC_F2_SINCE", ""))
 
 # 📧 მეილი — SMTP (IT-ის საფოსტო სერვერი). ცარიელი → მეილი მხოლოდ ინახება („preview")

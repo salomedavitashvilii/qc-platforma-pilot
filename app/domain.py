@@ -73,6 +73,11 @@ STATE_LABELS = {
     AWAITING_QC: "პასუხი მოვიდა — გადასამოწმებელი",
     CLOSED: "დახურული",
 }
+# არქივირებული (2026-11-17): წაშლილი გასავლელი ოქმი — ფიზიკური DELETE-ის ნაცვლად. **STATES-ში არ შედის** (ფილტრები,
+# ჩანართები, ექსპორტი მას არ ხედავს); ბაზის CHECK — ALL_STATES (scripts/migrate_archive.py)
+ARCHIVED = "archived"
+ALL_STATES = STATES + (ARCHIVED,)
+STATE_LABELS[ARCHIVED] = "არქივირებული"
 
 # დახურვის მიზეზი
 CR_POSITIVE = "positive"          # დადებითი ვერდიქტი
@@ -210,6 +215,9 @@ EVENT_LABELS = {
     "converted_to_sporadic": "გადავიდა სპორადულში",
     "comment": "კომენტარი",
     "operator_note_to_qcm": "QC ოპერატორის კომენტარი QC მენეჯერს",
+    "delete_requested": "წაშლის მოთხოვნა",
+    "delete_rejected": "წაშლის მოთხოვნა უარყოფილია",
+    "archived": "ოქმი არქივირებულია (წაშლილი)",
     "surveyor_assigned": "ამზომველი მიეთითა ხელით (სპორადული)",
     "legacy_import": "გადმოტანილია ძველი ცხრილიდან",
 }

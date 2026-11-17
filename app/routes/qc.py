@@ -35,7 +35,7 @@ TABS = {
     "returned": ("უკან მობრუნებული", lambda: QcItem.state == D.AWAITING_QC),
     "sent": ("გაგზავნილი", lambda: QcItem.state.in_(SENT_STATES)),
     "closed": ("დასრულებული", lambda: QcItem.state == D.CLOSED),
-    "all": ("ყველა", lambda: true()),
+    "all": ("ყველა", lambda: QcItem.state != D.ARCHIVED),          # არქივი — მხოლოდ არქივის სიაში
 }
 # QC Excel-ის სტატუსის ფილტრი (2026-11-17) — ახალი სტატუსი არ იქმნება: რეალური state-ები + გასავლელის ორი ნაწილი
 # (შენახული / შეუნახავი — draft_saved_at). სტატუსის გარეშე — ძველი ქცევა: გავლილი (first_sent_at) პერიოდში.
