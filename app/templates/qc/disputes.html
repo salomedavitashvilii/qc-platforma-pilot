@@ -4,7 +4,8 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>არ დათანხმებულები — QC მენეჯერის გადაწყვეტილება</h1>
+    <h1>არ დათანხმებულები{% if ctx.role != D.QC_OPERATOR %} — QC მენეჯერის გადაწყვეტილება{% endif %}</h1>
+    {% if ctx.role == D.QC_OPERATOR %}<div class="notice info" style="margin-top:8px">თქვენი სადავო ოქმები — მხოლოდ ნახვა. გადაწყვეტილებას QC მენეჯერი იღებს; ოქმის გვერდზე შეგიძლიათ მას კომენტარი დაუტოვოთ (ველს არ უჩანს, სტატუსს არ ცვლის).</div>{% endif %}
     <div class="sub">ველი არ ეთანხმება კონტროლის გადაწყვეტილებას და საველე მენეჯერმა „არ ვეთანხმები“ დაადასტურა. ოქმზე გადაწყვიტეთ კოდების მიხედვით (თითო კოდზე: ხარვეზი დადასტურდა / არ დადასტურდა) ან ერთიანად: ხარვეზი რჩება, ველი მართალია ან ორივე მართალია.</div>
   </div>
   <span class="chip c-blue">{{ total|num }} გადასაწყვეტი</span>
@@ -35,7 +36,7 @@
       <div><div class="label">ველის სტატუსი —{{ response(i.field_response) }}</div><div class="quote field" style="margin-top:6px">{{ i.field_comment or '—' }}</div></div>
       <div><div class="label">მენეჯერის დადასტურება / წინა ახსნა</div><div class="quote qcm" style="margin-top:6px">{{ i.manager_visa_comment or i.qcm_explanation or '—' }}</div></div>
     </div>
-    <div class="form-actions" style="margin-top:12px"><a class="btn btn-primary btn-sm" href="/items/{{ i.id }}?back=/qc/disagreements">გადაწყვეტილების მიღება →</a><span class="muted small">ამზომველი: {{ surveyors(i) }}</span></div>
+    <div class="form-actions" style="margin-top:12px"><a class="btn btn-primary btn-sm" href="/items/{{ i.id }}?back=/qc/disagreements">{% if ctx.role == D.QC_OPERATOR %}ნახვა / კომენტარი →{% else %}გადაწყვეტილების მიღება →{% endif %}</a><span class="muted small">ამზომველი: {{ surveyors(i) }}</span></div>
   </div>
 </div>
 {% else %}

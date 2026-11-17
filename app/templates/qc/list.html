@@ -10,7 +10,15 @@
     <form class="qc-export" method="get" action="/qc/export.xlsx" aria-label="გავლილი ოქმების Excel">
       <label class="small"><span class="sr">დან</span><input type="date" name="date_from" value="{{ today_iso }}" aria-label="დან"></label>
       <label class="small"><span class="sr">მდე</span><input type="date" name="date_to" value="{{ today_iso }}" aria-label="მდე"></label>
-      <button class="btn btn-secondary" type="submit" title="გავლილი ოქმები Excel-ად">⤓ Excel — გავლილი</button>
+      <details class="exp-status"><summary class="btn btn-ghost btn-sm">სტატუსი…</summary>
+        <div class="exp-pop">
+          {# ღილაკები (aria-pressed) — გაგზავნისას JS ამატებს state= / verdict= ველებს; JS-ის გარეშე — ძველი ქცევა #}
+          <div class="exp-group" role="group" aria-label="მდგომარეობა"><span class="label">მდგომარეობა</span>{% for st, lbl in state_labels.items() %}<button type="button" class="kchip" data-exp="state" data-v="{{ st }}" aria-pressed="false">{{ lbl }}</button>{% endfor %}</div>
+          <div class="exp-group" role="group" aria-label="QC სტატუსი"><span class="label">QC სტატუსი</span>{% for v in VERDICT_CHOICES %}<button type="button" class="kchip" data-exp="verdict" data-v="{{ v }}" aria-pressed="false">{{ VERDICT_LABELS[v] }}</button>{% endfor %}</div>
+          <p class="hint">არაფერი მონიშნული — გავლილი ოქმები პერიოდში (როგორც აქამდე). გასავლელზე თარიღი — დანიშვნის, დანარჩენზე — გაგზავნის.</p>
+        </div>
+      </details>
+      <button class="btn btn-secondary" type="submit" title="ოქმები Excel-ად">⤓ Excel</button>
     </form>
     {% if ctx.role == D.QC_OPERATOR and counts.todo %}
     <a class="btn btn-primary btn-lg" href="/qc/next">▶ შემდეგი ოქმი</a>
@@ -36,11 +44,19 @@
   </span>
 </nav>
 
+{% if tab == 'todo' %}
+<div class="draft-chips" role="group" aria-label="შენახვის მიხედვით">
+  <a class="kchip {% if not draft %}on{% endif %}" href="/qc?{{ qs(draft='', saved='', page='') }}">ყველა გასავლელი <span class="muted">{{ counts.todo|num }}</span></a>
+  <a class="kchip {% if draft == 'saved' %}on{% endif %}" href="/qc?{{ qs(draft='saved', saved='', page='') }}">შენახული <span class="muted">{{ counts.saved|num }}</span></a>
+  <a class="kchip {% if draft == 'unsaved' %}on{% endif %}" href="/qc?{{ qs(draft='unsaved', saved='', page='') }}">შეუნახავი <span class="muted">{{ counts.unsaved|num }}</span></a>
+</div>
+{% endif %}
 <div class="card">
   <div class="card-body">
-    <form class="filters" method="get" action="/qc" hx-get="/qc" hx-target="#results" hx-push-url="true" hx-trigger="submit, change from:select">
+    <form class="filters" method="get" action="/qc" hx-get="/qc" hx-target="#results" hx-push-url="true" hx-trigger="submit, change from:select, change from:.state-multi">
       <input type="hidden" name="tab" value="{{ tab }}">
       {% if p.kind %}<input type="hidden" name="kind" value="{{ p.kind }}">{% endif %}
+      {% if draft %}<input type="hidden" name="draft" value="{{ draft }}">{% endif %}
       <div class="field"><label for="f-protocol">ოქმის#</label><input id="f-protocol" type="text" name="protocol" value="{{ p.protocol or '' }}" inputmode="numeric"></div>
       <div class="field"><label for="f-cad">საკ. კოდი</label><input id="f-cad" type="text" name="cad" value="{{ p.cad or '' }}" placeholder="202.51.…"></div>
       {% if limited %}
@@ -66,6 +82,15 @@
         <select id="f-resp" name="response"><option value="">— ყველა —</option>
           {% for r, lbl in RESPONSE_LABELS.items() %}<option value="{{ r }}" {% if p.response == r %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
         </select></div>
+      {% endif %}
+      {% if tab in ('all', 'sent') %}{# სტატუსების მრავალჯერადი ფილტრი (Backend: state=…&state=…) #}
+      {% set opts = state_labels.items() if tab == 'all' else [] %}
+      <fieldset class="field state-multi"><legend class="label">მდგომარეობა</legend>
+        <div class="people-box">
+        {% if tab == 'all' %}{% for st, lbl in state_labels.items() %}<label class="pchip"><input type="checkbox" name="state" value="{{ st }}"{% if st in states %} checked{% endif %}> {{ lbl }} <span class="muted small">{{ counts.states.get(st, 0)|num }}</span></label>{% endfor %}
+        {% else %}{% for st in sent_states %}<label class="pchip"><input type="checkbox" name="state" value="{{ st }}"{% if st in states %} checked{% endif %}> {{ state_labels.get(st, st) }} <span class="muted small">{{ counts.sent_states.get(st, 0)|num }}</span></label>{% endfor %}{% endif %}
+        </div>
+      </fieldset>
       {% endif %}
       <div class="field"><label for="f-zone">ზონა</label><input id="f-zone" type="text" name="zone" value="{{ p.zone or '' }}" placeholder="51" inputmode="numeric"></div>
       <div class="field"><label for="f-df">თარიღი — დან</label><input id="f-df" type="date" name="date_from" value="{{ p.date_from or '' }}"></div>

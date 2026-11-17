@@ -85,7 +85,7 @@
     const sorted = rows.slice().sort((a, b) => b.checked - a.checked);
     $('t-operators').innerHTML = `<table class="table table-vcenter card-table table-hover">
       <thead><tr><th>ოპერატორი</th><th class="text-end">შემოწმებული</th><th class="text-end">დადებითი</th>
-      <th class="text-end">უარყოფითი</th><th class="text-end">რეკომენდაცია</th><th class="text-end">ხარვეზი %</th></tr></thead>
+      <th class="text-end">უარყოფითი</th><th class="text-end">რეკომენდაცია</th><th class="text-end">უარყოფითი გადაწყვეტილებების %</th></tr></thead>
       <tbody>${sorted.map((r) => {
         const rate = r.checked ? 100 * r.negative / r.checked : 0;
         return `<tr><td>${esc(r.name)}</td><td class="text-end">${fmt(r.checked)}</td><td class="text-end">${fmt(r.positive)}</td>

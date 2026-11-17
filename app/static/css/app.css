@@ -1962,4 +1962,46 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 /* ოქმის ამზომველები — დამატება + „ყველა ამზომველის ჩვენება“ (ერთ ხაზზე, ვიწროზე — ქვეშ) */
 .sv-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
 .sv-add .sv-select { max-width: 360px; flex: 1 1 220px; }
+.sv-add .sv-search { max-width: 360px; flex: 1 1 100%; }
+.sv-add .sv-select[size] { padding-block: 4px; height: auto; }
 .sv-picker .hint { margin-top: 4px; }
+
+/* სპორადული — ოპერატორების ინსტრუმენტები და ბლოკების ჭრილი */
+.op-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding-block: 10px; }
+.op-tools .op-search { flex: 1 1 200px; max-width: 320px; }
+.blocks-card tr.split td:first-child { box-shadow: inset 3px 0 0 var(--warn-ink); }
+
+/* სტატისტიკა — სწრაფი პერიოდი და დღიური საშუალო */
+.quick-field .seg { flex-wrap: wrap; }
+.chart-note.trend-avg { color: var(--text-2); }
+
+/* სტატისტიკა — რეპორტების ცხრილი */
+.reports .sec-tools { flex-wrap: wrap; gap: 8px; }
+table.rep th[scope=row] { text-align: left; white-space: nowrap; font-weight: 600; }
+table.rep tr.r-neg th[scope=row] { box-shadow: inset 3px 0 0 var(--crit-ink); }
+table.rep tr.r-pos th[scope=row] { box-shadow: inset 3px 0 0 var(--pos-ink); }
+table.rep tr.r-rec th[scope=row] { box-shadow: inset 3px 0 0 var(--warn-ink); }
+table.rep tr.r-tot { font-weight: 650; }
+table.rep td.r-sum { background: var(--sunk); }
+.rep-note { padding: 8px 14px 12px; }
+
+/* სტატისტიკა — ოპერატორების შედარება */
+.ops-cmp .ops-metrics { flex-wrap: wrap; margin: 8px 0 2px; }
+.ops-cmp .sec-tools { flex-wrap: wrap; gap: 8px; }
+
+/* QC სია — შენახვის ჩიპები, Excel-ის სტატუსი; ოქმი — განმეორებითი ხარვეზი */
+.draft-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.exp-status { position: relative; }
+.exp-status > summary { list-style: none; cursor: pointer; }
+.exp-status > summary::-webkit-details-marker { display: none; }
+.exp-status .exp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: min(320px, 86vw);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12)); }
+.exp-status .exp-group { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.exp-status .exp-group .label { flex-basis: 100%; }
+.exp-status .kchip[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.repeat-warn { margin-top: 10px; }
+.repeat-warn ul { margin: 6px 0 0; padding-left: 18px; }
+.op-blocks { max-width: 360px; white-space: normal; }
+.reports .seg, .ops-cmp .seg { flex-wrap: wrap; max-width: 100%; }
+.repeat-warn { overflow-wrap: anywhere; }
+@media (max-width: 400px) { .form-actions .btn { white-space: normal; text-align: center; } }

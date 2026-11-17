@@ -19,6 +19,11 @@
       <span class="arrow">→</span>
       <div class="f final"><div class="small muted">განაწილდება</div><div class="n">{{ c.assigned|num }}</div>{% if c.convert %}<div class="small muted">მათ შორის {{ c.convert }} სისტემურიდან გადმოვა</div>{% endif %}</div>
     </div>
+    {% if pv.mode == 'list' %}
+    <p class="hint" style="margin-top:10px">სიის რეჟიმი: ჩანაწერი {{ c.rows|num }} · სწორი {{ c.valid|num }} · მზადაა {{ c.ready|num }} · განაწილდება {{ c.assigned|num }}{% if c.problems %} · <b>პრობლემური {{ c.problems|num }}</b>{% endif %}</p>
+    {% if pv.problem_reasons %}<p class="hint">{% for r, n in pv.problem_reasons %}{{ r }} — {{ n|num }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+    {% endif %}
+    {% if c.problems %}<p style="margin-top:8px"><a class="btn btn-secondary btn-sm" href="/distribution/sporadic/problems/{{ pv.token }}.xlsx">⤓ პრობლემური ჩანაწერები (Excel, {{ c.problems|num }})</a></p>{% endif %}
     {% if c.overflow %}<div class="notice demo" style="margin-top:10px">⚠ {{ c.overflow }} ოქმი ოპერატორების რაოდენობაში ვერ ჩაეტია.</div>{% endif %}
     <p class="hint" style="margin-top:10px">დღეები: {% for d, n in pv.days %}{{ d|date }} — {{ n }}{% if not loop.last %} · {% endif %}{% else %}შესაბამისი დღე ფაილში არ არის{% endfor %}</p>
     {% if pv.tr_names %}<p class="hint">სამუშაოს ტიპი: {% for t, n in pv.tr_names %}{{ t or '—' }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
@@ -28,7 +33,7 @@
 <div class="grid-2">
   <div class="card"><div class="card-head"><h2>ოპერატორები</h2></div><div class="card-body flush">
     <table class="data compact"><thead><tr><th>ოპერატორი</th><th class="num">მაქსიმუმი</th><th class="num">ოქმი</th></tr></thead><tbody>
-    {% for o in pv.operators %}<tr><td>{{ o.operator }}</td><td class="num">{{ o.quota|num }}</td><td class="num"><b>{{ o.protocols|num }}</b></td></tr>{% endfor %}
+    {% for o in pv.operators %}<tr><td>{{ o.operator }}{% if o.blocks %}<div class="small muted op-blocks" title="{{ o.blocks|join(', ') }}">ბლოკი: {{ o.blocks|length }} — {{ o.blocks[:4]|join(', ') }}{% if o.blocks|length > 4 %} …{% endif %}</div>{% endif %}</td><td class="num">{{ o.quota|num }}</td><td class="num"><b>{{ o.protocols|num }}</b></td></tr>{% endfor %}
     </tbody></table></div></div>
   <div class="card"><div class="card-head"><h2>ჩანაწერები</h2><span class="muted small">{{ pv.rows|length|num }}</span></div>
     <div class="card-body flush table-wrap" style="max-height:360px;overflow:auto">
@@ -37,6 +42,29 @@
     </tbody></table></div></div>
 </div>
 {% if pv.rows %}
+{% set bs = pv.rows|block_split %}
+<div class="card blocks-card">
+  <div class="card-head"><h2>ბლოკების მიხედვით</h2>
+    <span class="muted small">{{ bs.blocks|length|num }} ბლოკი · ბლოკები ოპერატორებზე: {% for o, n in bs.ops %}{{ o }}: {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</span></div>
+  <div class="card-body">
+    {% if bs.split %}
+    <div class="notice demo">⚠ {{ bs.split|num }} ბლოკის ოქმები რამდენიმე ოპერატორზე გადანაწილდა (ერთი ბლოკი — სხვადასხვა ოპერატორი). ეს გადახედვა მხოლოდ აჩვენებს მიმდინარე ალგორითმის შედეგს.</div>
+    {% else %}
+    <p class="hint">ყოველი ბლოკი ერთ ოპერატორზეა.</p>
+    {% endif %}
+  </div>
+  <div class="card-body flush table-wrap" style="max-height:320px;overflow:auto">
+    <table class="data compact">
+      <thead><tr><th>ბლოკი</th><th class="num">ოქმი</th><th>ოპერატორ(ებ)ი</th></tr></thead>
+      <tbody>
+      {% for b in bs.blocks %}
+        <tr{% if b.ops|length > 1 %} class="split"{% endif %}><td class="cad">{{ b.block }}</td><td class="num">{{ b.n }}</td>
+          <td>{% for o, n in b.ops %}<span class="tag{% if b.ops|length > 1 %} tag-warn{% endif %}">{{ o }} · {{ n }}</span> {% endfor %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 <div class="card"><div class="card-body" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
   <form method="post" action="/distribution/sporadic/confirm" style="display:inline">
     <input type="hidden" name="token" value="{{ pv.token }}">

@@ -25,6 +25,15 @@
       {% if item.clarified %}<span class="tag">დაზუსტების შემდეგ</span>{% endif %}
     </div>
   </div>
+  {% if repeat_warnings %}
+  <div class="notice info repeat-warn" role="note">
+    <b>განმეორებითი ხარვეზი</b> <span class="muted small">— საინფორმაციოდ, გადაწყვეტილებას არ ცვლის</span>
+    <ul>{% for w in repeat_warnings %}
+      {% set sv = item.surveyors|selectattr('user_id', 'equalto', w.surveyor_id)|first %}
+      <li>ამზომველს{% if sv %} <b>{{ sv.display_name }}</b>{% endif %} კოდზე <b>{{ w.code }}</b>{% if w.name %} <span class="muted">({{ w.name }})</span>{% endif %} უკვე <b>{{ w.count }}</b> წინა შემთხვევა აქვს{% if w.recent %}: {% for r in w.recent %}<a href="/items/{{ r.item_id }}">{{ r.protocol }}</a>{% if r.sent %} <span class="muted small">{{ r.sent[8:10] }}.{{ r.sent[5:7] }}.{{ r.sent[:4] }}</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</li>
+    {% endfor %}</ul>
+  </div>
+  {% endif %}
   <div class="counters">
     {% if item.dispute_count %}<span class="counter" title="რამდენჯერ არ დაეთანხმა ველი (დადასტურებული)">არ დათანხმება: <b>{{ item.dispute_count }}</b></span>{% endif %}
     {% if item.return_count %}<span class="counter">QC-მ დააბრუნა: <b>{{ item.return_count }}</b></span>{% endif %}
@@ -408,6 +417,20 @@
         <button class="btn btn-secondary" type="submit">მინიჭება</button>
       </form>
       {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if 'operator_note_to_qcm' in acts %}
+  <div class="card card-blue" id="note-qcm">
+    <div class="card-head"><h2>კომენტარი QC მენეჯერს</h2><span class="muted small">ველს არ უჩანს · სტატუსს, რიგს და გადაწყვეტილებას არ ცვლის</span></div>
+    <div class="card-body">
+      <form method="post" action="/items/{{ item.id }}/action">
+        <input type="hidden" name="action" value="operator_note_to_qcm"><input type="hidden" name="back" value="{{ back }}">
+        <input type="hidden" name="once" value="{{ once }}">
+        <div class="form-row"><label class="sr" for="c-qcm">კომენტარი QC მენეჯერს</label><textarea id="c-qcm" name="comment" required placeholder="რა უნდა იცოდეს QC მენეჯერმა ამ სადავო ოქმზე…" style="min-height:72px"></textarea></div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">კომენტარის გაგზავნა</button></div>
+      </form>
     </div>
   </div>
   {% endif %}

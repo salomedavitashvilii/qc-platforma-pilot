@@ -78,18 +78,30 @@
   const range = document.getElementById('s-range');
   const dFrom = document.getElementById('s-from');
   const dTo = document.getElementById('s-to');
-  const iso = (d) => d.toISOString().slice(0, 10);
+  // ადგილობრივი თარიღი (არა UTC) — თბილისში 00:00–04:00 შუალედში „დღეს“ წინა დღეზე აღარ გადადის
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   function applyRange() {
     const v = range.value;
     const today = new Date();
     if (v === 'all') { dFrom.value = ''; dTo.value = ''; }
+    else if (v === 'today') { dFrom.value = iso(today); dTo.value = iso(today); }
+    else if (v === 'yesterday') { const y = new Date(today); y.setDate(y.getDate() - 1); dFrom.value = iso(y); dTo.value = iso(y); }
+    else if (v === 'thismonth') { dFrom.value = iso(new Date(today.getFullYear(), today.getMonth(), 1)); dTo.value = iso(today); }
     else if (/^\d+$/.test(v)) { const f = new Date(today); f.setDate(f.getDate() - Number(v) + 1); dFrom.value = iso(f); dTo.value = iso(today); }
     else if (v === 'year') { dFrom.value = `${today.getFullYear()}-01-01`; dTo.value = iso(today); }
     else if (v.startsWith('m')) { const o = range.selectedOptions[0]; dFrom.value = o.dataset.from; dTo.value = o.dataset.to; }
   }
-  range.addEventListener('change', () => { applyRange(); if (range.value !== 'custom') load(); });
-  [dFrom, dTo].forEach((i) => i.addEventListener('change', () => { range.value = 'custom'; }));
+  range.addEventListener('change', () => { applyRange(); syncQuick(); if (range.value !== 'custom') load(); });
+  // სწრაფი პერიოდი — იგივე „პერიოდის“ არჩევანი, ერთი დაჭერით
+  const quick = document.getElementById('s-quick');
+  function syncQuick() { if (quick) quick.querySelectorAll('[data-range]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.range === range.value ? 'true' : 'false')); }
+  if (quick) quick.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-range]');
+    if (!b) return;
+    range.value = b.dataset.range; range.dispatchEvent(new Event('change'));
+  });
+  [dFrom, dTo].forEach((i) => i.addEventListener('change', () => { range.value = 'custom'; syncQuick(); }));
   form.addEventListener('submit', (e) => { e.preventDefault(); load(); });
   form.addEventListener('reset', () => setTimeout(() => { range.value = 'all'; applyRange(); load(); }, 0));
   form.querySelectorAll('select:not(#s-range)').forEach((s) => s.addEventListener('change', load));
@@ -131,7 +143,91 @@
       parts.push(`${esc(lbl ? lbl.textContent.replace(/\s*\(.*\)/, '') : f.name)}: <b>${esc(val)}</b>`);
     });
     el.innerHTML = parts.length ? parts.join(' · ') : 'ჭრილი: <b>მთელი სისტემა, მთელი პერიოდი</b>';
+    const x = document.getElementById('xlsx');            // Excel — იგივე ჭრილი, რაც ეკრანზე
+    if (x) x.title = 'ჩამოიტვირთება მიმდინარე ფილტრებით: ' + (el.textContent || '');
   }
+
+  // ── ოპერატორების შედარება (/api/stats/operators) ─────────────────────────
+  let opsData = null, opsMetric = 'passed', opsView = 'total', opsBy = 'week';
+  const opsSec = document.getElementById('ops-cmp');
+  function segPress(id, attr, val) {
+    const el = document.getElementById(id);
+    if (el) el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.setAttribute('aria-pressed', b.dataset[attr] === val ? 'true' : 'false'));
+  }
+  async function loadOps(p) {
+    if (!opsSec) return;
+    const q = new URLSearchParams(p); q.set('by', opsBy);
+    try {
+      const r = await fetch(`/api/stats/operators?${q}`, { headers: { Accept: 'application/json' } });
+      if (!r.ok) { opsSec.hidden = true; return; }               // 403 — ამ როლს შედარება არ ეკუთვნის
+      opsData = await r.json();
+    } catch (e) { opsSec.hidden = true; return; }
+    if (opsData.denied) { opsSec.hidden = true; return; }
+    opsSec.hidden = false;
+    renderOps();
+  }
+  function renderOps() {
+    const d = opsData;
+    if (!d) return;
+    const mbox = document.getElementById('ops-metric');
+    if (mbox && !mbox.childElementCount) {
+      mbox.innerHTML = Object.entries(d.metrics || {}).map(([k, m]) => `<button type="button" data-metric="${esc(k)}" aria-pressed="false">${esc(m.label)}</button>`).join('');
+    }
+    segPress('ops-metric', 'metric', opsMetric); segPress('ops-view', 'view', opsView); segPress('ops-by', 'by', opsBy);
+    const bySeg = document.getElementById('ops-by'); if (bySeg) bySeg.hidden = opsView === 'total';
+    const meta = (d.metrics || {})[opsMetric] || { label: opsMetric, unit: '' };
+    const isPct = meta.unit === '%';
+    const ops = (d.operators || []).filter((o) => o.totals && (o.totals.passed || o.totals.checked || o.totals.rechecked));
+    const sub = document.getElementById('ops-sub');
+    if (sub) sub.textContent = `${meta.label} (${meta.unit})` + (d.date_from ? ` · ${d.date_from} — ${d.date_to}` : '') +
+      (opsMetric === 'daily_avg' ? ' · შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა' : '') +
+      (opsMetric === 'negative_rate' ? ` · უარყოფითი ÷ შემოწმებული; ${d.reliable_min}-ზე ნაკლებ შემოწმებაზე — მცირე შერჩევა (ფერმკრთალი)` : '');
+    const note = document.getElementById('ops-note');
+    const un = d.unassigned && (d.unassigned.passed || d.unassigned.checked);
+    if (note) { note.hidden = !un; if (un) note.textContent = `ოპერატორი ვერ დადგინდა: ${fmt(d.unassigned.checked || 0)} შემოწმებული ოქმი (დიაგრამაში არ შედის).`; }
+    const ch = chart('ch-ops');
+    if (!ch) return;
+    const el = document.getElementById('ch-ops');
+    if (opsView === 'total') {
+      const rows = ops.slice().sort((a, b) => (b.totals[opsMetric] || 0) - (a.totals[opsMetric] || 0));
+      el.style.height = Math.max(200, rows.length * 30 + 60) + 'px'; ch.resize();
+      ch.setOption(Object.assign(base(), {
+        grid: { left: 8, right: 48, top: 8, bottom: 8, containLabel: true },
+        tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' },
+          formatter: (ps) => { const o = rows[ps[0].dataIndex]; return `<b>${esc(o.name)}</b><br>${esc(meta.label)}: <b>${o.totals[opsMetric] === null ? '—' : fmt(o.totals[opsMetric])}${isPct ? '%' : ''}</b>` +
+            `<br><span style="color:${C.muted}">შემოწმებული: ${fmt(o.totals.checked)} · აქტიური დღე: ${fmt(o.totals.active_days)}</span>` + (isPct && !o.totals.reliable ? '<br>მცირე შერჩევა' : ''); } }),
+        graphic: rows.length ? [] : [emptyGraphic('არჩეულ ჭრილში ოპერატორის მონაცემი არ არის.')],
+        xAxis: Object.assign({ type: 'value', max: isPct ? 100 : null }, axisVal(isPct ? '%' : ''), { name: '' }),
+        yAxis: Object.assign({ type: 'category', inverse: true, data: rows.map((o) => o.name) }, axisCat()),
+        series: [{ type: 'bar', barMaxWidth: 22, data: rows.map((o) => ({ value: o.totals[opsMetric],
+          itemStyle: { color: C.series, opacity: isPct && !o.totals.reliable ? 0.35 : 1, borderRadius: [0, 4, 4, 0] } })),
+          label: { show: true, position: 'right', color: C.ink2, fontSize: 10.5, formatter: (q) => (q.value === null || q.value === undefined ? '—' : fmt(q.value) + (isPct ? '%' : '')) } }],
+      }), true);
+      return;
+    }
+    el.style.height = ''; ch.resize();
+    const x = (d.buckets || []).map((b) => b.label);
+    ch.setOption(Object.assign(base(), {
+      legend: { type: 'scroll', top: 0, left: 0, textStyle: { color: C.ink2, fontFamily: FONT }, itemWidth: 12, itemHeight: 8 },
+      grid: { left: 8, right: 12, top: 40, bottom: 8, containLabel: true },
+      tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => (v === null || v === undefined ? '—' : fmt(v) + (isPct ? '%' : '')) }),
+      graphic: x.length && ops.length ? [] : [emptyGraphic('არჩეულ ჭრილში ოპერატორის მონაცემი არ არის.')],
+      xAxis: Object.assign({ type: 'category', data: x }, axisCat()),
+      yAxis: Object.assign({ type: 'value', max: isPct ? 100 : null, minInterval: isPct ? 0 : 1 }, axisVal(isPct ? '%' : ''), { name: '' }),
+      series: ops.map((o) => ({ name: o.name, type: 'bar', barMaxWidth: 18, emphasis: { focus: 'series' }, data: (o.series || {})[opsMetric] || [] })),
+    }), true);
+  }
+  [['ops-metric', 'metric'], ['ops-view', 'view'], ['ops-by', 'by']].forEach(([id, attr]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest(`[data-${attr}]`);
+      if (!b) return;
+      if (attr === 'metric') { opsMetric = b.dataset.metric; renderOps(); }
+      else if (attr === 'view') { opsView = b.dataset.view; renderOps(); }
+      else { opsBy = b.dataset.by; loadOps(params()); }
+    });
+  });
 
   async function load() {
     const p = params();
@@ -145,6 +241,7 @@
       if (!r.ok) throw new Error(r.status);
       last = await r.json();
       render(last);
+      loadOps(p);
     } catch (e) {
       document.getElementById('kpis').innerHTML = `<div class="notice err">სტატისტიკა ვერ ჩაიტვირთა (${esc(e.message)}).</div>`;
     } finally { root.style.opacity = '1'; }
@@ -174,7 +271,7 @@
         tile('რეკომენდაცია', fmt(k.recommendation), `${pct(p1(recRate))} შემოწმებულიდან`, 'accent-rec', '', 'k-half'),
       ], 'kpi-volume'),
       group('quality', 'ხარისხი', [
-        tile('ხარვეზი (უარყოფითი)', pct(k.defect_rate), `${fmt(k.negative)} ოქმი`, 'accent-neg', 'hero'),
+        tile('უარყოფითი გადაწყვეტილებების %', pct(k.defect_rate), `${fmt(k.negative)} ოქმი`, 'accent-neg', 'hero'),
         tile('კრიტიკული ხარვეზი', pct(k.critical_rate), '', 'accent-neg', ''),
         tile('გასწორდა', pct(k.corrected_rate), '', 'accent-pos', ''),
       ], 'kpi-quality'),
@@ -198,11 +295,11 @@
     if (bySeg) bySeg.querySelectorAll('[data-by]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.by === trendBy ? 'true' : 'false'));
     const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
     setText('trend-title', `შემოწმების შედეგები ${u.pl} მიხედვით`);
-    setText('rate-title', `ხარვეზის % ${u.pl} მიხედვით`);
+    setText('rate-title', `უარყოფითი გადაწყვეტილებების % ${u.pl} მიხედვით`);
     const sub = document.getElementById('trend-sub');
     if (sub) sub.textContent = sub.dataset[trendBy];
     const lbl = (id, txt) => { const el = document.getElementById(id); if (el) el.setAttribute('aria-label', txt); };
-    lbl('ch-trend', `შემოწმებული ოქმები ${u.pl} მიხედვით`); lbl('ch-rate', `ხარვეზის პროცენტი ${u.pl} მიხედვით`);
+    lbl('ch-trend', `შემოწმებული ოქმები ${u.pl} მიხედვით`); lbl('ch-rate', `უარყოფითი გადაწყვეტილებების პროცენტი ${u.pl} მიხედვით`);
     if (!trendUser) trendMode = anyReliable ? 'pct' : 'cnt';
     if (modeSeg) modeSeg.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === trendMode ? 'true' : 'false'));
     const asPct = trendMode === 'pct';
@@ -238,6 +335,22 @@
       })),
     }), true);
 
+    // დღიური საშუალო (მხოლოდ „დღიურად“): შემოწმებული ოქმების ჯამი ÷ დღეები, როცა ≥1 ოქმი შემოწმდა (ცარიელი დღე არ ითვლება)
+    const avgEl = document.getElementById('trend-avg');
+    if (avgEl) {
+      const active = tot.filter((v) => v > 0);
+      const sum = active.reduce((a, v) => a + v, 0);
+      const davg = active.length ? Math.round(10 * sum / active.length) / 10 : null;
+      avgEl.hidden = trendBy !== 'day' || davg === null;
+      if (davg !== null) avgEl.innerHTML = `აქტიური დღის საშუალო: <b>${fmt(davg)}</b> შემოწმებული ოქმი დღეში ` +
+        `<span class="muted">(${fmt(sum)} ოქმი ÷ ${fmt(active.length)} დღე; ითვლება მხოლოდ დღეები, როცა ≥1 ოქმი შემოწმდა)</span>`;
+      if (davg !== null && trendBy === 'day' && !asPct) {
+        ch.setOption({ series: [{}, {}, { markLine: { silent: true, symbol: 'none', data: [{ yAxis: davg }],
+          lineStyle: { color: C.muted, type: 'dashed', width: 1 },
+          label: { formatter: `აქტიური დღის საშუალო ${fmt(davg)}`, color: C.muted, fontSize: 10.5, position: 'insideEndTop' } } }] });
+      }
+    }
+
     const ch2 = chart('ch-rate');
     if (!ch2) return;
     const rel = t.filter((d) => d.reliable && d.defect_rate !== null);
@@ -245,10 +358,10 @@
     ch2.setOption(Object.assign(base(), {
       grid: { left: 8, right: 18, top: 26, bottom: 8, containLabel: true },
       tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: C.axis } }, valueFormatter: (v) => (v === null ? '—' : `${v}%`) }),
-      graphic: rel.length ? [] : [emptyGraphic(t.length ? `${u.in} ≥30 შემოწმება ჯერ არ არის — ხარვეზის % აქ არ ისახება. საერთო მაჩვენებელი — „ხარისხი“ ზემოთ.` : 'არჩეულ ჭრილში შემოწმებული ოქმი არ არის.')],
+      graphic: rel.length ? [] : [emptyGraphic(t.length ? `${u.in} ≥30 შემოწმება ჯერ არ არის — უარყოფითი გადაწყვეტილებების % აქ არ ისახება. საერთო მაჩვენებელი — „ხარისხი“ ზემოთ.` : 'არჩეულ ჭრილში შემოწმებული ოქმი არ არის.')],
       xAxis: Object.assign({ type: 'category', data: x, boundaryGap: rel.length < 2, show: rel.length > 0 }, axisCat()),
       yAxis: Object.assign({ type: 'value', min: 0, show: rel.length > 0 }, axisVal('%'), { name: '' }),
-      series: [{ name: 'ხარვეზის %', type: 'line', data: t.map((d) => (d.reliable ? d.defect_rate : null)), smooth: .25, connectNulls: false,
+      series: [{ name: 'უარყოფითი გადაწყვეტილებების %', type: 'line', data: t.map((d) => (d.reliable ? d.defect_rate : null)), smooth: .25, connectNulls: false,
         lineStyle: { width: 2.6, color: C.series }, itemStyle: { color: C.series, borderColor: C.surface, borderWidth: 2 }, symbol: 'circle', symbolSize: 8,
         areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(42,85,217,.20)' }, { offset: 1, color: 'rgba(42,85,217,0)' }]) },
         label: { show: t.length <= 31, position: 'top', color: C.ink2, fontSize: 10.5, fontWeight: 600, formatter: (p) => (p.value === null ? '' : `${p.value}%`) },
@@ -257,7 +370,7 @@
     }), true);
   }
 
-  // ── დიაგრამა 2: ხარვეზის % მენეჯერების მიხედვით + საშუალოს ხაზი ──────
+  // ── დიაგრამა 2: უარყოფითი გადაწყვეტილებების % მენეჯერების მიხედვით + საშუალოს ხაზი ──────
   function renderManagerChart(rows, baseline) {
     const ch = chart('ch-managers');
     if (!ch) return;
@@ -265,7 +378,7 @@
     const el = document.getElementById('ch-managers');
     el.style.height = Math.max(180, data.length * 36 + 64) + 'px';     // ცოტა მენეჯერზეც კომპაქტური
     ch.resize();
-    // საშუალო — ამავე ჭრილის საერთო ხარვეზის % (kpi.defect_rate). მენეჯერების ჯამი არ გამოდგება:
+    // საშუალო — ამავე ჭრილის საერთო უარყოფითი გადაწყვეტილებების % (kpi.defect_rate). მენეჯერების ჯამი არ გამოდგება:
     // ოქმი ყველა მიკუთვნებულ მენეჯერს ეთვლება (by_manager) და ზოგი ოქმი ორჯერ მოხვდებოდა.
     const tc = data.reduce((a, r) => a + r.checked, 0), tn = data.reduce((a, r) => a + (r.negative || 0), 0);
     const avg = (baseline !== null && baseline !== undefined) ? p1(baseline) : (tc ? p1(100 * tn / tc) : 0);
@@ -375,13 +488,13 @@
       { key: 'zone', label: 'ზონა' }, { key: 'name', label: 'დასახელება' },
       { key: 'checked', label: 'შემოწმებული', num: true, fmt: n },
       { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },
-      { key: 'defect_rate', label: 'ხარვეზი %', num: true, fmt: rateBar },
+      { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
     ], z, { sort: 'checked' });
     const reliable = z.filter((d) => d.checked >= MIN_ZONE && d.defect_rate !== null).sort((a, b) => b.defect_rate - a.defect_rate);
     const panel = document.getElementById('zone-rank');
     if (panel) {
       const tc = z.reduce((a, d) => a + d.checked, 0), tn = z.reduce((a, d) => a + d.negative, 0);
-      panel.innerHTML = `<h3>ზონების რეიტინგი</h3><div class="sub">ხარვეზის % · მხოლოდ ≥${MIN_ZONE} შემოწმებით · საშუალო <b>${tc ? p1(100 * tn / tc) : 0}%</b></div>` +
+      panel.innerHTML = `<h3>ზონების რეიტინგი</h3><div class="sub">უარყოფითი გადაწყვეტილებების % · მხოლოდ ≥${MIN_ZONE} შემოწმებით · საშუალო <b>${tc ? p1(100 * tn / tc) : 0}%</b></div>` +
         reliable.slice(0, 14).map((d, i) => `<button type="button" class="rank-row" data-zone="${esc(d.zone)}"><span class="pos">${i + 1}</span><span class="zn">${esc(d.zone)} · ${esc(d.name || '')}</span><span class="rt" style="color:${d.defect_rate > (tc ? 100 * tn / tc : 0) ? C.neg : C.ink}">${p1(d.defect_rate)}%</span><span class="qt">${fmt(d.checked)}</span></button>`).join('') +
         (reliable.length ? '' : '<div class="empty">საკმარისი მონაცემი არ არის.</div>');
     }
@@ -397,7 +510,7 @@
       tooltip: Object.assign(tip(), { trigger: 'item', formatter: (p) => {
         const d = p.data;
         if (!d) return `${esc(p.name)} — მონაცემი არ არის`;
-        return `<b>${esc(d.name)} · ${esc(d.label || '')}</b><br>შემოწმებული: ${fmt(d.checked)}<br>ხარვეზი: <b>${pct(d.rate)}</b>${d.value === null ? `<br><span style="color:${C.muted}">&lt;${MIN_ZONE} შემოწმება — ფერი არ ენიჭება</span>` : ''}`;
+        return `<b>${esc(d.name)} · ${esc(d.label || '')}</b><br>შემოწმებული: ${fmt(d.checked)}<br>უარყოფითი გადაწყვეტილებები: <b>${pct(d.rate)}</b>${d.value === null ? `<br><span style="color:${C.muted}">&lt;${MIN_ZONE} შემოწმება — ფერი არ ენიჭება</span>` : ''}`;
       } }),
       visualMap: { min: 0, max: Math.ceil(max), left: 8, bottom: 8, orient: 'horizontal', calculable: true,
         text: [`${Math.ceil(max)}%`, '0%'], textStyle: { color: C.muted, fontFamily: FONT }, inRange: { color: C.ramp }, itemWidth: 10, itemHeight: 140 },
@@ -418,11 +531,88 @@
     }
   }
 
+  // ── რეპორტები: გადაწყვეტილებების განაწილება (trend_daily-დან) · პროდუქტიულობა (trend_by_operator — როცა Backend დაამატებს)
+  let repType = 'decisions';
+  const repSeg = document.getElementById('rep-type');
+  if (repSeg) repSeg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rep]');
+    if (!b || b.hidden) return;
+    repType = b.dataset.rep;
+    if (last) renderReports(last);
+  });
+  const cell = (v, cls) => `<td class="num${cls ? ' ' + cls : ''}">${v}</td>`;
+  function weekKey(iso) {                                         // ორშაბათი — კვირის გასაღები
+    const d = new Date(iso + 'T00:00:00'); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const dm = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+  function renderReports(d) {
+    const sec = document.getElementById('reports');
+    if (!sec) return;
+    const days = d.trend_daily || [];
+    const byOp = Array.isArray(d.trend_by_operator) ? d.trend_by_operator : null;
+    sec.hidden = !d.trend;
+    if (sec.hidden) return;
+    sec.querySelectorAll('[data-rep=daily],[data-rep=weekly]').forEach((b) => { b.hidden = !byOp; });
+    if (!byOp && repType !== 'decisions') repType = 'decisions';
+    sec.querySelectorAll('[data-rep]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.rep === repType ? 'true' : 'false'));
+    const title = { daily: 'ყოველდღიური პროდუქტიულობა', weekly: 'კვირეული პროდუქტიულობა', decisions: 'გადაწყვეტილებების განაწილება' }[repType];
+    document.getElementById('rep-title').textContent = title;
+    const x = document.getElementById('rep-xlsx');                 // Excel — მხოლოდ თუ Backend-მა რეპორტის ექსპორტი გამოაცხადა
+    const exp = d.report_exports && d.report_exports[repType];
+    x.hidden = !exp; if (exp) x.href = exp;
+    const box = document.getElementById('rep-table');
+    if (repType === 'decisions') {
+      if (!days.length) { box.innerHTML = '<p class="empty">არჩეულ ჭრილში შემოწმებული ოქმი არ არის.</p>'; return; }
+      const rows = [['negative', 'უარყოფითი', 'r-neg'], ['positive', 'დადებითი', 'r-pos'], ['recommendation', 'რეკომენდაცია', 'r-rec']];
+      const tot = days.map((t) => t.checked || ((t.positive || 0) + (t.recommendation || 0) + (t.negative || 0)));
+      const all = tot.reduce((a, v) => a + v, 0);
+      let h = '<table class="data compact rep"><thead><tr><th></th>' + days.map((t) => `<th class="num">${esc(t.label)}</th>`).join('') +
+        '<th class="num">სულ შემოწმებული</th><th class="num">წილი</th></tr></thead><tbody>';
+      rows.forEach(([k, lbl, cls]) => {
+        const sum = days.reduce((a, t) => a + (t[k] || 0), 0);
+        h += `<tr class="${cls}"><th scope="row">${lbl}</th>` + days.map((t) => cell(fmt(t[k] || 0))).join('') +
+          cell(`<b>${fmt(sum)}</b>`, 'r-sum') + cell(all ? pct(p1(100 * sum / all)) : '—', 'r-sum') + '</tr>';
+      });
+      h += '<tr class="r-tot"><th scope="row">სულ შემოწმდა</th>' + tot.map((v) => cell(fmt(v))).join('') + cell(`<b>${fmt(all)}</b>`, 'r-sum') + cell('', 'r-sum') + '</tr>';
+      box.innerHTML = h + '</tbody></table><p class="hint rep-note">წილი = სტრიქონის ჯამი ÷ „სულ შემოწმდა“ არჩეულ პერიოდში. ყოველი სვეტი — ერთი დღე, როცა ოქმი შემოწმდა.</p>';
+      return;
+    }
+    // პროდუქტიულობა — Backend-ის trend_by_operator: [{id, name, days:[{day, checked, negative, …}]}]
+    const dayset = Array.from(new Set(byOp.flatMap((o) => o.days.map((q) => q.day)))).sort();
+    if (!dayset.length) { box.innerHTML = '<p class="empty">არჩეულ ჭრილში შემოწმებული ოქმი არ არის.</p>'; return; }
+    const cols = repType === 'daily' ? dayset : Array.from(new Set(dayset.map(weekKey))).sort();
+    const colLabel = (c) => {
+      if (repType === 'daily') return c;
+      const e = new Date(c + 'T00:00:00'); e.setDate(e.getDate() + 4);
+      return `${dm(c)}–${String(e.getDate()).padStart(2, '0')}.${String(e.getMonth() + 1).padStart(2, '0')}`;
+    };
+    let h = '<table class="data compact rep"><thead><tr><th>ოპერატორი</th>' + cols.map((c) => `<th class="num">${esc(colLabel(c))}</th>`).join('') +
+      '<th class="num">აქტიური დღის საშუალო</th><th class="num">სულ შემოწმებული</th><th class="num">უარყოფითი გადაწყვეტილებების %</th></tr></thead><tbody>';
+    byOp.forEach((o) => {
+      const m = {}; o.days.forEach((q) => { m[q.day] = q; });
+      const active = o.days.filter((q) => q.checked > 0);
+      const sum = active.reduce((a, q) => a + q.checked, 0), neg = o.days.reduce((a, q) => a + (q.negative || 0), 0);
+      const vals = cols.map((c) => {
+        if (repType === 'daily') return m[c] ? m[c].checked : 0;
+        const wk = o.days.filter((q) => weekKey(q.day) === c && q.checked > 0);   // კვირა: საშუალო სამუშაო დღეზე
+        return wk.length ? Math.round(wk.reduce((a, q) => a + q.checked, 0) / wk.length) : null;
+      });
+      h += `<tr><th scope="row">${esc(o.name)}</th>` + vals.map((v) => cell(v === null ? '<span class="muted small">მონაცემი არ არის</span>' : fmt(v))).join('') +
+        cell(active.length ? fmt(Math.round(sum / active.length)) : '—', 'r-sum') + cell(`<b>${fmt(sum)}</b>`, 'r-sum') +
+        cell(sum ? pct(p1(100 * neg / sum)) : '—', 'r-sum') + '</tr>';
+    });
+    box.innerHTML = h + '</tbody></table><p class="hint rep-note">' + (repType === 'daily'
+      ? 'სვეტი — შემოწმებული ოქმი დღეში. აქტიური დღის საშუალო = ჯამი ÷ დღეები, როცა ≥1 ოქმი შემოწმდა.'
+      : 'სვეტი — კვირის (ორშ.–პარ.) საშუალო სამუშაო დღეზე: კვირის ჯამი ÷ ამ კვირის დღეები, როცა ≥1 ოქმი შემოწმდა; „მონაცემი არ არის“ — ამ კვირაში შემოწმება არ არის (შვებულება / ტექნიკური სისტემაში არ აღირიცხება).') + '</p>';
+  }
+
   function render(d) {
     const sec = new Set(d.sections);
     document.querySelectorAll('[data-sec]').forEach((el) => { el.hidden = !sec.has(el.dataset.sec); });
     if (d.kpi) renderKpi(d.kpi);
     if (d.trend) renderTrend(trendData(d));
+    renderReports(d);
     if (d.operators) table('t-operators', [
       { key: 'name', label: 'ოპერატორი' },
       { key: 'passed', label: 'გავლილი', num: true, fmt: n },
@@ -434,11 +624,11 @@
       { key: 'positive', label: 'დადებითი', num: true, fmt: n },
       { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },
       { key: 'recommendation', label: 'რეკომ.', num: true, fmt: n },
-      { key: 'defect_rate', label: 'ხარვეზი %', num: true, fmt: rateBar },
+      { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
       { key: 'pending', label: 'გასავლელი', num: true, fmt: n },
       { key: 'awaiting_qc', label: 'დაბრუნებული შესამოწმებელი', num: true, fmt: n },
       { key: 'returned', label: 'QC-მ დააბრუნა', num: true, fmt: n },
-      { key: 'daily_avg', label: 'დღიური საშ.', num: true, fmt: n },
+      { key: 'daily_avg', label: 'აქტიური დღის საშუალო', num: true, fmt: n },
       { key: 'sporadic', label: 'მ.შ. სპორადული', num: true, fmt: n },
     ], d.operators, { sort: 'checked' });
     if (d.managers) {
@@ -447,7 +637,7 @@
         { key: 'name', label: 'მენეჯერი' },
         { key: 'checked', label: 'შემოწმებული', num: true, fmt: n },
         { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },
-        { key: 'defect_rate', label: 'ხარვეზი %', num: true, fmt: rateBar },
+        { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
         { key: 'critical_rate', label: 'კრიტიკული %', num: true, fmt: pct },
         { key: 'corrected_rate', label: 'გასწორდა %', num: true, fmt: pct },
         { key: 'in_field', label: 'ველზე ღია', num: true, fmt: n },
@@ -461,7 +651,7 @@
       { key: 'positive', label: 'დადებითი', num: true, fmt: n },
       { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },
       { key: 'recommendation', label: 'რეკომ.', num: true, fmt: n },
-      { key: 'defect_rate', label: 'ხარვეზი %', num: true, fmt: rateBar },
+      { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
       { key: 'corrected', label: 'გასწორდა', num: true, fmt: n },
       { key: 'in_field', label: 'დარჩა გასასწორებელი', num: true, fmt: n },
       { key: 'disputed', label: 'არ დაეთანხმა', num: true, fmt: n },

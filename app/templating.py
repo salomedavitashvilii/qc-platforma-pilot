@@ -126,8 +126,27 @@ def tojson_attr(v):
     return Markup(json.dumps(v, ensure_ascii=False).replace("<", "\\u003c"))
 
 
+def block_split(rows):
+    """განაწილების გადახედვა → ბლოკების ჭრილი (მხოლოდ ჩვენება; ალგორითმს არ ცვლის). ბლოკი = საკადასტრო კოდი
+    ბოლო ნაწილის გარეშე (`algo.block_key`). აბრუნებს {"blocks": [...], "split": N, "ops": [...]}; „გაყოფილი“ —
+    ბლოკი, რომლის ოქმები რამდენიმე ოპერატორს ერგო."""
+    from collections import Counter, defaultdict
+    from .services.distribution.algo import block_key
+    by = defaultdict(Counter)
+    for r in rows or ():
+        by[block_key(r.get("cadcode"))][r.get("operator") or "—"] += 1
+    blocks = sorted(({"block": b or "—", "n": sum(c.values()), "ops": c.most_common()} for b, c in by.items()),
+                    key=lambda x: (-len(x["ops"]), -x["n"], x["block"]))
+    ops = Counter()
+    for b in blocks:
+        for o, n in b["ops"]:
+            ops[o] += 1
+    return {"blocks": blocks, "split": sum(1 for b in blocks if len(b["ops"]) > 1),
+            "ops": sorted(ops.items())}
+
+
 env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, num=num, mask_pid=mask_pid, ago=ago,
-                   tojson_attr=tojson_attr, linkify=linkify)
+                   tojson_attr=tojson_attr, linkify=linkify, block_split=block_split)
 env.globals.update(
     D=D, API_DOCS=API_DOCS, VERSION=__version__, ASSET_V=_asset_version(),
     ROLE_LABELS=D.ROLE_LABELS, ROLE_SHORT=D.ROLE_SHORT,
@@ -156,6 +175,8 @@ def nav_items(role):
         items.append(("/field", "ველის შემთხვევები", "field"))
     if role == D.COORDINATOR:
         items.append(("/checked", "გავლილი ოქმები", "checked"))
+    if role == D.QC_OPERATOR:                                      # საკუთარი სადავო ოქმები — მხოლოდ ნახვა (2026-11-17)
+        items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
     if role in (D.QC_MANAGER, D.ADMIN):
         items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
         items.append(("/qc/requests", "სტატუსის მოთხოვნები", "requests"))
