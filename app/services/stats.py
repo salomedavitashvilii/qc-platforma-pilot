@@ -369,35 +369,47 @@ def teams(db, ctx, f, managers=None):
     ამზომველების ჯამად **არ** ითვლება (ერთ ოქმზე ორი ამზომველი შეიძლება იყოს). ამზომველებიდან მენეჯერის როლის
     მომხმარებელი გამოირიცხება — როგორც by_surveyor-ში. ჭრილი = conditions (იგივე უფლებები და ფილტრები)."""
     managers = managers if managers is not None else by_manager(db, ctx, f)
-    if not managers:
-        return []
+    cond = conditions(ctx, f, db=db)
     is_pos, is_neg, is_rec = _cat_exprs(db)
-    ipm, ips = aliased(ItemPerson), aliased(ItemPerson)
-    pair = (select(ipm.user_id.label("mid"), ips.user_id.label("sid"), QcItem.id.label("iid"))
-            .select_from(QcItem)
-            .join(ipm, and_(ipm.item_id == QcItem.id, ipm.kind == D.P_MANAGER))
-            .join(ips, and_(ips.item_id == QcItem.id, ips.kind == D.P_SURVEYOR, ips.user_id.is_not(None)))
-            .where(conditions(ctx, f, db=db)).distinct().subquery())
+    ipm, ips, ipx = aliased(ItemPerson), aliased(ItemPerson), aliased(ItemPerson)
+    # მენეჯერის გარეშე (2026-11-17): ოქმი, რომელზეც item_people-ში მენეჯერი არ არის — ის არცერთი მენეჯერის სტრიქონში
+    # არ ითვლება (by_manager-იც item_people-ით ითვლის), ამიტომ ორმაგი დათვლა გამორიცხულია
+    no_manager = ~exists().where(ipx.item_id == QcItem.id, ipx.kind == D.P_MANAGER)
     s = lambda c: func.sum(case((c, 1), else_=0))
-    rows = db.execute(
-        select(pair.c.mid, User.id, User.full_name.label("name"), func.count(pair.c.iid).label("checked"),
-               s(is_pos).label("positive"), s(is_neg).label("negative"), s(is_rec).label("recommendation"),
-               s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"),
-               s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
-               s(QcItem.dispute_count > 0).label("disputed"),
-               s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"))
-        .select_from(pair).join(QcItem, QcItem.id == pair.c.iid).join(User, User.id == pair.c.sid)
-        .group_by(pair.c.mid, User.id, User.full_name)).all()
+    sv_cols = lambda checked: (
+        User.id, User.full_name.label("name"), func.count(checked).label("checked"),
+        s(is_pos).label("positive"), s(is_neg).label("negative"), s(is_rec).label("recommendation"),
+        s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"), s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
+        s(QcItem.dispute_count > 0).label("disputed"), s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"))
     mgr = _manager_ids(db)
     per = defaultdict(list)
-    for r in rows:
-        if r.id in mgr:
-            continue
-        d = _row_dict(r)
-        d.pop("mid", None)
-        per[r.mid].append(d)
-    return [{"id": m["id"], "name": m["name"], "totals": m,
-             "surveyors": sorted(per.get(m["id"], []), key=lambda x: (-x["checked"], x["name"]))} for m in managers]
+    if managers:
+        pair = (select(ipm.user_id.label("mid"), ips.user_id.label("sid"), QcItem.id.label("iid"))
+                .select_from(QcItem)
+                .join(ipm, and_(ipm.item_id == QcItem.id, ipm.kind == D.P_MANAGER))
+                .join(ips, and_(ips.item_id == QcItem.id, ips.kind == D.P_SURVEYOR, ips.user_id.is_not(None)))
+                .where(cond).distinct().subquery())
+        for r in db.execute(select(pair.c.mid, *sv_cols(pair.c.iid)).select_from(pair)
+                            .join(QcItem, QcItem.id == pair.c.iid).join(User, User.id == pair.c.sid)
+                            .group_by(pair.c.mid, User.id, User.full_name)):
+            if r.id not in mgr:
+                d = _row_dict(r)
+                d.pop("mid", None)
+                per[r.mid].append(d)
+    out = [{"id": m["id"], "name": m["name"], "totals": m,
+            "surveyors": sorted(per.get(m["id"], []), key=lambda x: (-x["checked"], x["name"]))} for m in managers]
+    none = db.execute(select(*_agg_cols(db)).where(cond, no_manager)).one()
+    if none.checked:
+        totals = {"id": None, "name": None, **_row_dict(none), "median_response_days": None}
+        pair0 = (select(ips.user_id.label("sid"), QcItem.id.label("iid")).select_from(QcItem)
+                 .join(ips, and_(ips.item_id == QcItem.id, ips.kind == D.P_SURVEYOR, ips.user_id.is_not(None)))
+                 .where(cond, no_manager).distinct().subquery())
+        rows = db.execute(select(*sv_cols(pair0.c.iid)).select_from(pair0).join(QcItem, QcItem.id == pair0.c.iid)
+                          .join(User, User.id == pair0.c.sid).group_by(User.id, User.full_name)).all()
+        out.append({"id": None, "name": None, "totals": totals,
+                    "surveyors": sorted((_row_dict(r) for r in rows if r.id not in mgr),
+                                        key=lambda x: (-x["checked"], x["name"]))})
+    return out
 
 
 def by_manager(db, ctx, f):

@@ -40,3 +40,23 @@ def test_teams_by_protocol(db, people):
     assert a["totals"] == mgr_rows[people["mgr"].id] and b["totals"] == mgr_rows[people["mgr2"].id]
     for who, role in (("op", D.QC_OPERATOR), ("mgr", D.FIELD_MANAGER)):
         assert "teams" not in login(people[who], role).get("/api/stats?source=all").json()   # უფლებები — უცვლელი
+
+
+def test_teams_no_manager_group(db, people):
+    _item(db, people, "7910001", ["mgr"], ["sv"], D.NEGATIVE)
+    for n, (svs, v) in enumerate(((["sv"], D.NEGATIVE), (["sv", "sv2"], D.POSITIVE))):   # მენეჯერის გარეშე — 2 ოქმი
+        now = dt.datetime.now()
+        it = QcItem(protocol_number=f"791010{n}", cadcode=f"202.11.01.01.10{n}.001", kind=D.SYSTEMATIC,
+                    operator_id=people["op"].id, state=D.AWAITING_FIELD, verdict=v, checked_at=now, first_sent_at=now)
+        it.people = [ItemPerson(kind=D.P_SURVEYOR, user_id=people[s].id, position=k, is_primary=k == 0)
+                     for k, s in enumerate(svs)]
+        db.add(it)
+    db.commit()
+    j = login(people["qcm"], D.QC_MANAGER).get("/api/stats?source=all").json()
+    none = next(t for t in j["teams"] if t["id"] is None)
+    assert none["name"] is None and none["totals"]["checked"] == 2 and none["totals"]["negative"] == 1
+    sv = {s["id"]: s for s in none["surveyors"]}
+    assert sv[people["sv"].id]["checked"] == 2 and sv[people["sv2"].id]["checked"] == 1
+    a = next(t for t in j["teams"] if t["id"] == people["mgr"].id)
+    assert a["totals"]["checked"] == 1                                           # მენეჯერთან — მხოლოდ მისი
+    assert sum(t["totals"]["checked"] for t in j["teams"]) == j["kpi"]["checked"]   # ორმაგი დათვლა არ არის
