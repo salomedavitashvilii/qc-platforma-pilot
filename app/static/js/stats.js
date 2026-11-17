@@ -169,13 +169,13 @@
     const el = document.getElementById(id);
     if (el) el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.setAttribute('aria-pressed', b.dataset[attr] === val ? 'true' : 'false'));
   }
-  async function loadOps(p) {
+  async function loadOps(p, fresh = false) {                      // fresh — ამ კონკრეტული ჩატვირთვის რეჟიმი (F5 / განახლება)
     if (!opsSec) return;
     const q = new URLSearchParams(p); q.set('by', opsBy);
     const my = ++opsSeq;
     let data;
     try {
-      data = (await getJSON('/api/stats/operators', q.toString())).data;   // `by` — გასაღებში (q-ში)
+      data = (await getJSON('/api/stats/operators', q.toString(), fresh, () => my === opsSeq)).data;   // `by` — გასაღებში (q-ში)
     } catch (e) { if (my === opsSeq) opsSec.hidden = true; return; }   // 403 — ამ როლს შედარება არ ეკუთვნის
     if (my !== opsSeq) return;                                     // დაგვიანებული პასუხი — უგულებელყოფა
     opsData = data;
@@ -267,11 +267,13 @@
       }
     } catch (e) { on = false; }
     const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || null;
-    let fresh = !!(nav && nav.type === 'reload');                   // F5 — ორივე API თავიდან
     const key = (api, qs) => `${PFX}${scopeV}|${api}?${qs}`;
+    const ticket = new Map();                                       // გასაღები → ბოლო გაგზავნილი მოთხოვნის ნომერი
+    let nTicket = 0;
     return {
+      reload: !!(nav && nav.type === 'reload'),                     // F5 — პირველი ჩატვირთვა ორივე API-ს თავიდან ითხოვს
       get(api, qs) {
-        if (!on || fresh) return null;
+        if (!on) return null;
         try { const v = sessionStorage.getItem(key(api, qs)); return v ? JSON.parse(v) : null; } catch (e) { return null; }
       },
       set(api, qs, data) {
@@ -281,17 +283,25 @@
           try { keys().filter((k) => k !== PFX + 'scope').forEach((k) => sessionStorage.removeItem(k)); sessionStorage.setItem(key(api, qs), v); } catch (e2) { /* ვერ შეინახა — უბრალოდ არ ვინახავთ */ }
         }
       },
-      force(v) { fresh = v; },
-      get isFresh() { return fresh; },
+      // F5 / „განახლება“: განახლებამდე შენახული ყველა ჩანაწერი ძველია — ვშლით (ნიშანი რჩება), რომ პარალელურმა
+      // ჩვეულებრივმა ჩატვირთვამ (სხვა ფილტრი / `by`) ძველი მონაცემი აღარ აიღოს
+      dropData() { if (!on) return; try { keys().filter((k) => k !== PFX + 'scope').forEach((k) => sessionStorage.removeItem(k)); } catch (e) { /* უგულებელყოფა */ } },
+      take(api, qs) { const t = ++nTicket; ticket.set(key(api, qs), t); return t; },
+      latest(api, qs, t) { return ticket.get(key(api, qs)) === t; },
     };
   })();
-  async function getJSON(api, qs) {                                // cache → ან სერვერი (და cache-ში ჩაწერა)
-    const hit = SC.get(api, qs);
-    if (hit && hit.data !== undefined) return { data: hit.data, at: hit.at, cached: true };
+  // cache → ან სერვერი. cache-ში იწერება მხოლოდ აქტუალური პასუხი: isCurrent() — მოთხოვნა ჯერ კიდევ ბოლოა ეკრანისთვის
+  // (ფილტრი არ შეცვლილა) და იმავე გასაღებზე მის შემდეგ ახალი მოთხოვნა არ გაგზავნილა (გადაფარული მოთხოვნები).
+  async function getJSON(api, qs, fresh, isCurrent) {
+    if (!fresh) {
+      const hit = SC.get(api, qs);
+      if (hit && hit.data !== undefined) return { data: hit.data, at: hit.at, cached: true };
+    }
+    const t = SC.take(api, qs);
     const r = await fetch(`${api}?${qs}`, { headers: { Accept: 'application/json' } });
     if (!r.ok) { const e = new Error(r.status); e.status = r.status; throw e; }
     const data = await r.json();
-    SC.set(api, qs, data);
+    if (isCurrent() && SC.latest(api, qs, t)) SC.set(api, qs, data);
     return { data, at: Date.now(), cached: false };
   }
   function showAsOf(at, cached) {
@@ -302,14 +312,15 @@
   }
   const refreshBtn = document.getElementById('stats-refresh');
   if (refreshBtn) refreshBtn.addEventListener('click', async () => {
-    SC.force(true);
     refreshBtn.disabled = true;
-    try { await load(); } finally { SC.force(false); refreshBtn.disabled = false; }
+    try { await load(true); } finally { refreshBtn.disabled = false; }
   });
 
   let loadSeq = 0, opsSeq = 0;                                     // ძველი / დაგვიანებული პასუხი ახალ ფილტრებს არ გადაეწერება
-  async function load() {
+  async function load(force) {                                    // force === true — მხოლოდ ამ ჩატვირთვისთვის: ორივე API სერვერიდან
     const my = ++loadSeq;
+    const fresh = force === true;                                  // listener-ები Event-ს გადასცემენ — ის განახლება არ არის
+    if (fresh) SC.dropData();
     const p = params();
     history.replaceState(null, '', `?${p}`);
     document.getElementById('xlsx').href = `/stats/export.xlsx?${p}`;
@@ -317,13 +328,13 @@
     const root = document.getElementById('stats-root');
     root.style.opacity = last ? '0.55' : '1';                  // წინა გამოსახულება რჩება — ხტომის გარეშე
     try {
-      const res = await getJSON('/api/stats', p);
+      const res = await getJSON('/api/stats', p, fresh, () => my === loadSeq);
       if (my !== loadSeq) return;                                  // ამასობაში ფილტრი შეიცვალა — ეს პასუხი აღარ ჩანს
       last = res.data;
       showAsOf(res.at, res.cached);
       trendEnd = null;
       render(last);
-      await loadOps(p);
+      await loadOps(p, fresh);
     } catch (e) {
       if (my === loadSeq) document.getElementById('kpis').innerHTML = `<div class="notice err">სტატისტიკა ვერ ჩაიტვირთა (${esc(e.message)}).</div>`;
     } finally { if (my === loadSeq) root.style.opacity = '1'; }
@@ -984,5 +995,5 @@
   window.addEventListener('resize', () => { if (tipFor) place(); });
 
   restore();
-  load().finally(() => SC.force(false));
+  load(SC.reload);
 })();
