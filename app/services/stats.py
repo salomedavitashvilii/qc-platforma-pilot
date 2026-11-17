@@ -74,7 +74,9 @@ def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> di
 def parse_filters(q) -> dict:
     g = lambda k: (q.get(k) or "").strip()
     f = {k: g(k) for k in ("date_from", "date_to", "kind", "operator", "manager", "surveyor",
-                           "zone", "verdict", "code", "cad", "protocol", "group", "severity", "source")}
+                           "zone", "verdict", "code", "cad", "protocol", "group", "severity", "source", "state")}
+    if f["state"] not in D.STATES:                      # ოქმის მიმდინარე მდგომარეობა (2026-11-17); არასწორი → ფილტრის გარეშე
+        f["state"] = ""
     if f["source"] not in SOURCES:
         f["source"] = SOURCE_NEW
     return f
@@ -126,6 +128,8 @@ def conditions(ctx, f, checked_only=True, db=None):
         c.append(QcItem.zone == f["zone"].zfill(2))
     if f.get("verdict") in D.VERDICTS:
         c.append(QcItem.verdict == f["verdict"])
+    if f.get("state") in D.STATES:
+        c.append(QcItem.state == f["state"])
     if f.get("cad"):
         c.append(QcItem.cadcode.like(f["cad"].strip() + "%"))
     if f.get("protocol"):

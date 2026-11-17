@@ -17,7 +17,7 @@ from ..db import get_db
 from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcReview,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
-from ..services import anon, legacy_privacy, notify, qc_notes
+from ..services import anon, legacy_privacy, notify, qc_notes, repeat_codes
 from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
@@ -129,7 +129,10 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
         zone_name=zone_names().get(item.zone or "", ""),
         recent_notes=qc_notes.recent_notes(db, ctx) if ctx.role == D.QC_OPERATOR else None,
         show_false_fix=scope.can_see_false_fix(ctx),
-        show_qc_error=scope.can_see_restricted_stats(ctx), back=back)
+        show_qc_error=scope.can_see_restricted_stats(ctx), back=back,
+        # ℹ განმეორებითი ხარვეზი ამზომველთან — მხოლოდ QC მხარეს, საინფორმაციოდ (services/repeat_codes)
+        repeat_warnings=repeat_codes.warnings(db, item)
+        if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) else [])
 
 
 MESSAGES = {

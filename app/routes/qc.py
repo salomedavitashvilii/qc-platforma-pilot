@@ -30,6 +30,31 @@ TABS = {
     "sent": ("გაგზავნილი", lambda: QcItem.state.in_(SENT_STATES)),
     "closed": ("დასრულებული", lambda: QcItem.state == D.CLOSED),
 }
+DRAFT_FILTERS = {"saved": lambda: QcItem.draft_saved_at.is_not(None),
+                 "unsaved": lambda: QcItem.draft_saved_at.is_(None)}
+# QC Excel-ის სტატუსის ფილტრი (2026-11-17) — ახალი სტატუსი არ იქმნება: რეალური state-ები + გასავლელის ორი ნაწილი
+# (შენახული / შეუნახავი — draft_saved_at). სტატუსის გარეშე — ძველი ქცევა: გავლილი (first_sent_at) პერიოდში.
+EXPORT_STATES = {"pending_unsaved": "გასავლელი (არ არის შენახული)", "pending_saved": "შენახული (ჯერ არ გაგზავნილა)",
+                 **{s_: D.STATE_LABELS.get(s_, s_) for s_ in D.STATES if s_ != D.PENDING}}
+
+
+def export_condition(states, t1, t2):
+    """თარიღი: გაგზავნილზე / დასრულებულზე — პირველი გაგზავნა (first_sent_at); გასავლელზე / შენახულზე — დანიშვნა
+    (assigned_at, მის გარეშე created_at), რადგან გაგზავნის თარიღი ჯერ არ აქვს."""
+    from sqlalchemy import and_, func as F, or_
+    sent = QcItem.first_sent_at.between(t1, t2)
+    if not states:
+        return sent
+    assigned = F.coalesce(QcItem.assigned_at, QcItem.created_at).between(t1, t2)
+    parts = []
+    for s_ in states:
+        if s_ == "pending_saved":
+            parts.append(and_(QcItem.state == D.PENDING, DRAFT_FILTERS["saved"](), assigned))
+        elif s_ == "pending_unsaved":
+            parts.append(and_(QcItem.state == D.PENDING, DRAFT_FILTERS["unsaved"](), assigned))
+        else:
+            parts.append(and_(QcItem.state == s_, sent))
+    return or_(*parts)
 # რიგი: განაწილების თანმიმდევრობით, ბლოკი ერთად
 QUEUE_ORDER = (QcItem.assigned_at.asc().nulls_last(), QcItem.block_key, QcItem.cadcode, QcItem.id)
 
@@ -78,9 +103,9 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
     d2 = max(day(date_to, d1), d1)
     if (d2 - d1).days > 366:
         d2 = d1 + dt.timedelta(days=366)
-    rows = db.scalars(select(QcItem).where(
-        scope.item_filter(ctx), QcItem.first_sent_at >= dt.datetime.combine(d1, dt.time.min),
-        QcItem.first_sent_at <= dt.datetime.combine(d2, dt.time.max))
+    t1, t2 = dt.datetime.combine(d1, dt.time.min), dt.datetime.combine(d2, dt.time.max)
+    states = [s_ for s_ in request.query_params.getlist("state") if s_ in EXPORT_STATES]
+    rows = db.scalars(select(QcItem).where(scope.item_filter(ctx), export_condition(states, t1, t2))
         .options(selectinload(QcItem.codes), selectinload(QcItem.operator), selectinload(QcItem.field_manager),
                  selectinload(QcItem.people).selectinload(ItemPerson.user))
         .order_by(QcItem.first_sent_at, QcItem.id)).all()
@@ -94,13 +119,15 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
                    it.operator.full_name if it.operator else "", D.VERDICT_LABELS.get(it.verdict, it.verdict or ""),
                    ", ".join(c.code for c in it.codes), it.qc_comment or "",
                    it.first_sent_at.strftime("%d.%m.%Y %H:%M") if it.first_sent_at else "",
-                   D.STATE_LABELS.get(it.state, it.state), it.field_manager.full_name if it.field_manager else "",
+                   D.STATE_LABELS.get(it.state, it.state) + (" — შენახული" if it.state == D.PENDING and it.draft_saved_at
+                                                              else ""),
+                   it.field_manager.full_name if it.field_manager else "",
                    ", ".join(it.surveyor_names)])
     for col, w in zip("ABCDEFGHIJK", (11, 22, 11, 24, 16, 18, 50, 17, 30, 24, 30)):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)
-    name = f"gavlili_{d1}" + (f"_{d2}" if d2 != d1 else "") + ".xlsx"
+    name = ("gavlili" if not states else "oqmebi") + f"_{d1}" + (f"_{d2}" if d2 != d1 else "") + ".xlsx"
     return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
@@ -116,6 +143,14 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     own = scope.item_filter(ctx)
     f = ListFilter(ctx, p, limited=limited, show_status=tab != "todo")
     stmt = f.apply(select(QcItem).where(own, TABS[tab][1]()))
+    # „შენახული“ (2026-11-17): გასავლელში — შენახული სამუშაო ვერსია (draft_saved_at; გაგზავნისას იშლება) / გაუვლელი.
+    # „გაგზავნილში“ — კონკრეტული მდგომარეობა (მაგ. awaiting_qcm = „არ ვეთანხმები“). სტატუსი / workflow უცვლელია.
+    draft = p.get("draft") if tab == "todo" and p.get("draft") in DRAFT_FILTERS else ""
+    if draft:
+        stmt = stmt.where(DRAFT_FILTERS[draft]())
+    sub_state = p.get("state") if tab == "sent" and p.get("state") in SENT_STATES else ""
+    if sub_state:
+        stmt = stmt.where(QcItem.state == sub_state)
     stmt = stmt.options(selectinload(QcItem.codes), selectinload(QcItem.field_manager),
                         selectinload(QcItem.operator),
                         selectinload(QcItem.people).selectinload(ItemPerson.user))
@@ -131,6 +166,12 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     vals = db.execute(select(*[func.sum(case((TABS[t][1](), 1), else_=0)) for t in TABS])
                       .where(own, kind_cond)).one()
     counts = {t: (v or 0) for t, v in zip(TABS, vals)}
+    sub = db.execute(select(
+        func.sum(case(((QcItem.state == D.PENDING) & DRAFT_FILTERS["saved"](), 1), else_=0)),
+        *[func.sum(case((QcItem.state == s_, 1), else_=0)) for s_ in SENT_STATES]).where(own, kind_cond)).one()
+    counts["saved"] = sub[0] or 0
+    counts["unsaved"] = counts["todo"] - counts["saved"]
+    counts["sent_states"] = {s_: (v or 0) for s_, v in zip(SENT_STATES, sub[1:])}
     flt = f.context(db, select(QcItem).where(own))
     # ძველი context — მიმდინარე შაბლონებისთვის, T-012 ბ-მდე
     operators = flt["operators"] if ctx.role in (D.QC_MANAGER, D.ADMIN) else []
@@ -138,7 +179,8 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     tpl = "qc/_table.html" if request.headers.get("hx-request") else "qc/list.html"
     return render(request, ctx, tpl, active="qc", rows=rows, total=total, page=page, pages=pages,
                   tab=tab, tabs=TABS, p=p, counts=counts, operators=operators, managers=flt["managers"],
-                  limited=limited, daily=daily, flt=flt, qs=lambda **o: qs(p, **o),
+                  limited=limited, daily=daily, flt=flt, qs=lambda **o: qs(p, **o), draft=draft,
+                  sub_state=sub_state, sent_states=SENT_STATES,
                   today_iso=__import__("datetime").date.today().isoformat())
 
 

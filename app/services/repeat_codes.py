@@ -1,0 +1,50 @@
+# -*- coding: utf-8 -*-
+"""
+განმეორებითი ხარვეზი ამზომველთან (2026-11-17) — **მხოლოდ საინფორმაციო** გაფრთხილება QC მხარისთვის; გადაწყვეტილებას
+არ იღებს და ბაზაში არაფერს წერს.
+
+წესი (არსებული მონაცემით, ტექსტის ანალიზის გარეშე): ოქმის ამზომველს (item_people, kind=surveyor) **სხვა** ოქმებში
+იგივე ხარვეზის კოდი (qc_item_codes) უკვე ≥ THRESHOLD-ჯერ აქვს უარყოფით ან რეკომენდაციის ოქმზე, რომელიც გაგზავნილია
+(first_sent_at); QC მენეჯერის მიერ უარყოფილი კოდი არ ითვლება (code_decisions). მიმდინარე ოქმი = მე-(N+1) შემთხვევა.
+"""
+from sqlalchemy import select
+
+from .. import domain as D
+from ..models import DefectCode, ItemPerson, QcItem, QcItemCode
+from . import code_decisions as CD
+
+THRESHOLD = 3
+RECENT = 5
+
+
+def warnings(db, item) -> list[dict]:
+    """[{surveyor_id, code, name, count, on_this_item, recent: [{item_id, protocol, verdict, sent}]}] — count ≥ THRESHOLD."""
+    surveyors = [p.user_id for p in item.people if p.kind == D.P_SURVEYOR and p.user_id]
+    if not surveyors:
+        return []
+    ip = select(ItemPerson.item_id, ItemPerson.user_id).where(ItemPerson.kind == D.P_SURVEYOR,
+                                                               ItemPerson.user_id.in_(surveyors)).subquery()
+    base = (select(ip.c.user_id, QcItemCode.code, QcItem.id, QcItem.protocol_number, QcItem.verdict, QcItem.first_sent_at)
+            .select_from(ip).join(QcItem, QcItem.id == ip.c.item_id)
+            .join(QcItemCode, QcItemCode.item_id == QcItem.id)
+            .where(QcItem.id != item.id, QcItem.first_sent_at.is_not(None),
+                   QcItem.verdict.in_((D.NEGATIVE, D.RECOMMENDATION)), CD.confirmed_codes(db)))
+    hits = {}
+    for uid, code, iid, proto, verdict, sent in db.execute(base.order_by(QcItem.first_sent_at.desc())):
+        h = hits.setdefault((uid, code), {"surveyor_id": uid, "code": code, "count": 0, "recent": [], "_ids": set()})
+        if iid in h["_ids"]:
+            continue
+        h["_ids"].add(iid)
+        h["count"] += 1
+        if len(h["recent"]) < RECENT:
+            h["recent"].append({"item_id": iid, "protocol": proto, "verdict": verdict,
+                                "sent": sent.date().isoformat() if sent else None})
+    out = [h for h in hits.values() if h["count"] >= THRESHOLD]
+    names = dict(db.execute(select(DefectCode.code, DefectCode.name).where(
+        DefectCode.code.in_({h["code"] for h in out} or {"-"}))).all())
+    mine = set(item.code_list)
+    for h in out:
+        h.pop("_ids")
+        h["name"] = names.get(h["code"], "")
+        h["on_this_item"] = h["code"] in mine
+    return sorted(out, key=lambda h: (not h["on_this_item"], -h["count"], h["code"]))

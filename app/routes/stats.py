@@ -15,6 +15,7 @@ from ..config import DEV_PAGES
 from ..db import get_db
 from ..models import DefectCode, Mission
 from ..security import current
+from ..services import operator_stats as OS
 from ..services import stats as S
 from .common import render
 from .items import zone_names
@@ -88,6 +89,15 @@ def stats_api(request: Request, ctx=Depends(current), db=Depends(get_db)):
     return compute(db, ctx, f)
 
 
+@router.get("/api/stats/operators")
+def operators_api(request: Request, by: str = "week", ctx=Depends(current), db=Depends(get_db)):
+    """QC ოპერატორების სვეტოვანი შედარება (services/operator_stats — მეტრიკების განმარტება). QC მენეჯერი, ადმინი,
+    კოორდინატორი, სამსახურის უფროსი; სხვა როლი → 403."""
+    if not OS.allowed(ctx):
+        raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
+    return OS.series(db, ctx, S.parse_filters(request.query_params), by)
+
+
 @router.get("/stats/export.xlsx")
 def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
     f = S.parse_filters(request.query_params)
@@ -127,6 +137,17 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
                   "რეკომენდაციაში"])
         for i, c in enumerate([c for c in data["codes"] if c["count"]], 1):
             w.append([i, c["code"], c["name"], c["group"], c["severity"], c["count"], c["share"], c["recommendation"]])
+    if OS.allowed(ctx):          # ოპერატორების შედარება — იგივე ფილტრები და იგივე რიცხვები, რაც /api/stats/operators
+        sr = OS.series(db, ctx, f, request.query_params.get("by") or "week")
+        w = wb.create_sheet("ოპერატორები (შედარება)")
+        w.append(["ოპერატორი"] + [f'{OS.METRICS[m]["label"]} ({OS.METRICS[m]["unit"]})' for m in OS.METRICS]
+                 + ["აქტიური დღეები"])
+        for o in sr["operators"]:
+            t = o["totals"]
+            w.append([o["name"]] + [t.get(m) for m in OS.METRICS] + [t.get("active_days")])
+        w.append([])
+        w.append([f'პერიოდი: {sr["date_from"]} — {sr["date_to"]} ({sr["calendar_days"]} კალენდარული დღე); '
+                  f'წყარო: {sr["source"]}; ოპერატორი ვერ დადგინდა: {sr["unassigned"]["passed"]} გავლილი'])
     for sh in wb.worksheets:
         for c in sh[1]:
             c.font = Font(bold=True, color="FFFFFF")

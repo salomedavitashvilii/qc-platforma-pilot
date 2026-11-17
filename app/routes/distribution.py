@@ -261,8 +261,13 @@ async def sporadic_preview(request: Request, ctx=Depends(require(*ROLES)), db=De
     }
     today = form.get("today")
     try:
-        pv = sporadic.prepare(db, rows, params,
-                              today=dt.date.fromisoformat(today) if today else None)
+        if rows and rows[0].get("mode") == "list":          # FLD_PAPER_ID / CADCODE / USER_REAL_NAME (2026-11-17)
+            pv = sporadic.prepare_list(db, rows, {k: params[k] for k in ("operators", "seed", "filename")})
+        elif not rows:
+            raise ValueError("ფაილში ჩანაწერი არ არის.")
+        else:
+            pv = sporadic.prepare(db, rows, params,
+                                  today=dt.date.fromisoformat(today) if today else None)
         err = None
     except (ValueError, FileNotFoundError) as e:
         pv, err = None, str(e)
@@ -274,15 +279,41 @@ async def sporadic_confirm(request: Request, ctx=Depends(require(*ROLES)), db=De
     same_origin(request)
     form = await request.form()
     pv = sporadic.get_preview(form.get("token", ""))
+
+    def _audit(imp):                                    # იმავე ტრანზაქციაში, რაც ოქმები (sporadic.confirm)
+        audit(db, ctx.user, "sporadic_distributed", "sporadic_import", imp.id,
+              {"items": imp.item_count, "mode": (pv or {}).get("mode", "full"),
+               "skipped": (imp.summary or {}).get("skipped_at_confirm", 0)}, request)
     try:
         imp = sporadic.confirm(db, form.get("token", ""), ctx.user, ctx.role,
-                               filename=(pv or {}).get("params", {}).get("filename"))
+                               filename=(pv or {}).get("params", {}).get("filename"), audit_fn=_audit)
     except ValueError as e:
         return redirect("/distribution/sporadic", err=str(e))
-    audit(db, ctx.user, "sporadic_distributed", "sporadic_import", imp.id,
-          {"items": imp.item_count}, request)
-    db.commit()
-    return redirect("/distribution/sporadic", ok=f"სპორადული: განაწილდა {imp.item_count} ოქმი.")
+    skipped = (imp.summary or {}).get("skipped_at_confirm", 0)
+    note = f" {skipped} უკვე არსებობდა და გამოტოვდა." if skipped else ""
+    return redirect("/distribution/sporadic", ok=f"სპორადული: განაწილდა {imp.item_count} ოქმი.{note}")
+
+
+@router.get("/distribution/sporadic/problems/{token}.xlsx")
+def sporadic_problems(token: str, ctx=Depends(require(*ROLES))):
+    """სიის რეჟიმის პრობლემური სტრიქონები (Excel): სტრიქონი, ოქმი, საკადასტრო კოდი, ამზომველი (ფაილიდან), მიზეზი."""
+    pv = sporadic.get_preview(token)
+    if pv is None or pv.get("mode") != "list":
+        raise HTTPException(404, "გადახედვა ვერ მოიძებნა ან ვადა ამოიწურა.")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "პრობლემური"
+    ws.append(["Excel-ის სტრიქონი", "ოქმი", "საკადასტრო კოდი", "ამზომველი (ფაილიდან)", "მიზეზი"])
+    for p in pv["problems"]:
+        ws.append([p["row"], p["protocol"], p["cadcode"], p["surveyor"], p["reason"]])
+    for col, w in zip("ABCDE", (10, 14, 24, 30, 60)):
+        ws.column_dimensions[col].width = w
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": 'attachment; filename="sporadic_problems.xlsx"',
+                                      "Cache-Control": "no-store"})
 
 
 # ── დაუჯგუფებელი (მენეჯერის ხელით მინიჭება) ─────────────────────────────

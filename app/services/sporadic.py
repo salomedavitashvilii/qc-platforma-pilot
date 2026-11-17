@@ -66,6 +66,8 @@ def read_file(path) -> list[dict]:
         ws = wb.worksheets[0]
         rows = ws.iter_rows(values_only=True)
         header = [str(h or "").strip().upper() for h in next(rows, [])]
+        if "SURVEY_DAY" not in header and all(c in header for c in LIST_COLUMNS):
+            return _read_list(rows, header)
         missing = [c for c in ("FLD_PAPER_ID", "CADCODE", "SURVEY_DAY") if c not in header]
         if missing:
             raise ValueError("ფაილში არ არის სვეტები: " + ", ".join(missing))
@@ -131,8 +133,8 @@ def prepare(db, rows, params, today=None) -> dict:
         it = existing.get((r["protocol"], r["cadcode"]))
         if it is None:
             ready.append(r)
-        elif it.kind == D.SYSTEMATIC and it.state == D.PENDING:
-            r["convert_item_id"] = it.id                  # სისტემურში გაუვლელია → სპორადულში
+        elif it.kind == D.SYSTEMATIC and it.state == D.PENDING and not it.is_legacy:
+            r["convert_item_id"] = it.id                  # სისტემურში გაუვლელია → სპორადულში (ისტორიული — არასოდეს)
             convert.append(r)
             ready.append(r)
         else:
@@ -198,11 +200,164 @@ def prepare(db, rows, params, today=None) -> dict:
                        "protocols": loads.get(o, 0)} for o, q in quotas.items()],
         "rows": out_rows, "seconds": round(time.time() - t0, 1),
     }
+    _store(preview)
+    return preview
+
+
+def _store(preview):
     with _LOCK:
         now = time.time()
         for k in [k for k, (t_, _) in _PREVIEWS.items() if now - t_ > PREVIEW_TTL]:
             _PREVIEWS.pop(k, None)
         _PREVIEWS[preview["token"]] = (now, preview)
+
+
+# ── სიის რეჟიმი (2026-11-17): FLD_PAPER_ID / CADCODE / USER_REAL_NAME — მხოლოდ ეს სამი სვეტი ─────────────
+# ფაილში ამზომველი (USER_REAL_NAME) პირდაპირაა — იდენტიფიკაცია პლატფორმის მომხმარებლებით და Field Group-ით
+# (FieldDirectory), REGFIELDALL-ის გარეშე. დღის / სტატუსის ფილტრი ამ ფაილს არ აქვს — ყველა ვალიდური სტრიქონი ნაწილდება.
+# ცარიელი / დუბლიკატი / უკვე არსებული / ამოუცნობი ამზომველი → „პრობლემური“ (ჩუმად არაფერი ემატება და არ იკარგება).
+LIST_COLUMNS = ("FLD_PAPER_ID", "CADCODE", "USER_REAL_NAME")
+P_EMPTY = "ოქმის ნომერი ან საკადასტრო კოდი ცარიელია"
+P_DUP = "ფაილში განმეორებულია (იგივე ოქმი და საკადასტრო კოდი)"
+P_EXISTS = "ოქმი უკვე არსებობს პლატფორმაში"
+P_EXISTS_LEGACY = "ოქმი უკვე არსებობს — ისტორიული (არ იცვლება)"
+P_NO_SURVEYOR = "ამზომველი არ არის მითითებული"
+P_UNKNOWN = "ამზომველი ვერ მოიძებნა პლატფორმის მომხმარებლებში / Field Group-ში"
+P_NO_MANAGER = "ამზომველის საველე მენეჯერი ვერ დადგინდა"
+P_OVERFLOW = "ოპერატორების მითითებულ რაოდენობაში არ ჩაეტია"
+
+
+def _protocol(v):
+    p = str(v if v is not None else "").strip()
+    try:
+        return str(int(float(p))) if p else ""
+    except ValueError:
+        return p
+
+
+def _read_list(rows, header):
+    idx = {c: header.index(c) for c in LIST_COLUMNS}
+    out = []
+    for n, r in enumerate(rows, start=2):
+        rec = {c: (r[i] if i < len(r) else None) for c, i in idx.items()}
+        if all(v in (None, "") for v in rec.values()):
+            continue                                   # სრულიად ცარიელი სტრიქონი (ფაილის ბოლო)
+        out.append({"mode": "list", "row": n, "protocol": _protocol(rec["FLD_PAPER_ID"]),
+                    "cadcode": _norm(rec["CADCODE"]), "surveyor": clean_name(rec["USER_REAL_NAME"]) or "",
+                    "survey_day": None, "survey_time": "", "call_status": "", "st_name": "", "tr_name": "",
+                    "scheduler": "", "regnumber": ""})
+    return out
+
+
+def _problem(r, reason):
+    return {"row": r.get("row"), "protocol": r.get("protocol"), "cadcode": r.get("cadcode"),
+            "surveyor": r.get("surveyor"), "reason": reason}
+
+
+def active_operator_ids(db) -> set:
+    from ..models import UserRole
+    return set(db.scalars(select(User.id).join(UserRole).where(UserRole.role == D.QC_OPERATOR,
+                                                               User.active.is_(True))))
+
+
+def prepare_list(db, rows, params) -> dict:
+    """სიის რეჟიმის გადახედვა (ბაზაში არაფერი იწერება). ბლოკი (algo.block_key) ერთ ოპერატორთან რჩება; ბლოკი, რომელიც
+    თანაბარ წილზე დიდია, წილის ზომის ნაწილებად იყოფა — რომ ბალანსი არ დაირღვეს."""
+    t0 = time.time()
+    seed = int(params.get("seed") or random.randrange(1, 2_000_000_000))
+    rnd = random.Random(seed)
+    problems, seen, valid = [], set(), []
+    for r in rows:
+        if not r["protocol"] or not r["cadcode"]:
+            problems.append(_problem(r, P_EMPTY))
+            continue
+        k = (r["protocol"], r["cadcode"])
+        if k in seen:
+            problems.append(_problem(r, P_DUP))
+            continue
+        seen.add(k)
+        valid.append(r)
+    existing = {(i.protocol_number, i.cadcode): i for i in db.scalars(
+        select(QcItem).where(QcItem.protocol_number.in_([r["protocol"] for r in valid] or ["-"])))}
+    ready, convert = [], 0
+    for r in valid:
+        it = existing.get((r["protocol"], r["cadcode"]))
+        if it is None:
+            ready.append(r)
+        elif it.kind == D.SYSTEMATIC and it.state == D.PENDING and not it.is_legacy:
+            r["convert_item_id"] = it.id                  # სისტემურში გაუვლელი → სპორადულში (არსებული წესი)
+            convert += 1
+            ready.append(r)
+        else:
+            problems.append(_problem(r, P_EXISTS_LEGACY if it.is_legacy else P_EXISTS))
+    directory = FieldDirectory(db)
+    ok = []
+    for r in ready:
+        if not r["surveyor"]:
+            problems.append(_problem(r, P_NO_SURVEYOR))
+            continue
+        res = directory.resolve([r["surveyor"]])
+        if res.status == NOT_FIELD or not res.surveyors or res.surveyors[0][1] is None:
+            problems.append(_problem(r, P_UNKNOWN))
+            continue
+        if res.status == UNSORTED:
+            problems.append(_problem(r, P_NO_MANAGER))
+            continue
+        name, u = res.surveyors[0]
+        r.update(creator=name, creator_id=u.id, surveyors=[[name, u.id]], manager_ids=[m.id for m in res.managers],
+                 manager_id=res.primary.id, manager=res.primary.full_name, field_status=None, created=None,
+                 zone=algo.zone_of(r["cadcode"]))
+        ok.append(r)
+
+    ops_in = {int(k): (int(v) if str(v).strip().isdigit() else 0)
+              for k, v in (params.get("operators") or {}).items()}
+    if not ops_in:
+        raise ValueError("მონიშნეთ მინიმუმ ერთი ოპერატორი.")
+    if set(ops_in) - active_operator_ids(db):
+        raise ValueError("არჩეულია არააქტიური ან არა-QC-ოპერატორი მომხმარებელი.")
+    quotas = {o: q for o, q in ops_in.items() if q > 0} or algo.split_even(len(ok), list(ops_in))
+    share = max(1, -(-len(ok) // max(1, len(quotas))))            # თანაბარი წილი, ზემოთ დამრგვალებული
+    by_block = {}
+    for r in ok:
+        by_block.setdefault(algo.block_key(r["cadcode"]), []).append(r)
+    blocks = {}
+    for bk, recs in sorted(by_block.items()):
+        recs = sorted(recs, key=lambda x: x["cadcode"])
+        for n in range(0, len(recs), share):
+            part = recs[n:n + share]
+            blocks[f"{bk}#{n // share}"] = {"n": len(part), "recs": part, "backlog": False, "pct": 100,
+                                            "first_dt": "", "block": bk}
+    take, overflow = algo.fit_capacity(blocks, list(blocks), sum(quotas.values()))
+    assign, loads = algo.assign_to_operators(blocks, take, quotas, rnd) if take else ({}, {})
+    ops = {u.id: u for u in db.scalars(select(User).where(User.id.in_(quotas)))}
+    out_rows, op_blocks = [], {o: set() for o in quotas}
+    for k in take:
+        op_blocks[assign[k]].add(blocks[k]["block"])
+        for r in blocks[k]["recs"]:
+            out_rows.append({**r, "operator_id": assign[k], "operator": ops[assign[k]].full_name})
+    for k in overflow:
+        for r in blocks[k]["recs"]:
+            problems.append(_problem(r, P_OVERFLOW))
+    out_rows.sort(key=lambda x: (x["operator"], x["cadcode"]))
+    reasons = Counter(p["reason"] for p in problems)
+    preview = {
+        "mode": "list", "token": uuid.uuid4().hex, "seed": seed, "params": dict(params),
+        "counts": {"rows": len(rows), "valid": len(valid), "empty": reasons[P_EMPTY], "duplicates": reasons[P_DUP],
+                   "already": reasons[P_EXISTS] + reasons[P_EXISTS_LEGACY], "convert": convert,
+                   "unknown_surveyor": reasons[P_UNKNOWN] + reasons[P_NO_SURVEYOR],
+                   "no_manager": reasons[P_NO_MANAGER], "overflow": reasons[P_OVERFLOW],
+                   "problems": len(problems), "ready": len(ok), "assigned": len(out_rows),
+                   # სრული ფორმატის მრიცხველები — არსებული შაბლონისთვის (სიის რეჟიმში ფილტრი არ არის)
+                   "with_day": len(rows), "day_ok": len(rows), "call_status": 0, "open_status": 0, "tr_name": 0,
+                   "missing": 0, "not_field": reasons[P_UNKNOWN] + reasons[P_NO_SURVEYOR],
+                   "unsorted": reasons[P_NO_MANAGER]},
+        "problems": problems, "problem_reasons": reasons.most_common(),
+        "operators": [{"operator_id": o, "operator": ops[o].full_name, "quota": q, "protocols": loads.get(o, 0),
+                       "blocks": sorted(op_blocks[o])} for o, q in quotas.items()],
+        "rows": out_rows, "seconds": round(time.time() - t0, 1),
+        "days": [], "tr_names": [], "unsorted_top": [], "missing_sample": [],     # სრული ფორმატის ველები — ცარიელი
+    }
+    _store(preview)
     return preview
 
 
@@ -212,55 +367,79 @@ def get_preview(token):
     return hit[1] if hit else None
 
 
-def confirm(db, token, user, role, filename=None) -> SporadicImport:
+def confirm(db, token, user, role, filename=None, audit_fn=None) -> SporadicImport:
+    """ერთი ტრანზაქცია: ოქმები, მოვლენები, იმპორტის ჩანაწერი და audit (audit_fn) — ყველა ერთად ან არცერთი.
+    დადასტურებისას თავიდან მოწმდება: გადახედვის შემდეგ დამატებული ოქმი გამოტოვდება (დუბლიკატი არა) და აღირიცხება;
+    ისტორიული ოქმი არასოდეს იცვლება. იგივე token მეორედ — იგივე იმპორტი, ახალი ოქმების გარეშე."""
     preview = get_preview(token)
     if preview is None:
         raise ValueError("გადახედვის ვადა ამოიწურა — ატვირთეთ ფაილი ხელახლა.")
     with _LOCK:
         if preview.get("confirmed"):
             return db.get(SporadicImport, preview["confirmed"])
-        user_ids = {uid for (uid,) in db.execute(select(User.id))}
-        imp = SporadicImport(created_by_id=user.id, filename=filename, params=preview["params"],
-                             summary={"counts": preview["counts"], "operators": preview["operators"],
-                                      "days": preview["days"]})
-        db.add(imp)
-        db.flush()
-        now = dt.datetime.now()
-        n = 0
-        for r in preview["rows"]:
-            meta = {"survey_day": r["survey_day"], "survey_time": r["survey_time"],
-                    "call_status": r["call_status"], "tr_name": r["tr_name"],
-                    "scheduler": r["scheduler"], "regnumber": r["regnumber"], "import": imp.id}
-            if r.get("convert_item_id"):
-                item = db.get(QcItem, r["convert_item_id"])
-                if item is None or item.state != D.PENDING:
-                    continue
-                item.kind = D.SPORADIC
-                item.operator_id = r["operator_id"]
-                item.sporadic_meta = meta
-                db.add(QcEvent(item_id=item.id, at=now, actor_id=user.id, actor_role=role,
-                               action="converted_to_sporadic", from_state=D.PENDING,
-                               to_state=D.PENDING, data={"import": imp.id, "operator": r["operator"]}))
-            else:
-                item = QcItem(protocol_number=r["protocol"], cadcode=r["cadcode"], kind=D.SPORADIC,
-                              block_key=algo.block_key(r["cadcode"]), zone=r["zone"],
-                              sector=algo.sector_of(r["cadcode"]), field_status=r["field_status"],
-                              drawing_date=_parse(r.get("created")),
-                              protocol_creator_name=r["creator"] or None,
-                              protocol_creator_id=r["creator_id"] if r["creator_id"] in user_ids else None,
-                              operator_id=r["operator_id"], assigned_at=now,
-                              field_manager_id=r["manager_id"], state=D.PENDING, sporadic_meta=meta)
-                item.people = build_people(r, user_ids)
-                db.add(item)
-                db.flush()
-                db.add(QcEvent(item_id=item.id, at=now, actor_id=user.id, actor_role=role,
-                               action="assigned", to_state=D.PENDING,
-                               data={"sporadic_import": imp.id, "operator": r["operator"]}))
-            n += 1
-        imp.item_count = n
-        db.commit()
+        try:
+            imp = _confirm(db, preview, user, role, filename)
+            if audit_fn is not None:
+                audit_fn(imp)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         preview["confirmed"] = imp.id
         return imp
+
+
+def _confirm(db, preview, user, role, filename) -> SporadicImport:
+    user_ids = {uid for (uid,) in db.execute(select(User.id))}
+    now_exists = {(p, c) for p, c in db.execute(select(QcItem.protocol_number, QcItem.cadcode).where(
+        QcItem.protocol_number.in_([r["protocol"] for r in preview["rows"]] or ["-"])))}
+    skipped = 0
+    imp = SporadicImport(created_by_id=user.id, filename=filename, params=preview["params"],
+                         summary={"counts": preview["counts"], "operators": preview["operators"],
+                                  "days": preview["days"], "mode": preview.get("mode", "full")})
+    db.add(imp)
+    db.flush()
+    now = dt.datetime.now()
+    n = 0
+    for r in preview["rows"]:
+        meta = {"survey_day": r["survey_day"], "survey_time": r["survey_time"],
+                "call_status": r["call_status"], "tr_name": r["tr_name"],
+                "scheduler": r["scheduler"], "regnumber": r["regnumber"], "import": imp.id}
+        if r.get("mode") == "list":
+            meta = {"import": imp.id, "mode": "list", "row": r.get("row")}
+        if r.get("convert_item_id"):
+            item = db.get(QcItem, r["convert_item_id"])
+            if item is None or item.state != D.PENDING or item.is_legacy or item.kind != D.SYSTEMATIC:
+                skipped += 1
+                continue
+            item.kind = D.SPORADIC
+            item.operator_id = r["operator_id"]
+            item.sporadic_meta = meta
+            db.add(QcEvent(item_id=item.id, at=now, actor_id=user.id, actor_role=role,
+                           action="converted_to_sporadic", from_state=D.PENDING,
+                           to_state=D.PENDING, data={"import": imp.id, "operator": r["operator"]}))
+        else:
+            if (r["protocol"], r["cadcode"]) in now_exists:     # გადახედვის შემდეგ დაემატა — დუბლიკატი არა
+                skipped += 1
+                continue
+            item = QcItem(protocol_number=r["protocol"], cadcode=r["cadcode"], kind=D.SPORADIC,
+                          block_key=algo.block_key(r["cadcode"]), zone=r["zone"],
+                          sector=algo.sector_of(r["cadcode"]), field_status=r["field_status"],
+                          drawing_date=_parse(r.get("created")),
+                          protocol_creator_name=r["creator"] or None,
+                          protocol_creator_id=r["creator_id"] if r["creator_id"] in user_ids else None,
+                          operator_id=r["operator_id"], assigned_at=now,
+                          field_manager_id=r["manager_id"], state=D.PENDING, sporadic_meta=meta)
+            item.people = build_people(r, user_ids)
+            db.add(item)
+            db.flush()
+            db.add(QcEvent(item_id=item.id, at=now, actor_id=user.id, actor_role=role,
+                           action="assigned", to_state=D.PENDING,
+                           data={"sporadic_import": imp.id, "operator": r["operator"]}))
+        n += 1
+    imp.item_count = n
+    imp.summary = {**imp.summary, "skipped_at_confirm": skipped}
+    return imp
 
 
 def _parse(s):

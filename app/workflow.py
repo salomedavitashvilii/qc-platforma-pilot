@@ -167,10 +167,14 @@ def available_actions(db, item, user, role) -> list[str]:
         if s == D.PENDING:
             acts += ["save_review", "send"]
         else:
-            acts.append("edit")                         # კომენტარი, კოდები, ამზომველები, ფოტო
+            # „არ ვეთანხმები“ QC მენეჯერთანაა (AWAITING_QCM): ოპერატორი ხედავს და წერს კომენტარს („comment“), მაგრამ
+            # სადავო ხარვეზს / ვერდიქტს ვერ ცვლის — გადაწყვეტა მხოლოდ QC მენეჯერისაა (სალომე, 2026-11-17)
+            in_dispute = role == D.QC_OPERATOR and s == D.AWAITING_QCM
+            if not in_dispute:
+                acts.append("edit")                     # კომენტარი, კოდები, ამზომველები, ფოტო
             if qcm:
                 acts.append("change_verdict")
-            elif pending_request(db, item) is None:
+            elif not in_dispute and pending_request(db, item) is None:
                 acts.append("request_verdict_change")
         if s == D.AWAITING_QC:
             if item.verdict == D.CLARIFICATION:              # ძველი დაზუსტება — დასრულება ყოველთვის შეიძლება
