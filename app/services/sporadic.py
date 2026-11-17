@@ -170,7 +170,8 @@ def prepare(db, rows, params, today=None) -> dict:
         raise ValueError("მონიშნეთ მინიმუმ ერთი ოპერატორი.")
     quotas = {o: q for o, q in ops_in.items() if q > 0} or algo.split_even(len(ok), picked)
     ops = {u.id: u for u in db.scalars(select(User).where(User.id.in_(quotas)))}
-    take, overflow, assign, loads, op_blocks, blocks = distribute(ok, quotas, rnd, lambda r: str(r["survey_day"]))
+    take, overflow, assign, loads, op_blocks, blocks = distribute(ok, quotas, rnd, lambda r: str(r["survey_day"]),
+                                                                  even=not any(q > 0 for q in ops_in.values()))
     out_rows = []
     for k in take:
         for rec in blocks[k]["recs"]:
@@ -202,29 +203,87 @@ def prepare(db, rows, params, today=None) -> dict:
     return preview
 
 
-def distribute(recs, quotas, rnd, first_dt=lambda r: ""):
-    """სპორადულის განაწილება (ორივე რეჟიმი, 2026-11-17): ჩანაწერები → საკადასტრო ბლოკები (algo.block_key); ბლოკი ერთ
-    ოპერატორთან რჩება. ბლოკი, რომელიც თანაბარ წილზე (ან უმცირეს მითითებულ რაოდენობაზე) დიდია, ამ ზომის ნაწილებად
-    იყოფა — რომ ბალანსი არ დაირღვეს. შემდეგ არსებული algo.fit_capacity / assign_to_operators (დიდი ბლოკი პირველი →
-    ყველაზე ნაკლებად შევსებული ოპერატორი). preview-ში დანიშნული ოპერატორი = საბოლოო (confirm იგივე სტრიქონებს წერს).
-    აბრუნებს (take, overflow, assign, loads, {ოპერატორი: {ბლოკი}}, blocks)."""
-    share = max(1, -(-len(recs) // max(1, len(quotas))))
-    cap = max(1, min([share] + [q for q in quotas.values() if q > 0]))
-    by_block = {}
-    for r in recs:
-        by_block.setdefault(algo.block_key(r["cadcode"]), []).append(r)
-    blocks = {}
-    for bk, rs in sorted(by_block.items()):
-        rs = sorted(rs, key=lambda x: x["cadcode"])
-        for n in range(0, len(rs), cap):
-            part = rs[n:n + cap]
-            blocks[f"{bk}#{n // cap}"] = {"n": len(part), "recs": part, "backlog": False, "pct": 100,
-                                          "first_dt": min(first_dt(x) for x in part), "block": bk}
-    take, overflow = algo.fit_capacity(blocks, list(blocks), sum(quotas.values()))
-    assign, loads = algo.assign_to_operators(blocks, take, quotas, rnd) if take else ({}, {})
-    op_blocks = {o: set() for o in quotas}
-    for k in take:
-        op_blocks[assign[k]].add(blocks[k]["block"])
+def _cut_cost(a, b):
+    """ჭრის „ფასი“ ორ მეზობელ (დალაგებულ) საკადასტრო კოდს შორის: ერთ ბლოკში ჭრა ყველაზე ძვირია, ზონაში — ყველაზე
+    იაფი, სხვადასხვა ზონას შორის — უფასო."""
+    pa, pb = a.split("."), b.split(".")
+    for parts, cost in ((5, 8), (4, 4), (3, 2), (2, 1)):
+        if len(pa) >= parts and len(pb) >= parts and pa[:parts] == pb[:parts]:
+            return cost
+    return 0
+
+
+def _even_sizes(cads, n):
+    """n ნაწილი, თითო base ან base+1 (სხვაობა ≤ 1 — სალომე, 2026-11-17), ისე რომ ჭრის ჯამური ფასი მინიმალური იყოს
+    (dynamic programming: რომელ ნაწილს ერგოს +1). აბრუნებს ზომების სიას რიგით."""
+    total = len(cads)
+    base, extra = divmod(total, n)
+    cut = lambda p: _cut_cost(cads[p - 1], cads[p]) if 0 < p < total else 0
+    inf = float("inf")
+    best = {(0, 0): (0, None)}                          # (ნაწილები, +1-ები) → (ფასი, წინა მდგომარეობა)
+    for k in range(n):
+        for b in range(min(k, extra) + 1):
+            if (k, b) not in best:
+                continue
+            c0 = best[(k, b)][0]
+            for big in (0, 1):
+                nb = b + big
+                if nb > extra or (k + 1 - nb) > n - extra:
+                    continue
+                size = base + big
+                pos = (k + 1) * base + nb
+                c = c0 + (cut(pos) if size else 0)
+                if c < best.get((k + 1, nb), (inf,))[0]:
+                    best[(k + 1, nb)] = (c, (k, b))
+    sizes, state = [], (n, extra)
+    while state != (0, 0):
+        prev = best[state][1]
+        sizes.append(base + (state[1] - prev[1]))
+        state = prev
+    return sizes[::-1]
+
+
+def distribute(recs, quotas, rnd, first_dt=lambda r: "", even=True):
+    """სპორადულის განაწილება (ორივე რეჟიმი; შესწორება 2026-11-17, სალომე): კოდები რიგით (ზონა → სექტორი → ბლოკი) და
+    თანმიმდევრულ ნაწილებად — თითო ოპერატორს ერთმანეთის გვერდით მდებარე კოდები.
+      • თანაბრად (რაოდენობის გარეშე): ოპერატორებს შორის სხვაობა ≤ 1; ამ ზღვარში ჭრა ირჩევა ისე, რომ ბლოკი / სექტორი /
+        ზონა რაც შეიძლება ნაკლებად გაიყოს (_even_sizes).
+      • მითითებული რაოდენობით: თითო ოპერატორს — მისი რაოდენობა (ჯერ ძველი დათვალიერება); ზედმეტი → overflow.
+    ვინ რომელ ნაწილს იღებს — შემთხვევით (seed). preview-ში დანიშნული ოპერატორი = საბოლოო (confirm იგივე სტრიქონებს
+    წერს). აბრუნებს (take, overflow, assign, loads, {ოპერატორი: {ბლოკი}}, blocks) — ძველი ფორმით."""
+    ops = list(quotas)
+    rnd.shuffle(ops)
+    if even:
+        chosen, rest = list(recs), []
+        sizes = None
+    else:
+        cap = sum(q for q in quotas.values() if q > 0)
+        by_age = sorted(recs, key=lambda r: (first_dt(r), r["cadcode"]))
+        chosen, rest = by_age[:cap], by_age[cap:]
+    chosen.sort(key=lambda r: r["cadcode"])
+    if even:
+        sizes = _even_sizes([r["cadcode"] for r in chosen], len(ops)) if ops else []
+    else:
+        sizes, left = [], len(chosen)
+        for o in ops:
+            sizes.append(min(quotas[o], left))
+            left -= sizes[-1]
+    blocks, take, assign, loads, op_blocks, i = {}, [], {}, {o: 0 for o in quotas}, {o: set() for o in quotas}, 0
+    for o, size in zip(ops, sizes):
+        part = chosen[i:i + size]
+        i += size
+        if not part:
+            continue
+        k = f"op{o}"
+        blocks[k] = {"n": len(part), "recs": part, "block": algo.block_key(part[0]["cadcode"])}
+        take.append(k)
+        assign[k] = o
+        loads[o] = len(part)
+        op_blocks[o] = {algo.block_key(r["cadcode"]) for r in part}
+    overflow = []
+    if rest:
+        blocks["overflow"] = {"n": len(rest), "recs": rest, "block": ""}
+        overflow = ["overflow"]
     return take, overflow, assign, loads, op_blocks, blocks
 
 
@@ -340,7 +399,8 @@ def prepare_list(db, rows, params) -> dict:
     if set(ops_in) - active_operator_ids(db):
         raise ValueError("არჩეულია არააქტიური ან არა-QC-ოპერატორი მომხმარებელი.")
     quotas = {o: q for o, q in ops_in.items() if q > 0} or algo.split_even(len(ok), list(ops_in))
-    take, overflow, assign, loads, op_blocks, blocks = distribute(ok, quotas, rnd)
+    take, overflow, assign, loads, op_blocks, blocks = distribute(ok, quotas, rnd,
+                                                                  even=not any(q > 0 for q in ops_in.values()))
     ops = {u.id: u for u in db.scalars(select(User).where(User.id.in_(quotas)))}
     out_rows = []
     for k in take:

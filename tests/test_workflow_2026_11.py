@@ -428,3 +428,29 @@ def test_report_export_links_carry_current_filters(db, people):
     url = j["report_exports"]["daily"]
     assert url.startswith("/stats/reports/daily.xlsx?") and "source=all" in url and "zone=43" in url \
         and "date_from=2026-11-01" in url
+
+
+# ── სპორადული: ზონის / სექტორის მიხედვით, სხვაობა ≤ 1 (სალომე, 2026-11-17) ─────────────────────────────────
+def test_sporadic_distribution_keeps_zones_together_with_max_difference_one():
+    import random
+    from app.services import sporadic as SP
+    cads = ([f"202.10.01.01.{b:03d}.001" for b in range(5)] + [f"202.20.02.02.{b:03d}.001" for b in range(4)]
+            + [f"202.30.03.03.{b:03d}.001" for b in range(3)] + [f"202.4{z}.01.01.001.001" for z in range(5)])
+    recs = [{"cadcode": c} for c in cads]
+    for n in (2, 3, 4, 5, 6):
+        take, over, assign, loads, opb, blocks = SP.distribute(recs, {o: 0 for o in range(n)}, random.Random(n))
+        got = [r["cadcode"] for k in take for r in blocks[k]["recs"]]
+        assert sorted(got) == sorted(cads) and not over                       # არაფერი იკარგება / ორდება
+        sizes = sorted(loads.values())
+        assert sizes[-1] - sizes[0] <= 1, (n, sizes)                          # ბალანსი — მაქსიმუმ 1
+        for k in take:                                                        # თითო ოპერატორს — თანმიმდევრული კოდები
+            part = [r["cadcode"] for r in blocks[k]["recs"]]
+            assert part == sorted(part)
+    take, over, assign, loads, opb, blocks = SP.distribute(recs, {o: 0 for o in range(3)}, random.Random(1))
+    owners = {}
+    for k in take:
+        for r in blocks[k]["recs"]:
+            owners.setdefault(r["cadcode"].split(".")[1], set()).add(assign[k])
+    assert len(owners["10"]) == 1 and len(owners["20"]) == 1      # 17 ოქმი / 3 = 6,6,5 — 5- და 4-ოქმიანი ზონა ერთად რჩება
+    take, over, assign, loads, opb, blocks = SP.distribute(recs, {0: 4, 1: 4}, random.Random(1), even=False)
+    assert sorted(loads.values()) == [4, 4] and blocks["overflow"]["n"] == 9  # მითითებული რაოდენობა — ზედმეტი ცალკე
