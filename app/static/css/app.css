@@ -1728,6 +1728,9 @@ table.data th { overflow-wrap: normal; }
 .rb-form { display: grid; gap: 8px; max-width: 440px; margin-top: 14px; }
 .qc-export { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .qc-export input[type=date] { width: auto; }
+.exp-bar { flex-wrap: nowrap; align-items: center; }
+.exp-bar .exp-sum, .exp-bar .exp-kind { width: 190px; min-height: 38px; }
+@media (max-width: 760px) { .exp-bar { flex-wrap: wrap; width: 100%; } .exp-bar .exp-status, .exp-bar .exp-kind { flex: 1 1 140px; width: auto; } .exp-bar .exp-sum { width: 100%; } }
 .guide-other-role { margin-top: 18px; }
 .guide-other-role > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
 .guide-other-role > summary::-webkit-details-marker { display: none; }

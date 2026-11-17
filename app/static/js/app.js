@@ -548,7 +548,7 @@ document.addEventListener('click', function (e) {
     var sum = f.querySelector('.exp-status > summary');
     function label() {
       var n = f.querySelectorAll('[data-exp][aria-pressed=true]').length;
-      if (sum) sum.textContent = n ? 'სტატუსი (' + n + ')' : 'სტატუსი…';
+      if (sum) sum.textContent = n ? 'სტატუსი: ' + n + ' არჩეული' : 'სტატუსი: ყველა';
     }
     btns.forEach(function (b) {
       b.addEventListener('click', function () { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); label(); });
