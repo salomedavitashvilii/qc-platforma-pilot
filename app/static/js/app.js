@@ -427,3 +427,54 @@ document.addEventListener('click', function (e) {
     update();
   });
 })();
+
+/* ოქმის ამზომველები: მაქსიმუმ 2, ნაგულისხმევად — ოქმის მენეჯერის გუნდი, „ყველა ამზომველის ჩვენება“ (2026-11-17).
+   JS-ის გარეშე: ჩვეულებრივი სია (ყველა), ერთი დამატება შენახვაზე; ზღვარს სერვერი ამოწმებს. */
+(function () {
+  document.querySelectorAll('.sv-picker').forEach(function (box) {
+    var max = parseInt(box.dataset.max, 10) || 2;
+    var sel = box.querySelector('.sv-select'), all = box.querySelector('.sv-all');
+    var chosen = box.querySelector('.sv-chosen'), note = box.querySelector('.sv-note'), full = box.querySelector('.sv-full');
+    if (!sel || !all || !chosen) return;
+    var opts = Array.from(sel.options).filter(function (o) { return o.value; })
+      .map(function (o) { return { v: o.value, t: o.textContent, team: o.dataset.team === '1' }; });
+    var placeholder = sel.options[0];
+    function count() { return chosen.querySelectorAll('input[name=surveyors]:checked').length; }
+    function picked() { return new Set(Array.from(chosen.querySelectorAll('input[name=surveyors]')).map(function (i) { return i.value; })); }
+    function render() {
+      var have = picked(), anyTeam = opts.some(function (o) { return o.team && !have.has(o.v); });
+      if (!anyTeam) all.checked = true;                 // გუნდში დასამატებელი არავინაა — ყველა, შეტყობინებით
+      if (note) note.hidden = anyTeam;
+      sel.innerHTML = '';
+      sel.appendChild(placeholder);
+      opts.forEach(function (o) {
+        if (have.has(o.v) || (!all.checked && !o.team)) return;
+        var el = document.createElement('option'); el.value = o.v; el.textContent = o.t; sel.appendChild(el);
+      });
+      sel.value = '';
+      var n = count();
+      sel.disabled = n >= max;
+      if (full) full.hidden = n < max;
+    }
+    sel.addEventListener('change', function () {
+      var o = opts.find(function (x) { return x.v === sel.value; });
+      if (!o || count() >= max) { render(); return; }
+      var lab = document.createElement('label'); lab.className = 'pchip'; lab.dataset.added = '1';
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.name = 'surveyors'; cb.value = o.v; cb.checked = true;
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(' ' + o.t));
+      chosen.appendChild(lab);
+      render();
+      cb.focus();
+    });
+    chosen.addEventListener('change', function (e) {
+      var cb = e.target;
+      if (!(cb instanceof HTMLInputElement) || cb.name !== 'surveyors') return;
+      if (cb.checked && count() > max) { cb.checked = false; if (full) full.hidden = false; return; }
+      var lab = cb.closest('label');
+      if (!cb.checked && lab && lab.dataset.added) lab.remove();     // ახლად დამატებული — სიაში ბრუნდება
+      render();
+    });
+    all.addEventListener('change', render);
+    render();
+  });
+})();

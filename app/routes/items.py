@@ -18,6 +18,7 @@ from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
 from ..services import anon, legacy_privacy, notify, qc_notes
+from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
                         keep_new_files, pending_request)
@@ -72,9 +73,13 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
     surveyor_options, operators, manager_options = [], [], []
     if "save_review" in acts or "edit" in acts:
         have = {p.user_id for p in item.surveyors}
-        surveyor_options = [(i, n) for i, n in db.execute(
+        # ოქმის მენეჯერ(ებ)ის გუნდი — რეალური წევრობით (team_members), არა სახელით; ერთი დამატებითი მოთხოვნა
+        mgr_ids = {item.field_manager_id, *(p.user_id for p in item.managers)} - {None}
+        team = set(db.scalars(team_members(mgr_ids))) if mgr_ids else set()
+        surveyor_options = [(i, n, i in team) for i, n in db.execute(
             select(User.id, User.full_name).join(UserRole)
             .where(UserRole.role.in_([D.SURVEYOR, D.FIELD_MANAGER]), User.active.is_(True))
+            .group_by(User.id, User.full_name)
             .order_by(User.full_name)).all() if i not in have]
     if "reassign" in acts and show_operator:
         operators = db.execute(select(User.id, User.full_name).join(UserRole)

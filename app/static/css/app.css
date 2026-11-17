@@ -1958,3 +1958,8 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 .qcm-warn { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn-ink); }
 .qcm-warn[hidden] { display: none; }
 .tag.qcm-uni { font-size: 11px; vertical-align: 2px; margin-right: 4px; }
+
+/* ოქმის ამზომველები — დამატება + „ყველა ამზომველის ჩვენება“ (ერთ ხაზზე, ვიწროზე — ქვეშ) */
+.sv-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
+.sv-add .sv-select { max-width: 360px; flex: 1 1 220px; }
+.sv-picker .hint { margin-top: 4px; }

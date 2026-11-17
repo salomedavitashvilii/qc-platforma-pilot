@@ -227,6 +227,9 @@ def _codes_from_form(db, item, form, verdict, qc_comment):
         _set_codes(db, item, list(classify(qc_comment)), "auto")
 
 
+MAX_SURVEYORS = 2
+
+
 def _set_surveyors(db, item, ids):
     """ოპერატორი ასწორებს ოქმის ამზომველებს (ყველა ხედავს შემთხვევას)."""
     ids = [int(x) for x in ids if str(x).strip().isdigit()]
@@ -235,6 +238,10 @@ def _set_surveyors(db, item, ids):
         raise WorkflowError("ოქმს მინიმუმ ერთი ამზომველი უნდა ჰყავდეს.")
     # იგივე წესი, რაც ბარათის სიაში: მხოლოდ აქტიური ამზომველი ან საველე მენეჯერი
     current = {p.user_id for p in item.surveyors if p.user_id}
+    # მაქსიმუმ ორი განსხვავებული ამზომველი (სალომე, 2026-11-17). უკვე შენახული (მაგ. ისტორიული, >2) არ იკარგება:
+    # ზღვარი მოქმედებს მხოლოდ ახლის დამატებისას.
+    if len(ids) > MAX_SURVEYORS and set(ids) - current:
+        raise WorkflowError(f"ოქმს მაქსიმუმ {MAX_SURVEYORS} ამზომველი შეიძლება ჰყავდეს.")
     for uid in set(ids) - current:
         u = db.get(User, uid)
         if u is None or not u.active or not (u.has_role(D.SURVEYOR) or u.has_role(D.FIELD_MANAGER)):
