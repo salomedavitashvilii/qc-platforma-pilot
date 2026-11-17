@@ -1942,6 +1942,11 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 .qcm-codes h3, .qcm-or { margin: 0; font-size: 14.5px; }
 .qcm-or { margin-top: 12px; color: var(--text-2); }
 .qcm-code { margin: 0; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 11px; display: grid; gap: 6px; min-width: 0; }
+/* სავალდებულო სტატუსი — შეცდომა ველთან (გაგზავნა სტატუსის გარეშე, 2026-11-17) */
+.field-err { margin: 6px 0 0; color: var(--crit-ink); font-size: 13px; font-weight: 600; }
+.req-group[aria-invalid="true"] .verdicts { border-radius: 12px; box-shadow: 0 0 0 2px var(--crit-ink); }
+.qcm-code[aria-invalid="true"] { border-color: var(--crit-ink); box-shadow: inset 0 0 0 1px var(--crit-ink); background: var(--crit-soft); }
+.file-again { margin: 6px 0 0; color: var(--warn-ink); }
 .qcm-code legend { padding: 0 4px; font-weight: 600; font-size: 13.5px; }
 .qcm-code-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .qcm-code-list .d-stand { color: var(--text); }

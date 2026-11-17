@@ -1,12 +1,17 @@
-        {%- set sv_n = item.surveyors|selectattr('user_id')|list|length -%}
+        {#- form_restore: მონიშნული / ახლად დამატებული ამზომველები ბოლო ცდიდან -#}
+        {%- set frs = (fr_send.surveyors or []) if fr_send is defined and fr_send is not none else none -%}
+        {%- set sv_have = item.surveyors|selectattr('user_id')|map(attribute='user_id')|map('string')|list -%}
+        {%- set sv_extra = [] -%}{%- if frs is not none -%}{%- for i, n, t in surveyor_options if (i|string) in frs and (i|string) not in sv_have -%}{%- set _ = sv_extra.append((i, n)) -%}{%- endfor -%}{%- endif -%}
+        {%- set sv_n = (sv_have|select('in', frs)|list|length + sv_extra|length) if frs is not none else sv_have|length -%}
         {%- set sv_team = surveyor_options|selectattr(2)|list|length -%}
         <div class="form-row sv-picker" data-max="2">
           <span class="label">ოქმის ამზომველები <span class="muted small">— მაქსიმუმ 2; ორივე ხედავს შემთხვევას და შეუძლია პასუხი. მოხსენით, ვინც არ მონაწილეობდა</span></span>
           <input type="hidden" name="surveyors_present" value="1">
           <div class="people-box sv-chosen">
             {% for p in item.surveyors if p.user_id %}
-            <label class="pchip"><input type="checkbox" name="surveyors" value="{{ p.user_id }}" checked> {{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}</label>
+            <label class="pchip"><input type="checkbox" name="surveyors" value="{{ p.user_id }}"{% if frs is none or (p.user_id|string) in frs %} checked{% endif %}> {{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}</label>
             {% endfor %}
+            {% for i, n in sv_extra %}<label class="pchip" data-added="1"><input type="checkbox" name="surveyors" value="{{ i }}" checked> {{ n }}</label>{% endfor %}
             {% for p in item.surveyors if not p.user_id %}<span class="pchip off" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">{{ p.display_name }} ?</span>{% endfor %}
           </div>
           <div class="sv-add">

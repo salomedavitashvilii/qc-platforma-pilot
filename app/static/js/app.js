@@ -616,3 +616,64 @@ document.addEventListener('click', function (e) {
   role.addEventListener('change', sync);
   sync();
 })();
+
+/* სავალდებულო სტატუსი (2026-11-17): „გაგზავნა“ ვერდიქტის გარეშე და QC მენეჯერის კოდები სტატუსის გარეშე არ იგზავნება.
+   ჩვენი შეტყობინება ველთან (.field-err) და ფოკუსი პირველ ცარიელზე — ბრაუზერის `required`-ის ბუშტის ნაცვლად. დაწერილი ტექსტი
+   არ იშლება; „შენახვა“ (save_review) არ იბლოკება. სერვერის ხელახალი ჩვენებისას — ფოკუსი პირველ მონიშნულზე. */
+(function () {
+  'use strict';
+  function setErr(group, on) {
+    if (!group) return;
+    if (on) group.setAttribute('aria-invalid', 'true'); else group.removeAttribute('aria-invalid');
+    const m = group.querySelector('.field-err');
+    if (m) m.hidden = !on;
+  }
+  function focusFirst(group) {
+    const r = group && group.querySelector('input[type=radio]');
+    if (!r) return;
+    r.focus({ preventScroll: true });
+    group.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  // ვერდიქტი — მხოლოდ „გაგზავნაზე“
+  document.querySelectorAll('form.qc-review').forEach(function (f) {
+    const g = f.querySelector('.req-group[data-req=verdict]');
+    if (!g) return;
+    f.addEventListener('submit', function (e) {
+      const by = e.submitter;
+      if (!by || by.value !== 'send') return;
+      if (f.querySelector('input[name=verdict]:checked')) return;
+      e.preventDefault();
+      setErr(g, true);
+      focusFirst(g);
+    });
+    g.addEventListener('change', function () { setErr(g, false); });
+  });
+  // QC მენეჯერი: ყველა ხარვეზის კოდს სტატუსი
+  document.querySelectorAll('form.qcm-codes').forEach(function (f) {
+    const groups = Array.from(f.querySelectorAll('.req-group[data-req=code]'));
+    if (!groups.length) return;
+    function empty() { return groups.filter(function (g) { return !g.querySelector('input[type=radio]:checked'); }); }
+    function check() {
+      const miss = empty();
+      groups.forEach(function (g) { setErr(g, miss.indexOf(g) >= 0); });
+      if (miss.length) focusFirst(miss[0]);
+      return !miss.length;
+    }
+    let queued = false;
+    f.addEventListener('invalid', function (e) {           // `required` რჩება (JS-ის გარეშე), მისი ბუშტი — არა
+      if (!(e.target.name || '').startsWith('code__')) return;
+      e.preventDefault();
+      if (queued) return;
+      queued = true;
+      setTimeout(function () { queued = false; check(); }, 0);
+    }, true);
+    f.addEventListener('submit', function (e) { if (!check()) e.preventDefault(); });
+    groups.forEach(function (g) { g.addEventListener('change', function () { setErr(g, false); }); });
+  });
+  const canon = document.querySelector('[data-canon-url]');
+  if (canon && /\/action$/.test(location.pathname)) {
+    try { history.replaceState(null, '', canon.dataset.canonUrl); } catch (e) { /* უგულებელყოფა */ }
+  }
+  const first = document.querySelector('[data-restore-focus]');
+  if (first) focusFirst(first.closest('.req-group'));
+})();

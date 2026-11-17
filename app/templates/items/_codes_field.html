@@ -1,8 +1,12 @@
+        {#- form_restore (გაგზავნა სტატუსის გარეშე): ბოლო ცდის კოდები და მათი წყარო -#}
+        {%- set frc = fr_send if fr_send is defined and fr_send is not none else none -%}
+        {%- set c_init = (frc.codes or '') if frc is not none else item.code_list|join(',') -%}
+        {%- set c_src = (frc.codes_source or '') if frc is not none else (item.codes[0].source if item.codes else '') -%}
         <div class="form-row qr-codes">
           <span class="label">ხარვეზის კოდები <span class="muted small">— ავტომატურად კომენტარიდან; შეგიძლიათ შეცვალოთ</span></span>
           <div class="qc-codes">
-          <div class="codebox" id="codebox" data-initial="{{ item.code_list|join(',') }}" data-manual="{{ '1' if item.codes and item.codes[0].source in ('manual', 'legacy') else '' }}" data-source="{{ item.codes[0].source if item.codes else '' }}"></div>
-          <input type="hidden" name="codes" id="codes-input" value="{{ item.code_list|join(',') if item.codes and item.codes[0].source == 'manual' else '' }}">
+          <div class="codebox" id="codebox" data-initial="{{ c_init }}" data-manual="{{ '1' if c_src in ('manual', 'legacy') and (frc is not none or item.codes) else '' }}" data-source="{{ c_src }}"></div>
+          <input type="hidden" name="codes" id="codes-input" value="{{ c_init if c_src == 'manual' else '' }}">
           <div class="codes-tools">
             <select id="code-add" aria-label="კოდის დამატება">
               <option value="">+ კოდის დამატება…</option>

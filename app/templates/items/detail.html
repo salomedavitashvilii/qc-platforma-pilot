@@ -10,7 +10,12 @@
 {%- endmacro -%}
 {%- set qc_side = ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) -%}
 {%- set field_side = ctx.role in (D.FIELD_MANAGER, D.SURVEYOR) -%}
-<div class="page-head">
+{#- გაგზავნა სტატუსის გარეშე (2026-11-17): სერვერი გვერდს ხელახლა ხატავს შეცდომით — ველები ივსება მხოლოდ შესაბამის ფორმაში -#}
+{%- set fr_send = form_restore if form_restore and form_restore_action == 'send' else none -%}
+{%- set fr_codes = form_restore if form_restore and form_restore_action == 'qcm_codes' else none -%}
+{%- set fr_missing = form_restore_missing if fr_codes and form_restore_missing else [] -%}
+{#- ხელახალი ჩვენება POST-ის მისამართზეა (/items/N/action) — JS ოქმის ჩვეულებრივ მისამართს აბრუნებს, რომ F5-მა ფორმა თავიდან არ გაგზავნოს -#}
+<div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
   <div>
     <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}</div>
     <h1 class="mono">ოქმი {{ item.protocol_number }}</h1>
@@ -159,21 +164,23 @@
       <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data" id="review-form" class="qc-review">
         <input type="hidden" name="version" value="{{ item.version }}">
         <input type="hidden" name="back" value="{{ back }}">
-        <div class="form-row qr-verdict">
+        {%- set v_missing = fr_send is not none and not fr_send.verdict %}
+        <div class="form-row qr-verdict req-group" data-req="verdict"{% if v_missing %} aria-invalid="true"{% endif %}>
           <span class="label" id="qr-verdict-l">ვერდიქტი</span>
-          <div class="verdicts" role="radiogroup" aria-labelledby="qr-verdict-l">
+          <div class="verdicts" role="radiogroup" aria-labelledby="qr-verdict-l" aria-describedby="qr-verdict-err">
             {% for v, hint in [(D.POSITIVE, 'ველზე არ იგზავნება'), (D.NEGATIVE, 'ხარვეზი — გასასწორებელი'), (D.RECOMMENDATION, 'ველი წერს „გავითვალისწინებთ“'), (D.CLARIFICATION, 'კითხვა — სტატუსი პასუხის შემდეგ')] if v in VERDICT_CHOICES %}
-            <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if item.verdict == v %}checked{% endif %}><label for="v-{{ v }}"><span class="v-txt">{{ VERDICT_LABELS[v] }}<small>{{ hint }}</small></span></label></div>
+            <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if (fr_send.verdict if fr_send is not none else item.verdict) == v %}checked{% endif %}{% if v_missing and loop.first %} data-restore-focus{% endif %}><label for="v-{{ v }}"><span class="v-txt">{{ VERDICT_LABELS[v] }}<small>{{ hint }}</small></span></label></div>
             {% endfor %}
           </div>
+          <p class="field-err" id="qr-verdict-err"{% if not v_missing %} hidden{% endif %}>აირჩიეთ ვერდიქტი — გაგზავნა მის გარეშე შეუძლებელია.</p>
         </div>
         <div class="form-row qr-comment">
           <label class="label" for="qc_comment">QC კომენტარი <span class="muted small" id="cmt-hint">(უარყოფით / რეკომენდაციაზე{% if CLARIFICATION_ENABLED %} / დაზუსტებაზე{% endif %} სავალდებულო)</span></label>
-          <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" placeholder="რა არის ხარვეზი, სად, რა უნდა გასწორდეს…">{{ item.qc_comment or '' }}</textarea>
+          <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" placeholder="რა არის ხარვეზი, სად, რა უნდა გასწორდეს…">{{ fr_send.qc_comment if fr_send is not none and fr_send.qc_comment is not none else (item.qc_comment or '') }}</textarea>
         </div>
         {% include "items/_codes_field.html" %}
         {% include "items/_surveyors_field.html" %}
-        {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-r">ფოტო / ფაილი <span class="muted small">— ხარვეზის საჩვენებლად (JPG, PNG, PDF; ≤10 MB)</span></label><input id="files-r" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
+        {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-r">ფოტო / ფაილი <span class="muted small">— ხარვეზის საჩვენებლად (JPG, PNG, PDF; ≤10 MB)</span></label><input id="files-r" type="file" name="files" multiple accept="image/*,application/pdf">{% if fr_send is not none %}<p class="hint file-again">ფაილი ხელახლა აირჩიეთ — წინა ცდისას არჩეული ფაილი არ შენახულა.</p>{% endif %}</div>{% endif %}
         <div class="qr-footer">
           <div class="qr-meta">{% if queue %}<label class="check small"><input type="checkbox" name="go_next" value="1" id="go-next" checked> შემდეგი ოქმის ავტომატურად გახსნა</label>{% endif %}</div>
           <div class="form-actions qr-buttons">
@@ -360,18 +367,21 @@
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
         <h3 id="qcm-codes-h">ხარვეზები კოდების მიხედვით</h3>
         {% for c in item.codes|sort(attribute='code') %}{% set cm = catalog_map.get(c.code) %}
-        <fieldset class="qcm-code">
+        {%- set c_val = fr_codes['code__' ~ c.code] if fr_codes is not none else none %}
+        {%- set c_missing = c.code in fr_missing %}
+        <fieldset class="qcm-code req-group" data-req="code"{% if c_missing %} aria-invalid="true"{% endif %} aria-describedby="err-{{ c.code }}">
           <legend><span class="code">{{ c.code }}</span>{% if cm %} {{ cm.name }}{% endif %}</legend>
           <div class="qcm-choice">
-            <label class="check"><input type="radio" name="code__{{ c.code }}" value="stand" required> ხარვეზი დადასტურდა</label>
-            <label class="check"><input type="radio" name="code__{{ c.code }}" value="field_right" required> ხარვეზი არ დადასტურდა</label>
+            <label class="check"><input type="radio" name="code__{{ c.code }}" value="stand" required{% if c_val == 'stand' %} checked{% endif %}{% if c_missing and c.code == fr_missing[0] %} data-restore-focus{% endif %}> ხარვეზი დადასტურდა</label>
+            <label class="check"><input type="radio" name="code__{{ c.code }}" value="field_right" required{% if c_val == 'field_right' %} checked{% endif %}> ხარვეზი არ დადასტურდა</label>
           </div>
+          <p class="field-err" id="err-{{ c.code }}"{% if not c_missing %} hidden{% endif %}>აირჩიეთ სტატუსი</p>
         </fieldset>
         {% endfor %}
-        <div class="form-row"><label class="label" for="c-qcm-codes">განმარტება ამზომველისთვის</label><textarea id="c-qcm-codes" name="comment" rows="3" aria-describedby="h-qcm-codes"></textarea>
+        <div class="form-row"><label class="label" for="c-qcm-codes">განმარტება ამზომველისთვის</label><textarea id="c-qcm-codes" name="comment" rows="3" aria-describedby="h-qcm-codes">{{ fr_codes.comment if fr_codes is not none and fr_codes.comment else '' }}</textarea>
           <p class="hint" id="h-qcm-codes">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. სავალდებულოა, თუ ერთი ხარვეზი მაინც დადასტურდა.</p></div>
-        {% include "items/_return_flags.html" %}
-        <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>არცერთი ხარვეზი თუ არ დადასტურდა — ოქმი <b>დადებითად</b> ინიშნება (ამ შემთხვევაში სავალდებულო)</span></label>
+        {% with rf = fr_codes %}{% include "items/_return_flags.html" %}{% endwith %}
+        <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"{% if fr_codes is not none and fr_codes.confirm_field_right %} checked{% endif %}> <span>არცერთი ხარვეზი თუ არ დადასტურდა — ოქმი <b>დადებითად</b> ინიშნება (ამ შემთხვევაში სავალდებულო)</span></label>
         <p class="qcm-warn small" data-all-rejected-warn role="note">ყველა კოდზე „არ დადასტურდა“ ოპერატორს ავტომატურად ეთვლება შეცდომად („ველი მართალია“). ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ — შეცდომა ორჯერ ჩაითვლება.</p>
         <div class="form-actions"><button class="btn btn-primary" name="action" value="qcm_codes" type="submit">გადაწყვეტილების გაგზავნა</button></div>
       </form>
