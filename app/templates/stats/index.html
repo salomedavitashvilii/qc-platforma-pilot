@@ -64,7 +64,7 @@
     </div>
     <div class="grid-2">
       <div class="card chart-card has-info">{{ info("trend", "შემოწმების შედეგების დიაგრამა") }}<div class="chart" id="ch-trend" role="img" aria-label="შემოწმებული ოქმები დღეების მიხედვით"></div><p class="chart-note" id="trend-note" hidden></p><p class="chart-note trend-avg" id="trend-avg" hidden></p></div>
-      <div class="card chart-card has-info">{{ info("rate", "ხარვეზის პროცენტი დროის მიხედვით") }}<div class="card-head chart-title"><h3 id="rate-title">ხარვეზის % დღეების მიხედვით</h3><span class="muted small">უარყოფითი ÷ შემოწმებული</span></div><div class="chart" id="ch-rate" role="img" aria-label="ხარვეზის პროცენტი დღეების მიხედვით"></div></div>
+      <div class="card chart-card has-info">{{ info("rate", "უარყოფითი გადაწყვეტილებების პროცენტი დროის მიხედვით") }}<div class="card-head chart-title"><h3 id="rate-title">უარყოფითი გადაწყვეტილებების % დღეების მიხედვით</h3><span class="muted small">უარყოფითი ÷ შემოწმებული</span></div><div class="chart" id="ch-rate" role="img" aria-label="უარყოფითი გადაწყვეტილებების პროცენტი დღეების მიხედვით"></div></div>
     </div>
   </section>
 
@@ -84,12 +84,29 @@
     <div class="card"><div class="card-body flush table-wrap" id="rep-table"></div></div>
   </section>
 
+  {# ოპერატორების შედარება — GET /api/stats/operators (Backend: QC მენეჯერი, ადმინი, კოორდინატორი, სამსახურის უფროსი;
+     სხვა როლს 403 → ბლოკი არ ჩანს). მეტრიკის გადართვა — კლიენტზე, ერთი მოთხოვნით. #}
+  {% if ctx.role in (D.QC_MANAGER, D.ADMIN, D.COORDINATOR, D.HEAD_OF_SERVICE) %}
+  <section class="sec ops-cmp" id="ops-cmp" hidden aria-labelledby="ops-h">
+    <div class="sec-head">
+      <h2 id="ops-h"><span class="sec-num">შედარება</span> QC ოპერატორები
+        <span class="sec-tools">
+          <span class="seg" id="ops-view" role="group" aria-label="ხედი"><button type="button" data-view="total" aria-pressed="true">ჯამი</button><button type="button" data-view="trend" aria-pressed="false">დინამიკა</button></span>
+          <span class="seg" id="ops-by" role="group" aria-label="დაჯგუფება"><button type="button" data-by="day" aria-pressed="false">დღე</button><button type="button" data-by="week" aria-pressed="true">კვირა</button><button type="button" data-by="month" aria-pressed="false">თვე</button></span>
+        </span></h2>
+      <div class="seg ops-metrics" id="ops-metric" role="group" aria-label="მეტრიკა"></div>
+      <p class="hint" id="ops-sub"></p>
+    </div>
+    <div class="card chart-card"><div class="chart" id="ch-ops" role="img" aria-label="QC ოპერატორების შედარება"></div><p class="chart-note" id="ops-note" hidden></p></div>
+  </section>
+  {% endif %}
+
   <section class="sec" data-sec="managers">
     <div class="sec-head">
-      <h2><span class="sec-num">დიაგრამა 2</span> ხარვეზის მაჩვენებელი საველე მენეჯერების მიხედვით</h2>
+      <h2><span class="sec-num">დიაგრამა 2</span> უარყოფითი გადაწყვეტილებების % საველე მენეჯერების მიხედვით</h2>
       <p>უარყოფითი ოქმების წილი მენეჯერის შემოწმებულ ოქმებში; წყვეტილი ხაზი — ამავე ჭრილის საერთო მაჩვენებელი.</p>
     </div>
-    <div class="card chart-card has-info">{{ info("managers", "მენეჯერების დიაგრამა") }}<div class="chart" id="ch-managers" role="img" aria-label="ხარვეზის პროცენტი მენეჯერების მიხედვით"></div></div>
+    <div class="card chart-card has-info">{{ info("managers", "მენეჯერების დიაგრამა") }}<div class="chart" id="ch-managers" role="img" aria-label="უარყოფითი გადაწყვეტილებების პროცენტი მენეჯერების მიხედვით"></div></div>
     <div class="card"><div class="card-body flush table-wrap" id="t-managers"></div></div>
   </section>
 
@@ -141,7 +158,7 @@
       <p>ფერი — ხარვეზიანი ოქმების წილი (ყვითელი → წითელი). რეიტინგში ზონაზე დაწკაპუნება რუკაზე ანათებს მას.</p>
     </div>
     <div class="mapgrid">
-      <div class="card chart-card has-info">{{ info("zones", "ზონების რუკა") }}<div class="chart tall" id="ch-map" role="img" aria-label="ზონების რუკა ხარვეზის პროცენტით"></div></div>
+      <div class="card chart-card has-info">{{ info("zones", "ზონების რუკა") }}<div class="chart tall" id="ch-map" role="img" aria-label="ზონების რუკა უარყოფითი გადაწყვეტილებების პროცენტით"></div></div>
       <aside class="card mappanel" id="zone-rank" aria-label="ზონების რეიტინგი"></aside>
     </div>
     <details class="card edit-box" style="padding:0 22px 4px;margin-top:0">
@@ -191,24 +208,24 @@
   <dt>პროცენტი</dt><dd>სტატუსის ოქმები ÷ დღის / კვირის შემოწმებული. &lt;30 შემოწმება პროცენტულ ხედში არ ისახება — მცირე შერჩევა მასშტაბს ამახინჯებს; ასეთ დროს ჩანს რაოდენობა.</dd>
   <dt>ცარიელი დღე / კვირა</dt><dd>შემოწმების გარეშე დღე ან კვირა ნულით ჩანს (არჩეული პერიოდის ფარგლებში).</dd>
 </dl></template>
-<template id="tip-rate"><h4>ხარვეზის % დროის მიხედვით</h4><dl>
+<template id="tip-rate"><h4>უარყოფითი გადაწყვეტილებების % დროის მიხედვით</h4><dl>
   <dt>ფორმულა</dt><dd>დღის / კვირის უარყოფითი ოქმები ÷ იმავე დღის / კვირის შემოწმებული ოქმები.</dd>
   <dt>საშუალო</dt><dd>წყვეტილი ხაზი — მხოლოდ ≥30 შემოწმების დღეების / კვირების საშუალო. ნაკლები შემოწმება ხაზზე არ ისახება.</dd>
 </dl></template>
 <template id="tip-managers"><h4>მენეჯერების მიხედვით</h4><dl>
   <dt>ფორმულა</dt><dd>მენეჯერის უარყოფითი ოქმები ÷ მისი შემოწმებული ოქმები. ოქმი ყველა მიკუთვნებულ მენეჯერს ეთვლება.</dd>
-  <dt>შედარება</dt><dd>წყვეტილი ხაზი — ამავე ჭრილის საერთო ხარვეზის %. მასზე მაღალი მაჩვენებელი წითლად ჩანს.</dd>
+  <dt>შედარება</dt><dd>წყვეტილი ხაზი — ამავე ჭრილის საერთო უარყოფითი გადაწყვეტილებების %. მასზე მაღალი მაჩვენებელი წითლად ჩანს.</dd>
   <dt>პასუხის დრო</dt><dd>ცხრილში — გაგზავნიდან ველის პასუხამდე, მედიანა დღეებში.</dd>
 </dl></template>
 {% if ctx.role not in D.FIELD_ROLES %}<template id="tip-operators"><h4>QC ოპერატორები</h4><dl>
   <dt>გავლილი</dt><dd>პერიოდში პირველად გაგზავნილი ოქმები{% if CLARIFICATION_ENABLED %}, დაზუსტების კითხვის ჩათვლით{% endif %}.</dd>
   <dt>ველის პასუხის გადამოწმება</dt><dd>ოპერატორის ქმედებები ველის პასუხზე, ქმედების თარიღით.</dd>
-  <dt>შემოწმებული და სტატუსები</dt><dd>შემოწმების თარიღით. ხარვეზი % = უარყოფითი ÷ შემოწმებული.</dd>
+  <dt>შემოწმებული და სტატუსები</dt><dd>შემოწმების თარიღით. უარყოფითი გადაწყვეტილებების % = უარყოფითი ÷ შემოწმებული.</dd>
   <dt>გასავლელი</dt><dd>ახლანდელი რაოდენობა, პერიოდის გარეშე. დღიური საშუალო = შემოწმებული ÷ აქტიური დღეები.</dd>
 </dl></template>{% endif %}
 <template id="tip-surveyors"><h4>ამზომველები</h4><dl>
   <dt>დაკავშირება</dt><dd>ოქმი მის ყველა ამზომველს ეთვლება; საველე მენეჯერები სიაში არ შედიან.</dd>
-  <dt>ხარვეზი %</dt><dd>უარყოფითი ÷ შემოწმებული.</dd>
+  <dt>უარყოფითი გადაწყვეტილებების %</dt><dd>უარყოფითი ÷ შემოწმებული.</dd>
 </dl></template>
 <template id="tip-codes"><h4>ხარვეზის კოდები</h4><dl>
   <dt>რაოდენობა</dt><dd>რამდენ უარყოფით ოქმშია კოდი. ერთი კოდი ერთ ოქმზე ერთხელ ითვლება.</dd>
@@ -216,7 +233,7 @@
   <dt>ცნობარი</dt><dd>ცხრილში ყველა ოფიციალური კოდია; ნულოვანი — ამ ჭრილში არ დაფიქსირებულა. QC-00 — დროებითი, დასაზუსტებელი კლასიფიკაცია.</dd>
 </dl></template>
 <template id="tip-zones"><h4>ზონების რუკა</h4><dl>
-  <dt>ფერი</dt><dd>ხარვეზის %: ზონის უარყოფითი ÷ ზონის შემოწმებული ოქმები.</dd>
+  <dt>ფერი</dt><dd>უარყოფითი გადაწყვეტილებების %: ზონის უარყოფითი ÷ ზონის შემოწმებული ოქმები.</dd>
   <dt>მცირე შერჩევა</dt><dd>ზონა &lt;10 შემოწმებით ფერს არ იღებს და რეიტინგში არ შედის. მასშტაბი — ბორბლით.</dd>
 </dl></template>
 {% if restricted or false_fix %}

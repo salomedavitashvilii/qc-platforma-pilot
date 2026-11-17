@@ -175,6 +175,8 @@ def nav_items(role):
         items.append(("/field", "ველის შემთხვევები", "field"))
     if role == D.COORDINATOR:
         items.append(("/checked", "გავლილი ოქმები", "checked"))
+    if role == D.QC_OPERATOR:                                      # საკუთარი სადავო ოქმები — მხოლოდ ნახვა (2026-11-17)
+        items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
     if role in (D.QC_MANAGER, D.ADMIN):
         items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
         items.append(("/qc/requests", "სტატუსის მოთხოვნები", "requests"))

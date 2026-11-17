@@ -147,6 +147,88 @@
     if (x) x.title = 'ჩამოიტვირთება მიმდინარე ფილტრებით: ' + (el.textContent || '');
   }
 
+  // ── ოპერატორების შედარება (/api/stats/operators) ─────────────────────────
+  let opsData = null, opsMetric = 'passed', opsView = 'total', opsBy = 'week';
+  const opsSec = document.getElementById('ops-cmp');
+  function segPress(id, attr, val) {
+    const el = document.getElementById(id);
+    if (el) el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.setAttribute('aria-pressed', b.dataset[attr] === val ? 'true' : 'false'));
+  }
+  async function loadOps(p) {
+    if (!opsSec) return;
+    const q = new URLSearchParams(p); q.set('by', opsBy);
+    try {
+      const r = await fetch(`/api/stats/operators?${q}`, { headers: { Accept: 'application/json' } });
+      if (!r.ok) { opsSec.hidden = true; return; }               // 403 — ამ როლს შედარება არ ეკუთვნის
+      opsData = await r.json();
+    } catch (e) { opsSec.hidden = true; return; }
+    if (opsData.denied) { opsSec.hidden = true; return; }
+    opsSec.hidden = false;
+    renderOps();
+  }
+  function renderOps() {
+    const d = opsData;
+    if (!d) return;
+    const mbox = document.getElementById('ops-metric');
+    if (mbox && !mbox.childElementCount) {
+      mbox.innerHTML = Object.entries(d.metrics || {}).map(([k, m]) => `<button type="button" data-metric="${esc(k)}" aria-pressed="false">${esc(m.label)}</button>`).join('');
+    }
+    segPress('ops-metric', 'metric', opsMetric); segPress('ops-view', 'view', opsView); segPress('ops-by', 'by', opsBy);
+    const bySeg = document.getElementById('ops-by'); if (bySeg) bySeg.hidden = opsView === 'total';
+    const meta = (d.metrics || {})[opsMetric] || { label: opsMetric, unit: '' };
+    const isPct = meta.unit === '%';
+    const ops = (d.operators || []).filter((o) => o.totals && (o.totals.passed || o.totals.checked || o.totals.rechecked));
+    const sub = document.getElementById('ops-sub');
+    if (sub) sub.textContent = `${meta.label} (${meta.unit})` + (d.date_from ? ` · ${d.date_from} — ${d.date_to}` : '') +
+      (opsMetric === 'daily_avg' ? ' · შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა' : '') +
+      (opsMetric === 'negative_rate' ? ` · უარყოფითი ÷ შემოწმებული; ${d.reliable_min}-ზე ნაკლებ შემოწმებაზე — მცირე შერჩევა (ფერმკრთალი)` : '');
+    const note = document.getElementById('ops-note');
+    const un = d.unassigned && (d.unassigned.passed || d.unassigned.checked);
+    if (note) { note.hidden = !un; if (un) note.textContent = `ოპერატორი ვერ დადგინდა: ${fmt(d.unassigned.checked || 0)} შემოწმებული ოქმი (დიაგრამაში არ შედის).`; }
+    const ch = chart('ch-ops');
+    if (!ch) return;
+    const el = document.getElementById('ch-ops');
+    if (opsView === 'total') {
+      const rows = ops.slice().sort((a, b) => (b.totals[opsMetric] || 0) - (a.totals[opsMetric] || 0));
+      el.style.height = Math.max(200, rows.length * 30 + 60) + 'px'; ch.resize();
+      ch.setOption(Object.assign(base(), {
+        grid: { left: 8, right: 48, top: 8, bottom: 8, containLabel: true },
+        tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' },
+          formatter: (ps) => { const o = rows[ps[0].dataIndex]; return `<b>${esc(o.name)}</b><br>${esc(meta.label)}: <b>${o.totals[opsMetric] === null ? '—' : fmt(o.totals[opsMetric])}${isPct ? '%' : ''}</b>` +
+            `<br><span style="color:${C.muted}">შემოწმებული: ${fmt(o.totals.checked)} · აქტიური დღე: ${fmt(o.totals.active_days)}</span>` + (isPct && !o.totals.reliable ? '<br>მცირე შერჩევა' : ''); } }),
+        graphic: rows.length ? [] : [emptyGraphic('არჩეულ ჭრილში ოპერატორის მონაცემი არ არის.')],
+        xAxis: Object.assign({ type: 'value', max: isPct ? 100 : null }, axisVal(isPct ? '%' : ''), { name: '' }),
+        yAxis: Object.assign({ type: 'category', inverse: true, data: rows.map((o) => o.name) }, axisCat()),
+        series: [{ type: 'bar', barMaxWidth: 22, data: rows.map((o) => ({ value: o.totals[opsMetric],
+          itemStyle: { color: C.series, opacity: isPct && !o.totals.reliable ? 0.35 : 1, borderRadius: [0, 4, 4, 0] } })),
+          label: { show: true, position: 'right', color: C.ink2, fontSize: 10.5, formatter: (q) => (q.value === null || q.value === undefined ? '—' : fmt(q.value) + (isPct ? '%' : '')) } }],
+      }), true);
+      return;
+    }
+    el.style.height = ''; ch.resize();
+    const x = (d.buckets || []).map((b) => b.label);
+    ch.setOption(Object.assign(base(), {
+      legend: { type: 'scroll', top: 0, left: 0, textStyle: { color: C.ink2, fontFamily: FONT }, itemWidth: 12, itemHeight: 8 },
+      grid: { left: 8, right: 12, top: 40, bottom: 8, containLabel: true },
+      tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => (v === null || v === undefined ? '—' : fmt(v) + (isPct ? '%' : '')) }),
+      graphic: x.length && ops.length ? [] : [emptyGraphic('არჩეულ ჭრილში ოპერატორის მონაცემი არ არის.')],
+      xAxis: Object.assign({ type: 'category', data: x }, axisCat()),
+      yAxis: Object.assign({ type: 'value', max: isPct ? 100 : null, minInterval: isPct ? 0 : 1 }, axisVal(isPct ? '%' : ''), { name: '' }),
+      series: ops.map((o) => ({ name: o.name, type: 'bar', barMaxWidth: 18, emphasis: { focus: 'series' }, data: (o.series || {})[opsMetric] || [] })),
+    }), true);
+  }
+  [['ops-metric', 'metric'], ['ops-view', 'view'], ['ops-by', 'by']].forEach(([id, attr]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest(`[data-${attr}]`);
+      if (!b) return;
+      if (attr === 'metric') { opsMetric = b.dataset.metric; renderOps(); }
+      else if (attr === 'view') { opsView = b.dataset.view; renderOps(); }
+      else { opsBy = b.dataset.by; loadOps(params()); }
+    });
+  });
+
   async function load() {
     const p = params();
     history.replaceState(null, '', `?${p}`);
@@ -159,6 +241,7 @@
       if (!r.ok) throw new Error(r.status);
       last = await r.json();
       render(last);
+      loadOps(p);
     } catch (e) {
       document.getElementById('kpis').innerHTML = `<div class="notice err">სტატისტიკა ვერ ჩაიტვირთა (${esc(e.message)}).</div>`;
     } finally { root.style.opacity = '1'; }
@@ -188,7 +271,7 @@
         tile('რეკომენდაცია', fmt(k.recommendation), `${pct(p1(recRate))} შემოწმებულიდან`, 'accent-rec', '', 'k-half'),
       ], 'kpi-volume'),
       group('quality', 'ხარისხი', [
-        tile('ხარვეზი (უარყოფითი)', pct(k.defect_rate), `${fmt(k.negative)} ოქმი`, 'accent-neg', 'hero'),
+        tile('უარყოფითი გადაწყვეტილებების %', pct(k.defect_rate), `${fmt(k.negative)} ოქმი`, 'accent-neg', 'hero'),
         tile('კრიტიკული ხარვეზი', pct(k.critical_rate), '', 'accent-neg', ''),
         tile('გასწორდა', pct(k.corrected_rate), '', 'accent-pos', ''),
       ], 'kpi-quality'),
@@ -212,11 +295,11 @@
     if (bySeg) bySeg.querySelectorAll('[data-by]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.by === trendBy ? 'true' : 'false'));
     const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
     setText('trend-title', `შემოწმების შედეგები ${u.pl} მიხედვით`);
-    setText('rate-title', `ხარვეზის % ${u.pl} მიხედვით`);
+    setText('rate-title', `უარყოფითი გადაწყვეტილებების % ${u.pl} მიხედვით`);
     const sub = document.getElementById('trend-sub');
     if (sub) sub.textContent = sub.dataset[trendBy];
     const lbl = (id, txt) => { const el = document.getElementById(id); if (el) el.setAttribute('aria-label', txt); };
-    lbl('ch-trend', `შემოწმებული ოქმები ${u.pl} მიხედვით`); lbl('ch-rate', `ხარვეზის პროცენტი ${u.pl} მიხედვით`);
+    lbl('ch-trend', `შემოწმებული ოქმები ${u.pl} მიხედვით`); lbl('ch-rate', `უარყოფითი გადაწყვეტილებების პროცენტი ${u.pl} მიხედვით`);
     if (!trendUser) trendMode = anyReliable ? 'pct' : 'cnt';
     if (modeSeg) modeSeg.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === trendMode ? 'true' : 'false'));
     const asPct = trendMode === 'pct';
@@ -275,10 +358,10 @@
     ch2.setOption(Object.assign(base(), {
       grid: { left: 8, right: 18, top: 26, bottom: 8, containLabel: true },
       tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: C.axis } }, valueFormatter: (v) => (v === null ? '—' : `${v}%`) }),
-      graphic: rel.length ? [] : [emptyGraphic(t.length ? `${u.in} ≥30 შემოწმება ჯერ არ არის — ხარვეზის % აქ არ ისახება. საერთო მაჩვენებელი — „ხარისხი“ ზემოთ.` : 'არჩეულ ჭრილში შემოწმებული ოქმი არ არის.')],
+      graphic: rel.length ? [] : [emptyGraphic(t.length ? `${u.in} ≥30 შემოწმება ჯერ არ არის — უარყოფითი გადაწყვეტილებების % აქ არ ისახება. საერთო მაჩვენებელი — „ხარისხი“ ზემოთ.` : 'არჩეულ ჭრილში შემოწმებული ოქმი არ არის.')],
       xAxis: Object.assign({ type: 'category', data: x, boundaryGap: rel.length < 2, show: rel.length > 0 }, axisCat()),
       yAxis: Object.assign({ type: 'value', min: 0, show: rel.length > 0 }, axisVal('%'), { name: '' }),
-      series: [{ name: 'ხარვეზის %', type: 'line', data: t.map((d) => (d.reliable ? d.defect_rate : null)), smooth: .25, connectNulls: false,
+      series: [{ name: 'უარყოფითი გადაწყვეტილებების %', type: 'line', data: t.map((d) => (d.reliable ? d.defect_rate : null)), smooth: .25, connectNulls: false,
         lineStyle: { width: 2.6, color: C.series }, itemStyle: { color: C.series, borderColor: C.surface, borderWidth: 2 }, symbol: 'circle', symbolSize: 8,
         areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(42,85,217,.20)' }, { offset: 1, color: 'rgba(42,85,217,0)' }]) },
         label: { show: t.length <= 31, position: 'top', color: C.ink2, fontSize: 10.5, fontWeight: 600, formatter: (p) => (p.value === null ? '' : `${p.value}%`) },
@@ -287,7 +370,7 @@
     }), true);
   }
 
-  // ── დიაგრამა 2: ხარვეზის % მენეჯერების მიხედვით + საშუალოს ხაზი ──────
+  // ── დიაგრამა 2: უარყოფითი გადაწყვეტილებების % მენეჯერების მიხედვით + საშუალოს ხაზი ──────
   function renderManagerChart(rows, baseline) {
     const ch = chart('ch-managers');
     if (!ch) return;
@@ -295,7 +378,7 @@
     const el = document.getElementById('ch-managers');
     el.style.height = Math.max(180, data.length * 36 + 64) + 'px';     // ცოტა მენეჯერზეც კომპაქტური
     ch.resize();
-    // საშუალო — ამავე ჭრილის საერთო ხარვეზის % (kpi.defect_rate). მენეჯერების ჯამი არ გამოდგება:
+    // საშუალო — ამავე ჭრილის საერთო უარყოფითი გადაწყვეტილებების % (kpi.defect_rate). მენეჯერების ჯამი არ გამოდგება:
     // ოქმი ყველა მიკუთვნებულ მენეჯერს ეთვლება (by_manager) და ზოგი ოქმი ორჯერ მოხვდებოდა.
     const tc = data.reduce((a, r) => a + r.checked, 0), tn = data.reduce((a, r) => a + (r.negative || 0), 0);
     const avg = (baseline !== null && baseline !== undefined) ? p1(baseline) : (tc ? p1(100 * tn / tc) : 0);
@@ -405,13 +488,13 @@
       { key: 'zone', label: 'ზონა' }, { key: 'name', label: 'დასახელება' },
       { key: 'checked', label: 'შემოწმებული', num: true, fmt: n },
       { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },
-      { key: 'defect_rate', label: 'ხარვეზი %', num: true, fmt: rateBar },
+      { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
     ], z, { sort: 'checked' });
     const reliable = z.filter((d) => d.checked >= MIN_ZONE && d.defect_rate !== null).sort((a, b) => b.defect_rate - a.defect_rate);
     const panel = document.getElementById('zone-rank');
     if (panel) {
       const tc = z.reduce((a, d) => a + d.checked, 0), tn = z.reduce((a, d) => a + d.negative, 0);
-      panel.innerHTML = `<h3>ზონების რეიტინგი</h3><div class="sub">ხარვეზის % · მხოლოდ ≥${MIN_ZONE} შემოწმებით · საშუალო <b>${tc ? p1(100 * tn / tc) : 0}%</b></div>` +
+      panel.innerHTML = `<h3>ზონების რეიტინგი</h3><div class="sub">უარყოფითი გადაწყვეტილებების % · მხოლოდ ≥${MIN_ZONE} შემოწმებით · საშუალო <b>${tc ? p1(100 * tn / tc) : 0}%</b></div>` +
         reliable.slice(0, 14).map((d, i) => `<button type="button" class="rank-row" data-zone="${esc(d.zone)}"><span class="pos">${i + 1}</span><span class="zn">${esc(d.zone)} · ${esc(d.name || '')}</span><span class="rt" style="color:${d.defect_rate > (tc ? 100 * tn / tc : 0) ? C.neg : C.ink}">${p1(d.defect_rate)}%</span><span class="qt">${fmt(d.checked)}</span></button>`).join('') +
         (reliable.length ? '' : '<div class="empty">საკმარისი მონაცემი არ არის.</div>');
     }
@@ -427,7 +510,7 @@
       tooltip: Object.assign(tip(), { trigger: 'item', formatter: (p) => {
         const d = p.data;
         if (!d) return `${esc(p.name)} — მონაცემი არ არის`;
-        return `<b>${esc(d.name)} · ${esc(d.label || '')}</b><br>შემოწმებული: ${fmt(d.checked)}<br>ხარვეზი: <b>${pct(d.rate)}</b>${d.value === null ? `<br><span style="color:${C.muted}">&lt;${MIN_ZONE} შემოწმება — ფერი არ ენიჭება</span>` : ''}`;
+        return `<b>${esc(d.name)} · ${esc(d.label || '')}</b><br>შემოწმებული: ${fmt(d.checked)}<br>უარყოფითი გადაწყვეტილებები: <b>${pct(d.rate)}</b>${d.value === null ? `<br><span style="color:${C.muted}">&lt;${MIN_ZONE} შემოწმება — ფერი არ ენიჭება</span>` : ''}`;
       } }),
       visualMap: { min: 0, max: Math.ceil(max), left: 8, bottom: 8, orient: 'horizontal', calculable: true,
         text: [`${Math.ceil(max)}%`, '0%'], textStyle: { color: C.muted, fontFamily: FONT }, inRange: { color: C.ramp }, itemWidth: 10, itemHeight: 140 },
@@ -505,7 +588,7 @@
       return `${dm(c)}–${String(e.getDate()).padStart(2, '0')}.${String(e.getMonth() + 1).padStart(2, '0')}`;
     };
     let h = '<table class="data compact rep"><thead><tr><th>ოპერატორი</th>' + cols.map((c) => `<th class="num">${esc(colLabel(c))}</th>`).join('') +
-      '<th class="num">აქტიური დღის საშუალო</th><th class="num">სულ შემოწმებული</th><th class="num">ხარვეზი %</th></tr></thead><tbody>';
+      '<th class="num">აქტიური დღის საშუალო</th><th class="num">სულ შემოწმებული</th><th class="num">უარყოფითი გადაწყვეტილებების %</th></tr></thead><tbody>';
     byOp.forEach((o) => {
       const m = {}; o.days.forEach((q) => { m[q.day] = q; });
       const active = o.days.filter((q) => q.checked > 0);
@@ -541,11 +624,11 @@
       { key: 'positive', label: 'დადებითი', num: true, fmt: n },
       { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },
       { key: 'recommendation', label: 'რეკომ.', num: true, fmt: n },
-      { key: 'defect_rate', label: 'ხარვეზი %', num: true, fmt: rateBar },
+      { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
       { key: 'pending', label: 'გასავლელი', num: true, fmt: n },
       { key: 'awaiting_qc', label: 'დაბრუნებული შესამოწმებელი', num: true, fmt: n },
       { key: 'returned', label: 'QC-მ დააბრუნა', num: true, fmt: n },
-      { key: 'daily_avg', label: 'დღიური საშ.', num: true, fmt: n },
+      { key: 'daily_avg', label: 'აქტიური დღის საშუალო', num: true, fmt: n },
       { key: 'sporadic', label: 'მ.შ. სპორადული', num: true, fmt: n },
     ], d.operators, { sort: 'checked' });
     if (d.managers) {
@@ -554,7 +637,7 @@
         { key: 'name', label: 'მენეჯერი' },
         { key: 'checked', label: 'შემოწმებული', num: true, fmt: n },
         { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },
-        { key: 'defect_rate', label: 'ხარვეზი %', num: true, fmt: rateBar },
+        { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
         { key: 'critical_rate', label: 'კრიტიკული %', num: true, fmt: pct },
         { key: 'corrected_rate', label: 'გასწორდა %', num: true, fmt: pct },
         { key: 'in_field', label: 'ველზე ღია', num: true, fmt: n },
@@ -568,7 +651,7 @@
       { key: 'positive', label: 'დადებითი', num: true, fmt: n },
       { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },
       { key: 'recommendation', label: 'რეკომ.', num: true, fmt: n },
-      { key: 'defect_rate', label: 'ხარვეზი %', num: true, fmt: rateBar },
+      { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
       { key: 'corrected', label: 'გასწორდა', num: true, fmt: n },
       { key: 'in_field', label: 'დარჩა გასასწორებელი', num: true, fmt: n },
       { key: 'disputed', label: 'არ დაეთანხმა', num: true, fmt: n },

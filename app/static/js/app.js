@@ -539,3 +539,26 @@ document.addEventListener('click', function (e) {
     update();
   });
 })();
+
+/* QC Excel — სტატუსის / ვერდიქტის არჩევა ღილაკებით; გაგზავნისას — state= / verdict= ველები (Backend: /qc/export.xlsx) */
+(function () {
+  document.querySelectorAll('form.qc-export').forEach(function (f) {
+    var btns = f.querySelectorAll('[data-exp]');
+    if (!btns.length) return;
+    var sum = f.querySelector('.exp-status > summary');
+    function label() {
+      var n = f.querySelectorAll('[data-exp][aria-pressed=true]').length;
+      if (sum) sum.textContent = n ? 'სტატუსი (' + n + ')' : 'სტატუსი…';
+    }
+    btns.forEach(function (b) {
+      b.addEventListener('click', function () { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); label(); });
+    });
+    f.addEventListener('submit', function () {
+      f.querySelectorAll('input[data-exp-added]').forEach(function (i) { i.remove(); });
+      f.querySelectorAll('[data-exp][aria-pressed=true]').forEach(function (b) {
+        var i = document.createElement('input'); i.type = 'hidden'; i.name = b.dataset.exp; i.value = b.dataset.v; i.setAttribute('data-exp-added', '1');
+        f.appendChild(i);
+      });
+    });
+  });
+})();
