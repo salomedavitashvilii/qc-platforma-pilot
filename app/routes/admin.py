@@ -2,6 +2,7 @@
 """ადმინისტრირება: მომხმარებლები და როლები, გუნდები, კოდები, პარამეტრები, იმპორტი, აუდიტი, Pre-QC ტოკენები."""
 import re
 import secrets
+from collections import defaultdict
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -449,16 +450,37 @@ VIEW_AS_ROLES = (D.SURVEYOR, D.FIELD_MANAGER, D.QC_OPERATOR, D.QC_MANAGER, D.COO
 
 
 @router.get("/admin/view-as")
-def view_as_page(request: Request, q: str = "", role: str = "", ctx=Depends(ADMIN), db=Depends(get_db)):
+def view_as_page(request: Request, q: str = "", role: str = "", manager: str = "", ctx=Depends(ADMIN),
+                 db=Depends(get_db)):
     stmt = select(User).where(User.active.is_(True)).options(selectinload(User.roles)).order_by(User.full_name)
     q = q.strip()
     if q:
         stmt = stmt.where(or_(User.full_name.like(f"%{q}%"), User.email.like(f"%{q}%")))
     users = db.scalars(stmt).all()
     roles = (role,) if role in VIEW_AS_ROLES else VIEW_AS_ROLES
-    groups = [(r, [u for u in users if r in u.role_set]) for r in roles]
+    # მენეჯერის ფილტრი (2026-11-17): ამზომველის მენეჯერი — მხოლოდ გუნდის აქტიური წევრობით (team_members.valid_to IS NULL,
+    # teams.manager_id), არა ოქმებით. manager=<id> — ამ მენეჯერის ამზომველები; manager=none — გუნდის გარეშე. ფილტრი
+    # მხოლოდ ამზომველების ჯგუფს ეხება; სხვა როლები — უცვლელად.
+    manager_ids = defaultdict(list)
+    for uid, mid in db.execute(select(TeamMember.user_id, Team.manager_id).join(Team, Team.id == TeamMember.team_id)
+                               .where(TeamMember.valid_to.is_(None), Team.active.is_(True), Team.kind == "field",
+                                      Team.manager_id.is_not(None))     # მოქმედი საველე გუნდი (listfilter.team_members)
+                               .order_by(TeamMember.user_id, Team.manager_id)):
+        if mid not in manager_ids[uid]:
+            manager_ids[uid].append(mid)
+    manager = manager.strip()
+    manager = manager if manager == "none" or manager.isdigit() else ""
+    def keep(u, r):
+        if r != D.SURVEYOR or not manager:
+            return True
+        return not manager_ids.get(u.id) if manager == "none" else int(manager) in manager_ids.get(u.id, [])
+    groups = [(r, [u for u in users if r in u.role_set and keep(u, r)]) for r in roles]
+    managers = db.execute(select(User.id, User.full_name).join(UserRole, UserRole.user_id == User.id)
+                          .where(UserRole.role == D.FIELD_MANAGER, User.active.is_(True))
+                          .group_by(User.id, User.full_name).order_by(User.full_name)).all()
     return render(request, ctx, "admin/view_as.html", active="admin", groups=groups, q=q, role=role,
-                  roles=VIEW_AS_ROLES)
+                  roles=VIEW_AS_ROLES, managers=[(i, n) for i, n in managers], manager=manager,
+                  manager_ids={uid: mids for uid, mids in manager_ids.items()})
 
 
 @router.post("/view-as/start")

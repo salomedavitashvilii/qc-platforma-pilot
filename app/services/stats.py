@@ -31,7 +31,8 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, exists, func, select
+from sqlalchemy.orm import aliased
 
 from .. import domain as D
 from .. import scope
@@ -166,6 +167,14 @@ def _crit_item_ids(db=None):
     return q.where(CD.confirmed_codes(db)) if db is not None else q
 
 
+def _crit_exists(db=None):
+    """`_crit_item_ids`-ის იგივე შედეგი, ოღონდ თითო ოქმზე (EXISTS, qc_item_codes-ის PK (item_id, code)) — მხოლოდ იმ
+    ოქმებზე, რომლებიც ფილტრებს გადის (მაგ. source=new); მთელი qc_item_codes აღარ იკითხება (2026-11-17)."""
+    q = exists().where(QcItemCode.item_id == QcItem.id,
+                       QcItemCode.code.in_(select(DefectCode.code).where(DefectCode.severity == "Critical")))
+    return q.where(CD.confirmed_codes(db)) if db is not None else q
+
+
 def _agg_cols(db):
     is_pos, is_neg, is_rec = _cat_exprs(db)
     s = lambda cond: func.sum(case((cond, 1), else_=0))
@@ -174,7 +183,7 @@ def _agg_cols(db):
         s(is_pos).label("positive"),
         s(is_neg).label("negative"),
         s(is_rec).label("recommendation"),
-        s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"),
+        s(and_(is_neg, _crit_exists(db))).label("critical"),
         s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
         s(QcItem.state == D.AWAITING_QC).label("awaiting_qc"),
         s(QcItem.state == D.AWAITING_QCM).label("awaiting_qcm"),
@@ -205,7 +214,7 @@ def _pending(db, ctx, f):
 def _in_clarification(db, ctx, f):
     cond = conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False, db=db)
     return db.scalar(select(func.count(QcItem.id)).where(cond, QcItem.verdict == D.CLARIFICATION,
-                                                         QcItem.state != D.CLOSED)) or 0
+                                                         QcItem.state.notin_((D.CLOSED, D.ARCHIVED)))) or 0
 
 
 def kpi(db, ctx, f):
@@ -353,6 +362,56 @@ def by_operator(db, ctx, f):
     return sorted(out, key=lambda x: -x["checked"])
 
 
+def teams(db, ctx, f, managers=None):
+    """მენეჯერი → ამზომველი, **ოქმის მიხედვით** (2026-11-17): ამზომველის სტრიქონი მენეჯერთან = ოქმები, სადაც ეს მენეჯერიც
+    (item_people, kind=manager) და ეს ამზომველიც (kind=surveyor) მონაწილეობს — ორი მენეჯერის ოქმებზე ნამუშევარი
+    ამზომველი ორივეს ქვეშ ჩანს თავისი შედეგით. მენეჯერის ჯამი = by_manager-ის სტრიქონი (ოქმებით, იგივე ფორმულა) —
+    ამზომველების ჯამად **არ** ითვლება (ერთ ოქმზე ორი ამზომველი შეიძლება იყოს). ამზომველებიდან მენეჯერის როლის
+    მომხმარებელი გამოირიცხება — როგორც by_surveyor-ში. ჭრილი = conditions (იგივე უფლებები და ფილტრები)."""
+    managers = managers if managers is not None else by_manager(db, ctx, f)
+    cond = conditions(ctx, f, db=db)
+    is_pos, is_neg, is_rec = _cat_exprs(db)
+    ipm, ips, ipx = aliased(ItemPerson), aliased(ItemPerson), aliased(ItemPerson)
+    # მენეჯერის გარეშე (2026-11-17): ოქმი, რომელზეც item_people-ში მენეჯერი არ არის — ის არცერთი მენეჯერის სტრიქონში
+    # არ ითვლება (by_manager-იც item_people-ით ითვლის), ამიტომ ორმაგი დათვლა გამორიცხულია
+    no_manager = ~exists().where(ipx.item_id == QcItem.id, ipx.kind == D.P_MANAGER)
+    s = lambda c: func.sum(case((c, 1), else_=0))
+    sv_cols = lambda checked: (
+        User.id, User.full_name.label("name"), func.count(checked).label("checked"),
+        s(is_pos).label("positive"), s(is_neg).label("negative"), s(is_rec).label("recommendation"),
+        s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"), s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
+        s(QcItem.dispute_count > 0).label("disputed"), s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"))
+    mgr = _manager_ids(db)
+    per = defaultdict(list)
+    if managers:
+        pair = (select(ipm.user_id.label("mid"), ips.user_id.label("sid"), QcItem.id.label("iid"))
+                .select_from(QcItem)
+                .join(ipm, and_(ipm.item_id == QcItem.id, ipm.kind == D.P_MANAGER))
+                .join(ips, and_(ips.item_id == QcItem.id, ips.kind == D.P_SURVEYOR, ips.user_id.is_not(None)))
+                .where(cond).distinct().subquery())
+        for r in db.execute(select(pair.c.mid, *sv_cols(pair.c.iid)).select_from(pair)
+                            .join(QcItem, QcItem.id == pair.c.iid).join(User, User.id == pair.c.sid)
+                            .group_by(pair.c.mid, User.id, User.full_name)):
+            if r.id not in mgr:
+                d = _row_dict(r)
+                d.pop("mid", None)
+                per[r.mid].append(d)
+    out = [{"id": m["id"], "name": m["name"], "totals": m,
+            "surveyors": sorted(per.get(m["id"], []), key=lambda x: (-x["checked"], x["name"]))} for m in managers]
+    none = db.execute(select(*_agg_cols(db)).where(cond, no_manager)).one()
+    if none.checked:
+        totals = {"id": None, "name": None, **_row_dict(none), "median_response_days": None}
+        pair0 = (select(ips.user_id.label("sid"), QcItem.id.label("iid")).select_from(QcItem)
+                 .join(ips, and_(ips.item_id == QcItem.id, ips.kind == D.P_SURVEYOR, ips.user_id.is_not(None)))
+                 .where(cond, no_manager).distinct().subquery())
+        rows = db.execute(select(*sv_cols(pair0.c.iid)).select_from(pair0).join(QcItem, QcItem.id == pair0.c.iid)
+                          .join(User, User.id == pair0.c.sid).group_by(User.id, User.full_name)).all()
+        out.append({"id": None, "name": None, "totals": totals,
+                    "surveyors": sorted((_row_dict(r) for r in rows if r.id not in mgr),
+                                        key=lambda x: (-x["checked"], x["name"]))})
+    return out
+
+
 def by_manager(db, ctx, f):
     """ოქმი ყველა მიკუთვნებულ მენეჯერს ეთვლება (სხვადასხვა გუნდის ამზომველები)."""
     rows = db.execute(select(User.id, User.full_name.label("name"), *_agg_cols(db))
@@ -391,7 +450,7 @@ def by_surveyor(db, ctx, f, limit=400):
                s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"),
                s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
                s(QcItem.dispute_count > 0).label("disputed"),
-               s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"))
+               s(and_(is_neg, _crit_exists(db))).label("critical"))
         .select_from(u).join(QcItem, QcItem.id == u.c.iid).join(User, User.id == u.c.uid)
         .group_by(User.id, User.full_name)).all()
     mgr = _manager_ids(db)

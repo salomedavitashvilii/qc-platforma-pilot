@@ -81,6 +81,11 @@ def _range(f, by):
 
 
 def series(db, ctx, f, by="week") -> dict:
+    with CD.request_cache(db):
+        return _series(db, ctx, f, by)
+
+
+def _series(db, ctx, f, by="week") -> dict:
     """{"by", "date_from", "date_to", "calendar_days", "buckets": [{key, label, days}], "metrics": METRICS,
     "operators": [{id, name, active, totals{...}, series{metric: [...]}}], "unassigned": {...}, "reliable_min": MIN_N}."""
     if not allowed(ctx):

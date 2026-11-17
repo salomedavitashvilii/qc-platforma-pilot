@@ -139,6 +139,8 @@ def prepare(db, rows, params, today=None) -> dict:
             ready.append(r)
         else:
             funnel["already"] += 1
+            if it.state == D.ARCHIVED:                 # არქივირებული — ხელახლა არ იქმნება (მიზეზი — ცალკე)
+                funnel["archived"] += 1
 
     found = source.lookup_protocols([r["protocol"] for r in ready])
     directory = FieldDirectory(db)
@@ -192,7 +194,7 @@ def prepare(db, rows, params, today=None) -> dict:
         "today": today.isoformat(), "yesterday": yesterday.isoformat(),
         "counts": {"rows": len(rows), "with_day": funnel["with_day"], "day_ok": funnel["day_ok"],
                    "call_status": funnel["call_status"], "open_status": funnel["open_status"],
-                   "tr_name": funnel["tr_name"], "already": funnel["already"],
+                   "tr_name": funnel["tr_name"], "already": funnel["already"], "archived": funnel["archived"],
                    "convert": len(convert), "missing": len(missing), "not_field": 0,
                    "without_surveyor": len(not_field),     # ამზომველი ვერ მოიძებნა — ნაწილდება, ამზომველს QC ირჩევს
                    "unsorted": len(unsorted), "ready": len(ok), "assigned": len(out_rows),
@@ -329,6 +331,7 @@ P_EMPTY = "ოქმის ნომერი ან საკადასტრ
 P_DUP = "ფაილში განმეორებულია (იგივე ოქმი და საკადასტრო კოდი)"
 P_EXISTS = "ოქმი უკვე არსებობს პლატფორმაში"
 P_EXISTS_LEGACY = "ოქმი უკვე არსებობს — ისტორიული (არ იცვლება)"
+P_EXISTS_ARCHIVED = "ოქმი არქივირებულია (წაშლილი) — ხელახალი იმპორტი დაბლოკილია"
 P_NO_SURVEYOR = "ამზომველი არ არის მითითებული"
 P_UNKNOWN = "ამზომველი ვერ მოიძებნა პლატფორმის მომხმარებლებში / Field Group-ში"
 P_NO_MANAGER = "ამზომველის საველე მენეჯერი ვერ დადგინდა"
@@ -405,7 +408,8 @@ def prepare_list(db, rows, params) -> dict:
             convert += 1
             ready.append(r)
         else:
-            problems.append(_problem(r, P_EXISTS_LEGACY if it.is_legacy else P_EXISTS))
+            problems.append(_problem(r, P_EXISTS_ARCHIVED if it.state == D.ARCHIVED else
+                                     P_EXISTS_LEGACY if it.is_legacy else P_EXISTS))
     directory = FieldDirectory(db)
     ok = []
     without_surveyor = 0
@@ -450,7 +454,8 @@ def prepare_list(db, rows, params) -> dict:
     preview = {
         "mode": "list", "token": uuid.uuid4().hex, "seed": seed, "params": dict(params),
         "counts": {"rows": len(rows), "valid": len(valid), "empty": reasons[P_EMPTY], "duplicates": reasons[P_DUP],
-                   "already": reasons[P_EXISTS] + reasons[P_EXISTS_LEGACY], "convert": convert,
+                   "already": reasons[P_EXISTS] + reasons[P_EXISTS_LEGACY] + reasons[P_EXISTS_ARCHIVED],
+                   "archived": reasons[P_EXISTS_ARCHIVED], "convert": convert,
                    "unknown_surveyor": 0, "without_surveyor": without_surveyor,   # აღარ არის პრობლემა — ნაწილდება
                    "no_manager": reasons[P_NO_MANAGER], "overflow": reasons[P_OVERFLOW],
                    "problems": len(problems), "ready": len(ok), "assigned": len(out_rows),

@@ -35,7 +35,7 @@ TABS = {
     "returned": ("უკან მობრუნებული", lambda: QcItem.state == D.AWAITING_QC),
     "sent": ("გაგზავნილი", lambda: QcItem.state.in_(SENT_STATES)),
     "closed": ("დასრულებული", lambda: QcItem.state == D.CLOSED),
-    "all": ("ყველა", lambda: true()),
+    "all": ("ყველა", lambda: QcItem.state != D.ARCHIVED),          # არქივი — მხოლოდ არქივის სიაში
 }
 # QC Excel-ის სტატუსის ფილტრი (2026-11-17) — ახალი სტატუსი არ იქმნება: რეალური state-ები + გასავლელის ორი ნაწილი
 # (შენახული / შეუნახავი — draft_saved_at). სტატუსის გარეშე — ძველი ქცევა: გავლილი (first_sent_at) პერიოდში.
@@ -66,10 +66,11 @@ def export_condition(states, t1, t2):
     """თარიღი: გაგზავნილზე / დასრულებულზე — პირველი გაგზავნა (first_sent_at); გასავლელზე / შენახულზე — დანიშვნა
     (assigned_at, მის გარეშე created_at), რადგან გაგზავნის თარიღი ჯერ არ აქვს."""
     from sqlalchemy import func as F, or_
-    sent = QcItem.first_sent_at.between(t1, t2)
+    # t1 / t2 = None — თარიღის გარეშე (2026-11-17): სრული შესაბამისი არჩევანი
+    sent = QcItem.first_sent_at.between(t1, t2) if t1 is not None else QcItem.first_sent_at.is_not(None)
     if not states:
         return sent
-    assigned = F.coalesce(QcItem.assigned_at, QcItem.created_at).between(t1, t2)
+    assigned = F.coalesce(QcItem.assigned_at, QcItem.created_at).between(t1, t2) if t1 is not None else true()
     return or_(*[state_condition(s_) & (assigned if s_.startswith(D.PENDING) else sent) for s_ in states])
 # რიგი: განაწილების თანმიმდევრობით, ბლოკი ერთად
 QUEUE_ORDER = (QcItem.assigned_at.asc().nulls_last(), QcItem.block_key, QcItem.cadcode, QcItem.id)
@@ -116,7 +117,8 @@ def next_pending(db, ctx, after_id=None):
 @router.get("/qc/export.xlsx")
 def qc_export(request: Request, date_from: str = "", date_to: str = "",
               ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
-    """გავლილი (პირველად გაგზავნილი — first_sent_at) ოქმები Excel-ად; ნაგულისხმევად — დღეს.
+    """გავლილი (პირველად გაგზავნილი — first_sent_at) ოქმები Excel-ად. თარიღით — მითითებული პერიოდი (როგორც ადრე);
+    თარიღის გარეშე — სრული შესაბამისი არჩევანი. kind=systematic|sporadic|all; source=new (ნაგულისხმევი)|legacy|all.
     🔐 მხოლოდ არსებული წვდომა (scope.item_filter): ოპერატორი — საკუთარი, QC მენეჯერი / ადმინი — ყველა."""
     import datetime as dt
     import io
@@ -128,15 +130,26 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
             return dt.date.fromisoformat(s)
         except (TypeError, ValueError):
             return default
-    d1 = day(date_from, dt.date.today())
-    d2 = max(day(date_to, d1), d1)
-    if (d2 - d1).days > 366:
-        d2 = d1 + dt.timedelta(days=366)
-    t1, t2 = dt.datetime.combine(d1, dt.time.min), dt.datetime.combine(d2, dt.time.max)
+    if (date_from or "").strip() or (date_to or "").strip():         # თარიღიანი ბმული — როგორც ადრე
+        d1 = day(date_from, dt.date.today())
+        d2 = max(day(date_to, d1), d1)
+        if (d2 - d1).days > 366:
+            d2 = d1 + dt.timedelta(days=366)
+        t1, t2 = dt.datetime.combine(d1, dt.time.min), dt.datetime.combine(d2, dt.time.max)
+    else:                                                             # თარიღის გარეშე — სრული შესაბამისი არჩევანი
+        d1 = d2 = None
+        t1 = t2 = None
     states = states_from(request, EXPORT_STATES)
     verdicts = [v for v in dict.fromkeys(request.query_params.getlist("verdict")) if v in D.VERDICTS]
     vcond = QcItem.verdict.in_(verdicts) if verdicts else true()
-    rows = db.scalars(select(QcItem).where(scope.item_filter(ctx), export_condition(states, t1, t2), vcond)
+    # სახეობა: systematic | sporadic | all (ნაგულისხმევი — all); წყარო: new (ნაგულისხმევი — პლატფორმის ახალი) | legacy | all
+    kind = request.query_params.get("kind") or "all"
+    kcond = QcItem.kind == kind if kind in (D.SYSTEMATIC, D.SPORADIC) else true()
+    source = request.query_params.get("source") or "new"
+    scond = QcItem.is_legacy.is_(True) if source == "legacy" else true() if source == "all" else \
+        QcItem.is_legacy.is_not(True)
+    rows = db.scalars(select(QcItem).where(scope.item_filter(ctx), export_condition(states, t1, t2), vcond,
+                                           kcond, scond)
         .options(selectinload(QcItem.codes), selectinload(QcItem.operator), selectinload(QcItem.field_manager),
                  selectinload(QcItem.people).selectinload(ItemPerson.user))
         .order_by(QcItem.first_sent_at, QcItem.id)).all()
@@ -158,8 +171,10 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)
-    tag = "_".join(states[:3] + verdicts[:2])
-    name = ("gavlili" if not states else "oqmebi") + f"_{d1}" + (f"_{d2}" if d2 != d1 else "") +         (f"_{tag}" if tag else "") + ".xlsx"
+    tag = "_".join(states[:3] + verdicts[:2] + ([kind] if kind in (D.SYSTEMATIC, D.SPORADIC) else [])
+                   + ([source] if source in ("legacy", "all") else []))
+    period = (f"_{d1}" + (f"_{d2}" if d2 != d1 else "")) if d1 else "_sruli"
+    name = ("gavlili" if not states else "oqmebi") + period + (f"_{tag}" if tag else "") + ".xlsx"
     return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 

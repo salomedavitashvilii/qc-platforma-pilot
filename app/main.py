@@ -29,6 +29,7 @@ from .routes import feedback
 from .routes import preqc_review
 from .routes import preqc_ingest
 from .routes import legacy_review
+from .routes import archive as archive_routes
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
 from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F2_VIEW_PATH
 from .services.preqc_map import PATH_RE as PREQC_MAP_PATH
@@ -46,7 +47,9 @@ app = FastAPI(
     openapi_url="/openapi.json" if API_DOCS else None,
 )
 verify_database()                       # PostgreSQL: მხოლოდ QCP_DATABASE_EXPECT ბაზაში
-Base.metadata.create_all(engine)
+# წაშლის მოთხოვნების / არქივის ცხრილები — მხოლოდ კონტროლირებადი migration-ით (scripts/migrate_archive.py)
+from .services.archive import TABLES as _MIGRATION_ONLY  # noqa: E402
+Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name not in _MIGRATION_ONLY])
 
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
 for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api, help):
@@ -55,6 +58,7 @@ app.include_router(preqc_ingest.router)
 app.include_router(feedback.router)
 app.include_router(preqc_review.router)
 app.include_router(legacy_review.router)
+app.include_router(archive_routes.router)
 
 
 @app.middleware("http")

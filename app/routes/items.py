@@ -23,6 +23,7 @@ from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_re
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
                         keep_new_files, pending_request)
 from .common import redirect, render
+from . import archive as archive_routes
 from .qc import next_pending, next_returned
 
 router = APIRouter()
@@ -134,6 +135,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
         repeat_warnings=repeat_codes.warnings(db, item)
         if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) else [],
         # სპორადული: ამზომველი იმპორტისას ვერ მოიძებნა — ფაილის სახელი (მხოლოდ QC მხარეს); ამზომველს ოპერატორი ირჩევს
+        archive=archive_routes.detail_context(db, ctx, item),   # წაშლის მოთხოვნა / არქივი (QCP_ARCHIVE)
         unresolved_surveyor=({"file_name": (item.sporadic_meta or {}).get("file_surveyor"),
                               "assigned": bool(item.surveyors)}
                              if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN)

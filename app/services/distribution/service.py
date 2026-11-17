@@ -87,10 +87,12 @@ def prepare(db, params: dict) -> dict:
     records, open_status = algo.exclude_status(records, params.get("exclude_statuses"))
 
     existing = {p for (p,) in db.execute(select(QcItem.protocol_number))}
-    kept, removed_existing = [], 0
+    archived = {p for (p,) in db.execute(select(QcItem.protocol_number).where(QcItem.state == D.ARCHIVED))}
+    kept, removed_existing, removed_archived = [], 0, 0
     for r in records:
         if r["first_paper_id"] and r["first_paper_id"] in existing:
             removed_existing += 1
+            removed_archived += r["first_paper_id"] in archived       # არქივირებული — ხელახლა არ ნაწილდება
         else:
             kept.append(r)
     records = [r for r in kept if algo.zone_of(r["cadcode"]) not in excl_zones]
@@ -160,7 +162,7 @@ def prepare(db, params: dict) -> dict:
         "source": source.source_info(),
         "counts": {"pool": n_pool, "backlog": len(backlog), "open_status": open_status,
                    "open_status_total": sum(open_status.values()),
-                   "existing": removed_existing, "excluded_zone": n_excl_zone,
+                   "existing": removed_existing, "existing_archived": removed_archived, "excluded_zone": n_excl_zone,
                    "not_field": len(not_field), "unsorted": len(unsorted),
                    "candidates": len(ok), "blocks": len(blocks),
                    "selected": sum(blocks[k]["n"] for k in chosen_set),

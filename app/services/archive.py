@@ -1,0 +1,179 @@
+# -*- coding: utf-8 -*-
+"""
+ოქმის წაშლის მოთხოვნა და უსაფრთხო არქივირება (2026-11-17, სალომე). **ფიზიკური DELETE არ არის** — ოქმი, მისი კოდები,
+ადამიანები, კომენტარები და ისტორია ბაზაში რჩება; ოქმი გადადის `state = archived` მდგომარეობაში და აქტიური სიებიდან,
+რიგებიდან, სტატისტიკიდან და ექსპორტიდან ქრება (ისინი კონკრეტულ მდგომარეობებს / გაგზავნის თარიღს ფილტრავს).
+
+  • QC ოპერატორი — მხოლოდ საკუთარ **გასავლელ** (შენახულის ჩათვლით) ოქმზე: წაშლის მოთხოვნა, მიზეზი სავალდებულოა.
+  • QC მენეჯერი / ადმინი — მოთხოვნის დამტკიცება ან უარყოფა (საკუთარი მიზეზით) ან პირდაპირი არქივირება (მიზეზით).
+  • გაგზავნილი, დასრულებული, ისტორიული და უკვე არქივირებული — არა. ერთ ოქმზე ერთი აქტიური მოთხოვნა (ბაზის unique).
+  • დამტკიცება ატომურია: `UPDATE … WHERE state = 'pending'` — ოქმი უკვე აღარ არის გასავლელი → დაბლოკილია (rollback).
+  • აუდიტი: QC-ის შიდა მოვლენა ოქმის ისტორიაში (delete_requested / delete_rejected / archived) + audit_log.
+ფუნქცია ჩართულია მხოლოდ `QCP_ARCHIVE=1`-ით და migration-ის (scripts/migrate_archive.py) შემდეგ.
+"""
+import datetime as dt
+
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+
+from .. import config
+from .. import domain as D
+from ..models import AuditLog, ItemArchive, ItemDeleteRequest, QcEvent, QcItem
+
+TABLES = ("item_delete_requests", "item_archive")      # main.create_all მათ არ ქმნის — მხოლოდ migration
+REASON_MAX = 2000
+MANAGERS = (D.QC_MANAGER, D.ADMIN)
+
+
+class ArchiveError(Exception):
+    """მომხმარებლისთვის გასაგები შეცდომა (route — rollback + შეტყობინება)."""
+
+
+def enabled() -> bool:
+    return config.ARCHIVE_ENABLED
+
+
+def archivable(item) -> bool:
+    """გასავლელი (შენახულის ჩათვლით), არა ისტორიული."""
+    return item.state == D.PENDING and not item.is_legacy
+
+
+def can_request(item, user, role) -> bool:
+    return enabled() and role == D.QC_OPERATOR and item.operator_id == user.id and archivable(item)
+
+
+def can_archive(item, role) -> bool:
+    return enabled() and role in MANAGERS and archivable(item)
+
+
+def pending_request(db, item_id):
+    return db.scalar(select(ItemDeleteRequest).where(ItemDeleteRequest.item_id == item_id,
+                                                     ItemDeleteRequest.status == "pending"))
+
+
+def pending_count(db) -> int:
+    return db.scalar(select(func.count(ItemDeleteRequest.id)).where(ItemDeleteRequest.status == "pending")) or 0
+
+
+def _reason(text):
+    r = (text or "").strip()
+    if not r:
+        raise ArchiveError("მიუთითეთ მიზეზი.")
+    return r[:REASON_MAX]
+
+
+def _log(db, item, user, role, action, frm, to, reason, data):
+    db.add(QcEvent(item_id=item.id, at=dt.datetime.now(), actor_id=user.id, actor_role=role, action=action,
+                   from_state=frm, to_state=to, comment=reason, data=data))
+    db.add(AuditLog(actor_id=user.id, action=action, entity="qc_item", entity_id=item.id,
+                    detail={"reason": reason, **(data or {})}))
+
+
+def request(db, item, user, role, reason) -> ItemDeleteRequest:
+    """QC ოპერატორი → QC მენეჯერი. ოქმის მდგომარეობა არ იცვლება."""
+    if not enabled():
+        raise ArchiveError("ფუნქცია გამორთულია.")
+    reason = _reason(reason)
+    if not can_request(item, user, role):
+        raise ArchiveError("წაშლის მოთხოვნა შესაძლებელია მხოლოდ საკუთარ გასავლელ ოქმზე.")
+    if pending_request(db, item.id) is not None:
+        raise ArchiveError("ამ ოქმზე წაშლის მოთხოვნა უკვე განხილვის მოლოდინშია.")
+    req = ItemDeleteRequest(item_id=item.id, requested_by_id=user.id, reason=reason, status="pending")
+    db.add(req)
+    try:
+        db.flush()                                     # ერთდროული მოთხოვნა → unique (item_id, status=pending)
+    except IntegrityError:
+        db.rollback()
+        raise ArchiveError("ამ ოქმზე წაშლის მოთხოვნა უკვე განხილვის მოლოდინშია.") from None
+    _log(db, item, user, role, "delete_requested", item.state, item.state, reason, {"request_id": req.id})
+    return req
+
+
+def _decide(db, req_id, user, status, reason):
+    """მოთხოვნის სტატუსი pending → status, მხოლოდ ერთხელ (ერთდროული განხილვისგან დაცვა)."""
+    n = db.execute(update(ItemDeleteRequest)
+                   .where(ItemDeleteRequest.id == req_id, ItemDeleteRequest.status == "pending")
+                   .values(status=status, decided_by_id=user.id, decided_at=dt.datetime.now(),
+                           decision_reason=reason)).rowcount
+    if n != 1:
+        raise ArchiveError("მოთხოვნა უკვე განხილულია ან ვერ მოიძებნა.")
+    return db.get(ItemDeleteRequest, req_id)
+
+
+def reject(db, req_id, user, role, reason) -> ItemDeleteRequest:
+    """უარყოფა — ოქმი არ იცვლება."""
+    if not enabled() or role not in MANAGERS:
+        raise ArchiveError("მოთხოვნის განხილვა მხოლოდ QC მენეჯერსა და ადმინს შეუძლია.")
+    reason = _reason(reason)
+    req = _decide(db, req_id, user, "rejected", reason)
+    item = db.get(QcItem, req.item_id)
+    _log(db, item, user, role, "delete_rejected", item.state, item.state, reason, {"request_id": req.id})
+    return req
+
+
+def _archive(db, item, user, role, reason, req=None):
+    n = db.execute(update(QcItem)
+                   .where(QcItem.id == item.id, QcItem.state == D.PENDING, QcItem.is_legacy.is_not(True))
+                   .values(state=D.ARCHIVED, version=QcItem.version + 1, updated_at=dt.datetime.now())).rowcount
+    if n != 1:
+        raise ArchiveError("ოქმი უკვე აღარ არის გასავლელი — არქივირება შეუძლებელია.")
+    db.expire(item)
+    db.add(ItemArchive(item_id=item.id, archived_by_id=user.id, archived_by_role=role, reason=reason,
+                       previous_state=D.PENDING, request_id=req.id if req is not None else None))
+    _log(db, item, user, role, "archived", D.PENDING, D.ARCHIVED, reason,
+         {"request_id": req.id if req is not None else None,
+          "requested_by_id": req.requested_by_id if req is not None else None})
+
+
+def approve(db, req_id, user, role, reason) -> ItemDeleteRequest:
+    """დამტკიცება — მოთხოვნა + არქივირება ერთ ტრანზაქციაში; ოქმი აღარ არის გასავლელი → შეცდომა (route-ის rollback)."""
+    if not enabled() or role not in MANAGERS:
+        raise ArchiveError("მოთხოვნის განხილვა მხოლოდ QC მენეჯერსა და ადმინს შეუძლია.")
+    reason = _reason(reason)
+    req = _decide(db, req_id, user, "approved", reason)
+    _archive(db, db.get(QcItem, req.item_id), user, role, reason, req)
+    return req
+
+
+def archive_direct(db, item, user, role, reason):
+    """QC მენეჯერი / ადმინი — პირდაპირ. აქტიური მოთხოვნა თუ არსებობს — იმავე გადაწყვეტილებით იხურება."""
+    if not enabled() or role not in MANAGERS:
+        raise ArchiveError("პირდაპირი არქივირება მხოლოდ QC მენეჯერსა და ადმინს შეუძლია.")
+    reason = _reason(reason)
+    req = pending_request(db, item.id)
+    if req is not None:
+        req = _decide(db, req.id, user, "approved", reason)
+    _archive(db, item, user, role, reason, req)
+
+
+def _iso(row, *keys):
+    return {**row, **{k: row[k].isoformat(timespec="minutes") if row[k] else None for k in keys}}
+
+
+def request_row(r) -> dict:
+    """მოთხოვნის სტრიქონი (HTML — თარიღები datetime-ად, `|dt` ფილტრისთვის)."""
+    it = r.item
+    return {"id": r.id, "item_id": r.item_id, "protocol": it.protocol_number, "cadcode": it.cadcode,
+            "kind": it.kind, "item_state": it.state, "operator": it.operator.full_name if it.operator else None,
+            "requested_by": r.requested_by.full_name if r.requested_by else None, "reason": r.reason,
+            "requested_at": r.requested_at, "status": r.status,
+            "decided_by": r.decided_by.full_name if r.decided_by else None, "decided_at": r.decided_at,
+            "decision_reason": r.decision_reason}
+
+
+def request_json(r) -> dict:
+    return _iso(request_row(r), "requested_at", "decided_at")
+
+
+def archive_row(a) -> dict:
+    """არქივის სტრიქონი (HTML — archived_at datetime-ად)."""
+    it, req = a.item, a.request
+    return {"item_id": a.item_id, "protocol": it.protocol_number, "cadcode": it.cadcode, "kind": it.kind,
+            "requested_by": req.requested_by.full_name if req is not None and req.requested_by else None,
+            "request_reason": req.reason if req is not None else None,
+            "archived_by": a.archived_by.full_name if a.archived_by else None, "archived_by_role": a.archived_by_role,
+            "reason": a.reason, "archived_at": a.archived_at, "direct": req is None}
+
+
+def archive_json(a) -> dict:
+    return _iso(archive_row(a), "archived_at")
