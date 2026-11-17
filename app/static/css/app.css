@@ -2087,3 +2087,48 @@ table.rep td.r-sum { background: var(--sunk); }
   background: var(--warn-ink); color: var(--warn-soft); font-size: 11px; font-weight: 700; margin-top: 1px; }
 .sv-unres { color: var(--warn-ink); }
 .sp-unres { color: var(--warn-ink); margin-top: 8px; }
+
+/* ── QC შეფასება: ფორმის რედიზაინი (2026-11-18) — მხოლოდ ვიზუალი; ველები / სახელები / ქცევა უცვლელი ── */
+/* კოდები (ორივე ფორმაში): არჩეული კოდები + დამატება ერთ ბლოკში */
+.qc-codes { border: 1px solid var(--border-strong); border-radius: 11px; background: var(--card); overflow: hidden;
+  transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+.qc-codes:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.qc-codes .codebox { border: 0; border-radius: 0; background: transparent; min-height: 44px; padding: 8px 10px; }
+.qc-codes .codebox:hover { border: 0; }
+.codes-tools { display: flex; gap: 8px; align-items: center; padding: 7px 8px; background: var(--card-2); border-top: 1px solid var(--hairline); }
+.codes-tools select { flex: 1 1 auto; min-width: 0; min-height: 34px; padding-block: 5px; border-color: var(--border); background-color: var(--card); }
+.codes-tools .btn { flex: 0 0 auto; }
+
+.qc-review .form-row { margin-bottom: 16px; gap: 7px; }
+/* ვერდიქტი — კომპაქტური, ერთიანი არჩევანი */
+.qc-review .verdicts { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.qc-review .verdict-opt label { flex-direction: row; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px;
+  font-size: 13.5px; box-shadow: inset 0 0 0 1px var(--border); color: var(--text); }
+.qc-review .verdict-opt label::before { flex: 0 0 auto; width: 10px; height: 10px; margin: 5px 0 0; color: var(--vc); box-shadow: inset 0 0 0 2px var(--vc); }
+.qc-review .verdict-opt label:hover { transform: none; box-shadow: inset 0 0 0 1px var(--border-strong); background: var(--card-2); }
+.qc-review .verdict-opt .v-txt { display: flex; flex-direction: column; gap: 1px; }
+.qc-review .verdict-opt label small { font-size: 11.5px; }
+.qc-review .verdict-opt input:checked + label { color: var(--vc); background: color-mix(in srgb, var(--vc) 7%, var(--card));
+  box-shadow: inset 0 0 0 1.5px var(--vc); }
+.qc-review .verdict-opt input:checked + label::before { background: var(--vc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vc) 20%, transparent); }
+.qc-review .verdict-opt.positive { --vc: var(--pos-ink); } .qc-review .verdict-opt.negative { --vc: var(--neg-ink); }
+.qc-review .verdict-opt.recommendation { --vc: var(--rec-ink); } .qc-review .verdict-opt.clarification { --vc: var(--cla); }
+/* კომენტარი */
+.qc-review #qc_comment { min-height: 108px; padding: 10px 12px; line-height: 1.55; resize: vertical; }
+/* ამზომველები — იგივე ბლოკის ენა, რაც კოდებს */
+.qc-review .sv-picker .people-box:empty { display: none; }
+.qc-review .sv-add { margin-top: 0; }
+.qc-review .sv-add { gap: 8px 10px; }
+.qc-review .sv-add .sv-search, .qc-review .sv-add .sv-select { flex: 1 1 220px; max-width: none; }
+.qc-review .sv-add .sv-all-l { flex: 1 1 100%; min-height: 0; }
+/* ქვედა ზოლი: მარცხნივ პარამეტრი + მინიშნება, მარჯვნივ ღილაკები */
+.qr-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap;
+  margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.qr-meta { display: flex; align-items: center; min-width: 0; flex: 1 1 auto; }
+.qr-note { flex: 1 1 100%; margin: -4px 0 0; }
+.qr-buttons { flex: 0 0 auto; justify-content: flex-end; margin-left: auto; }
+@media (max-width: 760px) {
+  .qc-review .verdicts { grid-template-columns: 1fr; }
+  .qr-buttons { flex: 1 1 100%; flex-direction: column-reverse; align-items: stretch; }
+  .qr-buttons .btn { width: 100%; justify-content: center; }
+}
