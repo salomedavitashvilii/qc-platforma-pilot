@@ -24,7 +24,7 @@ from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_re
                         keep_new_files, pending_request)
 from .common import redirect, render
 from . import archive as archive_routes
-from .qc import next_pending, next_returned
+from .qc import next_pending, next_returned, section_kind, todo_url
 
 router = APIRouter()
 
@@ -107,7 +107,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
     if ctx.role in D.FIELD_ROLES:
         view = "field"
     queue = request.query_params.get("queue") == "1" and item.state == D.PENDING
-    next_id = next_pending(db, ctx, item.id) if ctx.role == D.QC_OPERATOR and queue else None
+    next_id = next_pending(db, ctx, item.id, section_kind(db, back, item.id))         if ctx.role == D.QC_OPERATOR and queue else None
     review = db.get(QcReview, item.id) if (ctx.role in (D.QC_MANAGER, D.ADMIN) or
                                            (ctx.role == D.QC_OPERATOR)) else None
     if review is not None:
@@ -227,9 +227,11 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
         notice = " ✉ წერილი არ შეიქმნა — ოქმს საველე მენეჯერი არ ჰყავს."
     ok =MESSAGES.get(act, "შესრულდა.") + notice
     if act in ("send", "save_review") and data.get("go_next") and ctx.role == D.QC_OPERATOR:
-        nid = next_pending(db, ctx, item.id)
+        k = section_kind(db, back, item.id)            # იგივე განყოფილება (სისტემური / სპორადული), 2026-11-17
+        nid = next_pending(db, ctx, item.id, k)
         if nid:
-            return redirect(f"/items/{nid}?back=/qc%3Ftab%3Dtodo&queue=1", ok=ok + " გაიხსნა შემდეგი ოქმი.")
+            return redirect(f"/items/{nid}?back={quote(todo_url(k), safe='')}&queue=1",
+                            ok=ok + " გაიხსნა შემდეგი ოქმი.")
     if act in ("qc_confirm", "qc_return") and ctx.role in D.QC_ROLES:
         # დაბრუნებულის გადამოწმება („შესწორდა“ / „არ შესწორდა“) წარმატებით → შემდეგი დაბრუნებული ოქმი („უკან მობრუნებული“-ს
         # რიგი და აქტიური ფილტრები); აღარ დარჩა → სიაში. შეცდომა ზემოთ ბრუნდება ოქმზე (2026-11-17)

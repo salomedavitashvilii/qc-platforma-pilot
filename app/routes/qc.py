@@ -87,28 +87,50 @@ def default_kind(ctx):
     return prefs.get("kind") if ctx.role == D.QC_MANAGER else None
 
 
+KINDS = (D.SYSTEMATIC, D.SPORADIC)
+
+
+def section_kind(db, list_url, after_id=None):
+    """„შემდეგი ოქმის“ მიმართულება (2026-11-17): სისტემურ განყოფილებაში — სისტემური, სპორადულში — სპორადული.
+    1) სიის ბმულის (back) kind=systematic|sporadic; 2) სხვა შემთხვევაში (kind=all ან არ არის) — მიმდინარე ოქმის
+    მიმართულება, რომ სისტემურიდან სპორადულზე (ან პირიქით) არ გადავიდეს; 3) ოქმის გარეშე — None (ძველი ქცევა)."""
+    from urllib.parse import parse_qsl, urlsplit
+    k = dict(parse_qsl(urlsplit(list_url or "").query)).get("kind")
+    if k in KINDS:
+        return k
+    if after_id:
+        k = db.scalar(select(QcItem.kind).where(QcItem.id == after_id))
+        if k in KINDS:
+            return k
+    return None
+
+
+def todo_url(kind):
+    return f"/qc?tab=todo&kind={kind}" if kind in KINDS else "/qc?tab=todo"
+
+
 def next_returned(db, ctx, after_id, list_url="/qc?tab=returned"):
     """„უკან მობრუნებულის“ შემდეგი დასამუშავებელი ოქმი (AWAITING_QC): იგივე წვდომა (scope.item_filter), იგივე რიგი და
     იგივე ფილტრები, რაც /qc?tab=returned სიაში (list_url-ის query — kind, ოქმი, კოდი, ზონა…). დამუშავებული ოქმი
     AWAITING_QC-ს ტოვებს, ამიტომ აღარ ბრუნდება. ბაზაში არაფერი იწერება."""
     from urllib.parse import parse_qsl, urlsplit
     p = dict(parse_qsl(urlsplit(list_url).query))
-    if "kind" not in p and default_kind(ctx):
-        p["kind"] = default_kind(ctx)
+    p["kind"] = section_kind(db, list_url, after_id) or p.get("kind") or default_kind(ctx) or "all"
     f = ListFilter(ctx, p, limited=restricted_filters(ctx, "returned"))
     stmt = f.apply(select(QcItem.id).where(scope.item_filter(ctx), TABS["returned"][1](), QcItem.id != after_id))
     return db.scalar(stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id).limit(1))
 
 
-def next_pending(db, ctx, after_id=None):
+def next_pending(db, ctx, after_id=None, kind=None):
     """ოპერატორის რიგის შემდეგი **გაუვლელი** ოქმი: გასავლელი (PENDING) და ჯერ არც შენახული (`review_saved` მოვლენა
     არ აქვს). შენახული ოქმი სიაში „გასავლელში“ რჩება, მაგრამ „შემდეგზე“ აღარ ბრუნდება — შენახულ ოქმებს შორის ციკლი
     არ იქმნება (2026-11-16). რიგი და წვდომა — უცვლელი (QUEUE_ORDER, scope.item_filter); ბაზაში არაფერი იწერება."""
     # NOT EXISTS (ოქმის მოვლენებში, ix_qc_events_item_id) — იგივე შედეგი, რაც NOT IN; ყველა მოვლენა აღარ იკითხება
     saved = exists().where(QcEvent.item_id == QcItem.id, QcEvent.action == "review_saved")
     stmt = select(QcItem.id).where(scope.item_filter(ctx), QcItem.state == D.PENDING, ~saved)
-    if default_kind(ctx) in (D.SYSTEMATIC, D.SPORADIC):          # = /qc სიის ნაგულისხმევი მიმართულება
-        stmt = stmt.where(QcItem.kind == default_kind(ctx))
+    kind = kind if kind in KINDS else default_kind(ctx)           # განყოფილება (section_kind) ან სიის ნაგულისხმევი
+    if kind in KINDS:
+        stmt = stmt.where(QcItem.kind == kind)
     if after_id:
         stmt = stmt.where(QcItem.id != after_id)
     return db.scalar(stmt.order_by(*QUEUE_ORDER).limit(1))
@@ -238,11 +260,16 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
 
 
 @router.get("/qc/next")
-def qc_next(request: Request, after: int = 0, ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
-    nid = next_pending(db, ctx, after or None)
+def qc_next(request: Request, after: int = 0, kind: str = "", ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
+    """kind=systematic|sporadic — განყოფილება; მის გარეშე — `after` ოქმის მიმართულება, ან სიის ნაგულისხმევი."""
+    from urllib.parse import quote
+    k = kind if kind in KINDS else section_kind(db, "", after or None)
+    nid = next_pending(db, ctx, after or None, k)
+    lst = todo_url(k)
     if nid is None:
-        return redirect("/qc?tab=todo", ok="გაუვლელი ოქმი აღარ დარჩა. შენახული ოქმები ჩანს „გასავლელში“.")
-    return redirect(f"/items/{nid}?back=/qc%3Ftab%3Dtodo&queue=1")
+        where = {D.SYSTEMATIC: " სისტემურ განყოფილებაში", D.SPORADIC: " სპორადულ განყოფილებაში"}.get(k, "")
+        return redirect(lst, ok=f"გაუვლელი ოქმი{where} აღარ დარჩა. შენახული ოქმები ჩანს „გასავლელში“.")
+    return redirect(f"/items/{nid}?back={quote(lst, safe='')}&queue=1")
 
 
 @router.get("/qc/disputes")
