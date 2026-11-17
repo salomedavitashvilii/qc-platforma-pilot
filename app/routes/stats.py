@@ -159,7 +159,7 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
     labels = [("systematic", "შემოწმებული (სისტემური)"), ("sporadic", "შემოწმებული (სპორადული)"),
               ("checked", "შემოწმებული (სულ)"), ("pending", "გასავლელი"), ("positive", "დადებითი"),
               ("negative", "უარყოფითი"), ("recommendation", "რეკომენდაცია"),
-              ("defect_rate", "ხარვეზი %"), ("critical_rate", "კრიტიკული %"),
+              ("defect_rate", "უარყოფითი გადაწყვეტილებების %"), ("critical_rate", "კრიტიკული %"),
               ("corrected", "გასწორდა"), ("corrected_rate", "გასწორდა %"),
               ("in_field", "ველის გასავლელი ოქმები"), ("awaiting_qc", "QC დასადასტურებელი ოქმები")]
     ws.append(["მაჩვენებელი", "მნიშვნელობა"])
@@ -171,7 +171,7 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
               "surveyors": ("ამზომველები", "name"), "zones": ("ზონები", "name")}
     cols = ["checked", "positive", "negative", "recommendation", "defect_rate", "critical_rate",
             "corrected", "corrected_rate", "in_field", "awaiting_qc", "disputed"]
-    heads = ["შემოწმებული", "დადებითი", "უარყოფითი", "რეკომენდაცია", "ხარვეზი %", "კრიტიკული %",
+    heads = ["შემოწმებული", "დადებითი", "უარყოფითი", "რეკომენდაცია", "უარყოფითი გადაწყვეტილებების %", "კრიტიკული %",
              "გასწორდა", "გასწორდა %", "ველზე ღია", "გადასამოწმებელი", "დავა"]
     for key, (title, name) in tables.items():
         if key not in data:
