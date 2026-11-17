@@ -55,3 +55,20 @@ def test_view_as_manager_filter_by_active_membership(db, people, seen):
     assert {u.id for r, users in seen["groups"] if r == D.FIELD_MANAGER for u in users}    # სხვა როლები — უცვლელად
     c.get("/admin/view-as?manager=bogus")
     assert seen["manager"] == "" and _sv(seen) == all_sv
+
+
+def test_closed_team_membership_is_not_active(db, people, seen):
+    closed = Team(name="დახურული", kind="field", manager_id=people["mgr"].id, active=False)
+    live = Team(name="მოქმედი", kind="field", manager_id=people["mgr2"].id, active=True)
+    db.add_all([closed, live])
+    db.flush()
+    db.add_all([TeamMember(team_id=closed.id, user_id=people["sv"].id),          # მხოლოდ დახურულ გუნდში
+                TeamMember(team_id=closed.id, user_id=people["sv2"].id),
+                TeamMember(team_id=live.id, user_id=people["sv2"].id)])            # + მოქმედი გუნდი
+    db.commit()
+    c = login(people["admin"], D.ADMIN)
+    c.get(f"/admin/view-as?manager={people['mgr'].id}")
+    assert _sv(seen) == set()                                                      # ძველ (დახურულ) მენეჯერთან — არა
+    assert people["sv"].id not in seen["manager_ids"] and seen["manager_ids"][people["sv2"].id] == [people["mgr2"].id]
+    c.get("/admin/view-as?manager=none")
+    assert people["sv"].id in _sv(seen) and people["sv2"].id not in _sv(seen)      # სხვა მოქმედი გუნდის გარეშე → „none“

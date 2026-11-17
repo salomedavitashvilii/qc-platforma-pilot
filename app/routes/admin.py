@@ -463,7 +463,8 @@ def view_as_page(request: Request, q: str = "", role: str = "", manager: str = "
     # მხოლოდ ამზომველების ჯგუფს ეხება; სხვა როლები — უცვლელად.
     manager_ids = defaultdict(list)
     for uid, mid in db.execute(select(TeamMember.user_id, Team.manager_id).join(Team, Team.id == TeamMember.team_id)
-                               .where(TeamMember.valid_to.is_(None), Team.manager_id.is_not(None))
+                               .where(TeamMember.valid_to.is_(None), Team.active.is_(True), Team.kind == "field",
+                                      Team.manager_id.is_not(None))     # მოქმედი საველე გუნდი (listfilter.team_members)
                                .order_by(TeamMember.user_id, Team.manager_id)):
         if mid not in manager_ids[uid]:
             manager_ids[uid].append(mid)
