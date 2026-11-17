@@ -454,3 +454,74 @@ def test_sporadic_distribution_keeps_zones_together_with_max_difference_one():
     assert len(owners["10"]) == 1 and len(owners["20"]) == 1      # 17 ოქმი / 3 = 6,6,5 — 5- და 4-ოქმიანი ზონა ერთად რჩება
     take, over, assign, loads, opb, blocks = SP.distribute(recs, {0: 4, 1: 4}, random.Random(1), even=False)
     assert sorted(loads.values()) == [4, 4] and blocks["overflow"]["n"] == 9  # მითითებული რაოდენობა — ზედმეტი ცალკე
+
+
+def _structure_29():
+    """რეალური 29-ოქმიანი ფაილის სტრუქტურა (სინთეტიკური კოდებით): ზონები 5,4,3,2,2 + 13 ერთეული; ზონებში
+    სამი 3-ნაწილიანი ჯგუფი 2-ოქმიანი და ერთი 4-ნაწილიანი ჯგუფი 2-ოქმიანი; ბლოკი — ყველა განსხვავებული."""
+    c = ["202.51.10.11.001.001", "202.51.10.11.002.001", "202.51.10.12.001.001", "202.51.11.10.001.001",
+         "202.51.12.10.001.001",                                                        # ზონა 51 — 5
+         "202.52.20.10.001.001", "202.52.20.20.001.001", "202.52.21.10.001.001", "202.52.22.10.001.001",  # 52 — 4
+         "202.53.30.10.001.001", "202.53.30.20.001.001", "202.53.31.10.001.001",        # 53 — 3
+         "202.54.10.10.001.001", "202.54.11.10.001.001", "202.55.10.10.001.001", "202.55.12.10.001.001"]
+    c += [f"202.{60 + z}.10.10.001.001" for z in range(13)]
+    return c
+
+
+def test_sporadic_29_structure_balanced_and_grouped():
+    import random
+    from collections import defaultdict
+    from app.services import sporadic as SP
+    cads = _structure_29()
+    assert len(cads) == 29
+    for n in (12, 10, 7, 5, 3):
+        take, over, assign, loads, opb, blocks = SP.distribute([{"cadcode": x} for x in cads], {o: 0 for o in range(n)},
+                                                               random.Random(n))
+        sizes = sorted(loads.values())
+        assert not over and sum(sizes) == 29 and sizes[-1] - sizes[0] <= 1, (n, sizes)
+        owner = defaultdict(set)
+        for k in take:
+            for r in blocks[k]["recs"]:
+                for lvl in (4, 3, 2):
+                    owner[(lvl, ".".join(r["cadcode"].split(".")[:lvl]))].add(assign[k])
+        assert all(len(v) == 1 for (lvl, _), v in owner.items() if lvl >= 3), n      # სექტორი არასოდეს იყოფა
+        # ოპტიმალურობა: ყველა დასაშვები ზომების რიგი (n ნაწილი, base / base+1) — უკეთესი ჭრა არ არსებობს
+        from itertools import combinations
+        srt = sorted(cads, key=SP.cad_key)
+        base, extra = divmod(29, n)
+
+        def cost(sz):
+            cuts = [sum(sz[:i + 1]) for i in range(len(sz) - 1)]
+            return sum(SP._cut_cost(srt[p - 1], srt[p]) for p in cuts if 0 < p < 29)
+        best = min(cost([base + (i in big) for i in range(n)]) for big in combinations(range(n), extra))
+        assert cost(SP._even_sizes(srt, n)) == best, n
+
+
+def test_sporadic_hierarchical_sort_and_capped_sizes():
+    from app.services import sporadic as SP
+    xs = ["202.10.1.1.1.1", "202.9.1.1.1.1", "202.9.1.10.1.1", "202.9.1.2.1.1"]
+    assert sorted(xs, key=SP.cad_key) == ["202.9.1.1.1.1", "202.9.1.2.1.1", "202.9.1.10.1.1", "202.10.1.1.1.1"]
+    assert SP._capped_sizes(12, [10, 10, 10]) == [4, 4, 4]
+    assert SP._capped_sizes(12, [2, 10, 10]) == [2, 5, 5]
+    assert SP._capped_sizes(7, [3, 3, 3]) == [3, 2, 2] or sorted(SP._capped_sizes(7, [3, 3, 3])) == [2, 2, 3]
+
+
+def test_sporadic_preview_equals_confirm_and_overflow_blocks_confirm(db, people, tmp_path):
+    _team(db, people)
+    sv, sv2 = people["sv"].full_name, people["sv2"].full_name
+    rows = [(7300000 + n, f"202.{10 + n % 4}.01.{n:02d}.001.001", sv if n % 2 else sv2) for n in range(10)]
+    recs = sporadic.read_file(_xlsx(tmp_path / "s.xlsx", rows))
+    ops = {str(people["op"].id): 0, str(people["op2"].id): 0}
+    pv = sporadic.prepare_list(db, recs, {"operators": ops, "seed": 11})
+    assert sorted(o["protocols"] for o in pv["operators"]) == [5, 5] and not pv.get("blocked")
+    planned = {r["protocol"]: r["operator_id"] for r in pv["rows"]}
+    sporadic.confirm(db, pv["token"], people["qcm"], D.QC_MANAGER)
+    made = {i.protocol_number: i.operator_id for i in db.scalars(select(QcItem).where(QcItem.kind == D.SPORADIC))}
+    assert made == planned                                                  # preview = საბოლოო
+    rows2 = [(7400000 + n, f"202.20.01.{n:02d}.001.001", sv) for n in range(6)]
+    recs2 = sporadic.read_file(_xlsx(tmp_path / "s2.xlsx", rows2))
+    pv2 = sporadic.prepare_list(db, recs2, {"operators": {str(people["op"].id): 2, str(people["op2"].id): 2}})
+    assert pv2["counts"]["overflow"] == 2 and pv2["blocked"]
+    with pytest.raises(ValueError, match="მაქსიმუმში"):
+        sporadic.confirm(db, pv2["token"], people["qcm"], D.QC_MANAGER)
+    assert db.scalar(select(func.count()).select_from(QcItem).where(QcItem.protocol_number.like("74000%"))) == 0

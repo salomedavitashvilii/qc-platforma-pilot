@@ -243,6 +243,25 @@ def _even_sizes(cads, n):
     return sizes[::-1]
 
 
+def cad_key(cadcode):
+    """იერარქიული დალაგება: ზონა → სექტორი → ბლოკი → დანარჩენი; ციფრული ნაწილი — რიცხვით (9 < 10), სხვა — ტექსტით."""
+    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in str(cadcode or "").strip().split("."))
+
+
+def _capped_sizes(total, caps):
+    """მითითებული მაქსიმუმებით: რაც შეიძლება თანაბრად, თითოეული ≤ თავის მაქსიმუმზე (წყლის შევსება); ჯამი = total
+    (total ≤ sum(caps) — ზედმეტი უკვე overflow-შია)."""
+    sizes = [0] * len(caps)
+    left = total
+    order = sorted(range(len(caps)), key=lambda i: caps[i])
+    for n, i in enumerate(order):
+        rest = len(order) - n
+        s = min(caps[i], -(-left // rest))
+        sizes[i] = s
+        left -= s
+    return sizes
+
+
 def distribute(recs, quotas, rnd, first_dt=lambda r: "", even=True):
     """სპორადულის განაწილება (ორივე რეჟიმი; შესწორება 2026-11-17, სალომე): კოდები რიგით (ზონა → სექტორი → ბლოკი) და
     თანმიმდევრულ ნაწილებად — თითო ოპერატორს ერთმანეთის გვერდით მდებარე კოდები.
@@ -255,19 +274,15 @@ def distribute(recs, quotas, rnd, first_dt=lambda r: "", even=True):
     rnd.shuffle(ops)
     if even:
         chosen, rest = list(recs), []
-        sizes = None
     else:
         cap = sum(q for q in quotas.values() if q > 0)
-        by_age = sorted(recs, key=lambda r: (first_dt(r), r["cadcode"]))
+        by_age = sorted(recs, key=lambda r: (first_dt(r), cad_key(r["cadcode"])))
         chosen, rest = by_age[:cap], by_age[cap:]
-    chosen.sort(key=lambda r: r["cadcode"])
+    chosen.sort(key=lambda r: cad_key(r["cadcode"]))
     if even:
         sizes = _even_sizes([r["cadcode"] for r in chosen], len(ops)) if ops else []
     else:
-        sizes, left = [], len(chosen)
-        for o in ops:
-            sizes.append(min(quotas[o], left))
-            left -= sizes[-1]
+        sizes = _capped_sizes(len(chosen), [quotas[o] for o in ops])
     blocks, take, assign, loads, op_blocks, i = {}, [], {}, {o: 0 for o in quotas}, {o: set() for o in quotas}, 0
     for o, size in zip(ops, sizes):
         part = chosen[i:i + size]
@@ -288,6 +303,10 @@ def distribute(recs, quotas, rnd, first_dt=lambda r: "", even=True):
 
 
 def _store(preview):
+    over = (preview.get("counts") or {}).get("overflow") or 0
+    if over:                                           # მაქსიმუმის გამო სრული განაწილება შეუძლებელია → დადასტურება არა
+        preview["blocked"] = (f"{over} ოქმი ოპერატორების მითითებულ მაქსიმუმში არ ჩაეტია — დადასტურება შეჩერებულია. "
+                              "გაზარდეთ მაქსიმუმი, დაამატეთ ოპერატორი ან დატოვეთ „თანაბრად“ და გადახედეთ ხელახლა.")
     with _LOCK:
         now = time.time()
         for k in [k for k, (t_, _) in _PREVIEWS.items() if now - t_ > PREVIEW_TTL]:
@@ -448,6 +467,8 @@ def confirm(db, token, user, role, filename=None, audit_fn=None) -> SporadicImpo
     with _LOCK:
         if preview.get("confirmed"):
             return db.get(SporadicImport, preview["confirmed"])
+        if preview.get("blocked"):                     # ჩუმი ნაწილობრივი დადასტურება — არა (სალომე, 2026-11-17)
+            raise ValueError(preview["blocked"])
         try:
             imp = _confirm(db, preview, user, role, filename)
             if audit_fn is not None:
