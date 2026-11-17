@@ -132,7 +132,7 @@
   if (bySeg) bySeg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-by]');
     if (!b || b.dataset.by === trendBy) return;
-    trendBy = b.dataset.by;
+    trendBy = b.dataset.by; trendEnd = null;
     if (last && last.trend) renderTrend(trendData(last));
   });
 
@@ -257,6 +257,7 @@
       const r = await fetch(`/api/stats?${p}`, { headers: { Accept: 'application/json' } });
       if (!r.ok) throw new Error(r.status);
       last = await r.json();
+      trendEnd = null;
       render(last);
       loadOps(p);
     } catch (e) {
@@ -303,7 +304,46 @@
   // ── დიაგრამა 1: შედეგები დღეების / კვირების მიხედვით (დღიურად ↔ კვირეულად, პროცენტი ↔ რაოდენობა) ──
   const emptyGraphic = (text) => ({ type: 'text', left: 'center', top: 'middle', silent: true,
     style: { text, fill: C.muted, font: `12.5px ${FONT}`, width: 280, overflow: 'break', textAlign: 'center', lineHeight: 19 } });
-  function renderTrend(t) {
+  // ── დროის ფანჯარა (2026-11-18): დღიურად 30 დღე, კვირეულად 8 კვირა (ვიწრო ეკრანზე 6). მონაცემი — უკვე მიღებული
+  //    სრული სერია (ახალი მოთხოვნა არა); ნაგულისხმევად — უახლესი მონაკვეთი, სადაც მონაცემია. ორივე დიაგრამა — ერთი ფანჯარა.
+  let trendEnd = null;                           // ფანჯრის ბოლო (exclusive) ინდექსი; null — ავტომატურად
+  const winSize = () => (trendBy === 'day' ? 30 : (window.innerWidth < 600 ? 6 : 8));
+  function trendWindow(full) {
+    const n = full.length, w = winSize();
+    const nav = document.getElementById('trend-nav');
+    if (n <= w) { if (nav) nav.hidden = true; return { t: full, s: 0, e: n }; }
+    if (trendEnd === null) {
+      let e = n;
+      while (e > 0 && !(full[e - 1].checked || 0)) e--;          // ბოლო მონაცემიანი ერთეული
+      trendEnd = e || n;
+    }
+    trendEnd = Math.min(n, Math.max(w, trendEnd));
+    const s = trendEnd - w;
+    if (nav) {
+      nav.hidden = false;
+      const unit = trendBy === 'day' ? `${w} დღე` : `${w} კვირა`;
+      document.querySelector('#trend-prev span').textContent = `წინა ${unit}`;
+      document.querySelector('#trend-next span').textContent = `შემდეგი ${unit}`;
+      document.getElementById('trend-prev').disabled = s <= 0;
+      document.getElementById('trend-next').disabled = trendEnd >= n;
+      const first = full[s], lastU = full[trendEnd - 1];
+      const a = trendBy === 'day' ? first.label : (first.label || '').split('–')[0];
+      const b = trendBy === 'day' ? lastU.label : ((lastU.label || '').split('–')[1] || lastU.label);
+      document.getElementById('trend-range').textContent = `${a} — ${b} · ${s + 1}–${trendEnd} / ${n}`;
+    }
+    return { t: full.slice(s, trendEnd), s, e: trendEnd };
+  }
+  ['trend-prev', 'trend-next'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', () => {
+      const w = winSize();
+      trendEnd = (trendEnd || 0) + (id === 'trend-next' ? w : -w);
+      if (last && last.trend) renderTrend(trendData(last));
+    });
+  });
+
+  function renderTrend(tFull) {
+    const t = trendWindow(tFull || []).t;
     const ch = chart('ch-trend');
     if (!ch) return;
     const x = t.map((d) => d.label);
@@ -330,8 +370,8 @@
     const tot = t.map((d) => d.checked || ((d.positive || 0) + (d.recommendation || 0) + (d.negative || 0)));
     const defs = [['დადებითი', 'positive', C.pos], ['რეკომენდაცია', 'recommendation', C.rec], ['უარყოფითი', 'negative', C.neg]];
     ch.setOption(Object.assign(base(), {
-      legend: { top: 0, left: 0, textStyle: { color: C.ink2, fontFamily: FONT }, itemWidth: 14, itemHeight: 9, itemGap: 16 },
-      grid: { left: 8, right: 12, top: document.getElementById('ch-trend').clientWidth < 480 ? 62 : 38, bottom: 8, containLabel: true },   // ვიწროზე ლეგენდა 2 ხაზად
+      legend: { top: 0, left: 0, right: 30, textStyle: { color: C.ink2, fontFamily: FONT }, itemWidth: 14, itemHeight: 9, itemGap: 16 },
+      grid: { left: 8, right: 12, top: document.getElementById('ch-trend').clientWidth < 620 ? 62 : 38, bottom: 8, containLabel: true },   // ვიწროზე ლეგენდა 2 ხაზად
       tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(42,85,217,.06)' } },
         formatter: (ps) => {
           const i = ps[0].dataIndex;
@@ -355,7 +395,8 @@
     // დღიური საშუალო (მხოლოდ „დღიურად“): შემოწმებული ოქმების ჯამი ÷ დღეები, როცა ≥1 ოქმი შემოწმდა (ცარიელი დღე არ ითვლება)
     const avgEl = document.getElementById('trend-avg');
     if (avgEl) {
-      const active = tot.filter((v) => v > 0);
+      const totFull = (tFull || []).map((d) => d.checked || ((d.positive || 0) + (d.recommendation || 0) + (d.negative || 0)));
+      const active = totFull.filter((v) => v > 0);                 // საშუალო — მთელი არჩეული პერიოდით, არა მხოლოდ ხილული ფანჯრით
       const sum = active.reduce((a, v) => a + v, 0);
       const davg = active.length ? Math.round(10 * sum / active.length) / 10 : null;
       avgEl.hidden = trendBy !== 'day' || davg === null;
@@ -371,7 +412,8 @@
     const ch2 = chart('ch-rate');
     if (!ch2) return;
     const rel = t.filter((d) => d.reliable && d.defect_rate !== null);
-    const avg = rel.length ? p1(rel.reduce((a, d) => a + d.negative, 0) * 100 / Math.max(1, rel.reduce((a, d) => a + (d.checked || (d.positive + d.recommendation + d.negative)), 0))) : null;
+    const relFull = (tFull || []).filter((d) => d.reliable && d.defect_rate !== null);   // საშუალო ხაზი — მთელი პერიოდით
+    const avg = relFull.length ? p1(relFull.reduce((a, d) => a + d.negative, 0) * 100 / Math.max(1, relFull.reduce((a, d) => a + (d.checked || (d.positive + d.recommendation + d.negative)), 0))) : null;
     ch2.setOption(Object.assign(base(), {
       grid: { left: 8, right: 18, top: 26, bottom: 8, containLabel: true },
       tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: C.axis } }, valueFormatter: (v) => (v === null ? '—' : `${v}%`) }),

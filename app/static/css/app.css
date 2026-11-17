@@ -2047,6 +2047,18 @@ table.rep td.r-sum { background: var(--sunk); }
 .ops-metric-row .ops-metric-sel { width: auto; min-width: 240px; max-width: 100%; }
 .op-table input[type=number] { min-width: 8.5em; }
 
+/* სტატისტიკა — დროის ფანჯრის ნავიგაცია (30 დღე / 8 კვირა) */
+.trend-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.trend-nav .trend-range { font-size: 12.5px; color: var(--text-2); text-align: center; font-variant-numeric: tabular-nums; }
+.trend-nav .btn[disabled] { opacity: .45; cursor: default; }
+.chart-scroll { position: relative; }
+@media (max-width: 600px) {
+  .chart-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .chart-scroll > #ch-trend { min-width: 560px; }
+  .trend-nav .btn span { display: none; }
+  .chart-card.has-info > .chart-scroll { margin-top: 22px; }
+}
+
 /* ── სტატისტიკის ფილტრების პანელი (2026-11-17): ზედა ზოლი · ძირითადი ბადე · დამატებითი · ქვედა ზოლი ── */
 .fpanel > .card-body { padding-top: 14px; padding-bottom: 14px; }
 .fp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; margin-bottom: 14px; }
