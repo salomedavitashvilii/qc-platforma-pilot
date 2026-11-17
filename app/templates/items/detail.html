@@ -314,7 +314,7 @@
         {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-q">ფოტო / ფაილი</label><input id="files-q" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
         {% include "items/_return_flags.html" %}
         <div class="form-actions">
-          <button class="btn btn-success" name="action" value="qc_confirm" type="submit">✓ {{ 'გასწორდა' if item.verdict == D.NEGATIVE else 'გათვალისწინებულია' }} — დადასტურება (M)</button>
+          <button class="btn btn-success" name="action" value="qc_confirm" type="submit">✓ {{ 'გასწორდა' if item.verdict == D.NEGATIVE and item.field_response != D.R_ACKNOWLEDGE else 'გათვალისწინებულია' }} — დადასტურება (M)</button>
           <button class="btn btn-danger" name="action" value="qc_return" type="submit">✗ არ არის გასწორებული — დაბრუნება</button>
         </div>
       </form>
