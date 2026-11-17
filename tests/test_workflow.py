@@ -124,10 +124,11 @@ def test_recommendation_allows_all_three_responses(db, people, item):
     assert item.state == D.AWAITING_MANAGER               # რეკომენდაციაზეც — მენეჯერის დადასტურებით
 
 
-def test_negative_does_not_allow_acknowledge(db, people, item):
+def test_negative_allows_acknowledge(db, people, item):
+    # 2026-11-17 (სალომე): უარყოფითზეც „გავითვალისწინებთ“ — რეკომენდაციის ლოგიკით (ადრე — აკრძალული იყო)
     send_negative(db, item, people["op"])
-    with pytest.raises(WorkflowError):
-        act(db, item, people["sv"], D.SURVEYOR, "field_respond", response=D.R_ACKNOWLEDGE)
+    act(db, item, people["sv"], D.SURVEYOR, "field_respond", response=D.R_ACKNOWLEDGE)
+    assert item.state == D.AWAITING_QC and item.field_response == D.R_ACKNOWLEDGE
 
 
 def test_clarification_is_not_a_status_until_resolved(db, people, item):

@@ -174,7 +174,7 @@ RESPONSE_FROM_SHEET = {"შესწორდა": R_CORRECTED, "გასწო
 
 # ნაგულისხმევი: რომელი პასუხია დაშვებული რომელ ვერდიქტზე (ადმინს შეუძლია შეცვალოს)
 DEFAULT_ALLOWED_RESPONSES = {          # ლუკა, 2026-10-26: რეკომენდაციაზე — სამივე; დაზუსტებაზე — მხოლოდ კომენტარი
-    NEGATIVE: [R_CORRECTED, R_DISAGREE],
+    NEGATIVE: [R_CORRECTED, R_ACKNOWLEDGE, R_DISAGREE],   # + „გავითვალისწინებთ“ (სალომე, 2026-11-17; ბაზაში — admin/settings)
     RECOMMENDATION: [R_CORRECTED, R_ACKNOWLEDGE, R_DISAGREE],
     CLARIFICATION: [R_ANSWER],
 }

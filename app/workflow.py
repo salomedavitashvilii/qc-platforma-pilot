@@ -308,6 +308,14 @@ def _apply_surveyors(db, item, ids):
             p.position, p.is_primary = pos, pos == 0
 
 
+def confirm_close_reason(item):
+    """QC-ის „დადასტურება“: უარყოფითი → „გასწორდა“, რეკომენდაცია → „გათვალისწინებულია“ (როგორც ადრე). უარყოფითზე ველის
+    პასუხი „გავითვალისწინებთ“ (2026-11-17, სალომე) → „გათვალისწინებულია“ — რეკომენდაციის იგივე დამუშავება."""
+    if item.verdict == D.NEGATIVE and item.field_response != D.R_ACKNOWLEDGE:
+        return D.CR_CORRECTED
+    return D.CR_ACKNOWLEDGED
+
+
 def _close(item, reason):
     item.state = D.CLOSED
     item.close_reason = reason
@@ -635,7 +643,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
     elif action == "qc_confirm":
         item.corrected_confirmed = True
         item.confirmed_at = now
-        _close(item, D.CR_CORRECTED if item.verdict == D.NEGATIVE else D.CR_ACKNOWLEDGED)
+        _close(item, confirm_close_reason(item))
         ev_action, to = "qc_confirmed", item.state
 
     elif action == "qc_return":

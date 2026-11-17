@@ -274,7 +274,8 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
             item.manager_required = bool(prev["manager_required"])
         item.corrected_confirmed, item.confirmed_at = True, now
         item.state, item.closed_at = D.CLOSED, now
-        item.close_reason = D.CR_CORRECTED if item.verdict == D.NEGATIVE else D.CR_ACKNOWLEDGED
+        from ..workflow import confirm_close_reason
+        item.close_reason = confirm_close_reason(item)
     data["before"], data["after"] = before, _counters(item)
     field_text = req.reason if to_dec == RETURN else CANCELLED_TEXT
     _log(db, item, user, role, "decision_changed", frm, item.state, field_text, data)
