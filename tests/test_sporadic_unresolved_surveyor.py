@@ -119,3 +119,68 @@ def test_full_format_unknown_surveyor_is_distributed_without_surveyor(db, people
     assert it.surveyors == [] and it.field_manager_id is None and it.sporadic_meta["file_surveyor"] == UNKNOWN
     ok = db.scalar(select(QcItem).where(QcItem.protocol_number == "6210001"))
     assert ok.field_manager_id == people["mgr"].id and ok.surveyors
+
+
+# ── ამზომველის გარეშე ველზე გაგზავნა იბლოკება (ყველა გზა); შენახვა / დადებითი — დასაშვებია ─────────────────
+def _unresolved_item(db, people, proto, kind=D.SPORADIC, flagged=True):
+    it = QcItem(protocol_number=proto, cadcode=f"202.30.01.01.{proto[-3:]}.001", kind=kind, operator_id=people["op"].id,
+                state=D.PENDING, sporadic_meta={"surveyor_unresolved": True, "file_surveyor": UNKNOWN} if flagged else None)
+    db.add(it)
+    db.commit()
+    return it
+
+
+def test_send_to_field_without_surveyor_is_blocked_on_every_path(db, people):
+    import pytest
+    from app.workflow import NEED_SURVEYOR, WorkflowError, apply
+    _team(db, people)
+    op, qcm = people["op"], people["qcm"]
+
+    def act(it, user, role, action, **form):
+        db.refresh(it)
+        try:
+            apply(db, it, user, role, action, {"version": it.version, **form}, [])
+            db.commit()
+        except WorkflowError:
+            db.rollback()
+            raise
+
+    it = _unresolved_item(db, people, "7700001")
+    for verdict in (D.NEGATIVE, D.RECOMMENDATION):                       # ამზომველის პასუხს წარმოქმნის → ბლოკი
+        with pytest.raises(WorkflowError, match=NEED_SURVEYOR):
+            act(it, op, D.QC_OPERATOR, "send", verdict=verdict, qc_comment="ხარვეზი")
+        db.expire_all()
+        assert db.get(QcItem, it.id).state == D.PENDING and db.get(QcItem, it.id).first_sent_at is None
+    act(it, op, D.QC_OPERATOR, "save_review", verdict=D.NEGATIVE, qc_comment="ხარვეზი")    # შენახვა — დასაშვებია
+    assert db.get(QcItem, it.id).draft_saved_at is not None
+    act(it, op, D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ხარვეზი",          # მითითება + გაგზავნა ერთად
+        surveyors=[str(people["sv"].id)])
+    it = db.get(QcItem, it.id)
+    assert it.state == D.AWAITING_FIELD and [p.user_id for p in it.surveyors] == [people["sv"].id]
+
+    pos = _unresolved_item(db, people, "7700002")                        # დადებითი — ველზე არ მიდის, დასაშვებია
+    act(pos, op, D.QC_OPERATOR, "send", verdict=D.POSITIVE)
+    assert db.get(QcItem, pos.id).state == D.CLOSED
+    with pytest.raises(WorkflowError, match=NEED_SURVEYOR):              # გვერდის ავლა: QC მენეჯერი → უარყოფითი
+        act(pos, qcm, D.QC_MANAGER, "change_verdict", new_verdict=D.NEGATIVE, comment="შეცდომა")
+    db.expire_all()
+    assert db.get(QcItem, pos.id).state == D.CLOSED and db.get(QcItem, pos.id).verdict == D.POSITIVE
+
+    plain = _unresolved_item(db, people, "7700003", kind=D.SYSTEMATIC, flagged=False)    # სხვა ოქმები — უცვლელი
+    act(plain, op, D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ხარვეზი")
+    assert db.get(QcItem, plain.id).state == D.AWAITING_FIELD
+    resolved = _unresolved_item(db, people, "7700004", flagged=False)
+    act(resolved, op, D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ხარვეზი")
+    assert db.get(QcItem, resolved.id).state == D.AWAITING_FIELD
+
+
+def test_send_without_surveyor_shows_clear_error_in_the_page(db, people):
+    from app.workflow import NEED_SURVEYOR
+    it = _unresolved_item(db, people, "7700011")
+    c = login(people["op"], D.QC_OPERATOR)
+    r = c.post(f"/items/{it.id}/action", headers=ORIGIN, follow_redirects=True,
+               data={"action": "send", "version": it.version, "verdict": D.NEGATIVE, "qc_comment": "ხარვეზი"})
+    assert r.status_code == 200 and NEED_SURVEYOR in r.text
+    db.expire_all()
+    assert db.get(QcItem, it.id).state == D.PENDING
+    assert db.scalar(select(func.count()).select_from(QcEvent).where(QcEvent.item_id == it.id)) == 0

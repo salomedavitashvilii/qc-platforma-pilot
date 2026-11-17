@@ -51,6 +51,7 @@ class DuplicateError(WorkflowError):
 
 
 # ვერსიას არც ამოწმებს, არც ზრდის (B-12) — დანარჩენ ყველა მოქმედებაზე version სავალდებულოა
+NEED_SURVEYOR = "ჯერ მიუთითეთ ამზომველი."
 NO_VERSION = ("comment", "review", "operator_note_to_qcm")
 # 🔐 ახალი ფაილების ატვირთვა დროებით გამორთულია: Render-ზე `data/uploads` დროებითი დისკია (deploy/გადატვირთვა შლის).
 #    არსებული ფაილების ნახვა და ტექსტური ქმედებები უცვლელია. ჩართვა — მხოლოდ მუდმივი საცავის შემდეგ.
@@ -723,6 +724,12 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         ev_action, to = "operator_note_to_qcm", frm
     else:
         raise WorkflowError("უცნობი მოქმედება.")
+
+    # 🔒 სპორადული ოქმი, რომლის ამზომველი იმპორტისას ვერ მოიძებნა: ველზე (ამზომველის პასუხზე) ამზომველის გარეშე ვერ
+    #    გადავა — ერთი შემოწმება ყველა გზისთვის (გაგზავნა, ვერდიქტის შეცვლა, დაბრუნება, დავა / დაზუსტება). შენახვა,
+    #    დადებითით დახურვა და სხვა ოქმები — უცვლელი (სალომე, 2026-11-17). ცვლილებები rollback-ით უქმდება (route).
+    if item.state == D.AWAITING_FIELD and frm != D.AWAITING_FIELD and _unresolved_sporadic(item) and not item.surveyors:
+        raise WorkflowError(NEED_SURVEYOR)
 
     ev = _event(db, item, user, role, ev_action, frm, to, comment, data or None)
     if files:
