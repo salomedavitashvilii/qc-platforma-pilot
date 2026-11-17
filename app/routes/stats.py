@@ -15,7 +15,7 @@ from .. import scope
 from ..config import DEV_PAGES
 from ..db import get_db
 from ..models import DefectCode, Mission
-from ..security import current
+from ..security import cache_scope, current
 from ..services import code_decisions as CD
 from ..services import operator_stats as OS
 from ..services import stat_reports as SR
@@ -90,7 +90,8 @@ def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db)):
     return render(request, ctx, "stats/index.html", active="stats", opts=opts, missions=missions,
                   codes=codes, groups=groups, surveyors=surveyors,
                   restricted=scope.can_see_qc_error_stats(ctx),
-                  false_fix=scope.can_see_false_fix_stats(ctx), today=dt.date.today())
+                  false_fix=scope.can_see_false_fix_stats(ctx), today=dt.date.today(),
+                  cache_scope=cache_scope(request, ctx))      # Session Cache-ის ნიშანი (security.cache_scope)
 
 
 @router.get("/stats/tabler-preview")

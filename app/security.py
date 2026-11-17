@@ -14,6 +14,7 @@
 """
 import datetime as dt
 import hashlib
+import hmac
 import secrets
 from urllib.parse import urlsplit
 
@@ -117,6 +118,22 @@ class Ctx:
 
     def can(self, *roles):
         return self.role in roles
+
+
+CACHE_SCOPE_VERSION = "1"
+
+
+def cache_scope(request: Request, ctx: Ctx, purpose: str = "stats") -> str:
+    """ბრაუზერის (ჩანართის) cache-ის გასაღების ნიშანი (2026-11-17, სტატისტიკის Session Cache): HMAC-SHA256 სერვერის
+    საიდუმლოთი — სესია (sid), ნამდვილი (შესული) მომხმარებელი, აქტიური მომხმარებელი, როლი, „მომხმარებლის ხედის“ ადმინი,
+    დანიშნულება. ნიშნიდან sid ან სხვა საიდუმლო ვერ აღდგება. იცვლება: შესვლა / გასვლა (ახალი sid), როლის შეცვლა, View As
+    ჩართვა / გამორთვა / სხვა მომხმარებელი. სესიის გარეშე — ცარიელი სტრიქონი (cache არ გამოიყენება)."""
+    s, real = read_session(request)
+    if s is None or real is None:
+        return ""
+    viewer = ctx.viewer.id if getattr(ctx, "viewer", None) is not None else ""
+    msg = "|".join(map(str, (CACHE_SCOPE_VERSION, purpose, s.sid, real.id, ctx.user.id, ctx.role, viewer)))
+    return hmac.new(SESSION_SECRET.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
 
 
 def real_current(request: Request) -> Ctx:
