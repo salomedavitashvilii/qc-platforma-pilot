@@ -4,6 +4,8 @@
 წყარო — ოქმის **ბოლო** QC მენეჯერის გადაწყვეტილების მოვლენა (qcm_stand / qcm_field_right / qcm_both_right) და მისი
 data["code_decisions"] ({კოდი: "stand" | "field_right"}, app/workflow.py). ბოლო გადაწყვეტილება თუ ერთიანია
 (code_decisions არ აქვს) — არცერთი კოდი უარყოფილად არ ითვლება. qc_item_codes და ისტორია არ იცვლება."""
+import contextlib
+
 from sqlalchemy import func, select, true, tuple_
 
 from ..models import QcEvent, QcItemCode
@@ -12,8 +14,33 @@ QCM_ACTIONS = ("qcm_stand", "qcm_field_right", "qcm_both_right")
 REJECTED = "field_right"
 
 
+_CACHE = "qcp_code_decisions_latest"
+
+
+@contextlib.contextmanager
+def request_cache(db):
+    """სტატისტიკის ერთ მოთხოვნაში latest() ერთხელ იკითხება (ადრე — 6-ჯერ, 2026-11-17). მხოლოდ ამ ბლოკის ფარგლებში
+    (კითხვა; ჩაწერა მის შიგნით არ ხდება) — ბლოკის შემდეგ ქეში ქრება, ამიტომ მოძველება შეუძლებელია. ჩადგმული — გარე."""
+    if _CACHE in db.info:
+        yield
+        return
+    db.info[_CACHE] = None
+    try:
+        yield
+    finally:
+        db.info.pop(_CACHE, None)
+
+
 def latest(db) -> dict:
     """{item_id: {კოდი: გადაწყვეტილება}} — მხოლოდ ოქმები, რომელთა ბოლო გადაწყვეტილება კოდების მიხედვითაა."""
+    if _CACHE in db.info:
+        if db.info[_CACHE] is None:
+            db.info[_CACHE] = _latest(db)
+        return db.info[_CACHE]
+    return _latest(db)
+
+
+def _latest(db) -> dict:
     last = (select(QcEvent.item_id, func.max(QcEvent.id).label("eid"))
             .where(QcEvent.action.in_(QCM_ACTIONS)).group_by(QcEvent.item_id).subquery())
     out = {}

@@ -11,6 +11,7 @@ from ..db import get_db
 from ..models import (DistributionRun, ImportRun, PreqcCheck, QcEvent, QcItem, User, UserRole,
                       VerdictRequest)
 from ..security import current
+from ..services import code_decisions
 from ..services import stats as S
 from ..services.distribution import source
 from .common import render
@@ -63,7 +64,8 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db)):
         pq = pq.where(PreqcCheck.is_demo.is_(True),                       # 🔐 only the demo table, never a real row
                       (PreqcCheck.surveyor_id if r == D.SURVEYOR else PreqcCheck.field_manager_id) == ctx.user.id)
         data["preqc"] = db.execute(pq).one()
-    data["kpi"] = S.kpi(db, ctx, S.parse_filters({}))
+    with code_decisions.request_cache(db):
+        data["kpi"] = S.kpi(db, ctx, S.parse_filters({}))
     if r == D.ADMIN:
         data["users"] = db.scalar(select(func.count(User.id)).where(User.active.is_(True)))
         data["no_email"] = db.scalar(select(func.count(User.id)).where(User.active.is_(True),
