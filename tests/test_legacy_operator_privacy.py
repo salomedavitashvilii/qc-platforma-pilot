@@ -71,3 +71,45 @@ def test_qc_and_admin_still_see_the_source(db, env):  # noqa: F811
 def test_new_items_untouched_for_field():
     e = type("E", (), {"action": "sent", "data": {"verdict": "negative"}, "comment": "x"})()
     assert P.events_for(D.SURVEYOR, [e]) == [e]               # არაისტორიული მოვლენა — იგივე ობიექტი
+
+
+def test_operator_name_inside_field_texts_is_masked_for_field_only(db, env):  # noqa: F811
+    item = env["items"]["1"]
+    item.qc_comment = f"ხარვეზი. {OP}"
+    db.add(QcEvent(item_id=item.id, action="legacy_history", approx=True,
+                   comment="გავასწორე, ოპერატორმა დაადასტურა",
+                   data={"import_run": 1, "row": f"{OP}:7", "status": "უარყოფითი"}))
+    db.commit()
+    for who, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        c = _client(env[who], role)
+        pages = [c.get(f"/items/{item.id}").text, c.get("/field?tab=systematic").text,
+                 json.dumps(c.get(f"/api/items/{item.id}").json(), ensure_ascii=False),
+                 json.dumps(c.get("/api/items").json(), ensure_ascii=False)]
+        for out in pages:
+            assert OP not in out and "ოპერატორმა" not in out, (role, [out[max(0, out.find(x) - 80):out.find(x) + 40] for x in (OP, "ოპერატორმა") if x in out])
+        assert "ხარვეზი. " + D.QC_ANON_LABEL in pages[0]                  # სამუშაო ტექსტი რჩება
+        assert "გავასწორე, " + D.QC_ANON_LABEL + " დაადასტურა" in pages[0]
+    db.expire_all()
+    assert db.get(type(item), item.id).qc_comment == f"ხარვეზი. {OP}"      # 🔐 ბაზა უცვლელია
+    c = _client(env["qcm"], D.QC_MANAGER)
+    assert f"ხარვეზი. {OP}" in c.get(f"/items/{item.id}").text                # QC — უცვლელად
+
+
+def test_masker_georgian_case_endings():
+    m = P.masker({"თეკლა ხუნდაძე", "ნიკა ბერიშვილი"})
+    assert m("თეკლამ და ხუნდაძის შენიშვნა, ბერიშვილმა ნახა") == \
+        f"{D.QC_ANON_LABEL} და {D.QC_ANON_LABEL} შენიშვნა, {D.QC_ANON_LABEL} ნახა"
+    assert m("თეკლა ხუნდაძე") == D.QC_ANON_LABEL
+    assert m("ნიკანორი და თეკლატი") == "ნიკანორი და თეკლატი"               # სხვა სიტყვა — არა
+    assert m(None) is None
+
+
+def test_field_email_masks_historical_operator(db, env):  # noqa: F811
+    from app.services import notify
+    item = env["items"]["1"]
+    item.qc_comment = f"ხარვეზი. {OP}"
+    db.commit()
+    msg = notify.queue(db, item, None, env["qcm"], "sent")
+    assert msg is not None
+    assert OP not in msg.html and OP not in msg.text and D.QC_ANON_LABEL in msg.text
+    db.rollback()

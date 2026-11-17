@@ -4,7 +4,10 @@
 სტრიქონი N“), `data.row`-ში („<ფურცელი>:N“), `data.raw`-ში (ხაზი სრულად) და ოქმის `legacy_source`-ში („xlsx:<ფურცელი>“).
 ველის როლს ეს ყველაფერი სერვერზევე ეჭრება — ბაზაში არაფერი იცვლება: ვაბრუნებთ **ასლს** (ORM ობიექტს არ ვეხებით,
 რომ autoflush-მა ბაზაში არ ჩაწეროს). QC / ადმინს — უცვლელად."""
+import re
 from types import SimpleNamespace
+
+from sqlalchemy import select
 
 from .. import domain as D
 
@@ -21,29 +24,111 @@ def is_legacy_event(e) -> bool:
     return e.action in LEGACY_ACTIONS or (isinstance(e.data, dict) and "import_run" in e.data)
 
 
-def _comment(e):
+# ── ტექსტში ოპერატორის სახელის დაფარვა (სალომე, 2026-11-17: K-ს პასუხი რჩება, ოპერატორის ვინაობა — არა) ──────────
+MASK = D.QC_ANON_LABEL                       # „ხარისხის კონტროლი“ — ველი QC-ის პირს ისედაც ასე ხედავს (T-031)
+TEXT_FIELDS = frozenset({"qc_comment", "field_comment", "returned_comment", "qcm_explanation"})
+_SUFFIX = "(?:ს|მ|მა|ის|ით|ად|ზე|ში|თან|სთან|სთვის|ისთვის|სგან|ისგან|იდან|საც|მაც|ც|ო)?"
+
+
+def operator_names(db, item=None) -> set[str]:
+    """ისტორიული QC ოპერატორები: QC ოპერატორის როლის ყველა მომხმარებელი (აქტიურიც, გასულიც) + ამ ოქმის ფურცელი
+    და Excel-ის სახელი, თუ ოპერატორი პლატფორმაში არ არის."""
+    from ..models import User, UserRole
+    names = set(db.scalars(select(User.full_name).join(UserRole, UserRole.user_id == User.id)
+                           .where(UserRole.role == D.QC_OPERATOR)))
+    if item is not None and item.is_legacy:
+        names |= operator_names_extra(item)
+    return {n.strip() for n in names if n and n.strip()}
+
+
+def masker(names):
+    """სრული სახელი და მისი ნაწილები (≥3 ასო), ქართული ბრუნვის დაბოლოებით (თეკლამ, ხუნდაძის…) → MASK."""
+    alts = set()
+    for n in names:
+        for t in {n, *n.split()}:
+            t = t.strip(" .,;:()\"'„“")
+            if len(t) < 3:
+                continue
+            alts.add(re.escape(t) + _SUFFIX)
+            if t[-1] in "აე":                                # ხუნდაძე → ხუნდაძის / ხუნდაძით
+                alts.add(re.escape(t[:-1]) + "(?:ის|ით|ისთვის|ისგან|იდან)")
+            elif t[-1] == "ი":                               # ბერიშვილი → ბერიშვილმა / ბერიშვილს / ბერიშვილის
+                alts.add(re.escape(t[:-1]) + "(?:ის|ით|მა|ს|სთან|ისთვის|ისგან|იდან)")
+    if not alts:
+        return lambda v: v
+    rx = re.compile(r"(?<!\w)(?:" + "|".join(sorted(alts, key=len, reverse=True)) + r")(?!\w)")
+    return lambda v: rx.sub(MASK, v) if isinstance(v, str) and v else v
+
+
+class FieldItem:
+    """ოქმის ხედი ველისთვის: თავისუფალ ტექსტში ოპერატორის სახელი დაფარულია; ყველა სხვა ატრიბუტი — ოქმიდან უცვლელად.
+    ORM ობიექტი არ იცვლება."""
+    __slots__ = ("_item", "_mask")
+
+    def __init__(self, item, mask):
+        object.__setattr__(self, "_item", item)
+        object.__setattr__(self, "_mask", mask)
+
+    def __getattr__(self, k):
+        v = getattr(self._item, k)
+        return self._mask(v) if k in TEXT_FIELDS else v
+
+    def __setattr__(self, k, v):
+        raise AttributeError("read-only view")
+
+
+def item_for(role, db, item):
+    """ველის როლი + ისტორიული ოქმი → FieldItem; სხვა შემთხვევაში — იგივე ობიექტი."""
+    if not hides(role) or not item.is_legacy:
+        return item
+    return FieldItem(item, masker(operator_names(db, item)))
+
+
+def items_for(role, db, items):
+    if not hides(role) or not any(i.is_legacy for i in items):
+        return items
+    base = operator_names(db)
+    return [FieldItem(i, masker(base | operator_names_extra(i))) if i.is_legacy else i for i in items]
+
+
+def operator_names_extra(item) -> set[str]:
+    from .legacy_import import SPORADIC_TAB
+    out = set()
+    src = item.legacy_source or ""
+    if src.startswith("xlsx:") and src[5:] != SPORADIC_TAB:
+        out.add(src[5:])
+    if (item.legacy_extra or {}).get("operator_name"):
+        out.add(item.legacy_extra["operator_name"])
+    return {n.strip() for n in out if n.strip()}
+
+
+def _comment(e, mask):
     d = e.data if isinstance(e.data, dict) else {}
-    # ისტორიის ხაზი: ტექსტი = ველის საკუთარი პასუხი (K) — რჩება; Excel-ის შენიშვნა და სხვა ყველაფერი — ნეიტრალური
+    # ისტორიის ხაზი: ტექსტი = ველის საკუთარი პასუხი (K) — რჩება, ოპერატორის სახელი დაფარული; სხვა — ნეიტრალური
     if e.action == "legacy_history" and "status" in d and "excel_note" not in d:
-        return e.comment
+        return mask(e.comment)
     return NEUTRAL
 
 
-def field_safe(e):
+def field_safe(e, mask=lambda v: v):
     """ერთი მოვლენის უსაფრთხო ასლი ველისთვის (ატრიბუტები, რასაც შაბლონი / API კითხულობს)."""
     d = e.data if isinstance(e.data, dict) else {}
     return SimpleNamespace(
         id=e.id, item_id=e.item_id, item=e.item, at=e.at, approx=e.approx, action=e.action,
         actor=e.actor, actor_id=e.actor_id, actor_role=e.actor_role,
         from_state=e.from_state, to_state=e.to_state,
-        comment=_comment(e), data={k: d[k] for k in SAFE_DATA if k in d} or None)
+        comment=_comment(e, mask), data={k: d[k] for k in SAFE_DATA if k in d} or None)
 
 
-def events_for(role, events):
+def events_for(role, events, db=None, item=None):
     """ველის როლს — ისტორიული მოვლენები ასლით, ოპერატორის ვინაობის გარეშე; დანარჩენს — უცვლელად."""
     if not hides(role):
         return list(events)
-    return [field_safe(e) if is_legacy_event(e) else e for e in events]
+    events = list(events)
+    if not any(is_legacy_event(e) for e in events):
+        return events
+    mask = masker(operator_names(db, item)) if db is not None else (lambda v: v)
+    return [field_safe(e, mask) if is_legacy_event(e) else e for e in events]
 
 
 def source_label(role, item) -> str | None:

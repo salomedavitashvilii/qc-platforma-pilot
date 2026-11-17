@@ -75,7 +75,8 @@ def queue(db, item, event, sender, kind, base_url=""):
         return None
     link = f"{(BASE_URL or base_url).rstrip('/')}/items/{item.id}"
     subject = f"NAPR QC · ოქმი {item.protocol_number} — {SUBJECTS.get(kind, 'შეტყობინება')}"
-    ctx = {"item": item, "event": event, "sender": sender,
+    from . import legacy_privacy                # 🔐 ადრესატი ველია — ისტორიული ოპერატორის სახელი ტექსტში დაფარული
+    ctx = {"item": legacy_privacy.item_for(D.FIELD_MANAGER, db, item), "event": event, "sender": sender,
            "sender_name": sender_name(event, sender, [to, *cc]), "kind": kind, "link": link,
            "title": SUBJECTS.get(kind, "შეტყობინება ოქმზე"), "to": to, "D": D,
            # ადრესატი საველე მენეჯერია (T-030) — წერილი ყოველთვის ნეიტრალურია, ორმაგი როლითაც (T-031)

@@ -63,7 +63,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
             moved = atts.pop(e.id, [])
             if moved and sent is not None:
                 atts[sent.id].extend(moved)
-    events = legacy_privacy.events_for(ctx.role, events)   # 🔐 ისტორიული ოპერატორი ველს არ ეგზავნება
+    events = legacy_privacy.events_for(ctx.role, events, db, item)   # 🔐 ისტორიული ოპერატორი ველს არ ეგზავნება
     acts = available_actions(db, item, ctx.user, ctx.role)
     catalog = db.scalars(select(DefectCode).where(DefectCode.active.is_(True))
                          .order_by(DefectCode.sort)).all()
@@ -111,7 +111,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
     active = "disputes" if back.startswith("/qc/disagreements") else \
         "requests" if back.startswith("/qc/requests") else view
     return render(request, ctx, "items/detail.html", active=active, view=view,
-        item=item, events=events, atts=atts, acts=acts, emails=emails,
+        item=legacy_privacy.item_for(ctx.role, db, item), events=events, atts=atts, acts=acts, emails=emails,
         responses=allowed_responses(db, item.verdict) if item.verdict else [],
         manager_responses=allowed_responses(db, item.verdict) if item.verdict else [],
         responder=db.get(User, item.field_responder_id) if item.field_responder_id else None,

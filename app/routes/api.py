@@ -67,7 +67,7 @@ def items(request: Request, state: str | None = None, limit: int = 50, offset: i
     if state in D.STATES:
         q = q.where(QcItem.state == state)
     rows = db.scalars(q.order_by(QcItem.id.desc()).limit(min(limit, 200)).offset(offset)).all()
-    return {"items": [_item_json(i, ctx.role) for i in rows], "limit": limit, "offset": offset}
+    return {"items": [_item_json(i, ctx.role) for i in legacy_privacy.items_for(ctx.role, db, rows)], "limit": limit, "offset": offset}
 
 
 @router.get("/items/{item_id}")
@@ -78,8 +78,8 @@ def item(item_id: int, ctx=Depends(current), db=Depends(get_db)):
     events = db.scalars(select(QcEvent).join(QcItem).where(QcEvent.item_id == i.id,
                                                             scope.event_filter(ctx))
                         .options(selectinload(QcEvent.actor)).order_by(QcEvent.id)).all()
-    d = _item_json(i, ctx.role, detail=True)
-    d["history"] = [_event_json(e, ctx.role) for e in legacy_privacy.events_for(ctx.role, events)]
+    d = _item_json(legacy_privacy.item_for(ctx.role, db, i), ctx.role, detail=True)
+    d["history"] = [_event_json(e, ctx.role) for e in legacy_privacy.events_for(ctx.role, events, db, i)]
     return d
 
 
