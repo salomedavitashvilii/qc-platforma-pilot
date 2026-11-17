@@ -13,12 +13,17 @@
   <div class="form-actions"><a class="btn btn-secondary" id="xlsx" href="/stats/export.xlsx" aria-describedby="stats-scope" title="ჩამოიტვირთება მიმდინარე ფილტრებით">{{ icon('arrow-down-to-line', 16) }} Excel — მიმდინარე ფილტრებით</a></div>
 </div>
 
-<div class="card filterbar">
+<div class="card filterbar fpanel">
   <div class="card-body">
-    <div class="stats-quick"><span class="label" id="s-quick-l">სწრაფად</span>
-      <span class="seg" id="s-quick" role="group" aria-labelledby="s-quick-l"><button type="button" data-range="today" aria-pressed="false">დღეს</button><button type="button" data-range="yesterday" aria-pressed="false">გუშინ</button><button type="button" data-range="7" aria-pressed="false">7 დღე</button><button type="button" data-range="30" aria-pressed="false">30 დღე</button><button type="button" data-range="thismonth" aria-pressed="false">ეს თვე</button></span></div>
-    <form id="stats-filters" class="filters">
-      <div class="field"><label for="s-range" title="D — შემოწმების თარიღი">პერიოდი (შემოწმების თარიღი)</label>
+    <div class="fp-head">
+      <h2 class="fp-title" id="fp-title">ფილტრები</h2>
+      <div class="stats-quick"><span class="label" id="s-quick-l">სწრაფი პერიოდი</span>
+        <span class="seg" id="s-quick" role="group" aria-labelledby="s-quick-l"><button type="button" data-range="today" aria-pressed="false">დღეს</button><button type="button" data-range="yesterday" aria-pressed="false">გუშინ</button><button type="button" data-range="7" aria-pressed="false">7 დღე</button><button type="button" data-range="30" aria-pressed="false">30 დღე</button><button type="button" data-range="thismonth" aria-pressed="false">ეს თვე</button></span></div>
+    </div>
+    {%- set fp_n = 5 + (1 if opts.operators|length > 1 else 0) -%}
+    {%- set fp_m = 7 + (1 if opts.managers|length > 1 else 0) + (1 if surveyors else 0) -%}
+    <form id="stats-filters" class="filters fp-grid" aria-labelledby="fp-title" style="--fp-n: {{ fp_n }}; --fp-x: {{ fp_m if fp_m <= 6 else (fp_m + 1) // 2 }}">
+      <div class="field"><label for="s-range" title="პერიოდი — შემოწმების თარიღით (D)">პერიოდი</label>
         <select id="s-range" name="range" data-nocount>
           <option value="all">მთელი პერიოდი</option>
           <option value="today">დღეს</option><option value="yesterday">გუშინ</option>
@@ -34,6 +39,8 @@
       {% if opts.operators|length > 1 %}
       <div class="field"><label for="s-op">QC ოპერატორი</label><select id="s-op" name="operator"><option value="">— ყველა —</option>{% for o in opts.operators %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
       {% endif %}
+      <div class="fp-extra" id="fp-extra">
+        <div class="fp-extra-head label">დამატებითი ფილტრები</div>
       {% if opts.managers|length > 1 %}
       <div class="field f-more"><label for="s-mgr">საველე მენეჯერი</label><select id="s-mgr" name="manager"><option value="">— ყველა —</option>{% for o in opts.managers %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
       {% endif %}
@@ -47,7 +54,8 @@
       <div class="field f-more"><label for="s-sev">სიმძიმე</label><select id="s-sev" name="severity"><option value="">— ყველა —</option><option value="Critical">კრიტიკული</option><option value="Major">მნიშვნელოვანი</option></select></div>
       <div class="field f-more"><label for="s-cad">საკ. კოდი (იწყება)</label><input id="s-cad" type="text" name="cad" placeholder="202.51.12"></div>
       <div class="field f-more"><label for="s-proto">ოქმის#</label><input id="s-proto" type="text" name="protocol" inputmode="numeric"></div>
-      <div class="filters-actions"><button class="btn btn-ghost more-toggle" type="button" id="s-more" aria-expanded="false" aria-controls="stats-filters">მეტი ფილტრი</button><button class="btn btn-ghost" type="reset">გასუფთავება</button><button class="btn btn-primary" type="submit">განახლება</button></div>
+      </div>
+      <div class="filters-actions"><button class="btn btn-ghost more-toggle" type="button" id="s-more" aria-expanded="false" aria-controls="fp-extra">მეტი ფილტრი</button><button class="btn btn-ghost" type="reset">გასუფთავება</button><button class="btn btn-primary" type="submit">განახლება</button></div>
     </form>
     <p class="hint" id="stats-scope" style="margin-top:12px" aria-live="polite"></p>
   </div>

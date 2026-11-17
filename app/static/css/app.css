@@ -2003,13 +2003,6 @@ table.rep td.r-sum { background: var(--sunk); }
 
 /* ── ვიზუალური გასწორება (2026-11-17) ───────────────────────────────── */
 /* სტატისტიკა: სწრაფი პერიოდი ცალკე ზოლში; დამატებითი ფილტრები — „მეტი ფილტრი“ */
-.stats-quick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
-.stats-quick .seg { flex-wrap: wrap; }
-#stats-filters:not(.more) .f-more { display: none; }
-#stats-filters .filters-actions { grid-column: 1 / -1; justify-content: flex-end; }
-#stats-filters .filters-actions .btn { flex: 0 0 auto; }
-#stats-filters .more-toggle { margin-right: auto; }
-@media (max-width: 760px) { .stats-quick { margin-top: 12px; } #stats-filters .filters-actions .btn { flex: 1 1 auto; } }
 
 /* QC სია: მრავალჯერადი არჩევა — select-ის სიმაღლის ჩამოსაშლელი */
 .ms-drop { position: relative; }
@@ -2053,3 +2046,36 @@ table.rep td.r-sum { background: var(--sunk); }
 .ops-metric-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; }
 .ops-metric-row .ops-metric-sel { width: auto; min-width: 240px; max-width: 100%; }
 .op-table input[type=number] { min-width: 8.5em; }
+
+/* ── სტატისტიკის ფილტრების პანელი (2026-11-17): ზედა ზოლი · ძირითადი ბადე · დამატებითი · ქვედა ზოლი ── */
+.fpanel > .card-body { padding-top: 14px; padding-bottom: 14px; }
+.fp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; margin-bottom: 14px; }
+.fp-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.005em; }
+.stats-quick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.stats-quick .seg { flex-wrap: wrap; }
+#stats-filters.fp-grid { grid-template-columns: repeat(var(--fp-n, 6), minmax(0, 1fr)); gap: 12px 14px; align-items: end; }
+#stats-filters .fp-extra { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(var(--fp-x, 4), minmax(0, 1fr)); gap: 12px 14px;
+  align-items: end; padding-top: 12px; border-top: 1px dashed var(--border); }
+#stats-filters .fp-extra-head { grid-column: 1 / -1; margin-bottom: -4px; }
+#stats-filters:not(.more) .fp-extra { display: none; }
+#stats-filters .filters-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding-top: 12px; border-top: 1px solid var(--hairline); }
+#stats-filters .filters-actions .btn { flex: 0 0 auto; }
+#stats-filters .more-toggle { margin-right: auto; }
+.fpanel #stats-scope { margin-top: 10px !important; }
+@media (min-width: 761px) and (max-width: 1180px) {
+  #stats-filters.fp-grid, #stats-filters .fp-extra { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .fp-head { margin-bottom: 10px; }
+  .stats-quick { width: 100%; }
+  .stats-quick .seg { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .stats-quick .seg button { flex: 0 0 auto; white-space: nowrap; }
+  #stats-filters.fp-grid, #stats-filters .fp-extra { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #stats-filters .filters-actions { flex-wrap: wrap; }
+  #stats-filters .filters-actions .btn { flex: 1 1 auto; }
+  #stats-filters .more-toggle { flex-basis: 100%; margin-right: 0; }
+}
+@media (max-width: 340px) {
+  #stats-filters.fp-grid, #stats-filters .fp-extra { grid-template-columns: minmax(0, 1fr); }
+}
