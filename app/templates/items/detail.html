@@ -43,6 +43,20 @@
   <div class="arch-note" role="note"><b>წაშლის მოთხოვნა განხილვის მოლოდინშია</b> — {{ pr.requested_by or '—' }}{% if pr.requested_at %}, {{ pr.requested_at|dt }}{% endif %}.
     <span class="arch-why">მიზეზი: {{ pr.reason or '—' }}</span></div>
   {% endif %}
+  {% if decision_change and decision_change.pending %}{% set dp = decision_change.pending %}
+  <div class="arch-note" role="note" id="dc-pending"><b>გადაწყვეტილების შეცვლის მოთხოვნა განხილვაშია</b> — {{ dp.requested_by.full_name if dp.requested_by else '—' }}{% if dp.requested_at %}, {{ dp.requested_at|dt }}{% endif %}.
+    <span class="arch-why">„{{ decision_change.decision_label }}“ → „{{ decision_change.target_label }}“. ძველი გადაწყვეტილება ძალაშია განხილვამდე.</span>
+    <span class="arch-why">მიზეზი: {{ dp.reason }}</span>
+    {% if decision_change.can_decide %}
+    <form class="dr-decide" method="post">
+      <input type="hidden" name="back" value="/items/{{ item.id }}">
+      <label class="sr" for="dc-comment">კომენტარი</label>
+      <input id="dc-comment" type="text" name="comment" maxlength="1000" placeholder="კომენტარი (უარყოფისას სავალდებულო)">
+      <button class="btn btn-primary btn-sm" type="submit" formaction="/qc/decision-changes/{{ dp.id }}/approve" data-confirm="დამტკიცდეს? გადაწყვეტილება შეიცვლება: {{ decision_change.target_label }}.">დამტკიცება</button>
+      <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/decision-changes/{{ dp.id }}/reject">უარყოფა</button>
+    </form>
+    {% endif %}</div>
+  {% endif %}
   {% if repeat_warnings %}
   {% set rw_here = repeat_warnings|selectattr('on_this_item')|list %}
   <details class="repeat-sum">
@@ -65,6 +79,18 @@
   </details>
   {% endif %}
   <div class="counters">
+    {% if decision_change and (decision_change.can_request or decision_change.can_change) %}{% set dc = decision_change %}
+    <details class="arch-act">
+      <summary class="btn btn-ghost btn-sm arch-btn">გადაწყვეტილების შეცვლა</summary>
+      <form class="arch-pop" method="post" action="/items/{{ item.id }}/decision-change{{ '/direct' if dc.can_change else '' }}">
+        <p class="arch-lead">ახლა: <b>{{ dc.decision_label }}</b> → <b>{{ dc.target_label }}</b>. {% if dc.can_change %}თქვენი გადაწყვეტილება შეიცვლება მაშინვე.{% else %}მოთხოვნა გაეგზავნება QC მენეჯერს; განხილვამდე ძველი გადაწყვეტილება ძალაშია.{% endif %}</p>
+        <label class="label" for="dc-reason">მიზეზი <span class="muted small">(სავალდებულო{% if dc.target == 'return' %}; ველს ჩაუვა დაბრუნების შენიშვნად{% endif %})</span></label>
+        <textarea id="dc-reason" name="reason" required maxlength="2000"></textarea>
+        {% if dc.target == 'return' %}<label class="check"><input type="checkbox" name="manager_required" value="on"> საველე მენეჯრის დადასტურება სავალდებულოა</label>{% endif %}
+        <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">{{ 'შეცვლა' if dc.can_change else 'მოთხოვნის გაგზავნა' }}</button></div>
+      </form>
+    </details>
+    {% endif %}
     {% if archive and (archive.can_request or archive.can_archive) %}
     <details class="arch-act">
       <summary class="btn btn-ghost btn-sm arch-btn">{{ 'წაშლა (არქივი)' if archive.can_archive else 'წაშლა' }}</summary>

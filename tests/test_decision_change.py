@@ -291,3 +291,35 @@ def test_detail_context_and_flag_off(db, people, monkeypatch):
     assert post(c, f"/items/{it.id}/decision-change", reason="x").status_code == 404
     assert c.get(f"/items/{it.id}").context["decision_change"] is None
     assert login(people["qcm"], D.QC_MANAGER).get("/api/qc/decision-changes").status_code == 404
+
+
+# ── HTML: მოთხოვნების გვერდი, მენიუს მრიცხველი, ოქმის გვერდის ფორმები (2026-11-17) ──
+def test_requests_page_counter_and_item_forms(db, people):
+    it = confirmed(db, people)
+    op = login(people["op"], D.QC_OPERATOR)
+    page = op.get(f"/items/{it.id}").text
+    assert f'action="/items/{it.id}/decision-change"' in page                # ოპერატორის ფორმა
+    assert op.get("/qc/decision-changes").status_code == 403                  # სია — მხოლოდ QC მენეჯერი / ადმინი
+    post(op, f"/items/{it.id}/decision-change", reason="ფოტო ისევ აკლია — გამოგონილი")
+    assert "dc-pending" in op.get(f"/items/{it.id}").text and 'action="/items/' + str(it.id) + '/decision-change"' \
+        not in op.get(f"/items/{it.id}").text                                 # ღია მოთხოვნა — ფორმა აღარ ჩანს
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    r = qcm.get("/qc/decision-changes")
+    assert r.status_code == 200 and "ფოტო ისევ აკლია — გამოგონილი" in r.text and r.context["pending"] == 1
+    assert 'href="/qc/decision-changes"' in r.text                             # მენიუ
+    assert r.context["requests"][0]["protocol_number"] == it.protocol_number
+    home = qcm.get("/").text
+    assert 'href="/qc/decision-changes"' in home
+    rid = r.context["requests"][0]["id"]
+    assert f"/qc/decision-changes/{rid}/approve" in qcm.get(f"/items/{it.id}").text   # ოქმზეც — განხილვა
+    rr = post(qcm, f"/qc/decision-changes/{rid}/reject", comment="სწორია", back="/qc/decision-changes")
+    assert rr.headers["location"].startswith("/qc/decision-changes")
+    assert qcm.get("/qc/decision-changes?status=rejected").context["requests"][0]["status"] == "rejected"
+    assert qcm.get("/qc/decision-changes").context["pending"] == 0
+
+
+def test_requests_page_off_without_flag(db, people, monkeypatch):
+    monkeypatch.setattr(config, "DECISION_CHANGE_ENABLED", False)
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    assert qcm.get("/qc/decision-changes").status_code == 404
+    assert 'href="/qc/decision-changes"' not in qcm.get("/").text

@@ -183,6 +183,8 @@ def nav_items(role):
         if getattr(_cfg, "ARCHIVE_ENABLED", False):
             items.append(("/qc/delete-requests", "წაშლის მოთხოვნები", "delrequests"))
             items.append(("/qc/archive", "არქივი", "archive"))
+        if getattr(_cfg, "DECISION_CHANGE_ENABLED", False):       # QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE)
+            items.append(("/qc/decision-changes", "გადაწყვეტილების შეცვლა", "decchanges"))
         items.append(("/qc/requests", "სტატუსის მოთხოვნები", "requests"))
         items.append(("/distribution", "განაწილება", "distribution"))
     if role in D.ROLES:
@@ -215,6 +217,9 @@ def nav_counts(ctx):
                 arch = {"delrequests": _A.pending_count(db)}
             else:
                 arch = {}
+            if getattr(_cfg, "DECISION_CHANGE_ENABLED", False):       # გადაწყვეტილების შეცვლის მოთხოვნები
+                from .routes.decision_change import pending_count as _dc_pending
+                arch["decchanges"] = _dc_pending(db)
             if out is None:                                             # ადმინს — მხოლოდ წაშლის მოთხოვნების მრიცხველი
                 return arch
             return {**arch, "disputes": db.scalar(select(func.count(QcItem.id)).where(

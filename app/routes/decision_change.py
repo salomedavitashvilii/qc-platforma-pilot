@@ -21,7 +21,7 @@ from ..models import DecisionChangeRequest, QcItem
 from ..security import require, safe_path, same_origin
 from ..services import decision_change as C
 from ..services import notify
-from .common import redirect
+from .common import redirect, render
 
 router = APIRouter()
 MANAGERS = (D.QC_MANAGER, D.ADMIN)
@@ -128,6 +128,12 @@ def request_json(r) -> dict:
             "decision_comment": r.decision_comment}
 
 
+def request_row(r) -> dict:
+    """HTML-ისთვის: იგივე, რაც request_json, თარიღები datetime-ად (`|dt`)."""
+    return {**request_json(r), "requested_at": r.requested_at, "decided_at": r.decided_at,
+            "cadcode": r.item.cadcode if r.item else None}
+
+
 def pending_count(db) -> int:
     return db.scalar(select(func.count(DecisionChangeRequest.id))
                      .where(DecisionChangeRequest.status == "pending")) or 0
@@ -143,11 +149,23 @@ def count(ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
 def listing(status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
     _on()
     status = status if status in STATUSES else "pending"
+    return {"requests": [request_json(r) for r in _rows(db, status)], "pending": pending_count(db)}
+
+
+def _rows(db, status):
     q = select(DecisionChangeRequest).options(selectinload(DecisionChangeRequest.item),
                                                selectinload(DecisionChangeRequest.requested_by),
                                                selectinload(DecisionChangeRequest.decided_by))
     if status != "all":
         q = q.where(DecisionChangeRequest.status == status)
-    rows = db.scalars(q.order_by(DecisionChangeRequest.requested_at.desc(), DecisionChangeRequest.id.desc())
+    return db.scalars(q.order_by(DecisionChangeRequest.requested_at.desc(), DecisionChangeRequest.id.desc())
                       .limit(500)).all()
-    return {"requests": [request_json(r) for r in rows], "pending": pending_count(db)}
+
+
+@router.get("/qc/decision-changes")
+def page(request: Request, status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+    """QC მენეჯერი / ადმინი: მოთხოვნების სია — pending | approved | rejected | void | all; იგივე მონაცემი, რაც API-ში."""
+    _on()
+    status = status if status in STATUSES else "pending"
+    return render(request, ctx, "qc/decision_changes.html", active="decchanges", status=status,
+                  requests=[request_row(r) for r in _rows(db, status)], pending=pending_count(db))

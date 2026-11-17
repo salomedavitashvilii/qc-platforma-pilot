@@ -29,7 +29,7 @@
       {% set g = 'მართვა და ანალიზი' if key in ('distribution', 'stats', 'admin') else ('ცნობარი' if key in ('notes', 'help', 'about') else 'სამუშაო') %}
       {% if g != ns.group %}<div class="nav-group">{{ g }}</div>{% set ns.group = g %}{% endif %}
       {% if active == key %}{% set ns.eyebrow = g %}{% endif %}
-      <a href="{{ href }}" class="nav-item{% if active == key %} active{% endif %}"{% if active == key %} aria-current="page"{% endif %} title="{{ label }}">{{ icon({'delrequests': 'requests', 'archive': 'rows'}.get(key, key), 18) }}<span class="nav-label">{{ label }}</span>{% if navc.get(key) %}<span class="cnt hot" title="ელოდება თქვენს რეაგირებას">{{ navc[key]|num }}</span>{% endif %}</a>
+      <a href="{{ href }}" class="nav-item{% if active == key %} active{% endif %}"{% if active == key %} aria-current="page"{% endif %} title="{{ label }}">{{ icon({'delrequests': 'requests', 'archive': 'rows', 'decchanges': 'requests'}.get(key, key), 18) }}<span class="nav-label">{{ label }}</span>{% if navc.get(key) %}<span class="cnt hot" title="ელოდება თქვენს რეაგირებას">{{ navc[key]|num }}</span>{% endif %}</a>
     {% endfor %}
   </nav>
   <div class="rail-foot">
