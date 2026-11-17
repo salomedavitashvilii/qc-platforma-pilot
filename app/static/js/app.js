@@ -603,3 +603,16 @@ document.addEventListener('click', function (e) {
     draw();
   });
 })();
+
+/* მომხმარებლის ხედი: „მენეჯერი“ ჩანს მხოლოდ „ამზომველზე“; სხვა როლზე იმალება და სუფთავდება */
+(function () {
+  var role = document.getElementById('va-r'), field = document.getElementById('va-m-field'), sel = document.getElementById('va-m');
+  if (!role || !field || !sel) return;
+  function sync() {
+    var on = role.value === 'surveyor';
+    field.hidden = !on;
+    if (!on) sel.value = '';
+  }
+  role.addEventListener('change', sync);
+  sync();
+})();
