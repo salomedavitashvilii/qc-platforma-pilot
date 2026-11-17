@@ -2047,6 +2047,64 @@ table.rep td.r-sum { background: var(--sunk); }
 .ops-metric-row .ops-metric-sel { width: auto; min-width: 240px; max-width: 100%; }
 .op-table input[type=number] { min-width: 8.5em; }
 
+/* სტატისტიკა — გუნდების ეფექტიანობა (მენეჯერი → ამზომველები) */
+.tm-card { overflow: hidden; }
+.tm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 14px; border-bottom: 1px solid var(--hairline); }
+.tm-search { position: relative; flex: 1 1 240px; max-width: 340px; }
+.tm-search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+.tm-search input { padding-left: 32px; }
+.tm-bar select { width: auto; min-width: 170px; }
+.tm-bar #tm-toggle-all { margin-left: auto; }
+.tm-head, .tm-row { display: grid; grid-template-columns: minmax(220px, 2.2fr) repeat(7, minmax(78px, 1fr)); align-items: center; column-gap: 12px; }
+.tm-head { padding: 9px 16px; font-size: 11px; font-weight: 650; letter-spacing: .03em; color: var(--muted); background: var(--card-2); border-bottom: 1px solid var(--hairline); }
+.tm-head span:not(.tm-h-name) { text-align: right; cursor: help; }
+.tm-list { max-height: 640px; overflow: auto; }
+.tm-row { padding: 10px 16px; border-bottom: 1px solid var(--hairline); font-variant-numeric: tabular-nums; }
+.tm-m { text-align: right; font-size: 13px; color: var(--text-2); }
+.tm-chk b { font-size: 14px; color: var(--text); font-weight: 650; }
+.tm-sub { display: block; color: var(--muted); font-size: 11px; }
+.tm-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tm-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.tm-nm small { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.tm-av { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11.5px; font-weight: 700;
+  color: var(--accent); background: var(--accent-soft); letter-spacing: .02em; }
+.tm-av.sm { width: 24px; height: 24px; font-size: 10.5px; color: var(--text-2); background: var(--sunk); }
+.tm-mgr { cursor: pointer; transition: background var(--t-fast); }
+.tm-mgr:hover { background: var(--card-2); }
+.tm-mgr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tm-mgr.open { background: color-mix(in srgb, var(--accent) 4%, var(--card)); }
+.tm-chev { width: 16px; height: 16px; flex: 0 0 auto; position: relative; }
+.tm-chev::before { content: ""; position: absolute; left: 4px; top: 3px; width: 6px; height: 6px; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted);
+  transform: rotate(-45deg); transition: transform var(--t-fast); }
+.tm-mgr.open .tm-chev::before { transform: rotate(45deg); top: 2px; }
+.tm-kids { background: var(--card-2); box-shadow: inset 3px 0 0 var(--accent-line); }
+.tm-sv { padding-top: 8px; padding-bottom: 8px; }
+.tm-sv .tm-name { padding-left: 26px; }
+.tm-sv .tm-nm { font-weight: 550; color: var(--text-2); }
+.tm-sv.hit { background: color-mix(in srgb, var(--warn-soft) 70%, transparent); }
+.tm-none { display: block; color: var(--muted); font-size: 12.5px; padding-left: 58px; }
+.tm-flat .tm-nm { font-weight: 550; }
+.tm-badge { display: inline-block; margin-left: 8px; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; color: var(--accent); background: var(--accent-soft); vertical-align: 1px; }
+.tm-pct { display: inline-flex; align-items: center; gap: 7px; justify-content: flex-end; }
+.tm-mini { width: 38px; height: 4px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.tm-mini > span { display: block; height: 100%; background: var(--neg-ink); border-radius: 3px; }
+.tm-mix { display: inline-flex; width: 78px; height: 6px; border-radius: 4px; overflow: hidden; background: var(--sunk); vertical-align: middle; }
+.tm-mix > span { height: 100%; } .tm-mix .p { background: var(--pos-ink); } .tm-mix .r { background: var(--rec-ink); } .tm-mix .n { background: var(--neg-ink); }
+.tm-empty { padding: 18px 16px; color: var(--muted); margin: 0; }
+@media (max-width: 980px) {
+  .tm-head { display: none; }
+  .tm-row { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 6px; padding: 12px 14px; }
+  .tm-row .tm-name { grid-column: 1 / -1; }
+  .tm-m { text-align: left; display: flex; flex-direction: column; gap: 1px; }
+  .tm-m::before { content: attr(data-l); font-size: 10.5px; color: var(--muted); font-weight: 600; }
+  .tm-pct { justify-content: flex-start; }
+  .tm-sv .tm-name { padding-left: 0; }
+  .tm-none { padding-left: 14px; }
+  .tm-bar #tm-toggle-all { margin-left: 0; }
+  .tm-search { max-width: none; flex-basis: 100%; }
+  .tm-bar select { flex: 1 1 150px; min-width: 0; }
+}
+
 /* სტატისტიკა — დროის ფანჯრის ნავიგაცია (30 დღე / 8 კვირა) */
 .trend-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
 .trend-nav .trend-range { font-size: 12.5px; color: var(--text-2); text-align: center; font-variant-numeric: tabular-nums; }

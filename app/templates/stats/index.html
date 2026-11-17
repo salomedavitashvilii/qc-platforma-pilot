@@ -120,7 +120,42 @@
       <p>უარყოფითი ოქმების წილი მენეჯერის შემოწმებულ ოქმებში; წყვეტილი ხაზი — ამავე ჭრილის საერთო მაჩვენებელი.</p>
     </div>
     <div class="card chart-card has-info">{{ info("managers", "მენეჯერების დიაგრამა") }}<div class="chart" id="ch-managers" role="img" aria-label="უარყოფითი გადაწყვეტილებების პროცენტი მენეჯერების მიხედვით"></div></div>
-    <div class="card"><div class="card-body flush table-wrap" id="t-managers"></div></div>
+    <div class="card" id="t-managers-card"><div class="card-body flush table-wrap" id="t-managers"></div></div>
+  </section>
+
+  {# გუნდების ეფექტიანობა (2026-11-18): მენეჯერი → მისი ოქმების ამზომველები (Backend `teams`, ოქმის მიხედვით).
+     მენეჯერის ჯამი = მისი ოქმები (ამზომველების ჯამი არ არის). „ყველა ამზომველი“ — არსებული სრული სია (`surveyors`). #}
+  <section class="sec teams" id="teams" hidden aria-labelledby="teams-h">
+    <div class="sec-head">
+      <h2 id="teams-h"><span class="sec-num">გუნდები</span> გუნდების ეფექტიანობა</h2>
+      <p>მენეჯერის სტრიქონი — მისი ოქმები; გაშლისას — ამზომველები ამავე მენეჯერის ოქმებზე. ერთ ოქმს ორი ამზომველი შეიძლება ჰყავდეს, ამიტომ ამზომველების ჯამი მენეჯერის ჯამს არ უდრის.</p>
+    </div>
+    <div class="card tm-card">
+      <div class="tm-bar">
+        <label class="tm-search"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="tm-q" placeholder="მენეჯერი ან ამზომველი…" aria-label="ძებნა მენეჯერის ან ამზომველის სახელით" autocomplete="off"></label>
+        <select id="tm-mgr" aria-label="მენეჯერი"><option value="">ყველა მენეჯერი</option></select>
+        <select id="tm-sort" aria-label="დალაგება">
+          <option value="checked">შემოწმებული ↓</option><option value="defect_rate">უარყოფითი % ↓</option>
+          <option value="critical_rate">კრიტიკული % ↓</option><option value="corrected_rate">გასწორდა % ↓</option>
+          <option value="in_field">ველზე ღია ↓</option><option value="disputed">არ დათანხმება ↓</option><option value="name">სახელი</option>
+        </select>
+        <span class="seg tm-view" role="group" aria-label="ხედი"><button type="button" data-view="teams" aria-pressed="true">გუნდებით</button><button type="button" data-view="all" aria-pressed="false">ყველა ამზომველი</button></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="tm-toggle-all">ყველას გაშლა</button>
+      </div>
+      <div class="tm-head" aria-hidden="true">
+        <span class="tm-h-name">გუნდი / ამზომველი</span>
+        <span title="შემოწმებული ოქმები (შემოწმების თარიღით, არჩეული ჭრილით)">შემოწმებული</span>
+        <span title="დადებითი · რეკომენდაცია · უარყოფითი — შემოწმებულ ოქმებში">შედეგები</span>
+        <span title="უარყოფითი ÷ შემოწმებული">უარყოფითი %</span>
+        <span title="კრიტიკული ხარვეზიანი უარყოფითი ÷ შემოწმებული">კრიტიკული %</span>
+        <span title="გასწორდა ÷ უარყოფითი">გასწორდა %</span>
+        <span title="ოქმები, რომლებიც ჯერ ველზეა (პასუხი ან გასწორება მოლოდინშია)">ველზე ღია</span>
+        <span title="ოქმები, სადაც ველმა „არ ვეთანხმები“ გასცა">არ დათანხმება</span>
+      </div>
+      <div class="tm-list" id="tm-list" role="tree" aria-labelledby="teams-h"></div>
+      <p class="tm-empty" id="tm-empty" hidden>ძებნის შედეგი არ არის.</p>
+    </div>
   </section>
 
   {% if ctx.role not in D.FIELD_ROLES %}{# ველს ეს სექცია არ აქვს — QC-ის როლი HTML-შიც არ ჩანს (T-031) #}

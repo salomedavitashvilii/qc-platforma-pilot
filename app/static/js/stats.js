@@ -666,6 +666,109 @@
       : 'სვეტი — კვირის (ორშ.–პარ.) საშუალო სამუშაო დღეზე: კვირის ჯამი ÷ ამ კვირის დღეები, როცა ≥1 ოქმი შემოწმდა; „მონაცემი არ არის“ — ამ კვირაში შემოწმება არ არის (შვებულება / ტექნიკური სისტემაში არ აღირიცხება).') + '</p>';
   }
 
+  // ── გუნდების ეფექტიანობა ─────────────────────────────────────────────
+  const TM = { open: new Set(), view: 'teams' };
+  const tmEl = (id) => document.getElementById(id);
+  const norm = (s) => (s || '').toLocaleLowerCase().replace(/\s+/g, ' ').trim();
+  const pctCell = (v, bar) => (v === null || v === undefined) ? '<span class="muted">—</span>'
+    : `<span class="tm-pct">${pct(v)}${bar ? `<span class="tm-mini"><span style="width:${Math.min(100, v || 0)}%"></span></span>` : ''}</span>`;
+  function mix(r) {
+    const c = r.checked || 0;
+    if (!c) return '<span class="muted">—</span>';
+    const w = (k) => (100 * (r[k] || 0) / c).toFixed(1);
+    return `<span class="tm-mix" title="დადებითი ${fmt(r.positive || 0)} · რეკომენდაცია ${fmt(r.recommendation || 0)} · უარყოფითი ${fmt(r.negative || 0)}">` +
+      `<span class="p" style="width:${w('positive')}%"></span><span class="r" style="width:${w('recommendation')}%"></span><span class="n" style="width:${w('negative')}%"></span></span>`;
+  }
+  function metrics(r, isMgr) {
+    return `<span class="tm-m tm-chk" data-l="შემოწმებული"><b>${fmt(r.checked || 0)}</b></span>` +
+      `<span class="tm-m" data-l="შედეგები">${mix(r)}</span>` +
+      `<span class="tm-m" data-l="უარყოფითი %">${pctCell(r.defect_rate, true)}</span>` +
+      `<span class="tm-m" data-l="კრიტიკული %">${pctCell(r.critical_rate)}</span>` +
+      `<span class="tm-m" data-l="გასწორდა %">${pctCell(r.corrected_rate)}</span>` +
+      `<span class="tm-m" data-l="ველზე ღია">${fmt(r.in_field || 0)}</span>` +
+      `<span class="tm-m" data-l="არ დათანხმება">${fmt(r.disputed || 0)}${isMgr && r.median_response_days !== null && r.median_response_days !== undefined
+        ? `<small class="tm-sub" title="პასუხის დრო">პასუხი ${fmt(r.median_response_days)} დღ.</small>` : ''}</span>`;
+  }
+  const initials = (nm) => (nm || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('');
+  const sortRows = (rows, key) => rows.slice().sort((a, b) => key === 'name'
+    ? (a.name || '').localeCompare(b.name || '', 'ka') : ((b[key] || 0) - (a[key] || 0)) || ((b.checked || 0) - (a.checked || 0)));
+  function renderTeams(d) {
+    const sec = tmEl('teams');
+    if (!sec) return;
+    const teams = Array.isArray(d.teams) ? d.teams : null;
+    sec.hidden = !teams;
+    // გუნდების ხედი ცვლის მენეჯერების ცხრილს და ამზომველების ცხრილს (დიაგრამა რჩება); სხვა როლებს — ძველი სექციები
+    const mc = tmEl('t-managers-card'); if (mc) mc.hidden = !!teams;
+    const sv = document.querySelector('[data-sec=surveyors]'); if (sv && teams) sv.hidden = true;
+    if (!teams) return;
+    TM.data = d;
+    const sel = tmEl('tm-mgr');
+    const keep = sel.value;
+    sel.innerHTML = '<option value="">ყველა მენეჯერი</option>' + teams.map((t) => `<option value="${t.id === null ? 'none' : t.id}">${esc(t.name || 'მენეჯერი მიუთითებელი არ არის')}</option>`).join('');
+    sel.value = keep; if (sel.value !== keep) sel.value = '';
+    drawTeams();
+  }
+  function drawTeams() {
+    const d = TM.data; if (!d) return;
+    const teams = d.teams || [];
+    const q = norm(tmEl('tm-q').value), mgr = tmEl('tm-mgr').value, key = tmEl('tm-sort').value;
+    const list = tmEl('tm-list');
+    document.querySelectorAll('#teams [data-view]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === TM.view ? 'true' : 'false'));
+    tmEl('tm-mgr').disabled = TM.view === 'all';
+    tmEl('tm-toggle-all').hidden = TM.view === 'all';
+    if (TM.view === 'all') {                                       // ყველა ამზომველი — არსებული სრული სია (მენეჯერის გარეშე ოქმებიც)
+      const rows = sortRows((d.surveyors || []).filter((s) => !q || norm(s.name).includes(q)), key);
+      list.innerHTML = rows.map((s) => `<div class="tm-row tm-flat" role="treeitem"><span class="tm-name"><span class="tm-av sm">${esc(initials(s.name))}</span><span class="tm-nm">${esc(s.name)}</span></span>${metrics(s, false)}</div>`).join('');
+      tmEl('tm-empty').hidden = rows.length > 0;
+      return;
+    }
+    const count = {};                                               // ამზომველი რამდენი მენეჯერის ოქმებზეა
+    teams.forEach((t) => (t.surveyors || []).forEach((s) => { count[s.id] = (count[s.id] || 0) + 1; }));
+    const shown = [];
+    sortRows(teams.map((t) => Object.assign({}, t.totals || {}, { _t: t, name: t.name })), key).forEach((row) => {
+      const t = row._t, tid = t.id === null ? 'none' : String(t.id);
+      if (mgr && mgr !== tid) return;
+      const mHit = !q || norm(t.name).includes(q);
+      const svs = sortRows((t.surveyors || []).filter((s) => mHit || norm(s.name).includes(q)), key);
+      if (!mHit && !svs.length) return;
+      const open = TM.open.has(tid) || (!!q && !mHit && svs.length > 0);   // ამზომველი მოიძებნა — ჯგუფი იხსნება
+      shown.push({ t, tid, row, svs, open });
+    });
+    list.innerHTML = shown.map(({ t, tid, row, svs, open }) => {
+      const name = t.name || 'მენეჯერი მიუთითებელი არ არის';
+      const head = `<div class="tm-row tm-mgr${open ? ' open' : ''}" role="treeitem" aria-expanded="${open}" data-tid="${tid}" tabindex="0">` +
+        `<span class="tm-name"><span class="tm-chev" aria-hidden="true"></span><span class="tm-av">${esc(initials(name))}</span>` +
+        `<span class="tm-nm">${esc(name)}<small>${fmt((t.surveyors || []).length)} ამზომველი</small></span></span>${metrics(row, true)}</div>`;
+      if (!open) return head;
+      const kids = svs.length ? svs.map((s) => {
+        const hit = !!q && norm(s.name).includes(q);
+        return `<div class="tm-row tm-sv${hit ? ' hit' : ''}" role="treeitem"><span class="tm-name"><span class="tm-av sm">${esc(initials(s.name))}</span>` +
+          `<span class="tm-nm">${esc(s.name)}${count[s.id] > 1 ? `<span class="tm-badge" title="ამ ამზომველს სხვა მენეჯერის ოქმებიც აქვს — იქ თავისი შედეგით ჩანს">${count[s.id]} გუნდში</span>` : ''}</span></span>${metrics(s, false)}</div>`;
+      }).join('') : '<div class="tm-row tm-sv tm-none">ამ ჭრილში ამზომველი არ არის.</div>';
+      return head + `<div class="tm-kids" role="group">${kids}</div>`;
+    }).join('');
+    tmEl('tm-empty').hidden = shown.length > 0;
+    tmEl('tm-toggle-all').textContent = shown.some((x) => !x.open) ? 'ყველას გაშლა' : 'ყველას ჩაკეცვა';
+  }
+  (function initTeams() {
+    const list = tmEl('tm-list');
+    if (!list) return;
+    const toggle = (row) => { const id = row.dataset.tid; if (TM.open.has(id)) TM.open.delete(id); else TM.open.add(id); drawTeams(); };
+    list.addEventListener('click', (e) => { const r = e.target.closest('.tm-mgr'); if (r) toggle(r); });
+    list.addEventListener('keydown', (e) => { const r = e.target.closest('.tm-mgr'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(r); } });
+    let tmr = null;
+    tmEl('tm-q').addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(drawTeams, 120); });
+    tmEl('tm-mgr').addEventListener('change', () => { const v = tmEl('tm-mgr').value; if (v) TM.open.add(v); drawTeams(); });
+    tmEl('tm-sort').addEventListener('change', drawTeams);
+    document.querySelectorAll('#teams [data-view]').forEach((b) => b.addEventListener('click', () => { TM.view = b.dataset.view; drawTeams(); }));
+    tmEl('tm-toggle-all').addEventListener('click', () => {
+      const rows = Array.from(list.querySelectorAll('.tm-mgr'));
+      const anyClosed = rows.some((r) => !r.classList.contains('open'));
+      rows.forEach((r) => (anyClosed ? TM.open.add(r.dataset.tid) : TM.open.delete(r.dataset.tid)));
+      drawTeams();
+    });
+  })();
+
   function render(d) {
     const sec = new Set(d.sections);
     document.querySelectorAll('[data-sec]').forEach((el) => { el.hidden = !sec.has(el.dataset.sec); });
@@ -715,6 +818,7 @@
       { key: 'in_field', label: 'დარჩა გასასწორებელი', num: true, fmt: n },
       { key: 'disputed', label: 'არ დაეთანხმა', num: true, fmt: n },
     ], d.surveyors, { sort: 'checked', search: 'surv-q' });
+    renderTeams(d);
     if (d.codes) renderCodes(d.codes, d.code_catalog);
     if (d.zones) renderZones(d.zones);
     if (d.restricted) {
