@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}წაშლის მოთხოვნები{% endblock %}
+{% block content %}
+{# context (Backend route `requests_page`, GET /qc/delete-requests): requests = /api/qc/delete-requests-ის `requests`, pending = რიცხვი,
+   status = pending | approved | rejected | all #}
+<div class="page-head">
+  <div>
+    <h1>წაშლის მოთხოვნები</h1>
+    <div class="sub">QC ოპერატორის მოთხოვნა ოქმის წაშლაზე. დამტკიცებისას ოქმი არქივში გადადის (ფიზიკურად არ იშლება).</div>
+  </div>
+  {% if pending %}<span class="chip c-red">{{ pending|num }} განსახილველი</span>{% endif %}
+</div>
+<nav class="wtabs" aria-label="სტატუსი">
+  {% for k, lbl in [('pending', 'განსახილველი'), ('approved', 'დამტკიცებული'), ('rejected', 'უარყოფილი'), ('all', 'ყველა')] %}
+  <a class="wtab {% if status == k %}active{% endif %}"{% if status == k %} aria-current="page"{% endif %} href="/qc/delete-requests?status={{ k }}">{{ lbl }}{% if k == 'pending' and pending %} <span class="cnt hot">{{ pending|num }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+{% if requests %}
+<div class="dr-list">
+  {% for r in requests %}
+  <article class="card dr-item">
+    <div class="dr-head">
+      <a class="mono dr-proto" href="/items/{{ r.item_id }}">ოქმი {{ r.protocol }}</a>
+      <span class="cad">{{ r.cadcode }}</span>
+      <span class="tag">{{ KIND_LABELS.get(r.kind, r.kind) }}</span>
+      <span class="dr-st dr-{{ r.status }}">{{ {'pending': 'განსახილველი', 'approved': 'დამტკიცდა', 'rejected': 'უარყოფილია'}.get(r.status, r.status) }}</span>
+    </div>
+    <p class="dr-meta">მოითხოვა <b>{{ r.requested_by or '—' }}</b>{% if r.requested_at %} · {{ r.requested_at|dt }}{% endif %}{% if r.operator and r.operator != r.requested_by %} · ოპერატორი {{ r.operator }}{% endif %}</p>
+    <div class="quote dr-reason">{{ r.reason }}</div>
+    {% if r.status == 'pending' %}
+    <form class="dr-decide" method="post">
+      <label class="sr" for="dr-{{ r.id }}">გადაწყვეტილების მიზეზი</label>
+      <input id="dr-{{ r.id }}" type="text" name="reason" required maxlength="1000" placeholder="გადაწყვეტილების მიზეზი (სავალდებულო)">
+      <button class="btn btn-danger btn-sm" type="submit" formaction="/qc/delete-requests/{{ r.id }}/approve" data-confirm="დამტკიცდეს? ოქმი {{ r.protocol }} არქივში გადავა და სიებიდან გაქრება.">დამტკიცება — არქივი</button>
+      <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/delete-requests/{{ r.id }}/reject" data-confirm="უარყოფილი იყოს მოთხოვნა ოქმზე {{ r.protocol }}?">უარყოფა</button>
+    </form>
+    {% else %}
+    <p class="dr-meta">{{ 'დაამტკიცა' if r.status == 'approved' else 'უარყო' }} <b>{{ r.decided_by or '—' }}</b>{% if r.decided_at %} · {{ r.decided_at|dt }}{% endif %}{% if r.decision_reason %} — {{ r.decision_reason }}{% endif %}</p>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><div class="empty">{{ 'განსახილველი მოთხოვნა არ არის.' if status == 'pending' else 'ჩანაწერი არ არის.' }}</div></div>
+{% endif %}
+{% endblock %}
