@@ -23,8 +23,13 @@
       {% if item.both_right and show_qc_error %}<span class="tag">ორივე მართალია</span>{% endif %}
       {% if pending_req and qc_side %}<span class="tag tag-warn">მოთხოვნილია სტატუსის შეცვლა</span>{% endif %}
       {% if item.clarified %}<span class="tag">დაზუსტების შემდეგ</span>{% endif %}
+      {% if unresolved_surveyor and unresolved_surveyor.assigned %}<span class="tag" title="ფაილში მითითებული ამზომველი პლატფორმაში ვერ მოიძებნა">ამზომველი მიეთითა ხელით{% if unresolved_surveyor.file_name %} (ფაილში: {{ unresolved_surveyor.file_name }}){% endif %}</span>{% endif %}
     </div>
   </div>
+  {% if unresolved_surveyor and not unresolved_surveyor.assigned %}
+  <div class="unres-note" role="note"><span class="rs-ico" aria-hidden="true">!</span>
+    <span>ფაილში მითითებული: <b>{{ unresolved_surveyor.file_name or '—' }}</b> — პლატფორმაში ვერ მოიძებნა. აირჩიეთ ამზომველი სიიდან.</span></div>
+  {% endif %}
   {% if repeat_warnings %}
   {% set rw_here = repeat_warnings|selectattr('on_this_item')|list %}
   <details class="repeat-sum">

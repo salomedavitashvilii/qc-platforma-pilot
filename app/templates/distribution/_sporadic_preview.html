@@ -24,6 +24,7 @@
     {% if pv.problem_reasons %}<p class="hint">{% for r, n in pv.problem_reasons %}{{ r }} — {{ n|num }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
     {% endif %}
     {% if c.problems %}<p style="margin-top:8px"><a class="btn btn-secondary btn-sm" href="/distribution/sporadic/problems/{{ pv.token }}.xlsx">⤓ პრობლემური ჩანაწერები (Excel, {{ c.problems|num }})</a></p>{% endif %}
+    {% if c.without_surveyor %}<p class="hint sp-unres">⚠ ამზომველის გარეშე: <b>{{ c.without_surveyor|num }}</b> — ფაილის სახელი პლატფორმაში ვერ მოიძებნა; ოქმი მაინც ნაწილდება, ამზომველს QC ოპერატორი მიუთითებს.</p>{% endif %}
     {% if c.overflow %}<div class="notice demo" style="margin-top:10px">⚠ {{ c.overflow }} ოქმი ოპერატორების რაოდენობაში ვერ ჩაეტია.</div>{% endif %}
     <p class="hint" style="margin-top:10px">დღეები: {% for d, n in pv.days %}{{ d|date }} — {{ n }}{% if not loop.last %} · {% endif %}{% else %}შესაბამისი დღე ფაილში არ არის{% endfor %}</p>
     {% if pv.tr_names %}<p class="hint">სამუშაოს ტიპი: {% for t, n in pv.tr_names %}{{ t or '—' }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
@@ -38,7 +39,7 @@
   <div class="card"><div class="card-head"><h2>ჩანაწერები</h2><span class="muted small">{{ pv.rows|length|num }}</span></div>
     <div class="card-body flush table-wrap" style="max-height:360px;overflow:auto">
     <table class="data compact"><thead><tr><th>დათვალიერება</th><th>ოქმი</th><th>საკადასტრო</th><th>ამზომველი</th><th>მენეჯერი</th><th>ოპერატორი</th></tr></thead><tbody>
-    {% for r in pv.rows[:200] %}<tr><td class="nowrap">{{ r.survey_day|date }}</td><td class="mono">{{ r.protocol }}{% if r.convert_item_id %} <span class="tag" title="სისტემურში გაუვლელი იყო — სპორადულში გადადის">⇄</span>{% endif %}</td><td class="cad">{{ r.cadcode }}</td><td>{{ r.creator }}</td><td>{{ r.manager }}</td><td>{{ r.operator }}</td></tr>{% endfor %}
+    {% for r in pv.rows[:200] %}<tr><td class="nowrap">{{ r.survey_day|date }}</td><td class="mono">{{ r.protocol }}{% if r.convert_item_id %} <span class="tag" title="სისტემურში გაუვლელი იყო — სპორადულში გადადის">⇄</span>{% endif %}</td><td class="cad">{{ r.cadcode }}</td><td>{% if r.unresolved %}<span class="tag tag-warn" title="ფაილში მითითებული ამზომველი პლატფორმაში ვერ მოიძებნა — ამზომველს QC ოპერატორი მიუთითებს">⚠ {{ r.file_surveyor or 'სახელი არ არის' }}</span>{% else %}{{ r.creator }}{% endif %}</td><td>{{ r.manager or '—' }}</td><td>{{ r.operator }}</td></tr>{% endfor %}
     </tbody></table></div></div>
 </div>
 {% if pv.rows %}
