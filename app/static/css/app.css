@@ -2126,6 +2126,9 @@ table.rep td.r-sum { background: var(--sunk); }
   .tm-bar select { flex: 1 1 150px; min-width: 0; }
 }
 
+/* სტატისტიკა — მონაცემის დრო და „მონაცემების განახლება“ */
+.stats-asof { align-self: center; white-space: nowrap; }
+
 /* სტატისტიკა — დროის ფანჯრის ნავიგაცია (30 დღე / 8 კვირა) */
 .trend-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
 .trend-nav .trend-range { font-size: 12.5px; color: var(--text-2); text-align: center; font-variant-numeric: tabular-nums; }

@@ -10,7 +10,7 @@
     <h1>ხარვეზების სტატისტიკა</h1>
     <div class="sub">{{ ROLE_LABELS[ctx.role] }} — {% if ctx.role in (D.COORDINATOR, D.ADMIN, D.QC_MANAGER) %}მთელი სისტემა{% elif ctx.role == D.FIELD_MANAGER %}თქვენი გუნდი{% else %}თქვენი ოქმები{% endif %} · ყველა რიცხვი ერთი და იმავე წესით ითვლება</div>
   </div>
-  <div class="form-actions"><a class="btn btn-secondary" id="xlsx" href="/stats/export.xlsx" aria-describedby="stats-scope" title="ჩამოიტვირთება მიმდინარე ფილტრებით">{{ icon('arrow-down-to-line', 16) }} Excel — მიმდინარე ფილტრებით</a></div>
+  <div class="form-actions"><span class="muted small stats-asof" id="stats-asof" aria-live="polite"></span><button type="button" class="btn btn-ghost" id="stats-refresh" title="მონაცემები სერვერიდან თავიდან ჩაიტვირთება (ეს ორივე მოთხოვნას ეხება: სტატისტიკა და ოპერატორების შედარება)">↻ მონაცემების განახლება</button><a class="btn btn-secondary" id="xlsx" href="/stats/export.xlsx" aria-describedby="stats-scope" title="ჩამოიტვირთება მიმდინარე ფილტრებით">{{ icon('arrow-down-to-line', 16) }} Excel — მიმდინარე ფილტრებით</a></div>
 </div>
 
 <div class="card filterbar fpanel">
