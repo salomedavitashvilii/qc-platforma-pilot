@@ -18,7 +18,7 @@ from .. import scope
 from ..db import get_db
 from ..models import ItemPerson, Presence, QcEvent, QcItem
 from ..security import current, same_origin
-from ..services import anon
+from ..services import anon, legacy_privacy
 from ..services.listfilter import api_surveyors
 from ..workflow import _insert              # INSERT … ON CONFLICT — SQLite / PostgreSQL (T-019)
 
@@ -79,7 +79,7 @@ def item(item_id: int, ctx=Depends(current), db=Depends(get_db)):
                                                             scope.event_filter(ctx))
                         .options(selectinload(QcEvent.actor)).order_by(QcEvent.id)).all()
     d = _item_json(i, ctx.role, detail=True)
-    d["history"] = [_event_json(e, ctx.role) for e in events]
+    d["history"] = [_event_json(e, ctx.role) for e in legacy_privacy.events_for(ctx.role, events)]
     return d
 
 

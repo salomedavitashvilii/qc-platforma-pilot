@@ -17,7 +17,7 @@ from ..db import get_db
 from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcReview,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
-from ..services import anon, notify, qc_notes
+from ..services import anon, legacy_privacy, notify, qc_notes
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
                         keep_new_files, pending_request)
@@ -63,6 +63,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
             moved = atts.pop(e.id, [])
             if moved and sent is not None:
                 atts[sent.id].extend(moved)
+    events = legacy_privacy.events_for(ctx.role, events)   # 🔐 ისტორიული ოპერატორი ველს არ ეგზავნება
     acts = available_actions(db, item, ctx.user, ctx.role)
     catalog = db.scalars(select(DefectCode).where(DefectCode.active.is_(True))
                          .order_by(DefectCode.sort)).all()
@@ -118,6 +119,7 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
         catalog=catalog, catalog_map={c.code: c for c in catalog}, surveyor_options=surveyor_options,
         operators=operators, manager_options=manager_options, queue=queue, next_id=next_id,
         show_operator=show_operator,
+        legacy_label=legacy_privacy.source_label(ctx.role, item),
         once=secrets.token_urlsafe(24),       # კომენტარის ფორმის ერთჯერადი token (T-019)
         zone_name=zone_names().get(item.zone or "", ""),
         recent_notes=qc_notes.recent_notes(db, ctx) if ctx.role == D.QC_OPERATOR else None,

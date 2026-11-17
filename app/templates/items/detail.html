@@ -18,7 +18,7 @@
     <div class="sub" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
       {{ state_chip(item.state, view, item.close_reason, item.is_draft) }}
       <span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span>
-      {% if item.is_legacy %}<span class="tag legacy" title="ჩანაწერი ძველი Google ცხრილიდან გადმოვიდა">ძველი ცხრილიდან · {{ item.legacy_source }}, მწკრ. {{ item.legacy_row }}</span>{% endif %}
+      {% if legacy_label %}<span class="tag legacy" title="ჩანაწერი ისტორიული მონაცემებიდან გადმოვიდა">{{ legacy_label }}</span>{% endif %}
       {% if item.qc_error and show_qc_error %}<span class="tag tag-bad">ოპერატორის შეცდომა</span>{% endif %}
       {% if item.both_right and show_qc_error %}<span class="tag">ორივე მართალია</span>{% endif %}
       {% if pending_req and qc_side %}<span class="tag tag-warn">მოთხოვნილია სტატუსის შეცვლა</span>{% endif %}
