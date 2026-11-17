@@ -26,13 +26,25 @@
     </div>
   </div>
   {% if repeat_warnings %}
-  <div class="notice info repeat-warn" role="note">
-    <b>განმეორებითი ხარვეზი</b> <span class="muted small">— საინფორმაციოდ, გადაწყვეტილებას არ ცვლის</span>
-    <ul>{% for w in repeat_warnings %}
-      {% set sv = item.surveyors|selectattr('user_id', 'equalto', w.surveyor_id)|first %}
-      <li>ამზომველს{% if sv %} <b>{{ sv.display_name }}</b>{% endif %} კოდზე <b>{{ w.code }}</b>{% if w.name %} <span class="muted">({{ w.name }})</span>{% endif %} უკვე <b>{{ w.count }}</b> წინა შემთხვევა აქვს{% if w.recent %}: {% for r in w.recent %}<a href="/items/{{ r.item_id }}">{{ r.protocol }}</a>{% if r.sent %} <span class="muted small">{{ r.sent[8:10] }}.{{ r.sent[5:7] }}.{{ r.sent[:4] }}</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</li>
-    {% endfor %}</ul>
-  </div>
+  {% set rw_here = repeat_warnings|selectattr('on_this_item')|list %}
+  <details class="repeat-sum">
+    <summary><span class="rs-ico" aria-hidden="true">!</span><b>განმეორებითი ხარვეზი:</b> {{ repeat_warnings|length }} კოდი{% if rw_here %} · ამ ოქმზე {{ rw_here|length }}{% endif %}
+      <span class="muted small rs-hint">ამზომველს იგივე კოდი ≥3 წინა ოქმზე აქვს · საინფორმაციოდ</span></summary>
+    <div class="rs-body">
+      {% for sid, ws in repeat_warnings|groupby('surveyor_id') %}
+      {% set sv = item.surveyors|selectattr('user_id', 'equalto', sid)|first %}
+      <div class="rs-sv">{{ sv.display_name if sv else 'ამზომველი' }}</div>
+      <ul class="rs-list">
+        {% for w in ws|sort(attribute='count', reverse=True)|sort(attribute='on_this_item', reverse=True) %}
+        <li><div class="rs-top"><span class="code-chip{% if w.on_this_item %} here{% endif %}">{{ w.code }}</span>
+            <span class="rs-n"><b>{{ w.count }}</b> წინა</span>{% if w.on_this_item %}<span class="tag tag-warn">ამ ოქმზეც</span>{% endif %}
+            <span class="rs-links">{% for r in w.recent[:3] %}<a href="/items/{{ r.item_id }}" title="{% if r.sent %}{{ r.sent[8:10] }}.{{ r.sent[5:7] }}.{{ r.sent[:4] }}{% endif %}">{{ r.protocol }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if w.count > 3 %} …{% endif %}</span></div>
+          {% if w.name %}<div class="rs-name" title="{{ w.name }}">{{ w.name }}</div>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+    </div>
+  </details>
   {% endif %}
   <div class="counters">
     {% if item.dispute_count %}<span class="counter" title="რამდენჯერ არ დაეთანხმა ველი (დადასტურებული)">არ დათანხმება: <b>{{ item.dispute_count }}</b></span>{% endif %}

@@ -93,6 +93,20 @@
     else if (v.startsWith('m')) { const o = range.selectedOptions[0]; dFrom.value = o.dataset.from; dTo.value = o.dataset.to; }
   }
   range.addEventListener('change', () => { applyRange(); syncQuick(); if (range.value !== 'custom') load(); });
+  // „მეტი ფილტრი“: დამატებითი ველები (.f-more) ჩაკეცილია; აქტიური დამატებითი ფილტრი — ღილაკზე რიცხვით და ღიად
+  const moreBtn = document.getElementById('s-more');
+  function syncMore(open) {
+    if (!moreBtn) return;
+    const n = Array.from(form.querySelectorAll('.f-more select, .f-more input')).filter((e) => e.value).length;
+    if (open !== undefined) form.classList.toggle('more', open);
+    else if (n) form.classList.add('more');
+    const on = form.classList.contains('more');
+    moreBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    moreBtn.textContent = (on ? 'ნაკლები ფილტრი' : 'მეტი ფილტრი') + (n ? ` (${n})` : '');
+  }
+  if (moreBtn) moreBtn.addEventListener('click', () => syncMore(!form.classList.contains('more')));
+  form.addEventListener('change', () => syncMore());
+  form.addEventListener('reset', () => setTimeout(() => syncMore(false), 0));
   // სწრაფი პერიოდი — იგივე „პერიოდის“ არჩევანი, ერთი დაჭერით
   const quick = document.getElementById('s-quick');
   function syncQuick() { if (quick) quick.querySelectorAll('[data-range]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.range === range.value ? 'true' : 'false')); }
@@ -131,6 +145,7 @@
     const q = new URLSearchParams(location.search);
     q.forEach((v, k) => { const el = form.elements[k]; if (el) el.value = v; });
     if (q.get('date_from') || q.get('date_to')) range.value = 'custom';
+    if (typeof syncMore === 'function') syncMore();
   }
   function scope() {
     const el = document.getElementById('stats-scope');
@@ -170,10 +185,11 @@
     const d = opsData;
     if (!d) return;
     const mbox = document.getElementById('ops-metric');
-    if (mbox && !mbox.childElementCount) {
-      mbox.innerHTML = Object.entries(d.metrics || {}).map(([k, m]) => `<button type="button" data-metric="${esc(k)}" aria-pressed="false">${esc(m.label)}</button>`).join('');
+    if (mbox && !mbox.options.length) {
+      mbox.innerHTML = Object.entries(d.metrics || {}).map(([k, m]) => `<option value="${esc(k)}">${esc(m.label)}</option>`).join('');
     }
-    segPress('ops-metric', 'metric', opsMetric); segPress('ops-view', 'view', opsView); segPress('ops-by', 'by', opsBy);
+    if (mbox) mbox.value = opsMetric;
+    segPress('ops-view', 'view', opsView); segPress('ops-by', 'by', opsBy);
     const bySeg = document.getElementById('ops-by'); if (bySeg) bySeg.hidden = opsView === 'total';
     const meta = (d.metrics || {})[opsMetric] || { label: opsMetric, unit: '' };
     const isPct = meta.unit === '%';
@@ -217,14 +233,15 @@
       series: ops.map((o) => ({ name: o.name, type: 'bar', barMaxWidth: 18, emphasis: { focus: 'series' }, data: (o.series || {})[opsMetric] || [] })),
     }), true);
   }
-  [['ops-metric', 'metric'], ['ops-view', 'view'], ['ops-by', 'by']].forEach(([id, attr]) => {
+  const metricSel = document.getElementById('ops-metric');
+  if (metricSel) metricSel.addEventListener('change', () => { opsMetric = metricSel.value; renderOps(); });
+  [['ops-view', 'view'], ['ops-by', 'by']].forEach(([id, attr]) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener('click', (e) => {
       const b = e.target.closest(`[data-${attr}]`);
       if (!b) return;
-      if (attr === 'metric') { opsMetric = b.dataset.metric; renderOps(); }
-      else if (attr === 'view') { opsView = b.dataset.view; renderOps(); }
+      if (attr === 'view') { opsView = b.dataset.view; renderOps(); }
       else { opsBy = b.dataset.by; loadOps(params()); }
     });
   });

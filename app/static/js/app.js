@@ -562,3 +562,23 @@ document.addEventListener('click', function (e) {
     });
   });
 })();
+
+/* მრავალჯერადი არჩევის ჩამოსაშლელი (.ms-drop): წარწერა ცოცხლად, დახურვა გარეთ დაჭერით / Esc */
+(function () {
+  function sync(d) {
+    var sum = d.querySelector('.ms-sum'), on = Array.from(d.querySelectorAll('input[type=checkbox]:checked'));
+    if (!sum) return;
+    sum.textContent = !on.length ? '— ყველა —' : on.length === 1 ? on[0].parentNode.querySelector('span').textContent : 'არჩეულია ' + on.length;
+  }
+  document.addEventListener('change', function (e) {
+    var d = e.target.closest && e.target.closest('.ms-drop');
+    if (d) sync(d);
+  });
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('.ms-drop[open], .exp-status[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.ms-drop[open], .exp-status[open]').forEach(function (d) { d.open = false; var s = d.querySelector('summary'); if (s) s.focus(); });
+  });
+})();

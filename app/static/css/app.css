@@ -1972,7 +1972,6 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 .blocks-card tr.split td:first-child { box-shadow: inset 3px 0 0 var(--warn-ink); }
 
 /* სტატისტიკა — სწრაფი პერიოდი და დღიური საშუალო */
-.quick-field .seg { flex-wrap: wrap; }
 .chart-note.trend-avg { color: var(--text-2); }
 
 /* სტატისტიკა — რეპორტების ცხრილი */
@@ -1986,7 +1985,6 @@ table.rep td.r-sum { background: var(--sunk); }
 .rep-note { padding: 8px 14px 12px; }
 
 /* სტატისტიკა — ოპერატორების შედარება */
-.ops-cmp .ops-metrics { flex-wrap: wrap; margin: 8px 0 2px; }
 .ops-cmp .sec-tools { flex-wrap: wrap; gap: 8px; }
 
 /* QC სია — შენახვის ჩიპები, Excel-ის სტატუსი; ოქმი — განმეორებითი ხარვეზი */
@@ -1995,13 +1993,63 @@ table.rep td.r-sum { background: var(--sunk); }
 .exp-status > summary { list-style: none; cursor: pointer; }
 .exp-status > summary::-webkit-details-marker { display: none; }
 .exp-status .exp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: min(320px, 86vw);
-  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12)); }
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12)); }
 .exp-status .exp-group { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .exp-status .exp-group .label { flex-basis: 100%; }
 .exp-status .kchip[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.repeat-warn { margin-top: 10px; }
-.repeat-warn ul { margin: 6px 0 0; padding-left: 18px; }
 .op-blocks { max-width: 360px; white-space: normal; }
 .reports .seg, .ops-cmp .seg { flex-wrap: wrap; max-width: 100%; }
-.repeat-warn { overflow-wrap: anywhere; }
 @media (max-width: 400px) { .form-actions .btn { white-space: normal; text-align: center; } }
+
+/* ── ვიზუალური გასწორება (2026-11-17) ───────────────────────────────── */
+/* სტატისტიკა: სწრაფი პერიოდი ცალკე ზოლში; დამატებითი ფილტრები — „მეტი ფილტრი“ */
+.stats-quick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
+.stats-quick .seg { flex-wrap: wrap; }
+#stats-filters:not(.more) .f-more { display: none; }
+#stats-filters .filters-actions { grid-column: 1 / -1; justify-content: flex-end; }
+#stats-filters .filters-actions .btn { flex: 0 0 auto; }
+#stats-filters .more-toggle { margin-right: auto; }
+@media (max-width: 760px) { .stats-quick { margin-top: 12px; } #stats-filters .filters-actions .btn { flex: 1 1 auto; } }
+
+/* QC სია: მრავალჯერადი არჩევა — select-ის სიმაღლის ჩამოსაშლელი */
+.ms-drop { position: relative; }
+.ms-drop > summary { list-style: none; cursor: pointer; }
+.ms-drop > summary::-webkit-details-marker { display: none; }
+.ms-sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; padding: 7px 11px;
+  border: 1px solid var(--border-strong); border-radius: 9px; background: var(--card); color: var(--text); font-size: 13.5px; white-space: nowrap; overflow: hidden; }
+.ms-sum::after { content: "▾"; color: var(--muted); font-size: 12px; }
+.ms-drop[open] > .ms-sum { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ms-pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 100%; width: max-content; max-width: min(360px, 90vw);
+  max-height: 320px; overflow: auto; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow-2, 0 10px 28px rgba(0,0,0,.14)); }
+.ms-opt { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.ms-opt:hover { background: var(--sunk); }
+.ms-n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .ms-pop { position: static; width: auto; max-width: none; margin-top: 6px; box-shadow: none; } }
+
+/* ოქმი: განმეორებითი ხარვეზი — ერთხაზიანი შეჯამება, დეტალი სიმაღლის ზღვრით */
+.repeat-sum { margin-top: 10px; border: 1px solid color-mix(in srgb, var(--warn-ink) 22%, transparent); background: var(--warn-soft);
+  color: var(--warn-ink); border-radius: 10px; font-size: 13px; max-width: 100%; }
+.repeat-sum > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 7px 12px; }
+.repeat-sum > summary::-webkit-details-marker { display: none; }
+.repeat-sum > summary::after { content: "▾"; margin-left: auto; font-size: 12px; }
+.repeat-sum[open] > summary::after { content: "▴"; }
+.repeat-sum .rs-ico { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--warn-ink); color: var(--warn-soft); font-size: 11px; font-weight: 700; }
+.repeat-sum .rs-hint { color: inherit; opacity: .8; }
+.repeat-sum .rs-body { max-height: 340px; overflow: auto; padding: 4px 12px 12px; background: var(--card); color: var(--text); border-radius: 0 0 10px 10px; }
+.repeat-sum .rs-sv { font-weight: 650; font-size: 12.5px; margin: 10px 0 4px; }
+.code-chip { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--sunk); }
+.code-chip.here { background: var(--warn-soft); color: var(--warn-ink); font-weight: 650; }
+.repeat-sum .rs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.repeat-sum .rs-list li { padding: 7px 0; border-bottom: 1px solid var(--hairline); }
+.repeat-sum .rs-list li:last-child { border-bottom: 0; }
+.repeat-sum .rs-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.repeat-sum .rs-n { font-size: 12.5px; }
+.repeat-sum .rs-links { font-size: 12.5px; overflow-wrap: anywhere; }
+.repeat-sum .rs-name { color: var(--muted); font-size: 12px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.qc-filters .filters-actions { grid-column: span 2 / -1; flex-wrap: nowrap; }
+.qc-filters .filters-actions .btn { flex: 0 0 auto; }
+@media (max-width: 760px) { #stats-filters .filters-actions, .qc-filters .filters-actions { flex-wrap: wrap; } #stats-filters .filters-actions .btn, .qc-filters .filters-actions .btn { flex: 1 1 auto; } }
+.ops-metric-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; }
+.ops-metric-row .ops-metric-sel { width: auto; min-width: 240px; max-width: 100%; }
+.op-table input[type=number] { min-width: 8.5em; }

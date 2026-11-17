@@ -53,7 +53,7 @@
 {% endif %}
 <div class="card">
   <div class="card-body">
-    <form class="filters" method="get" action="/qc" hx-get="/qc" hx-target="#results" hx-push-url="true" hx-trigger="submit, change from:select, change from:.state-multi">
+    <form class="filters qc-filters" method="get" action="/qc" hx-get="/qc" hx-target="#results" hx-push-url="true" hx-trigger="submit, change from:select, change from:.state-multi">
       <input type="hidden" name="tab" value="{{ tab }}">
       {% if p.kind %}<input type="hidden" name="kind" value="{{ p.kind }}">{% endif %}
       {% if draft %}<input type="hidden" name="draft" value="{{ draft }}">{% endif %}
@@ -83,14 +83,18 @@
           {% for r, lbl in RESPONSE_LABELS.items() %}<option value="{{ r }}" {% if p.response == r %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
         </select></div>
       {% endif %}
-      {% if tab in ('all', 'sent') %}{# სტატუსების მრავალჯერადი ფილტრი (Backend: state=…&state=…) #}
-      {% set opts = state_labels.items() if tab == 'all' else [] %}
-      <fieldset class="field state-multi"><legend class="label">მდგომარეობა</legend>
-        <div class="people-box">
-        {% if tab == 'all' %}{% for st, lbl in state_labels.items() %}<label class="pchip"><input type="checkbox" name="state" value="{{ st }}"{% if st in states %} checked{% endif %}> {{ lbl }} <span class="muted small">{{ counts.states.get(st, 0)|num }}</span></label>{% endfor %}
-        {% else %}{% for st in sent_states %}<label class="pchip"><input type="checkbox" name="state" value="{{ st }}"{% if st in states %} checked{% endif %}> {{ state_labels.get(st, st) }} <span class="muted small">{{ counts.sent_states.get(st, 0)|num }}</span></label>{% endfor %}{% endif %}
-        </div>
-      </fieldset>
+      {% if tab in ('all', 'sent') %}{# სტატუსების მრავალჯერადი ფილტრი (Backend: state=…&state=…) — კომპაქტური ჩამოსაშლელი #}
+      {% set st_opts = state_labels.items()|list if tab == 'all' else [] %}
+      {% if tab == 'sent' %}{% for st in sent_states %}{% set _ = st_opts.append((st, state_labels.get(st, st))) %}{% endfor %}{% endif %}
+      {% set st_counts = counts.states if tab == 'all' else counts.sent_states %}
+      <div class="field"><span class="label" id="f-state-l">მდგომარეობა</span>
+        <details class="ms-drop state-multi">
+          <summary class="ms-sum" aria-labelledby="f-state-l">{% if states %}{% if states|length == 1 %}{{ state_labels.get(states[0], states[0]) }}{% else %}არჩეულია {{ states|length }}{% endif %}{% else %}— ყველა —{% endif %}</summary>
+          <div class="ms-pop" role="group" aria-labelledby="f-state-l">
+            {% for st, lbl in st_opts %}<label class="ms-opt"><input type="checkbox" name="state" value="{{ st }}"{% if st in states %} checked{% endif %}><span>{{ lbl }}</span><span class="ms-n">{{ st_counts.get(st, 0)|num }}</span></label>{% endfor %}
+          </div>
+        </details>
+      </div>
       {% endif %}
       <div class="field"><label for="f-zone">ზონა</label><input id="f-zone" type="text" name="zone" value="{{ p.zone or '' }}" placeholder="51" inputmode="numeric"></div>
       <div class="field"><label for="f-df">თარიღი — დან</label><input id="f-df" type="date" name="date_from" value="{{ p.date_from or '' }}"></div>

@@ -15,8 +15,10 @@
 
 <div class="card filterbar">
   <div class="card-body">
+    <div class="stats-quick"><span class="label" id="s-quick-l">სწრაფად</span>
+      <span class="seg" id="s-quick" role="group" aria-labelledby="s-quick-l"><button type="button" data-range="today" aria-pressed="false">დღეს</button><button type="button" data-range="yesterday" aria-pressed="false">გუშინ</button><button type="button" data-range="7" aria-pressed="false">7 დღე</button><button type="button" data-range="30" aria-pressed="false">30 დღე</button><button type="button" data-range="thismonth" aria-pressed="false">ეს თვე</button></span></div>
     <form id="stats-filters" class="filters">
-      <div class="field"><label for="s-range">პერიოდი (D — შემოწმების თარიღი)</label>
+      <div class="field"><label for="s-range" title="D — შემოწმების თარიღი">პერიოდი (შემოწმების თარიღი)</label>
         <select id="s-range" name="range" data-nocount>
           <option value="all">მთელი პერიოდი</option>
           <option value="today">დღეს</option><option value="yesterday">გუშინ</option>
@@ -25,8 +27,6 @@
           {% for m in missions %}{% if m.start <= today %}<option value="m{{ m.n }}" data-from="{{ m.start }}" data-to="{{ m.end }}">მივლინება {{ m.n }} ({{ m.start|date }}–{{ m.end|date }})</option>{% endif %}{% endfor %}
           <option value="custom">სხვა დიაპაზონი…</option>
         </select></div>
-      <div class="field quick-field"><span class="label" id="s-quick-l">სწრაფად</span>
-        <span class="seg" id="s-quick" role="group" aria-labelledby="s-quick-l"><button type="button" data-range="today" aria-pressed="false">დღეს</button><button type="button" data-range="yesterday" aria-pressed="false">გუშინ</button><button type="button" data-range="7" aria-pressed="false">7 დღე</button><button type="button" data-range="30" aria-pressed="false">30 დღე</button><button type="button" data-range="thismonth" aria-pressed="false">ეს თვე</button></span></div>
       <div class="field"><label for="s-from">დან</label><input id="s-from" type="date" name="date_from"></div>
       <div class="field"><label for="s-to">მდე</label><input id="s-to" type="date" name="date_to"></div>
       <div class="field"><label for="s-kind">სახეობა</label><select id="s-kind" name="kind"><option value="">სისტემური + სპორადული</option><option value="systematic">სისტემური</option><option value="sporadic">სპორადული</option></select></div>
@@ -35,19 +35,19 @@
       <div class="field"><label for="s-op">QC ოპერატორი</label><select id="s-op" name="operator"><option value="">— ყველა —</option>{% for o in opts.operators %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
       {% endif %}
       {% if opts.managers|length > 1 %}
-      <div class="field"><label for="s-mgr">საველე მენეჯერი</label><select id="s-mgr" name="manager"><option value="">— ყველა —</option>{% for o in opts.managers %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
+      <div class="field f-more"><label for="s-mgr">საველე მენეჯერი</label><select id="s-mgr" name="manager"><option value="">— ყველა —</option>{% for o in opts.managers %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
       {% endif %}
       {% if surveyors %}
-      <div class="field"><label for="s-sv">ამზომველი</label><select id="s-sv" name="surveyor"><option value="">— ყველა —</option>{% for i, n in surveyors %}<option value="{{ i }}">{{ n }}</option>{% endfor %}</select></div>
+      <div class="field f-more"><label for="s-sv">ამზომველი</label><select id="s-sv" name="surveyor"><option value="">— ყველა —</option>{% for i, n in surveyors %}<option value="{{ i }}">{{ n }}</option>{% endfor %}</select></div>
       {% endif %}
-      <div class="field"><label for="s-zone">ზონა</label><select id="s-zone" name="zone"><option value="">— ყველა —</option>{% for z in opts.zones %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="s-v">QC სტატუსი</label><select id="s-v" name="verdict"><option value="">— ყველა —</option><option value="positive">დადებითი{% if CLARIFICATION_ENABLED %} (+დაზუსტება){% endif %}</option><option value="negative">უარყოფითი</option><option value="recommendation">რეკომენდაცია</option></select></div>
-      <div class="field"><label for="s-code">ხარვეზის კოდი</label><select id="s-code" name="code"><option value="">— ყველა —</option>{% for c in codes %}<option value="{{ c.code }}">{{ c.code }} — {{ c.name[:48] }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="s-grp">კოდის ჯგუფი</label><select id="s-grp" name="group"><option value="">— ყველა —</option>{% for g in groups %}<option value="{{ g }}">{{ g }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="s-sev">სიმძიმე</label><select id="s-sev" name="severity"><option value="">— ყველა —</option><option value="Critical">კრიტიკული</option><option value="Major">მნიშვნელოვანი</option></select></div>
-      <div class="field"><label for="s-cad">საკ. კოდი (იწყება)</label><input id="s-cad" type="text" name="cad" placeholder="202.51.12"></div>
-      <div class="field"><label for="s-proto">ოქმის#</label><input id="s-proto" type="text" name="protocol" inputmode="numeric"></div>
-      <div class="filters-actions"><button class="btn btn-ghost" type="reset">გასუფთავება</button><button class="btn btn-primary" type="submit">განახლება</button></div>
+      <div class="field f-more"><label for="s-zone">ზონა</label><select id="s-zone" name="zone"><option value="">— ყველა —</option>{% for z in opts.zones %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select></div>
+      <div class="field f-more"><label for="s-v">QC სტატუსი</label><select id="s-v" name="verdict"><option value="">— ყველა —</option><option value="positive">დადებითი{% if CLARIFICATION_ENABLED %} (+დაზუსტება){% endif %}</option><option value="negative">უარყოფითი</option><option value="recommendation">რეკომენდაცია</option></select></div>
+      <div class="field f-more"><label for="s-code">ხარვეზის კოდი</label><select id="s-code" name="code"><option value="">— ყველა —</option>{% for c in codes %}<option value="{{ c.code }}">{{ c.code }} — {{ c.name[:48] }}</option>{% endfor %}</select></div>
+      <div class="field f-more"><label for="s-grp">კოდის ჯგუფი</label><select id="s-grp" name="group"><option value="">— ყველა —</option>{% for g in groups %}<option value="{{ g }}">{{ g }}</option>{% endfor %}</select></div>
+      <div class="field f-more"><label for="s-sev">სიმძიმე</label><select id="s-sev" name="severity"><option value="">— ყველა —</option><option value="Critical">კრიტიკული</option><option value="Major">მნიშვნელოვანი</option></select></div>
+      <div class="field f-more"><label for="s-cad">საკ. კოდი (იწყება)</label><input id="s-cad" type="text" name="cad" placeholder="202.51.12"></div>
+      <div class="field f-more"><label for="s-proto">ოქმის#</label><input id="s-proto" type="text" name="protocol" inputmode="numeric"></div>
+      <div class="filters-actions"><button class="btn btn-ghost more-toggle" type="button" id="s-more" aria-expanded="false" aria-controls="stats-filters">მეტი ფილტრი</button><button class="btn btn-ghost" type="reset">გასუფთავება</button><button class="btn btn-primary" type="submit">განახლება</button></div>
     </form>
     <p class="hint" id="stats-scope" style="margin-top:12px" aria-live="polite"></p>
   </div>
@@ -94,7 +94,7 @@
           <span class="seg" id="ops-view" role="group" aria-label="ხედი"><button type="button" data-view="total" aria-pressed="true">ჯამი</button><button type="button" data-view="trend" aria-pressed="false">დინამიკა</button></span>
           <span class="seg" id="ops-by" role="group" aria-label="დაჯგუფება"><button type="button" data-by="day" aria-pressed="false">დღე</button><button type="button" data-by="week" aria-pressed="true">კვირა</button><button type="button" data-by="month" aria-pressed="false">თვე</button></span>
         </span></h2>
-      <div class="seg ops-metrics" id="ops-metric" role="group" aria-label="მეტრიკა"></div>
+      <div class="ops-metric-row"><label class="label" for="ops-metric">მეტრიკა</label><select id="ops-metric" class="ops-metric-sel"></select></div>
       <p class="hint" id="ops-sub"></p>
     </div>
     <div class="card chart-card"><div class="chart" id="ch-ops" role="img" aria-label="QC ოპერატორების შედარება"></div><p class="chart-note" id="ops-note" hidden></p></div>
