@@ -86,6 +86,19 @@ def default_kind(ctx):
     return prefs.get("kind") if ctx.role == D.QC_MANAGER else None
 
 
+def next_returned(db, ctx, after_id, list_url="/qc?tab=returned"):
+    """„უკან მობრუნებულის“ შემდეგი დასამუშავებელი ოქმი (AWAITING_QC): იგივე წვდომა (scope.item_filter), იგივე რიგი და
+    იგივე ფილტრები, რაც /qc?tab=returned სიაში (list_url-ის query — kind, ოქმი, კოდი, ზონა…). დამუშავებული ოქმი
+    AWAITING_QC-ს ტოვებს, ამიტომ აღარ ბრუნდება. ბაზაში არაფერი იწერება."""
+    from urllib.parse import parse_qsl, urlsplit
+    p = dict(parse_qsl(urlsplit(list_url).query))
+    if "kind" not in p and default_kind(ctx):
+        p["kind"] = default_kind(ctx)
+    f = ListFilter(ctx, p, limited=restricted_filters(ctx, "returned"))
+    stmt = f.apply(select(QcItem.id).where(scope.item_filter(ctx), TABS["returned"][1](), QcItem.id != after_id))
+    return db.scalar(stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id).limit(1))
+
+
 def next_pending(db, ctx, after_id=None):
     """ოპერატორის რიგის შემდეგი **გაუვლელი** ოქმი: გასავლელი (PENDING) და ჯერ არც შენახული (`review_saved` მოვლენა
     არ აქვს). შენახული ოქმი სიაში „გასავლელში“ რჩება, მაგრამ „შემდეგზე“ აღარ ბრუნდება — შენახულ ოქმებს შორის ციკლი

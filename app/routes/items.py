@@ -23,7 +23,7 @@ from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_re
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
                         keep_new_files, pending_request)
 from .common import redirect, render
-from .qc import next_pending
+from .qc import next_pending, next_returned
 
 router = APIRouter()
 
@@ -228,6 +228,14 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
         nid = next_pending(db, ctx, item.id)
         if nid:
             return redirect(f"/items/{nid}?back=/qc%3Ftab%3Dtodo&queue=1", ok=ok + " გაიხსნა შემდეგი ოქმი.")
+    if act in ("qc_confirm", "qc_return") and ctx.role in D.QC_ROLES:
+        # დაბრუნებულის გადამოწმება („შესწორდა“ / „არ შესწორდა“) წარმატებით → შემდეგი დაბრუნებული ოქმი („უკან მობრუნებული“-ს
+        # რიგი და აქტიური ფილტრები); აღარ დარჩა → სიაში. შეცდომა ზემოთ ბრუნდება ოქმზე (2026-11-17)
+        lst = back if back.startswith("/qc?") and "tab=returned" in back else "/qc?tab=returned"
+        nid = next_returned(db, ctx, item.id, lst)
+        if nid:
+            return redirect(f"/items/{nid}?back={quote(lst)}", ok=ok + " გაიხსნა შემდეგი ოქმი.")
+        return redirect(lst, ok=ok + " დაბრუნებული ოქმი აღარ დარჩა.")
     if ctx.role in D.FIELD_ROLES and act in FIELD_MESSAGES:     # T-031: ველს QC-ის როლი არ უჩანს
         ok = FIELD_MESSAGES[act] + notice
     if act in ("send", "qc_confirm", "qcm_field_right", "qcm_both_right", "qcm_stand") and data.get("back"):
