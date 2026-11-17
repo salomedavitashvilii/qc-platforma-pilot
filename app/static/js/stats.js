@@ -723,7 +723,7 @@
       return;
     }
     const count = {};                                               // ამზომველი რამდენი მენეჯერის ოქმებზეა
-    teams.forEach((t) => (t.surveyors || []).forEach((s) => { count[s.id] = (count[s.id] || 0) + 1; }));
+    teams.filter((t) => t.id !== null).forEach((t) => (t.surveyors || []).forEach((s) => { count[s.id] = (count[s.id] || 0) + 1; }));   // „გარეშე“ გუნდი არ არის
     const shown = [];
     const ordered = sortRows(teams.map((t) => Object.assign({}, t.totals || {}, { _t: t, name: t.name })), key);
     ordered.sort((a, b) => (a._t.id === null) - (b._t.id === null));   // „მენეჯერის გარეშე“ — ყოველთვის ბოლოში
