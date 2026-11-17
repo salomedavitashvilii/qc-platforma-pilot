@@ -32,6 +32,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from sqlalchemy import and_, case, exists, func, select
+from sqlalchemy.orm import aliased
 
 from .. import domain as D
 from .. import scope
@@ -359,6 +360,44 @@ def by_operator(db, ctx, f):
         d.update({"recheck_" + k: v for k, v in rc[uid].items()})
         out.append(d)
     return sorted(out, key=lambda x: -x["checked"])
+
+
+def teams(db, ctx, f, managers=None):
+    """მენეჯერი → ამზომველი, **ოქმის მიხედვით** (2026-11-17): ამზომველის სტრიქონი მენეჯერთან = ოქმები, სადაც ეს მენეჯერიც
+    (item_people, kind=manager) და ეს ამზომველიც (kind=surveyor) მონაწილეობს — ორი მენეჯერის ოქმებზე ნამუშევარი
+    ამზომველი ორივეს ქვეშ ჩანს თავისი შედეგით. მენეჯერის ჯამი = by_manager-ის სტრიქონი (ოქმებით, იგივე ფორმულა) —
+    ამზომველების ჯამად **არ** ითვლება (ერთ ოქმზე ორი ამზომველი შეიძლება იყოს). ამზომველებიდან მენეჯერის როლის
+    მომხმარებელი გამოირიცხება — როგორც by_surveyor-ში. ჭრილი = conditions (იგივე უფლებები და ფილტრები)."""
+    managers = managers if managers is not None else by_manager(db, ctx, f)
+    if not managers:
+        return []
+    is_pos, is_neg, is_rec = _cat_exprs(db)
+    ipm, ips = aliased(ItemPerson), aliased(ItemPerson)
+    pair = (select(ipm.user_id.label("mid"), ips.user_id.label("sid"), QcItem.id.label("iid"))
+            .select_from(QcItem)
+            .join(ipm, and_(ipm.item_id == QcItem.id, ipm.kind == D.P_MANAGER))
+            .join(ips, and_(ips.item_id == QcItem.id, ips.kind == D.P_SURVEYOR, ips.user_id.is_not(None)))
+            .where(conditions(ctx, f, db=db)).distinct().subquery())
+    s = lambda c: func.sum(case((c, 1), else_=0))
+    rows = db.execute(
+        select(pair.c.mid, User.id, User.full_name.label("name"), func.count(pair.c.iid).label("checked"),
+               s(is_pos).label("positive"), s(is_neg).label("negative"), s(is_rec).label("recommendation"),
+               s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"),
+               s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
+               s(QcItem.dispute_count > 0).label("disputed"),
+               s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"))
+        .select_from(pair).join(QcItem, QcItem.id == pair.c.iid).join(User, User.id == pair.c.sid)
+        .group_by(pair.c.mid, User.id, User.full_name)).all()
+    mgr = _manager_ids(db)
+    per = defaultdict(list)
+    for r in rows:
+        if r.id in mgr:
+            continue
+        d = _row_dict(r)
+        d.pop("mid", None)
+        per[r.mid].append(d)
+    return [{"id": m["id"], "name": m["name"], "totals": m,
+             "surveyors": sorted(per.get(m["id"], []), key=lambda x: (-x["checked"], x["name"]))} for m in managers]
 
 
 def by_manager(db, ctx, f):

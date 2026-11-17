@@ -56,6 +56,7 @@ def _compute(db, ctx, f):
         out["operators"] = S.by_operator(db, ctx, f)
     if "managers" in sec:
         out["managers"] = S.by_manager(db, ctx, f)
+        out["teams"] = S.teams(db, ctx, f, managers=out["managers"])     # მენეჯერი → ამზომველი (ოქმის მიხედვით)
     if "surveyors" in sec:
         out["surveyors"] = S.by_surveyor(db, ctx, f)
     if "codes" in sec:
