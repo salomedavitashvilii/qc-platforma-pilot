@@ -7,6 +7,11 @@
   <form class="filters" method="get" action="/admin/view-as">
     <div class="field"><label for="va-q">სახელი / ელფოსტა</label><input id="va-q" type="search" name="q" value="{{ q }}"></div>
     <div class="field"><label for="va-r">როლი</label><select id="va-r" name="role"><option value="">— ყველა —</option>{% for r in roles %}<option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ ROLE_LABELS[r] }}</option>{% endfor %}</select></div>
+    {% if managers is defined %}{# მენეჯერი — მხოლოდ „ამზომველზე“ (Backend: manager=<id>|none, გუნდის აქტიური წევრობით) #}
+    <div class="field" id="va-m-field"{% if role != D.SURVEYOR %} hidden{% endif %}><label for="va-m">მენეჯერი</label>
+      <select id="va-m" name="manager"><option value="">ყველა მენეჯერი</option><option value="none"{% if manager == 'none' %} selected{% endif %}>მენეჯერის გარეშე</option>
+        {% for i, n in managers %}<option value="{{ i }}"{% if manager == i|string %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+    {% endif %}
     <div class="filters-actions"><a class="btn btn-ghost" href="/admin/view-as">გასუფთავება</a><button class="btn btn-primary">ძებნა</button></div>
   </form>
 </div></div>
@@ -15,7 +20,7 @@
   <div class="card-head"><h2>{{ ROLE_LABELS[r] }}</h2><span class="tag">{{ users|length }}</span></div>
   <div class="card-body flush table-wrap">
     {% if users %}
-    <table class="data cards">
+    <table class="data cards" data-page-size="15">{# ჩვენება 15-15 (JS); ძებნა / როლი — სერვერზე, მთელ შედეგზე #}
       <thead><tr><th>სახელი, გვარი</th><th>ელფოსტა</th><th>როლი</th><th></th></tr></thead>
       <tbody>
       {% for u in users %}
@@ -28,6 +33,7 @@
       {% endfor %}
       </tbody>
     </table>
+    <div class="page-more" hidden><span class="muted small" data-shown></span><button type="button" class="btn btn-ghost btn-sm" data-more>მეტის ჩვენება</button></div>
     {% else %}<p class="muted small" style="margin:12px 16px">ამ როლით მომხმარებელი არ მოიძებნა.</p>{% endif %}
   </div>
 </div>
