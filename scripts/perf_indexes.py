@@ -81,7 +81,22 @@ def _url():
     u = os.environ.get("QCP_PERF_DB_URL", "").strip()
     if not u:
         sys.exit("QCP_PERF_DB_URL is not set (Render -> PostgreSQL -> External Database URL).")
-    return re.sub(r"^postgres(ql)?\+psycopg://", "postgresql://", u)
+    u = re.sub(r"^postgres(ql)?(\+psycopg)?://", "postgresql://", u)
+    host = os.environ.get("QCP_PERF_DB_HOST", "").strip()
+    if host:          # აპლიკაციის URL შიდა host-ით → გარე host (პაროლი ხელით არ რედაქტირდება და არ იბეჭდება)
+        from urllib.parse import urlsplit, urlunsplit
+        p = urlsplit(u)
+        cred = p.netloc.rsplit("@", 1)[0] + "@" if "@" in p.netloc else ""
+        port = f":{p.port}" if p.port else ""
+        u = urlunsplit((p.scheme, cred + host + port, p.path, p.query, p.fragment))
+    return u
+
+
+def describe():
+    """რომელ მომხმარებელს / ბაზას / host-ს დაუკავშირდება — პაროლის გარეშე (კავშირის გარეშე)."""
+    from urllib.parse import urlsplit
+    p = urlsplit(_url())
+    print(f"user={p.username} database={p.path.lstrip('/')} host={p.hostname} port={p.port or 5432}")
 
 
 def _connect(read_only=True, statement_ms=15000):
@@ -218,8 +233,12 @@ if __name__ == "__main__":
     ap.add_argument("--apply", metavar="INDEX", help="create ONE index CONCURRENTLY (owner approval required)")
     ap.add_argument("--analyze", action="store_true", help="ANALYZE the four tables (owner approval required)")
     ap.add_argument("--print-sql", action="store_true", help="print the DDL, no database connection")
+    ap.add_argument("--whoami", action="store_true", help="show user / database / host from the URL (no password, "
+                                                          "no connection)")
     a = ap.parse_args()
-    if a.print_sql:
+    if a.whoami:
+        describe()
+    elif a.print_sql:
         for ddl in INDEXES.values():
             print(ddl + ";")
     elif a.apply:
