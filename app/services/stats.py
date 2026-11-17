@@ -31,7 +31,7 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, exists, func, select
 
 from .. import domain as D
 from .. import scope
@@ -166,6 +166,14 @@ def _crit_item_ids(db=None):
     return q.where(CD.confirmed_codes(db)) if db is not None else q
 
 
+def _crit_exists(db=None):
+    """`_crit_item_ids`-ის იგივე შედეგი, ოღონდ თითო ოქმზე (EXISTS, qc_item_codes-ის PK (item_id, code)) — მხოლოდ იმ
+    ოქმებზე, რომლებიც ფილტრებს გადის (მაგ. source=new); მთელი qc_item_codes აღარ იკითხება (2026-11-17)."""
+    q = exists().where(QcItemCode.item_id == QcItem.id,
+                       QcItemCode.code.in_(select(DefectCode.code).where(DefectCode.severity == "Critical")))
+    return q.where(CD.confirmed_codes(db)) if db is not None else q
+
+
 def _agg_cols(db):
     is_pos, is_neg, is_rec = _cat_exprs(db)
     s = lambda cond: func.sum(case((cond, 1), else_=0))
@@ -174,7 +182,7 @@ def _agg_cols(db):
         s(is_pos).label("positive"),
         s(is_neg).label("negative"),
         s(is_rec).label("recommendation"),
-        s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"),
+        s(and_(is_neg, _crit_exists(db))).label("critical"),
         s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
         s(QcItem.state == D.AWAITING_QC).label("awaiting_qc"),
         s(QcItem.state == D.AWAITING_QCM).label("awaiting_qcm"),
@@ -391,7 +399,7 @@ def by_surveyor(db, ctx, f, limit=400):
                s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"),
                s(QcItem.state.in_(FIELD_OPEN)).label("in_field"),
                s(QcItem.dispute_count > 0).label("disputed"),
-               s(and_(is_neg, QcItem.id.in_(_crit_item_ids(db)))).label("critical"))
+               s(and_(is_neg, _crit_exists(db))).label("critical"))
         .select_from(u).join(QcItem, QcItem.id == u.c.iid).join(User, User.id == u.c.uid)
         .group_by(User.id, User.full_name)).all()
     mgr = _manager_ids(db)

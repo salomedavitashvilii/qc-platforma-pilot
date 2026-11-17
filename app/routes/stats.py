@@ -16,6 +16,7 @@ from ..config import DEV_PAGES
 from ..db import get_db
 from ..models import DefectCode, Mission
 from ..security import current
+from ..services import code_decisions as CD
 from ..services import operator_stats as OS
 from ..services import stat_reports as SR
 from ..services import stats as S
@@ -38,6 +39,11 @@ SECTIONS = {
 
 
 def compute(db, ctx, f):
+    with CD.request_cache(db):                       # QC მენეჯერის გადაწყვეტილებები — ერთხელ მთელ გამოთვლაზე
+        return _compute(db, ctx, f)
+
+
+def _compute(db, ctx, f):
     sec = [s for s in SECTIONS.get(ctx.role, ["kpi"])
            if s != "operators" or scope.can_see_operator_stats(ctx)]
     out = {"role": ctx.role, "sections": sec}
