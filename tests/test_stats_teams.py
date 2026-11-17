@@ -60,3 +60,22 @@ def test_teams_no_manager_group(db, people):
     a = next(t for t in j["teams"] if t["id"] == people["mgr"].id)
     assert a["totals"]["checked"] == 1                                           # მენეჯერთან — მხოლოდ მისი
     assert sum(t["totals"]["checked"] for t in j["teams"]) == j["kpi"]["checked"]   # ორმაგი დათვლა არ არის
+
+
+def test_manager_row_without_user_counts_as_no_manager(db, people):
+    """Codex QA P2: მენეჯერის item_people ჩანაწერი user_id=NULL-ით (მხოლოდ სახელი) — ოქმი „მენეჯერის გარეშე“ ჯგუფშია
+    და გუნდების ჯამიდან არ იკარგება; ჩვეულებრივი მენეჯერის ოქმი — უცვლელად."""
+    _item(db, people, "7920001", ["mgr"], ["sv"], D.POSITIVE)
+    now = dt.datetime.now()
+    it = QcItem(protocol_number="7920002", cadcode="202.12.01.01.001.001", kind=D.SYSTEMATIC,
+                operator_id=people["op"].id, state=D.AWAITING_FIELD, verdict=D.NEGATIVE, checked_at=now, first_sent_at=now)
+    it.people = [ItemPerson(kind=D.P_MANAGER, user_id=None, name="უცნობი მენეჯერი", position=0, is_primary=True),
+                 ItemPerson(kind=D.P_SURVEYOR, user_id=people["sv2"].id, position=0, is_primary=True)]
+    db.add(it)
+    db.commit()
+    j = login(people["qcm"], D.QC_MANAGER).get("/api/stats?source=all").json()
+    none = next(t for t in j["teams"] if t["id"] is None)
+    assert none["totals"]["checked"] == 1 and none["totals"]["negative"] == 1
+    assert [s["id"] for s in none["surveyors"]] == [people["sv2"].id]
+    assert next(t for t in j["teams"] if t["id"] == people["mgr"].id)["totals"]["checked"] == 1   # უცვლელი
+    assert sum(t["totals"]["checked"] for t in j["teams"]) == j["kpi"]["checked"] == 2

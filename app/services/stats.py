@@ -374,7 +374,8 @@ def teams(db, ctx, f, managers=None):
     ipm, ips, ipx = aliased(ItemPerson), aliased(ItemPerson), aliased(ItemPerson)
     # მენეჯერის გარეშე (2026-11-17): ოქმი, რომელზეც item_people-ში მენეჯერი არ არის — ის არცერთი მენეჯერის სტრიქონში
     # არ ითვლება (by_manager-იც item_people-ით ითვლის), ამიტომ ორმაგი დათვლა გამორიცხულია
-    no_manager = ~exists().where(ipx.item_id == QcItem.id, ipx.kind == D.P_MANAGER)
+    # მენეჯერად ითვლება მხოლოდ რეალური მომხმარებელი (user_id NOT NULL) — როგორც by_manager-ში (JOIN users)
+    no_manager = ~exists().where(ipx.item_id == QcItem.id, ipx.kind == D.P_MANAGER, ipx.user_id.is_not(None))
     s = lambda c: func.sum(case((c, 1), else_=0))
     sv_cols = lambda checked: (
         User.id, User.full_name.label("name"), func.count(checked).label("checked"),
