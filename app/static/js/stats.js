@@ -259,12 +259,12 @@
       const sum = active.reduce((a, v) => a + v, 0);
       const davg = active.length ? Math.round(10 * sum / active.length) / 10 : null;
       avgEl.hidden = trendBy !== 'day' || davg === null;
-      if (davg !== null) avgEl.innerHTML = `დღიური საშუალო: <b>${fmt(davg)}</b> შემოწმებული ოქმი დღეში ` +
+      if (davg !== null) avgEl.innerHTML = `აქტიური დღის საშუალო: <b>${fmt(davg)}</b> შემოწმებული ოქმი დღეში ` +
         `<span class="muted">(${fmt(sum)} ოქმი ÷ ${fmt(active.length)} დღე; ითვლება მხოლოდ დღეები, როცა ≥1 ოქმი შემოწმდა)</span>`;
       if (davg !== null && trendBy === 'day' && !asPct) {
         ch.setOption({ series: [{}, {}, { markLine: { silent: true, symbol: 'none', data: [{ yAxis: davg }],
           lineStyle: { color: C.muted, type: 'dashed', width: 1 },
-          label: { formatter: `საშუალო ${fmt(davg)}`, color: C.muted, fontSize: 10.5, position: 'insideEndTop' } } }] });
+          label: { formatter: `აქტიური დღის საშუალო ${fmt(davg)}`, color: C.muted, fontSize: 10.5, position: 'insideEndTop' } } }] });
       }
     }
 
@@ -505,7 +505,7 @@
       return `${dm(c)}–${String(e.getDate()).padStart(2, '0')}.${String(e.getMonth() + 1).padStart(2, '0')}`;
     };
     let h = '<table class="data compact rep"><thead><tr><th>ოპერატორი</th>' + cols.map((c) => `<th class="num">${esc(colLabel(c))}</th>`).join('') +
-      '<th class="num">დღიური საშუალო</th><th class="num">სულ შემოწმებული</th><th class="num">ხარვეზი %</th></tr></thead><tbody>';
+      '<th class="num">აქტიური დღის საშუალო</th><th class="num">სულ შემოწმებული</th><th class="num">ხარვეზი %</th></tr></thead><tbody>';
     byOp.forEach((o) => {
       const m = {}; o.days.forEach((q) => { m[q.day] = q; });
       const active = o.days.filter((q) => q.checked > 0);
@@ -515,13 +515,13 @@
         const wk = o.days.filter((q) => weekKey(q.day) === c && q.checked > 0);   // კვირა: საშუალო სამუშაო დღეზე
         return wk.length ? Math.round(wk.reduce((a, q) => a + q.checked, 0) / wk.length) : null;
       });
-      h += `<tr><th scope="row">${esc(o.name)}</th>` + vals.map((v) => cell(v === null ? '<span class="muted">—</span>' : fmt(v))).join('') +
+      h += `<tr><th scope="row">${esc(o.name)}</th>` + vals.map((v) => cell(v === null ? '<span class="muted small">მონაცემი არ არის</span>' : fmt(v))).join('') +
         cell(active.length ? fmt(Math.round(sum / active.length)) : '—', 'r-sum') + cell(`<b>${fmt(sum)}</b>`, 'r-sum') +
         cell(sum ? pct(p1(100 * neg / sum)) : '—', 'r-sum') + '</tr>';
     });
     box.innerHTML = h + '</tbody></table><p class="hint rep-note">' + (repType === 'daily'
-      ? 'სვეტი — შემოწმებული ოქმი დღეში. დღიური საშუალო = ჯამი ÷ დღეები, როცა ≥1 ოქმი შემოწმდა.'
-      : 'სვეტი — კვირის (ორშ.–პარ.) საშუალო სამუშაო დღეზე: კვირის ჯამი ÷ ამ კვირის დღეები, როცა ≥1 ოქმი შემოწმდა; „—“ — ამ კვირაში შემოწმება არ არის.') + '</p>';
+      ? 'სვეტი — შემოწმებული ოქმი დღეში. აქტიური დღის საშუალო = ჯამი ÷ დღეები, როცა ≥1 ოქმი შემოწმდა.'
+      : 'სვეტი — კვირის (ორშ.–პარ.) საშუალო სამუშაო დღეზე: კვირის ჯამი ÷ ამ კვირის დღეები, როცა ≥1 ოქმი შემოწმდა; „მონაცემი არ არის“ — ამ კვირაში შემოწმება არ არის (შვებულება / ტექნიკური სისტემაში არ აღირიცხება).') + '</p>';
   }
 
   function render(d) {
