@@ -725,7 +725,9 @@
     const count = {};                                               // ამზომველი რამდენი მენეჯერის ოქმებზეა
     teams.forEach((t) => (t.surveyors || []).forEach((s) => { count[s.id] = (count[s.id] || 0) + 1; }));
     const shown = [];
-    sortRows(teams.map((t) => Object.assign({}, t.totals || {}, { _t: t, name: t.name })), key).forEach((row) => {
+    const ordered = sortRows(teams.map((t) => Object.assign({}, t.totals || {}, { _t: t, name: t.name })), key);
+    ordered.sort((a, b) => (a._t.id === null) - (b._t.id === null));   // „მენეჯერის გარეშე“ — ყოველთვის ბოლოში
+    ordered.forEach((row) => {
       const t = row._t, tid = t.id === null ? 'none' : String(t.id);
       if (mgr && mgr !== tid) return;
       const mHit = !q || norm(t.name).includes(q);
@@ -735,10 +737,10 @@
       shown.push({ t, tid, row, svs, open });
     });
     list.innerHTML = shown.map(({ t, tid, row, svs, open }) => {
-      const name = t.name || 'მენეჯერი მიუთითებელი არ არის';
-      const head = `<div class="tm-row tm-mgr${open ? ' open' : ''}" role="treeitem" aria-expanded="${open}" data-tid="${tid}" tabindex="0">` +
-        `<span class="tm-name"><span class="tm-chev" aria-hidden="true"></span><span class="tm-av">${esc(initials(name))}</span>` +
-        `<span class="tm-nm">${esc(name)}<small>${fmt((t.surveyors || []).length)} ამზომველი</small></span></span>${metrics(row, true)}</div>`;
+      const name = t.id === null ? 'მენეჯერი მიუთითებელი არ არის' : (t.name || '—');
+      const head = `<div class="tm-row tm-mgr${open ? ' open' : ''}${t.id === null ? ' tm-nomgr' : ''}" role="treeitem" aria-expanded="${open}" data-tid="${tid}" tabindex="0">` +
+        `<span class="tm-name"><span class="tm-chev" aria-hidden="true"></span><span class="tm-av${t.id === null ? ' none' : ''}">${t.id === null ? '—' : esc(initials(name))}</span>` +
+        `<span class="tm-nm">${esc(name)}<small>${fmt((t.surveyors || []).length)} ამზომველი${t.id === null ? ' · ოქმები მენეჯერის გარეშე' : ''}</small></span></span>${metrics(row, true)}</div>`;
       if (!open) return head;
       const kids = svs.length ? svs.map((s) => {
         const hit = !!q && norm(s.name).includes(q);

@@ -2069,6 +2069,8 @@ table.rep td.r-sum { background: var(--sunk); }
 .tm-av { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11.5px; font-weight: 700;
   color: var(--accent); background: var(--accent-soft); letter-spacing: .02em; }
 .tm-av.sm { width: 24px; height: 24px; font-size: 10.5px; color: var(--text-2); background: var(--sunk); }
+.tm-av.none { color: var(--muted); background: var(--sunk); }
+.tm-nomgr .tm-nm { color: var(--text-2); font-style: italic; }
 .tm-mgr { cursor: pointer; transition: background var(--t-fast); }
 .tm-mgr:hover { background: var(--card-2); }
 .tm-mgr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
