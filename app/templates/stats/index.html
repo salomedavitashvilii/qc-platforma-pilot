@@ -68,6 +68,22 @@
     </div>
   </section>
 
+  {# რეპორტები (2026-11-17): ჩანს მხოლოდ ის ტიპი, რომლის მონაცემსაც /api/stats უკვე აბრუნებს — დანარჩენი Backend-ის
+     კონტრაქტს ელოდება. ფილტრები — გვერდის ზედა ზოლი (პერიოდი, ოპერატორი, სახეობა …). #}
+  <section class="sec reports" id="reports" hidden aria-labelledby="rep-h">
+    <div class="sec-head">
+      <h2 id="rep-h"><span class="sec-num">რეპორტი</span> <span id="rep-title">გადაწყვეტილებების განაწილება</span>
+        <span class="sec-tools"><span class="seg" id="rep-type" role="group" aria-label="რეპორტის ტიპი">
+          <button type="button" data-rep="daily" aria-pressed="false" hidden>ყოველდღიური პროდუქტიულობა</button>
+          <button type="button" data-rep="weekly" aria-pressed="false" hidden>კვირეული პროდუქტიულობა</button>
+          <button type="button" data-rep="decisions" aria-pressed="true">გადაწყვეტილებების განაწილება</button>
+        </span>
+        <a class="btn btn-secondary btn-sm" id="rep-xlsx" href="#" hidden>{{ icon('arrow-down-to-line', 14) }} Excel</a></span></h2>
+      <p class="hint" id="rep-sub">პერიოდი, ოპერატორი და სხვა ფილტრები — ზედა ზოლიდან. დღე — შემოწმების თარიღი (თბილისის დროით).</p>
+    </div>
+    <div class="card"><div class="card-body flush table-wrap" id="rep-table"></div></div>
+  </section>
+
   <section class="sec" data-sec="managers">
     <div class="sec-head">
       <h2><span class="sec-num">დიაგრამა 2</span> ხარვეზის მაჩვენებელი საველე მენეჯერების მიხედვით</h2>

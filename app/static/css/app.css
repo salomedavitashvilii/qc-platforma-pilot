@@ -1974,3 +1974,13 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 /* სტატისტიკა — სწრაფი პერიოდი და დღიური საშუალო */
 .quick-field .seg { flex-wrap: wrap; }
 .chart-note.trend-avg { color: var(--text-2); }
+
+/* სტატისტიკა — რეპორტების ცხრილი */
+.reports .sec-tools { flex-wrap: wrap; gap: 8px; }
+table.rep th[scope=row] { text-align: left; white-space: nowrap; font-weight: 600; }
+table.rep tr.r-neg th[scope=row] { box-shadow: inset 3px 0 0 var(--crit-ink); }
+table.rep tr.r-pos th[scope=row] { box-shadow: inset 3px 0 0 var(--pos-ink); }
+table.rep tr.r-rec th[scope=row] { box-shadow: inset 3px 0 0 var(--warn-ink); }
+table.rep tr.r-tot { font-weight: 650; }
+table.rep td.r-sum { background: var(--sunk); }
+.rep-note { padding: 8px 14px 12px; }

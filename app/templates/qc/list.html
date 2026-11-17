@@ -67,6 +67,13 @@
           {% for r, lbl in RESPONSE_LABELS.items() %}<option value="{{ r }}" {% if p.response == r %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
         </select></div>
       {% endif %}
+      {% if tab == 'all' %}{# „ყველა“ ჩანართი — სტატუსების მრავალჯერადი ფილტრი; ჩნდება მხოლოდ მაშინ, როცა Backend TABS-ში
+         „all“-ს დაამატებს და `state`-ს მრავალჯერადად მიიღებს (UI-BACKEND contracts §6) #}
+      {% set picked = request.query_params.getlist('state') %}
+      <fieldset class="field state-multi"><legend class="label">მდგომარეობა</legend>
+        <div class="people-box">{% for st in D.STATES %}<label class="pchip"><input type="checkbox" name="state" value="{{ st }}"{% if st in picked %} checked{% endif %}> {{ STATE_LABELS[st] }}</label>{% endfor %}</div>
+      </fieldset>
+      {% endif %}
       <div class="field"><label for="f-zone">ზონა</label><input id="f-zone" type="text" name="zone" value="{{ p.zone or '' }}" placeholder="51" inputmode="numeric"></div>
       <div class="field"><label for="f-df">თარიღი — დან</label><input id="f-df" type="date" name="date_from" value="{{ p.date_from or '' }}"></div>
       <div class="field"><label for="f-dt">თარიღი — მდე</label><input id="f-dt" type="date" name="date_to" value="{{ p.date_to or '' }}"></div>
