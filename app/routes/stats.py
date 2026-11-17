@@ -16,6 +16,7 @@ from ..db import get_db
 from ..models import DefectCode, Mission
 from ..security import current
 from ..services import operator_stats as OS
+from ..services import stat_reports as SR
 from ..services import stats as S
 from .common import render
 from .items import zone_names
@@ -96,6 +97,38 @@ def operators_api(request: Request, by: str = "week", ctx=Depends(current), db=D
     if not OS.allowed(ctx):
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
     return OS.series(db, ctx, S.parse_filters(request.query_params), by)
+
+
+def _report_filters(request):
+    f = S.parse_filters(request.query_params)
+    f["since"] = (request.query_params.get("since") or "").strip()      # „სულ“ / საშუალოს დასაწყისი (მაგ. 1 ივლისი)
+    return f
+
+
+@router.get("/api/stats/reports/{kind}")
+def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
+    """რეპორტი A/B/C JSON-ად (UI-ის გადახედვისთვის) — იგივე მონაცემი, რაც Excel-ში (services/stat_reports)."""
+    if not SR.allowed(ctx):
+        raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
+    if kind not in SR.KINDS:
+        raise HTTPException(404, "უცნობი რეპორტი.")
+    return SR.build(db, ctx, _report_filters(request), kind)
+
+
+@router.get("/stats/reports/{kind}.xlsx")
+def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
+    if not SR.allowed(ctx):
+        raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
+    if kind not in SR.KINDS:
+        raise HTTPException(404, "უცნობი რეპორტი.")
+    data = SR.build(db, ctx, _report_filters(request), kind)
+    buf = io.BytesIO()
+    SR.workbook(data).save(buf)
+    buf.seek(0)
+    name = f"{kind}_{data['date_from']}_{data['date_to']}.xlsx"
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                      "Cache-Control": "no-store"})
 
 
 @router.get("/stats/export.xlsx")

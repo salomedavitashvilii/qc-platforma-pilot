@@ -67,8 +67,8 @@ def paginate_items(db, stmt, page: int, per_page: int = PER_PAGE):
 def qs(params: dict, **override) -> str:
     p = {k: v for k, v in params.items() if v not in (None, "")}
     p.update({k: v for k, v in override.items()})
-    p = {k: v for k, v in p.items() if v not in (None, "")}
-    return urlencode(p)
+    p = {k: v for k, v in p.items() if v not in (None, "", [], ())}
+    return urlencode(p, doseq=True)          # სია (მაგ. state=a&state=b) — ყველა მნიშვნელობა; სტრიქონი — როგორც ადრე
 
 
 _INFO = {}

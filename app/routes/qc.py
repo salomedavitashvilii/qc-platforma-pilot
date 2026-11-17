@@ -24,44 +24,59 @@ router = APIRouter()
 
 QC_ROLES = (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN)
 SENT_STATES = (D.AWAITING_FIELD, D.AWAITING_MANAGER, D.AWAITING_QCM, D.RETURNED_TO_MANAGER)
+DRAFT_FILTERS = {"saved": lambda: QcItem.draft_saved_at.is_not(None),
+                 "unsaved": lambda: QcItem.draft_saved_at.is_(None)}
+# „შენახული“ (2026-11-17) = გასავლელი, რომელსაც შენახული სამუშაო ვერსია აქვს: save_review ერთად წერს draft_saved_at-ს
+# და review_saved მოვლენას, გაგზავნა ორივეს ასრულებს. „გასავლელი“ უცვლელია (შენახულსაც მოიცავს). „ყველა“ — როლისთვის
+# ნებადართული ყველა ოქმი, სურვილისამებრ რამდენიმე სტატუსით (state=…&state=…). workflow / სტატუსები — უცვლელი.
 TABS = {
     "todo": ("გასავლელი", lambda: QcItem.state == D.PENDING),
+    "saved": ("შენახული", lambda: (QcItem.state == D.PENDING) & DRAFT_FILTERS["saved"]()),
     "returned": ("უკან მობრუნებული", lambda: QcItem.state == D.AWAITING_QC),
     "sent": ("გაგზავნილი", lambda: QcItem.state.in_(SENT_STATES)),
     "closed": ("დასრულებული", lambda: QcItem.state == D.CLOSED),
+    "all": ("ყველა", lambda: true()),
 }
-DRAFT_FILTERS = {"saved": lambda: QcItem.draft_saved_at.is_not(None),
-                 "unsaved": lambda: QcItem.draft_saved_at.is_(None)}
 # QC Excel-ის სტატუსის ფილტრი (2026-11-17) — ახალი სტატუსი არ იქმნება: რეალური state-ები + გასავლელის ორი ნაწილი
 # (შენახული / შეუნახავი — draft_saved_at). სტატუსის გარეშე — ძველი ქცევა: გავლილი (first_sent_at) პერიოდში.
 EXPORT_STATES = {"pending_unsaved": "გასავლელი (არ არის შენახული)", "pending_saved": "შენახული (ჯერ არ გაგზავნილა)",
                  **{s_: D.STATE_LABELS.get(s_, s_) for s_ in D.STATES if s_ != D.PENDING}}
 
 
+def state_condition(s_):
+    """სტატუსის ფილტრის ერთი მნიშვნელობა (EXPORT_STATES): რეალური state ან გასავლელის ნაწილი (შენახული / შეუნახავი)."""
+    if s_ == "pending_saved":
+        return (QcItem.state == D.PENDING) & DRAFT_FILTERS["saved"]()
+    if s_ == "pending_unsaved":
+        return (QcItem.state == D.PENDING) & DRAFT_FILTERS["unsaved"]()
+    return QcItem.state == s_
+
+
+def states_from(request, allowed) -> list[str]:
+    """`state=…&state=…` → დასაშვები მნიშვნელობები, რიგით, დუბლიკატის გარეშე."""
+    out = []
+    for s_ in request.query_params.getlist("state"):
+        if s_ in allowed and s_ not in out:
+            out.append(s_)
+    return out
+
+
 def export_condition(states, t1, t2):
     """თარიღი: გაგზავნილზე / დასრულებულზე — პირველი გაგზავნა (first_sent_at); გასავლელზე / შენახულზე — დანიშვნა
     (assigned_at, მის გარეშე created_at), რადგან გაგზავნის თარიღი ჯერ არ აქვს."""
-    from sqlalchemy import and_, func as F, or_
+    from sqlalchemy import func as F, or_
     sent = QcItem.first_sent_at.between(t1, t2)
     if not states:
         return sent
     assigned = F.coalesce(QcItem.assigned_at, QcItem.created_at).between(t1, t2)
-    parts = []
-    for s_ in states:
-        if s_ == "pending_saved":
-            parts.append(and_(QcItem.state == D.PENDING, DRAFT_FILTERS["saved"](), assigned))
-        elif s_ == "pending_unsaved":
-            parts.append(and_(QcItem.state == D.PENDING, DRAFT_FILTERS["unsaved"](), assigned))
-        else:
-            parts.append(and_(QcItem.state == s_, sent))
-    return or_(*parts)
+    return or_(*[state_condition(s_) & (assigned if s_.startswith("pending_") else sent) for s_ in states])
 # რიგი: განაწილების თანმიმდევრობით, ბლოკი ერთად
 QUEUE_ORDER = (QcItem.assigned_at.asc().nulls_last(), QcItem.block_key, QcItem.cadcode, QcItem.id)
 
 
 def restricted_filters(ctx, tab) -> bool:
     """ოპერატორს გასავლელში მხოლოდ ოქმის ნომრით/კოდით ძებნა აქვს."""
-    return ctx.role == D.QC_OPERATOR and tab == "todo"
+    return ctx.role == D.QC_OPERATOR and tab in ("todo", "saved")
 
 
 def default_kind(ctx):
@@ -141,20 +156,25 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     tab = tab if tab in TABS else "todo"
     limited = restricted_filters(ctx, tab)
     own = scope.item_filter(ctx)
-    f = ListFilter(ctx, p, limited=limited, show_status=tab != "todo")
+    f = ListFilter(ctx, p, limited=limited, show_status=tab not in ("todo", "saved"))
     stmt = f.apply(select(QcItem).where(own, TABS[tab][1]()))
-    # „შენახული“ (2026-11-17): გასავლელში — შენახული სამუშაო ვერსია (draft_saved_at; გაგზავნისას იშლება) / გაუვლელი.
-    # „გაგზავნილში“ — კონკრეტული მდგომარეობა (მაგ. awaiting_qcm = „არ ვეთანხმები“). სტატუსი / workflow უცვლელია.
+    # გასავლელში: draft=saved|unsaved (შენახული / შეუნახავი). „გაგზავნილში“ და „ყველაში“ — რამდენიმე სტატუსი
+    # (state=…&state=…; გაგზავნილში — მისი 4 მდგომარეობიდან, მაგ. awaiting_qcm = „არ ვეთანხმები“; ყველაში — EXPORT_STATES).
     draft = p.get("draft") if tab == "todo" and p.get("draft") in DRAFT_FILTERS else ""
     if draft:
         stmt = stmt.where(DRAFT_FILTERS[draft]())
-    sub_state = p.get("state") if tab == "sent" and p.get("state") in SENT_STATES else ""
-    if sub_state:
-        stmt = stmt.where(QcItem.state == sub_state)
+    states = states_from(request, SENT_STATES if tab == "sent" else EXPORT_STATES if tab == "all" else ())
+    if states:
+        from sqlalchemy import or_
+        stmt = stmt.where(or_(*[state_condition(s_) for s_ in states]))
+        p["state"] = states                                   # pagination / ბმულები — ყველა მნიშვნელობით (qs, doseq)
+    else:
+        p.pop("state", None)
+    sub_state = states[0] if tab == "sent" and len(states) == 1 else ""    # ძველი context (ერთი მნიშვნელობა)
     stmt = stmt.options(selectinload(QcItem.codes), selectinload(QcItem.field_manager),
                         selectinload(QcItem.operator),
                         selectinload(QcItem.people).selectinload(ItemPerson.user))
-    if tab == "todo":
+    if tab in ("todo", "saved"):
         stmt = stmt.order_by(*QUEUE_ORDER)
     elif tab == "returned":
         stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
@@ -166,12 +186,11 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     vals = db.execute(select(*[func.sum(case((TABS[t][1](), 1), else_=0)) for t in TABS])
                       .where(own, kind_cond)).one()
     counts = {t: (v or 0) for t, v in zip(TABS, vals)}
-    sub = db.execute(select(
-        func.sum(case(((QcItem.state == D.PENDING) & DRAFT_FILTERS["saved"](), 1), else_=0)),
-        *[func.sum(case((QcItem.state == s_, 1), else_=0)) for s_ in SENT_STATES]).where(own, kind_cond)).one()
-    counts["saved"] = sub[0] or 0
-    counts["unsaved"] = counts["todo"] - counts["saved"]
-    counts["sent_states"] = {s_: (v or 0) for s_, v in zip(SENT_STATES, sub[1:])}
+    sub = db.execute(select(*[func.sum(case((state_condition(s_), 1), else_=0)) for s_ in EXPORT_STATES])
+                     .where(own, kind_cond)).one()
+    counts["states"] = {s_: (v or 0) for s_, v in zip(EXPORT_STATES, sub)}       # „ყველას“ ჩიპები (სულ = counts.all)
+    counts["unsaved"] = counts["states"]["pending_unsaved"]
+    counts["sent_states"] = {s_: counts["states"][s_] for s_ in SENT_STATES}
     flt = f.context(db, select(QcItem).where(own))
     # ძველი context — მიმდინარე შაბლონებისთვის, T-012 ბ-მდე
     operators = flt["operators"] if ctx.role in (D.QC_MANAGER, D.ADMIN) else []
@@ -180,7 +199,7 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     return render(request, ctx, tpl, active="qc", rows=rows, total=total, page=page, pages=pages,
                   tab=tab, tabs=TABS, p=p, counts=counts, operators=operators, managers=flt["managers"],
                   limited=limited, daily=daily, flt=flt, qs=lambda **o: qs(p, **o), draft=draft,
-                  sub_state=sub_state, sent_states=SENT_STATES,
+                  sub_state=sub_state, sent_states=SENT_STATES, states=states, state_labels=EXPORT_STATES,
                   today_iso=__import__("datetime").date.today().isoformat())
 
 

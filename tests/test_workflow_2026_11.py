@@ -297,3 +297,66 @@ def test_field_roles_never_see_the_operator_name(db, people):
         assert D.QC_ANON_LABEL in c.get(f"/items/{it.id}").text
     for who, role in (("qcm", D.QC_MANAGER), ("admin", D.ADMIN)):
         assert "ტესტოპერატორი" in login(people[who], role).get(f"/items/{it.id}").text     # QC / ადმინს — სახელით
+
+
+# ── „შენახული“ / „ყველა“ ჩანართები, რამდენიმე სტატუსი, pagination ─────────────────────────────────────
+def test_saved_and_all_tabs_with_multi_state(db, people):
+    now = dt.datetime.now()
+    items = {}
+    for n, (st, draft) in enumerate([(D.PENDING, True), (D.PENDING, False), (D.AWAITING_FIELD, False),
+                                     (D.AWAITING_QCM, False), (D.CLOSED, False)]):
+        it = make_item(db, people, f"68000{n}", f"c{n}")
+        it.state, it.draft_saved_at = st, (now if draft else None)
+        it.first_sent_at = None if st == D.PENDING else now
+        items[n] = it
+    other = make_item(db, people, "6800099", "c99")
+    other.operator_id = people["op2"].id                                 # სხვისი — არსად
+    db.commit()
+    c = login(people["op"], D.QC_OPERATOR)
+    saved = c.get("/qc?tab=saved").text
+    assert "680000" in saved and "680001" not in saved
+    allp = c.get("/qc?tab=all").text
+    assert all(f"68000{n}" in allp for n in range(5)) and "6800099" not in allp
+    multi = c.get("/qc?tab=all&state=pending_saved&state=awaiting_qcm&state=bogus").text
+    assert "680000" in multi and "680003" in multi and "680001" not in multi and "680002" not in multi
+    from app.routes.common import qs                                     # pagination-ის ბმული — ყველა სტატუსით
+    assert qs({"tab": "all", "state": ["pending_saved", "awaiting_qcm"]}, page=2) ==         "tab=all&state=pending_saved&state=awaiting_qcm&page=2"
+    assert qs({"tab": "todo", "kind": ""}, page=3) == "tab=todo&page=3"                    # ძველი ქცევა
+    two = c.get("/qc?tab=sent&state=awaiting_field&state=awaiting_qcm").text
+    assert "680002" in two and "680003" in two
+    todo = c.get("/qc?tab=todo").text
+    assert "680000" in todo and "680001" in todo                         # „გასავლელი“ — უცვლელი
+
+
+# ── რეპორტები A / B / C — UI-ის რიცხვებთან თანხვედრა ──────────────────────────────────────────────────
+def test_reports_match_ui_numbers(db, people):
+    from app.services import stats as S
+    today = dt.datetime.now(S.TBILISI).date()
+    now = dt.datetime.now()
+    for n, (v, legacy) in enumerate([(D.NEGATIVE, False), (D.POSITIVE, False), (D.POSITIVE, False),
+                                     (D.RECOMMENDATION, False), (D.NEGATIVE, True)]):
+        it = make_item(db, people, f"69000{n}", f"c{n}")
+        it.state, it.verdict, it.checked_at, it.first_sent_at, it.is_legacy = D.AWAITING_FIELD, v, now, now, legacy
+    db.commit()
+    c = login(people["qcm"], D.QC_MANAGER)
+    q = f"date_from={today}&date_to={today}"
+    dec = c.get(f"/api/stats/reports/decisions?{q}").json()              # ნაგულისხმევი წყარო — „ახალი“
+    by = {r["key"]: r for r in dec["rows"]}
+    assert (by["negative"]["total"], by["positive"]["total"], by["recommendation"]["total"], by["checked"]["total"]) \
+        == (1, 2, 1, 4) and by["positive"]["pct"] == 50.0
+    ui = c.get(f"/api/stats?{q}").json()
+    day = next(d for d in ui["trend_daily"] if d["day"] == today.isoformat())
+    assert (day["negative"], day["positive"], day["recommendation"], day["checked"]) == (1, 2, 1, 4)
+    assert ui["kpi"]["checked"] == by["checked"]["total"]
+    assert c.get(f"/api/stats/reports/decisions?{q}&source=all").json()["rows"][-1]["total"] == 5   # ისტორიული ცალკე
+    daily = c.get(f"/api/stats/reports/daily?{q}").json()
+    me = next(r for r in daily["rows"] if r["operator_id"] == people["op"].id)
+    assert me["values"] == [4] and me["total"] == 4 and me["active_days"] == 1
+    assert me["total"] == S.operator_daily(db, people["op"].id)["today"] - 1      # UI მრიცხველი: ახალი + ისტორიული
+    weekly = c.get(f"/api/stats/reports/weekly?{q}").json()
+    assert next(r for r in weekly["rows"] if r["operator_id"] == people["op"].id)["total"] == 4
+    for kind in ("daily", "weekly", "decisions"):
+        x = c.get(f"/stats/reports/{kind}.xlsx?{q}")
+        assert x.status_code == 200 and openpyxl.load_workbook(io.BytesIO(x.content)).active.max_row > 2
+    assert login(people["op"], D.QC_OPERATOR).get("/stats/reports/daily.xlsx").status_code == 403
+    assert login(people["head"], D.HEAD_OF_SERVICE).get("/api/stats/reports/weekly").status_code == 200
