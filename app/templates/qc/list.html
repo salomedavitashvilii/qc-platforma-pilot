@@ -87,7 +87,7 @@
       {% set st_opts = state_labels.items()|list if tab == 'all' else [] %}
       {% if tab == 'sent' %}{% for st in sent_states %}{% set _ = st_opts.append((st, state_labels.get(st, st))) %}{% endfor %}{% endif %}
       {% set st_counts = counts.states if tab == 'all' else counts.sent_states %}
-      <div class="field"><span class="label" id="f-state-l">მდგომარეობა</span>
+      <div class="field f-state"><span class="label" id="f-state-l">მდგომარეობა</span>
         <details class="ms-drop state-multi">
           <summary class="ms-sum" aria-labelledby="f-state-l">{% if states %}{% if states|length == 1 %}{{ state_labels.get(states[0], states[0]) }}{% else %}არჩეულია {{ states|length }}{% endif %}{% else %}— ყველა —{% endif %}</summary>
           <div class="ms-pop" role="group" aria-labelledby="f-state-l">
