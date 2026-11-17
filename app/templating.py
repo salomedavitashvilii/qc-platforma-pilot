@@ -225,6 +225,20 @@ def nav_counts(ctx):
         return {}
 
 
+_PROTOCOL_RE = re.compile(r"\d{4,12}")
+
+
+def redi_url(protocol_number) -> str | None:
+    """REDI-ში ოქმის ბმული: საბაზო მისამართი + ოქმის ნომერი (მხოლოდ ციფრები; სხვა შემთხვევაში — None, ბმული არ ჩანს)."""
+    from urllib.parse import quote
+    from . import config as _cfg
+    p = str(protocol_number or "").strip()
+    if not _cfg.REDI_ITEM_URL or not _PROTOCOL_RE.fullmatch(p):
+        return None
+    return _cfg.REDI_ITEM_URL + quote(p, safe="")
+
+
+env.globals["redi_url"] = redi_url
 env.globals["nav_items"] = nav_items
 env.globals["nav_counts"] = nav_counts
 env.globals["has_route"] = has_route

@@ -18,7 +18,8 @@
 <div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
   <div>
     <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}</div>
-    <h1 class="mono">ოქმი {{ item.protocol_number }}</h1>
+    {%- set redi = redi_url(item.protocol_number) %}
+    <h1 class="mono">ოქმი {% if redi %}<a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener" title="REDI-ში გახსნა (ახალ ჩანართში)">{{ item.protocol_number }}<span class="sr"> — REDI-ში გახსნა, ახალ ჩანართში</span><span aria-hidden="true"> ↗</span></a>{% else %}{{ item.protocol_number }}{% endif %}</h1>
     <div class="ws-cad" title="საკადასტრო კოდი" style="margin-top:8px">{% for part in (item.cadcode or '').split('.') %}<span>{{ part }}</span>{% endfor %}</div>
     <div class="sub" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
       {{ state_chip(item.state, view, item.close_reason, item.is_draft) }}

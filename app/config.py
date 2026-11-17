@@ -195,6 +195,11 @@ PREQC_MAP_SINCE = _utc_naive(os.environ.get("QCP_PREQC_MAP_SINCE", ""))
 PREQC_F2 = os.environ.get("QCP_PREQC_F2", "0") == "1"
 # ოქმის წაშლის მოთხოვნა / არქივირება (services/archive) — მხოლოდ migration-ის (scripts/migrate_archive.py) შემდეგ
 ARCHIVE_ENABLED = os.environ.get("QCP_ARCHIVE", "0") == "1"
+# REDI — ოქმის გახსნა გარე სისტემაში (2026-11-17): მხოლოდ ბმული ახალ ჩანართში; ავტორიზაცია — REDI-ის საკუთარი ბრაუზერული
+# სესია. QC Platforma REDI-ს არ მიმართავს და მისი პაროლი / cookie / ტოკენი არ ინახება. ცარიელი → ბმული არ ჩანს.
+REDI_ITEM_URL = os.environ.get(
+    "QCP_REDI_ITEM_URL",
+    "https://api.napr.gov.ge/lr/redi?pid=101&bid=gl_wf_frames:12916&FRAME=REDI.VIEW.PAGE&MENU=VIEW&ITEM_ID=").strip()
 # QC გადაწყვეტილების შეცვლა (services/decision_change) — მხოლოდ migration-ის (scripts/migrate_decision_change.py) შემდეგ
 DECISION_CHANGE_ENABLED = os.environ.get("QCP_DECISION_CHANGE", "0") == "1"
 PREQC_F2_SINCE = _utc_naive(os.environ.get("QCP_PREQC_F2_SINCE", ""))
