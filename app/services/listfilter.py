@@ -18,8 +18,10 @@ import re
 
 from sqlalchemy import exists, false, or_, select, true
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import True_
 
 from .. import domain as D
+from .. import scope
 from ..models import ItemPerson, QcItem, Team, TeamMember, User
 
 KEYS = ("protocol", "cad", "date_from", "date_to", "zone", "sector", "manager", "surveyor",
@@ -124,16 +126,14 @@ class ListFilter:
             stmt = stmt.where(QcItem.sector.in_(self.sectors))
         if v["manager"].isdigit():
             mid = int(v["manager"])
-            stmt = stmt.where(or_(QcItem.field_manager_id == mid,
-                                  _person(D.P_MANAGER, lambda ip: ip.user_id == mid)))
+            stmt = stmt.where(scope.items_of("field_manager_id", D.P_MANAGER, mid))
         elif v["manager"]:
             like = f"%{v['manager']}%"
             stmt = stmt.where(or_(QcItem.field_manager_id.in_(_users_like(like)), _person(
                 D.P_MANAGER, lambda ip: or_(ip.name.like(like), ip.user_id.in_(_users_like(like))))))
         if v["surveyor"].isdigit():
             sid = int(v["surveyor"])
-            stmt = stmt.where(or_(QcItem.protocol_creator_id == sid,
-                                  _person(D.P_SURVEYOR, lambda ip: ip.user_id == sid)))
+            stmt = stmt.where(scope.items_of("protocol_creator_id", D.P_SURVEYOR, sid))
         elif v["surveyor"]:
             like = f"%{v['surveyor']}%"
             stmt = stmt.where(or_(
@@ -159,13 +159,10 @@ class ListFilter:
         managers, surveyors, operators = [], [], []
         if not self.limited:
             where = base.whereclause if base.whereclause is not None else true()
-            managers = self._names(db, select(QcItem.field_manager_id).where(where))
-            surveyors = self._names(db, select(ItemPerson.user_id).join(QcItem, QcItem.id == ItemPerson.item_id)
-                                    .where(where, ItemPerson.kind == D.P_SURVEYOR,
-                                           ItemPerson.user_id.is_not(None)),
-                                    self._team(db))
+            managers = self._names(db, item_users(QcItem.field_manager_id, where))
+            surveyors = self._names(db, person_users(D.P_SURVEYOR, where), self._team(db))
             if not self.field:
-                operators = self._names(db, select(QcItem.operator_id).where(where))
+                operators = self._names(db, item_users(QcItem.operator_id, where))
         return {"values": dict(self.values), "managers": managers, "surveyors": surveyors,
                 "operators": operators, "show_operator": not self.field,
                 "show_status": self.show_status, "limited": self.limited, "per": self.per,
@@ -182,11 +179,31 @@ class ListFilter:
         return team_members([int(m)] if m.isdigit() else _users_like(f"%{m}%"))
 
     @staticmethod
-    def _names(db, ids, only=None):
-        q = select(User.id, User.full_name).where(User.id.in_(ids))
+    def _names(db, cond, only=None):
+        q = select(User.id, User.full_name).where(cond)
         if only is not None:
             q = q.where(User.id.in_(only))
         return [tuple(r) for r in db.execute(q.order_by(User.full_name)).all()]
+
+
+def _all_items(where) -> bool:
+    """`where` = `true()` (მაგ. `select(QcItem).where(true())` → AsBoolean(True_))."""
+    return isinstance(where, True_) or isinstance(getattr(where, "element", None), True_)
+
+
+def item_users(column, where):
+    """მომხმარებელი, ვისაც `where`-ის ოქმებში `column` (მენეჯერი / ოპერატორი) უჭირავს — `User.id IN (…)`."""
+    return User.id.in_(select(column).where(where))
+
+
+def person_users(kind, where):
+    """მომხმარებელი, ვინც `where`-ის რომელიმე ოქმის ადამიანებშია `kind`-ით. `where` = ყველა ოქმი (QC მენეჯერი,
+    ადმინი) → qc_items-თან JOIN საჭირო არ არის (item_people.item_id ყოველთვის არსებულ ოქმზეა, FK) — იგივე სია,
+    ~100 ათასი სტრიქონის JOIN-ის გარეშე (წარმადობა, 2026-11-17)."""
+    q = select(ItemPerson.user_id).where(ItemPerson.kind == kind, ItemPerson.user_id.is_not(None))
+    if not _all_items(where):
+        q = q.join(QcItem, QcItem.id == ItemPerson.item_id).where(where)
+    return User.id.in_(q)
 
 
 def team_members(manager_ids):

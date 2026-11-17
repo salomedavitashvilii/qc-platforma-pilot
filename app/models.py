@@ -16,6 +16,7 @@ import datetime as dt
 
 from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index,
                         Integer, String, Text, UniqueConstraint, func)
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from . import domain as D
@@ -280,6 +281,19 @@ class QcItem(Base):
         Index("ix_item_manager_state", "field_manager_id", "state"),
         Index("ix_item_protocol", "protocol_number"),
         Index("ix_item_cadcode", "cadcode"),
+        # წარმადობა (2026-11-17, ისტორიული იმპორტის შემდეგ ~52 ათასი ოქმი). არსებულ ბაზაზე create_all ამათ არ ქმნის —
+        # scripts/perf_indexes.py (CREATE INDEX CONCURRENTLY, მხოლოდ მფლობელის თანხმობით).
+        # ახალი ოქმები (სტატისტიკის / მთავარი გვერდის ნაგულისხმევი „ახალი“): მხოლოდ ისინი — ისტორიული არ იკითხება
+        Index("ix_item_new_checked", "checked_at", postgresql_where=sql_text("is_legacy IS NOT TRUE"),
+              sqlite_where=sql_text("is_legacy IS NOT 1")),
+        Index("ix_item_state_updated", "state", "updated_at"),              # „გაგზავნილი“ / „დასრულებული“ რიგი
+        Index("ix_item_state_kind_draft", "state", "kind", "draft_saved_at"),   # მთავარი გვერდის ფერები
+        Index("ix_item_operator_sent", "operator_id", "first_sent_at"),     # ოპერატორის დღის რაოდენობა
+        # ოქმის / კოდის ძებნა `LIKE 'X%'` — PostgreSQL-ში (არა-C collation) ჩვეულებრივი ინდექსი ამას ვერ იყენებს
+        Index("ix_item_protocol_like", "protocol_number",
+              postgresql_ops={"protocol_number": "varchar_pattern_ops"}).ddl_if(dialect="postgresql"),
+        Index("ix_item_cadcode_like", "cadcode",
+              postgresql_ops={"cadcode": "varchar_pattern_ops"}).ddl_if(dialect="postgresql"),
     )
 
     @property
@@ -360,6 +374,10 @@ class QcEvent(Base):
 
     item: Mapped[QcItem] = relationship(back_populates="events")
     actor: Mapped[User | None] = relationship()
+
+    # წარმადობა (2026-11-17): მოვლენის ტიპით ძებნა (QC მენეჯერის გადაწყვეტილებები, „შენახული“, გადამოწმებები) —
+    # ისტორიული იმპორტის ათიათასობით მოვლენის სრული წაკითხვის გარეშე. არსებულ ბაზაზე — scripts/perf_indexes.py
+    __table_args__ = (Index("ix_event_action_item", "action", "item_id"),)
 
 
 class Attachment(Base):

@@ -8,7 +8,7 @@ QC სამუშაო სივრცე: გასავლელი / უ�
    ფილტრი რჩება (ძებნისთვის). QC მენეჯერს/ადმინს ყველგან ყველა ფილტრი აქვს.
 """
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import case, func, select, true
+from sqlalchemy import case, exists, func, select, true
 from sqlalchemy.orm import selectinload
 
 from .. import domain as D
@@ -18,7 +18,7 @@ from ..models import ItemPerson, QcEvent, QcItem, VerdictRequest
 from ..security import require
 from ..services import stats as S
 from ..services.listfilter import ListFilter
-from .common import paginate, qs, redirect, render
+from .common import paginate_items, qs, redirect, render
 
 router = APIRouter()
 
@@ -49,8 +49,9 @@ def next_pending(db, ctx, after_id=None):
     """ოპერატორის რიგის შემდეგი **გაუვლელი** ოქმი: გასავლელი (PENDING) და ჯერ არც შენახული (`review_saved` მოვლენა
     არ აქვს). შენახული ოქმი სიაში „გასავლელში“ რჩება, მაგრამ „შემდეგზე“ აღარ ბრუნდება — შენახულ ოქმებს შორის ციკლი
     არ იქმნება (2026-11-16). რიგი და წვდომა — უცვლელი (QUEUE_ORDER, scope.item_filter); ბაზაში არაფერი იწერება."""
-    saved = select(QcEvent.item_id).where(QcEvent.action == "review_saved")
-    stmt = select(QcItem.id).where(scope.item_filter(ctx), QcItem.state == D.PENDING, QcItem.id.not_in(saved))
+    # NOT EXISTS (ოქმის მოვლენებში, ix_qc_events_item_id) — იგივე შედეგი, რაც NOT IN; ყველა მოვლენა აღარ იკითხება
+    saved = exists().where(QcEvent.item_id == QcItem.id, QcEvent.action == "review_saved")
+    stmt = select(QcItem.id).where(scope.item_filter(ctx), QcItem.state == D.PENDING, ~saved)
     if default_kind(ctx) in (D.SYSTEMATIC, D.SPORADIC):          # = /qc სიის ნაგულისხმევი მიმართულება
         stmt = stmt.where(QcItem.kind == default_kind(ctx))
     if after_id:
@@ -124,7 +125,7 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
         stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     else:
         stmt = stmt.order_by(QcItem.updated_at.desc(), QcItem.id.desc())
-    rows, total, page, pages = paginate(db, stmt, page, f.per)
+    rows, total, page, pages = paginate_items(db, stmt, page, f.per)
 
     kind_cond = QcItem.kind == p["kind"] if p.get("kind") in (D.SYSTEMATIC, D.SPORADIC) else true()
     vals = db.execute(select(*[func.sum(case((TABS[t][1](), 1), else_=0)) for t in TABS])
@@ -167,7 +168,7 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
                                  selectinload(QcItem.field_manager),
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
-    rows, total, page, pages = paginate(db, stmt, page, f.per)
+    rows, total, page, pages = paginate_items(db, stmt, page, f.per)
     by_kind = dict(db.execute(select(QcItem.kind, func.count()).where(QcItem.state == D.AWAITING_QCM)
                               .group_by(QcItem.kind)).all())
     flt = f.context(db, base)
@@ -201,7 +202,7 @@ def checked(request: Request, page: int = 1,
                                  selectinload(QcItem.operator),
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(QcItem.first_sent_at.desc(), QcItem.id.desc())
-    rows, total, page, pages = paginate(db, stmt, page, f.per)
+    rows, total, page, pages = paginate_items(db, stmt, page, f.per)
     flt = f.context(db, base)
     return render(request, ctx, "qc/checked.html", active="checked", rows=rows, total=total,
                   page=page, pages=pages, tab="checked", p=p, operators=flt["operators"],

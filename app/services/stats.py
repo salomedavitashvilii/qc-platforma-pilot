@@ -31,13 +31,13 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from sqlalchemy import and_, case, exists, func, or_, select
-from sqlalchemy.orm import aliased
+from sqlalchemy import and_, case, func, select
 
 from .. import domain as D
 from .. import scope
 from ..models import DefectCode, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview, Team, User, UserRole
 from . import code_decisions as CD
+from . import listfilter as LF
 
 FIELD_OPEN = (D.AWAITING_FIELD, D.AWAITING_MANAGER, D.RETURNED_TO_MANAGER, D.AWAITING_QCM)
 # ველის პასუხის გადამოწმება — workflow-ის მოვლენები (ერთი მოვლენა = ერთი გადამოწმება)
@@ -99,12 +99,6 @@ def _date(s, end=False):
     return local.replace(tzinfo=None) - (dt.timedelta(microseconds=1) if end else dt.timedelta(0))
 
 
-def _has_person(kind, user_id):
-    ip = aliased(ItemPerson)
-    return exists().where(ip.item_id == QcItem.id, ip.kind == kind,
-                          ip.user_id == user_id).correlate(QcItem)
-
-
 def conditions(ctx, f, checked_only=True, db=None):
     """db-ით კოდის / ჯგუფის / სიმძიმის ფილტრი QC მენეჯერის მიერ უარყოფილ კოდს არ ითვლის (code_decisions)."""
     c = [scope.item_filter(ctx)]
@@ -124,10 +118,10 @@ def conditions(ctx, f, checked_only=True, db=None):
         c.append(QcItem.operator_id == int(f["operator"]))
     if f.get("manager", "").isdigit():
         mid = int(f["manager"])
-        c.append(or_(QcItem.field_manager_id == mid, _has_person(D.P_MANAGER, mid)))
+        c.append(scope.items_of("field_manager_id", D.P_MANAGER, mid))
     if f.get("surveyor", "").isdigit():
         sid = int(f["surveyor"])
-        c.append(or_(QcItem.protocol_creator_id == sid, _has_person(D.P_SURVEYOR, sid)))
+        c.append(scope.items_of("protocol_creator_id", D.P_SURVEYOR, sid))
     if f.get("zone"):
         c.append(QcItem.zone == f["zone"].zfill(2))
     if f.get("verdict") in D.VERDICTS:
@@ -556,14 +550,11 @@ def restricted(db, ctx, f):
 
 def filter_options(db, ctx):
     cond = scope.item_filter(ctx)
-    ops = db.execute(select(User.id, User.full_name).join(QcItem, QcItem.operator_id == User.id)
-                     .where(cond).group_by(User.id, User.full_name).order_by(User.full_name)).all() \
-        if scope.can_see_operator_stats(ctx) else []
-    mgrs = db.execute(select(User.id, User.full_name)
-                      .join(ItemPerson, and_(ItemPerson.user_id == User.id,
-                                             ItemPerson.kind == D.P_MANAGER))
-                      .join(QcItem, QcItem.id == ItemPerson.item_id)
-                      .where(cond).group_by(User.id, User.full_name).order_by(User.full_name)).all()
+    # IN (…) — იგივე სია, რაც JOIN + GROUP BY; ყველა ოქმზე (true) item_people-ის JOIN qc_items-თან აღარ სრულდება
+    ops = db.execute(select(User.id, User.full_name).where(LF.item_users(QcItem.operator_id, cond))
+                     .order_by(User.full_name)).all() if scope.can_see_operator_stats(ctx) else []
+    mgrs = db.execute(select(User.id, User.full_name).where(LF.person_users(D.P_MANAGER, cond))
+                      .order_by(User.full_name)).all()
     zs = [z for (z,) in db.execute(select(QcItem.zone).where(cond, QcItem.zone.is_not(None))
                                    .group_by(QcItem.zone).order_by(QcItem.zone))]
     return {"operators": [{"id": i, "name": n} for i, n in ops],

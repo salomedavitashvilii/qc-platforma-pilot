@@ -14,18 +14,21 @@ API ამ ფუნქციებს გადის; სხვისი ჩ�
 """
 import datetime as dt
 
-from sqlalchemy import and_, exists, false, or_, true, select
+from sqlalchemy import and_, exists, false, or_, select, true, union
 from sqlalchemy.orm import aliased
 
 from . import domain as D
 from .models import ItemPerson, QcEvent, QcItem, Team, TeamMember
 
 
-def _person(kind, user_id):
-    """EXISTS ოქმის ადამიანებში — ალიასით, რომ სხვა ItemPerson მოთხოვნაში არ „შეიწოვოს"."""
-    ip = aliased(ItemPerson)
-    return exists().where(ip.item_id == QcItem.id, ip.kind == kind,
-                          ip.user_id == user_id).correlate(QcItem)
+def items_of(column, kind, user_id):
+    """`QcItem.id IN (ოქმები, სადაც <column> = user ∪ ოქმის ადამიანებში user / kind)` — იგივე შედეგი, რაც
+    `column == user OR EXISTS(item_people …)`, ოღონდ ორივე ნაწილი ინდექსით იძებნება (ix_*_id, ix_people_user_kind) და
+    მთელი qc_items ყოველ მოთხოვნაზე აღარ გადაიკითხება (წარმადობა, 2026-11-17 — 52 ათასი ოქმი). ალიასებით —
+    გარე მოთხოვნის QcItem / ItemPerson არ „შეიწოვება"."""
+    qi, ip = aliased(QcItem), aliased(ItemPerson)
+    return QcItem.id.in_(union(select(qi.id).where(getattr(qi, column) == user_id),
+                               select(ip.item_id).where(ip.kind == kind, ip.user_id == user_id)))
 
 
 def item_filter(ctx):
@@ -36,9 +39,9 @@ def item_filter(ctx):
     if r == D.QC_OPERATOR:
         return QcItem.operator_id == u.id
     if r == D.FIELD_MANAGER:
-        return or_(QcItem.field_manager_id == u.id, _person(D.P_MANAGER, u.id))
+        return items_of("field_manager_id", D.P_MANAGER, u.id)
     if r == D.SURVEYOR:
-        return or_(QcItem.protocol_creator_id == u.id, _person(D.P_SURVEYOR, u.id))
+        return items_of("protocol_creator_id", D.P_SURVEYOR, u.id)
     return false()
 
 

@@ -15,7 +15,7 @@ from ..models import ItemPerson, QcItem
 from ..security import require
 from ..services import legacy_privacy
 from ..services.listfilter import ListFilter
-from .common import paginate, qs, render
+from .common import paginate_items, qs, render
 
 router = APIRouter()
 
@@ -54,7 +54,7 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
                         selectinload(QcItem.field_manager),
                         selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(ORDER, QcItem.sent_at.desc().nulls_last(), QcItem.id.desc())
-    rows, total, page, pages = paginate(db, stmt, page, f.per)
+    rows, total, page, pages = paginate_items(db, stmt, page, f.per)
     rows = legacy_privacy.items_for(ctx.role, db, rows)    # 🔐 ისტორიული ოპერატორის სახელი ტექსტში — დაფარული
 
     primary = QcItem.field_manager_id == ctx.user.id if ctx.role == D.FIELD_MANAGER else true()
