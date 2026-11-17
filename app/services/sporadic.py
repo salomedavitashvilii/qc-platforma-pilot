@@ -170,19 +170,17 @@ def prepare(db, rows, params, today=None) -> dict:
         raise ValueError("მონიშნეთ მინიმუმ ერთი ოპერატორი.")
     quotas = {o: q for o, q in ops_in.items() if q > 0} or algo.split_even(len(ok), picked)
     ops = {u.id: u for u in db.scalars(select(User).where(User.id.in_(quotas)))}
-    blocks = {f"{r['protocol']}|{r['cadcode']}": {"n": 1, "recs": [r], "backlog": False,
-                                                  "pct": 100, "first_dt": str(r["survey_day"])}
-              for r in ok}
-    take, overflow = algo.fit_capacity(blocks, list(blocks), sum(quotas.values()))
-    assign, loads = algo.assign_to_operators(blocks, take, quotas, rnd) if take else ({}, {})
+    take, overflow, assign, loads, op_blocks, blocks = distribute(ok, quotas, rnd, lambda r: str(r["survey_day"]))
     out_rows = []
     for k in take:
-        r = dict(blocks[k]["recs"][0])
-        r["operator_id"] = assign[k]
-        r["operator"] = ops[assign[k]].full_name
-        r["survey_day"] = r["survey_day"].isoformat()
-        out_rows.append(r)
+        for rec in blocks[k]["recs"]:
+            r = dict(rec)
+            r["operator_id"] = assign[k]
+            r["operator"] = ops[assign[k]].full_name
+            r["survey_day"] = r["survey_day"].isoformat()
+            out_rows.append(r)
     out_rows.sort(key=lambda x: (x["operator"], x["survey_day"], x["cadcode"]))
+    overflow_n = sum(blocks[k]["n"] for k in overflow)
     preview = {
         "token": uuid.uuid4().hex, "seed": seed, "params": {k: v for k, v in params.items()},
         "today": today.isoformat(), "yesterday": yesterday.isoformat(),
@@ -191,17 +189,43 @@ def prepare(db, rows, params, today=None) -> dict:
                    "tr_name": funnel["tr_name"], "already": funnel["already"],
                    "convert": len(convert), "missing": len(missing), "not_field": len(not_field),
                    "unsorted": len(unsorted), "ready": len(ok), "assigned": len(out_rows),
-                   "overflow": len(overflow)},
+                   "overflow": overflow_n},
         "days": sorted(Counter(r["survey_day"].isoformat() for r in sel).items()),
         "tr_names": Counter(r["tr_name"] for r in sel).most_common(),
         "unsorted_top": Counter(n for r in unsorted for n in r["departed"][:1]).most_common(10),
         "missing_sample": [(r["protocol"], r["cadcode"]) for r in missing[:10]],
         "operators": [{"operator_id": o, "operator": ops[o].full_name, "quota": q,
-                       "protocols": loads.get(o, 0)} for o, q in quotas.items()],
+                       "protocols": loads.get(o, 0), "blocks": sorted(op_blocks[o])} for o, q in quotas.items()],
         "rows": out_rows, "seconds": round(time.time() - t0, 1),
     }
     _store(preview)
     return preview
+
+
+def distribute(recs, quotas, rnd, first_dt=lambda r: ""):
+    """სპორადულის განაწილება (ორივე რეჟიმი, 2026-11-17): ჩანაწერები → საკადასტრო ბლოკები (algo.block_key); ბლოკი ერთ
+    ოპერატორთან რჩება. ბლოკი, რომელიც თანაბარ წილზე (ან უმცირეს მითითებულ რაოდენობაზე) დიდია, ამ ზომის ნაწილებად
+    იყოფა — რომ ბალანსი არ დაირღვეს. შემდეგ არსებული algo.fit_capacity / assign_to_operators (დიდი ბლოკი პირველი →
+    ყველაზე ნაკლებად შევსებული ოპერატორი). preview-ში დანიშნული ოპერატორი = საბოლოო (confirm იგივე სტრიქონებს წერს).
+    აბრუნებს (take, overflow, assign, loads, {ოპერატორი: {ბლოკი}}, blocks)."""
+    share = max(1, -(-len(recs) // max(1, len(quotas))))
+    cap = max(1, min([share] + [q for q in quotas.values() if q > 0]))
+    by_block = {}
+    for r in recs:
+        by_block.setdefault(algo.block_key(r["cadcode"]), []).append(r)
+    blocks = {}
+    for bk, rs in sorted(by_block.items()):
+        rs = sorted(rs, key=lambda x: x["cadcode"])
+        for n in range(0, len(rs), cap):
+            part = rs[n:n + cap]
+            blocks[f"{bk}#{n // cap}"] = {"n": len(part), "recs": part, "backlog": False, "pct": 100,
+                                          "first_dt": min(first_dt(x) for x in part), "block": bk}
+    take, overflow = algo.fit_capacity(blocks, list(blocks), sum(quotas.values()))
+    assign, loads = algo.assign_to_operators(blocks, take, quotas, rnd) if take else ({}, {})
+    op_blocks = {o: set() for o in quotas}
+    for k in take:
+        op_blocks[assign[k]].add(blocks[k]["block"])
+    return take, overflow, assign, loads, op_blocks, blocks
 
 
 def _store(preview):
@@ -316,23 +340,10 @@ def prepare_list(db, rows, params) -> dict:
     if set(ops_in) - active_operator_ids(db):
         raise ValueError("არჩეულია არააქტიური ან არა-QC-ოპერატორი მომხმარებელი.")
     quotas = {o: q for o, q in ops_in.items() if q > 0} or algo.split_even(len(ok), list(ops_in))
-    share = max(1, -(-len(ok) // max(1, len(quotas))))            # თანაბარი წილი, ზემოთ დამრგვალებული
-    by_block = {}
-    for r in ok:
-        by_block.setdefault(algo.block_key(r["cadcode"]), []).append(r)
-    blocks = {}
-    for bk, recs in sorted(by_block.items()):
-        recs = sorted(recs, key=lambda x: x["cadcode"])
-        for n in range(0, len(recs), share):
-            part = recs[n:n + share]
-            blocks[f"{bk}#{n // share}"] = {"n": len(part), "recs": part, "backlog": False, "pct": 100,
-                                            "first_dt": "", "block": bk}
-    take, overflow = algo.fit_capacity(blocks, list(blocks), sum(quotas.values()))
-    assign, loads = algo.assign_to_operators(blocks, take, quotas, rnd) if take else ({}, {})
+    take, overflow, assign, loads, op_blocks, blocks = distribute(ok, quotas, rnd)
     ops = {u.id: u for u in db.scalars(select(User).where(User.id.in_(quotas)))}
-    out_rows, op_blocks = [], {o: set() for o in quotas}
+    out_rows = []
     for k in take:
-        op_blocks[assign[k]].add(blocks[k]["block"])
         for r in blocks[k]["recs"]:
             out_rows.append({**r, "operator_id": assign[k], "operator": ops[assign[k]].full_name})
     for k in overflow:

@@ -213,7 +213,7 @@ def test_operator_series_metrics_and_roles(db, people):
     me = next(o for o in j["operators"] if o["id"] == people["op"].id)
     t = me["totals"]
     assert (t["passed"], t["checked"], t["negative"], t["defects"], t["rechecked"]) == (2, 2, 1, 2, 1)
-    assert t["negative_rate"] == 50.0 and t["daily_avg"] == round(2 / j["calendar_days"], 2)
+    assert t["negative_rate"] == 50.0 and t["daily_avg"] == 2.0 and t["active_days"] == 1     # აქტიური დღის საშუალო
     assert any(o["id"] == people["op2"].id and o["totals"]["passed"] == 0 for o in j["operators"])   # ყველა ჩანს
     assert sum(me["series"]["passed"]) == 2 and len(me["series"]["passed"]) == len(j["buckets"])
     assert c.get("/api/stats/operators?by=week&state=closed&source=all").json()["operators"][0]["totals"]["passed"] == 0
@@ -351,7 +351,10 @@ def test_reports_match_ui_numbers(db, people):
     assert c.get(f"/api/stats/reports/decisions?{q}&source=all").json()["rows"][-1]["total"] == 5   # ისტორიული ცალკე
     daily = c.get(f"/api/stats/reports/daily?{q}").json()
     me = next(r for r in daily["rows"] if r["operator_id"] == people["op"].id)
-    assert me["values"] == [4] and me["total"] == 4 and me["active_days"] == 1
+    assert me["values"] == [4] and me["total"] == 4 and me["active_days"] == 1 and me["active_day_avg"] == 4.0
+    assert me["defect_pct"] == 25.0 and daily["leave"] == "მონაცემი არ არის"
+    tb = next(o for o in ui["trend_by_operator"] if o["id"] == people["op"].id)        # = UI-ის ოპერატორის დღე
+    assert tb["checked"] == me["total"] and tb["days"][0]["checked"] == me["values"][0]
     assert me["total"] == S.operator_daily(db, people["op"].id)["today"] - 1      # UI მრიცხველი: ახალი + ისტორიული
     weekly = c.get(f"/api/stats/reports/weekly?{q}").json()
     assert next(r for r in weekly["rows"] if r["operator_id"] == people["op"].id)["total"] == 4
@@ -360,3 +363,61 @@ def test_reports_match_ui_numbers(db, people):
         assert x.status_code == 200 and openpyxl.load_workbook(io.BytesIO(x.content)).active.max_row > 2
     assert login(people["op"], D.QC_OPERATOR).get("/stats/reports/daily.xlsx").status_code == 403
     assert login(people["head"], D.HEAD_OF_SERVICE).get("/api/stats/reports/weekly").status_code == 200
+
+
+
+# ── „არ ვეთანხმები“: ოპერატორის კომენტარი QC მენეჯერს (QC-ის შიდა) ─────────────────────────────────────
+def test_operator_note_to_qcm_is_internal_and_changes_nothing(db, people):
+    it = make_item(db, people, "6900101", "c1")
+    other = make_item(db, people, "6900102", "c2")
+    for x in (it, other):
+        x.state, x.verdict, x.first_sent_at, x.qc_comment = D.AWAITING_QCM, D.NEGATIVE, dt.datetime.now(), "ხარვეზი"
+    other.operator_id = people["op2"].id
+    db.commit()
+    before = (it.state, it.verdict, it.version, it.qc_comment, it.code_list)
+    c = login(people["op"], D.QC_OPERATOR)
+    r = c.post(f"/items/{it.id}/action", headers=ORIGIN, follow_redirects=False,
+               data={"action": "operator_note_to_qcm", "comment": "ჩემი არგუმენტი", "once": "synthetic-once-9"})
+    assert r.status_code == 303
+    db.expire_all()
+    it = db.get(QcItem, it.id)
+    assert (it.state, it.verdict, it.version, it.qc_comment, it.code_list) == before
+    ev = db.scalar(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "operator_note_to_qcm"))
+    assert ev.actor_id == people["op"].id and ev.comment == "ჩემი არგუმენტი"
+    assert "ჩემი არგუმენტი" in login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text
+    for who, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        cc = login(people[who], role)
+        assert "ჩემი არგუმენტი" not in cc.get(f"/items/{it.id}").text + cc.get(f"/api/items/{it.id}").text
+    r2 = login(people["op2"], D.QC_OPERATOR).post(f"/items/{it.id}/action", headers=ORIGIN, follow_redirects=False,
+                                                    data={"action": "operator_note_to_qcm", "comment": "x", "once": "o-2"})
+    assert r2.status_code == 404                                           # სხვისი ოქმი
+    lst = c.get("/qc/disagreements")
+    assert lst.status_code == 200 and "6900101" in lst.text and "6900102" not in lst.text
+    it.state = D.AWAITING_FIELD
+    db.commit()
+    assert "operator_note_to_qcm" not in available_actions(db, it, people["op"], D.QC_OPERATOR)
+
+
+def test_export_pending_verdict_alias_and_trend_by_operator(db, people):
+    from app.services import stats as S
+    now = dt.datetime.now()
+    a = make_item(db, people, "6900201", "c1")
+    b = make_item(db, people, "6900202", "c2")
+    a.assigned_at = now
+    a.draft_saved_at = now
+    b.state, b.verdict, b.first_sent_at, b.checked_at = D.AWAITING_FIELD, D.RECOMMENDATION, now, now
+    db.commit()
+    c = login(people["op"], D.QC_OPERATOR)
+    today = dt.date.today().isoformat()
+    ws = openpyxl.load_workbook(io.BytesIO(c.get(f"/qc/export.xlsx?date_from={today}&state=pending").content)).active
+    assert ws.max_row == 2 and ws.cell(2, 1).value == "6900201"
+    ws = openpyxl.load_workbook(io.BytesIO(c.get(f"/qc/export.xlsx?date_from={today}&verdict=negative").content)).active
+    assert ws.max_row == 1
+    assert "6900201" in c.get("/qc?tab=todo&saved=1").text and "6900201" not in c.get("/qc?tab=todo&saved=0").text
+    m = login(people["qcm"], D.QC_MANAGER)
+    j = m.get(f"/api/stats?date_from={S.tbilisi_date(now)}").json()
+    me = next(o for o in j["trend_by_operator"] if o["id"] == people["op"].id)
+    assert me["days"][0]["recommendation"] == 1 and me["active_day_avg"] == 1.0
+    assert set(j["report_exports"]) == {"daily", "weekly", "decisions"}
+    assert "trend_by_operator" not in c.get("/api/stats").json()           # ოპერატორს — არა
+    assert m.get("/stats/report.xlsx?type=weekly").status_code == 200

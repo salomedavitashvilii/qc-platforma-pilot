@@ -54,7 +54,7 @@ def field_visible():
 # QC-ს შიდა ჩანაწერები — ველს არ უჩანს (დანიშვნა, სამუშაო ვერსია, გადანაწილება,
 # სტატუსის შეცვლის მოთხოვნა, QC მენეჯერის შეფასება)
 QC_INTERNAL_EVENTS = ("assigned", "review_saved", "reassigned", "verdict_change_requested",
-                      "verdict_change_rejected", "qc_reviewed")
+                      "verdict_change_rejected", "qc_reviewed", "operator_note_to_qcm")
 
 
 def event_filter(ctx):

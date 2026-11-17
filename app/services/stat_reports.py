@@ -4,12 +4,12 @@
 
 ფილტრები = `stats.conditions` (ახალი / ისტორიული / ყველა — ნაგულისხმევი „ახალი“, ზონა, ოპერატორი, მდგომარეობა, სახეობა,
 ვერდიქტი, კოდი…), ამიტომ რიცხვები /stats-ის იმავე ფილტრებით ემთხვევა:
-  A daily     ოპერატორი × დღე — **გავლილი** (პირველი გაგზავნა, first_sent_at; = ოპერატორის „დღეს გავლილი“) არჩეულ
-              პერიოდში; „სულ“ და „საშუალო დღეში“ — `since`-იდან (ნაგულისხმევად პერიოდის დასაწყისი) date_to-მდე.
-              საშუალო = სულ ÷ **აქტიური დღეები** (დღე, როცა ოპერატორმა ≥1 ოქმი გაგზავნა) — სამუშაო დღის / შვებულების
-              სანდო აღრიცხვა არ გვაქვს; კალენდარული დღის საშუალოც ცალკე სვეტადაა.
-  B weekly    ოპერატორი × კვირა (ორშაბათი–კვირა) — გავლილი, კვირის ჯამი. შვებულება / ტექნიკური — **არ** ჩანს: ასეთი
-              მონაცემი პლატფორმაში არ არის (0 = ამ კვირაში გავლილი არ აქვს, მიზეზი უცნობია).
+  A daily     ოპერატორი × დღე — **შემოწმებული** (სტატუსი მიენიჭა, checked_at; = /api/stats `trend_by_operator` და
+              `trend_daily`) არჩეულ პერიოდში; „სულ“, „ხარვეზი %“ (უარყოფითი ÷ შემოწმებული) და „აქტიური დღის საშუალო“ —
+              `since`-იდან (ნაგულისხმევად პერიოდის დასაწყისი) date_to-მდე. აქტიური დღის საშუალო = შემოწმებული ÷ დღეები,
+              როცა ≥1 ოქმი შემოწმდა (სალომე, 2026-11-17).
+  B weekly    ოპერატორი × კვირა (ორშაბათი–კვირა) — შემოწმებული, კვირის ჯამი; მეორე ფურცელზე — კვირის აქტიური დღის
+              საშუალო. შვებულება / ტექნიკური — „მონაცემი არ არის“ (წყარო პლატფორმაში არ არის; 0 ≠ შვებულება).
   C decisions ვერდიქტი × დღე — სტატუსი მიენიჭა (checked_at; = KPI „შემოწმებული“ და დინამიკის დიაგრამა): უარყოფითი,
               დადებითი, რეკომენდაცია, (დაზუსტება — თუ არის), სულ შემოწმდა; „სულ“ და % — `since`-იდან.
 ისტორიული ოქმი: ოპერატორი ფურცლიდანაა; ვინც ვერ დადგინდა — „ოპერატორი ვერ დადგინდა“ სტრიქონში (სვეტების ჯამი სრულია).
@@ -78,9 +78,6 @@ def build(db, ctx, f, kind) -> dict:
     pos = {c["key"]: n for n, c in enumerate(cols)}
     col_of = (lambda d: (d - dt.timedelta(days=d.weekday())).isoformat()) if kind == "weekly" else \
         (lambda d: d.isoformat())
-    base = {**f, "date_from": "", "date_to": ""}
-    nodate = S.conditions(ctx, base, checked_only=False, db=db)
-    t_since, t_hi = S._date(since.isoformat()), S._date(hi.isoformat(), True)
     out = {"kind": kind, "title": TITLES[kind], "date_from": lo.isoformat(), "date_to": hi.isoformat(),
            "since": since.isoformat(), "columns": cols, "source": f.get("source"), "filters": {
                k: v for k, v in f.items() if v and k not in ("date_from", "date_to")}}
@@ -108,30 +105,39 @@ def build(db, ctx, f, kind) -> dict:
                                f"{since.isoformat()}-იდან {hi.isoformat()}-მდე; ფილტრები — /stats-ის იგივე.")
         return out
 
+    dated = S.conditions(ctx, {**f, "date_from": since.isoformat(), "date_to": hi.isoformat()}, db=db)
     per = defaultdict(lambda: [0] * len(cols))
-    total, active = defaultdict(int), defaultdict(set)
-    for op, ts in db.execute(select(QcItem.operator_id, QcItem.first_sent_at).where(
-            nodate, QcItem.first_sent_at >= t_since, QcItem.first_sent_at <= t_hi)):
+    total, neg, active = defaultdict(int), defaultdict(int), defaultdict(set)
+    col_days = defaultdict(lambda: defaultdict(set))           # ოპერატორი → სვეტი → აქტიური დღეები (კვირეულისთვის)
+    for op, ts, is_neg in db.execute(select(QcItem.operator_id, QcItem.checked_at, QcItem.verdict == D.NEGATIVE)
+                                     .where(dated)):
         d = S.tbilisi_date(ts)
         total[op] += 1
+        neg[op] += 1 if is_neg else 0
         active[op].add(d)
         if lo <= d <= hi and col_of(d) in pos:
             per[op][pos[col_of(d)]] += 1
+            col_days[op][pos[col_of(d)]].add(d)
     only = int(f["operator"]) if str(f.get("operator") or "").isdigit() else None
     ids, ops = _operators(db, set(total), only)
-    cal_days = (hi - since).days + 1
+    if f.get("operators"):
+        ids = [i for i in ids if i in set(f["operators"])]
     rows = []
-    for i in ids + ([None] if None in total and only is None else []):
+    for i in ids + ([None] if None in total and only is None and not f.get("operators") else []):
         n = total.get(i, 0)
         rows.append({"operator_id": i, "label": ops[i].full_name if i in ops else UNASSIGNED, "values": per[i],
-                     "total": n, "active_days": len(active.get(i, ())),
-                     "avg_active": round(n / len(active[i]), 1) if active.get(i) else 0,
-                     "avg_calendar": round(n / cal_days, 1) if cal_days else 0})
+                     "total": n, "negative": neg.get(i, 0), "active_days": len(active.get(i, ())),
+                     "active_day_avg": round(n / len(active[i]), 1) if active.get(i) else 0,
+                     "defect_pct": round(100.0 * neg.get(i, 0) / n, 1) if n else None,
+                     "week_avg": [round(v / len(col_days[i][k]), 1) if col_days[i].get(k) else 0
+                                  for k, v in enumerate(per[i])]})
     col_tot = [sum(r["values"][k] for r in rows) for k in range(len(cols))]
-    out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows), "calendar_days": cal_days},
-               definitions="გავლილი = პირველი გაგზავნა (first_sent_at), თბილისის დროით. საშუალო — სულ ÷ აქტიური დღე "
-                           "(≥1 გავლილი); კალენდარული საშუალოც ცალკეა. შვებულების / ტექნიკური დღის მონაცემი "
-                           f"პლატფორმაში არ არის. სულ — {since.isoformat()}-იდან {hi.isoformat()}-მდე.")
+    out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows)},
+               leave="მონაცემი არ არის",
+               definitions="შემოწმებული = სტატუსი მიენიჭა (checked_at), თბილისის დროით — /stats-ის იგივე ჭრილი. "
+                           "აქტიური დღის საშუალო = შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა. ხარვეზი % = უარყოფითი ÷ "
+                           f"შემოწმებული. სულ — {since.isoformat()}-იდან {hi.isoformat()}-მდე. "
+                           "შვებულება / ტექნიკური: მონაცემი არ არის.")
     return out
 
 
@@ -152,15 +158,15 @@ def workbook(data):
             if r["pct"] is not None:
                 ws.cell(ws.max_row, len(labels) + 3).number_format = "0.00%"
     else:
-        extra = ([f"საშუალო დღეში ({since}-იდან, აქტიური დღე)", f"სულ გავლილი ({since}-იდან)", "აქტიური დღეები",
-                  "საშუალო (კალენდარული დღე)"] if data["kind"] == "daily" else [f"სულ ({since}-იდან)"])
+        extra = [f"აქტიური დღის საშუალო ({since}-იდან)", f"სულ შემოწმებული ოქმი ({since}-იდან)", "ხარვეზი %",
+                 "აქტიური დღეები"]
         ws.append(["სპეციალისტი"] + labels + extra)
         for r in data["rows"]:
-            tail = ([r["avg_active"], r["total"], r["active_days"], r["avg_calendar"]] if data["kind"] == "daily"
-                    else [r["total"]])
-            ws.append([r["label"]] + r["values"] + tail)
-        ws.append(["სულ"] + data["totals"]["columns"] + ([None, data["totals"]["total"]] if data["kind"] == "daily"
-                                                          else [data["totals"]["total"]]))
+            ws.append([r["label"]] + r["values"] + [r["active_day_avg"], r["total"],
+                                                    (r["defect_pct"] / 100) if r["defect_pct"] is not None else None,
+                                                    r["active_days"]])
+            ws.cell(ws.max_row, len(labels) + 4).number_format = "0.0%"
+        ws.append(["სულ"] + data["totals"]["columns"] + [None, data["totals"]["total"]])
     for c in ws[1]:
         c.font, c.fill = Font(bold=True), head_fill
         c.alignment = Alignment(wrap_text=True, horizontal="center", vertical="center")
@@ -170,6 +176,16 @@ def workbook(data):
             c.fill = sum_fill
     ws.column_dimensions["A"].width = 30
     ws.freeze_panes = "B2"
+    if data["kind"] == "weekly":                 # კვირის აქტიური დღის საშუალო (ნიმუშის B ცხრილის მსგავსი რიცხვები)
+        w2 = wb.create_sheet("კვირის საშუალო")
+        w2.append(["სპეციალისტი"] + labels)
+        for r in data["rows"]:
+            w2.append([r["label"]] + r["week_avg"])
+        for c in w2[1]:
+            c.font, c.fill = Font(bold=True), head_fill
+        w2.column_dimensions["A"].width = 30
+        w2.append([])
+        w2.append(["კვირის საშუალო = კვირის შემოწმებული ÷ ამ კვირის აქტიური დღეები. შვებულება / ტექნიკური: მონაცემი არ არის."])
     ws.append([])
     ws.append([data["definitions"]])
     ws.append([f"წყარო: {data['source']}; ფილტრები: {data['filters'] or '—'}"])

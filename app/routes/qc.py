@@ -39,7 +39,8 @@ TABS = {
 }
 # QC Excel-ის სტატუსის ფილტრი (2026-11-17) — ახალი სტატუსი არ იქმნება: რეალური state-ები + გასავლელის ორი ნაწილი
 # (შენახული / შეუნახავი — draft_saved_at). სტატუსის გარეშე — ძველი ქცევა: გავლილი (first_sent_at) პერიოდში.
-EXPORT_STATES = {"pending_unsaved": "გასავლელი (არ არის შენახული)", "pending_saved": "შენახული (ჯერ არ გაგზავნილა)",
+EXPORT_STATES = {D.PENDING: D.STATE_LABELS.get(D.PENDING, D.PENDING),
+                 "pending_unsaved": "გასავლელი (არ არის შენახული)", "pending_saved": "შენახული (ჯერ არ გაგზავნილა)",
                  **{s_: D.STATE_LABELS.get(s_, s_) for s_ in D.STATES if s_ != D.PENDING}}
 
 
@@ -69,7 +70,7 @@ def export_condition(states, t1, t2):
     if not states:
         return sent
     assigned = F.coalesce(QcItem.assigned_at, QcItem.created_at).between(t1, t2)
-    return or_(*[state_condition(s_) & (assigned if s_.startswith("pending_") else sent) for s_ in states])
+    return or_(*[state_condition(s_) & (assigned if s_.startswith(D.PENDING) else sent) for s_ in states])
 # რიგი: განაწილების თანმიმდევრობით, ბლოკი ერთად
 QUEUE_ORDER = (QcItem.assigned_at.asc().nulls_last(), QcItem.block_key, QcItem.cadcode, QcItem.id)
 
@@ -119,8 +120,10 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
     if (d2 - d1).days > 366:
         d2 = d1 + dt.timedelta(days=366)
     t1, t2 = dt.datetime.combine(d1, dt.time.min), dt.datetime.combine(d2, dt.time.max)
-    states = [s_ for s_ in request.query_params.getlist("state") if s_ in EXPORT_STATES]
-    rows = db.scalars(select(QcItem).where(scope.item_filter(ctx), export_condition(states, t1, t2))
+    states = states_from(request, EXPORT_STATES)
+    verdicts = [v for v in dict.fromkeys(request.query_params.getlist("verdict")) if v in D.VERDICTS]
+    vcond = QcItem.verdict.in_(verdicts) if verdicts else true()
+    rows = db.scalars(select(QcItem).where(scope.item_filter(ctx), export_condition(states, t1, t2), vcond)
         .options(selectinload(QcItem.codes), selectinload(QcItem.operator), selectinload(QcItem.field_manager),
                  selectinload(QcItem.people).selectinload(ItemPerson.user))
         .order_by(QcItem.first_sent_at, QcItem.id)).all()
@@ -142,7 +145,8 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)
-    name = ("gavlili" if not states else "oqmebi") + f"_{d1}" + (f"_{d2}" if d2 != d1 else "") + ".xlsx"
+    tag = "_".join(states[:3] + verdicts[:2])
+    name = ("gavlili" if not states else "oqmebi") + f"_{d1}" + (f"_{d2}" if d2 != d1 else "") +         (f"_{tag}" if tag else "") + ".xlsx"
     return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
@@ -160,6 +164,8 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     stmt = f.apply(select(QcItem).where(own, TABS[tab][1]()))
     # გასავლელში: draft=saved|unsaved (შენახული / შეუნახავი). „გაგზავნილში“ და „ყველაში“ — რამდენიმე სტატუსი
     # (state=…&state=…; გაგზავნილში — მისი 4 მდგომარეობიდან, მაგ. awaiting_qcm = „არ ვეთანხმები“; ყველაში — EXPORT_STATES).
+    if "draft" not in p and p.get("saved") in ("1", "0"):          # UI-ის alias: saved=1 / saved=0
+        p["draft"] = "saved" if p["saved"] == "1" else "unsaved"
     draft = p.get("draft") if tab == "todo" and p.get("draft") in DRAFT_FILTERS else ""
     if draft:
         stmt = stmt.where(DRAFT_FILTERS[draft]())
@@ -217,9 +223,10 @@ def disputes_old():
 
 
 @router.get("/qc/disagreements")
-def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANAGER, D.ADMIN)),
+def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANAGER, D.ADMIN, D.QC_OPERATOR)),
                   db=Depends(get_db)):
-    """არ დათანხმებულები: ველმა „არ ვეთანხმები" გასცა და საველე მენეჯერმა დაადასტურა."""
+    """არ დათანხმებულები: ველმა „არ ვეთანხმები" გასცა და საველე მენეჯერმა დაადასტურა. QC ოპერატორი — მხოლოდ საკუთარი
+    (scope.item_filter), ნახვით; გადაწყვეტა მხოლოდ QC მენეჯერისაა (available_actions)."""
     p = dict(request.query_params)
     if "kind" not in p and default_kind(ctx):
         p["kind"] = default_kind(ctx)
@@ -230,7 +237,8 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
-    by_kind = dict(db.execute(select(QcItem.kind, func.count()).where(QcItem.state == D.AWAITING_QCM)
+    by_kind = dict(db.execute(select(QcItem.kind, func.count()).where(scope.item_filter(ctx),
+                                                                      QcItem.state == D.AWAITING_QCM)
                               .group_by(QcItem.kind)).all())
     flt = f.context(db, base)
     return render(request, ctx, "qc/disputes.html", active="disputes", rows=rows, total=total,

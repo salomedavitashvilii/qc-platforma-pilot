@@ -14,12 +14,12 @@ QC ოპერატორების შედარებითი სვე
                         უარყოფილი კოდი არ ითვლება — code_decisions) — **არა** ოქმების რაოდენობა
   rechecked     მოვლენა დაბრუნებული (ველის) პასუხის დამუშავება: ოპერატორის qc_confirmed / qc_returned /
                         clarification_resolved მოვლენა პერიოდში (ვინც შეასრულა); ისტორიულ ოქმებს ასეთი მოვლენა არ აქვს
-  daily_avg     ოქმი/დღე passed ÷ **კალენდარული** დღეები (სამუშაო დღის სანდო აღრიცხვა არ გვაქვს); active_days —
-                        დღეები, როცა ოპერატორმა ≥1 ოქმი გაგზავნა (მხოლოდ საცნობაროდ)
+  daily_avg     ოქმი/დღე „აქტიური დღის საშუალო“ = checked ÷ აქტიური დღე (დღე, როცა ≥1 ოქმი შემოწმდა; სალომე,
+                        2026-11-17); bucket-ში — იგივე, ამ bucket-ის აქტიური დღეებით. active_days — ამ დღეების რაოდენობა
 ისტორიულ ოქმებზე ოპერატორი Excel-ის ფურცლიდანაა; ვინც ვერ დადგინდა (operator_id = NULL) — `unassigned`-ში, სვეტად არა.
 """
 import datetime as dt
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from sqlalchemy import select
 
@@ -39,7 +39,7 @@ METRICS = {
     "negative_rate": {"label": "უარყოფითის წილი", "unit": "%"},
     "defects": {"label": "აღმოჩენილი ხარვეზები (კოდები)", "unit": "კოდი"},
     "rechecked": {"label": "დაბრუნებული პასუხების დამუშავება", "unit": "მოვლენა"},
-    "daily_avg": {"label": "დღიური საშუალო (კალენდარული დღე)", "unit": "ოქმი/დღე"},
+    "daily_avg": {"label": "აქტიური დღის საშუალო", "unit": "ოქმი/დღე"},
 }
 COUNTS = ("passed", "checked", "negative", "defects", "rechecked")
 
@@ -99,7 +99,7 @@ def series(db, ctx, f, by="week") -> dict:
     days_in = {k: (min(_next(k, by), hi + dt.timedelta(days=1)) - max(k, lo)).days for k in keys}
     pos = {k: n for n, k in enumerate(keys)}
     data = defaultdict(lambda: {m: [0] * len(keys) for m in COUNTS})
-    active_days = defaultdict(set)
+    active_days = defaultdict(set)                           # დღეები ≥1 შემოწმებით (checked_at)
 
     def add(op, ts, metric, n=1):
         b = _bucket(S.tbilisi_date(ts), by)
@@ -109,10 +109,10 @@ def series(db, ctx, f, by="week") -> dict:
     for op, ts in db.execute(select(QcItem.operator_id, QcItem.first_sent_at).where(
             nodate, QcItem.first_sent_at >= t1, QcItem.first_sent_at <= t2)):
         add(op, ts, "passed")
-        active_days[op].add(S.tbilisi_date(ts))
     for op, ts, neg in db.execute(select(QcItem.operator_id, QcItem.checked_at, QcItem.verdict == D.NEGATIVE)
                                   .where(dated)):
         add(op, ts, "checked")
+        active_days[op].add(S.tbilisi_date(ts))
         if neg:
             add(op, ts, "negative")
     for op, ts in db.execute(select(QcItem.operator_id, QcItem.checked_at)
@@ -139,12 +139,12 @@ def series(db, ctx, f, by="week") -> dict:
         totals = {m: sum(d[m]) for m in COUNTS}
         ser = {m: list(d[m]) for m in COUNTS}
         ser["negative_rate"] = [round(100.0 * n / c, 1) if c else None for n, c in zip(d["negative"], d["checked"])]
-        ser["daily_avg"] = [round(p / days_in[k], 2) if days_in[k] else 0 for p, k in zip(d["passed"], keys)]
+        act = Counter(_bucket(x, by) for x in (active or ()))
+        ser["daily_avg"] = [round(c / act[k], 1) if act.get(k) else 0 for c, k in zip(d["checked"], keys)]
         totals["negative_rate"] = round(100.0 * totals["negative"] / totals["checked"], 1) if totals["checked"] else None
         totals["reliable"] = totals["checked"] >= S.MIN_N
-        totals["daily_avg"] = round(totals["passed"] / total_days, 2) if total_days else 0
-        if active is not None:
-            totals["active_days"] = len(active)
+        totals["daily_avg"] = round(totals["checked"] / len(active), 1) if active else 0
+        totals["active_days"] = len(active or ())
         return totals, ser
 
     zero = {m: [0] * len(keys) for m in COUNTS}
@@ -154,7 +154,7 @@ def series(db, ctx, f, by="week") -> dict:
         out.append({"id": i, "name": ops[i].full_name if i in ops else "—", "active": bool(ops[i].active) if i in ops
                     else False, "totals": totals, "series": ser})
     out.sort(key=lambda x: (-x["totals"]["passed"], x["name"]))
-    un_totals, _ = pack(data.get(None, zero))
+    un_totals, _ = pack(data.get(None, zero), active_days.get(None, set()))
     return {"by": by, "date_from": lo.isoformat(), "date_to": hi.isoformat(), "calendar_days": total_days,
             "buckets": [{"key": k.isoformat(), "label": _label(k, by), "days": days_in[k]} for k in keys],
             "metrics": METRICS, "operators": out, "unassigned": un_totals, "reliable_min": S.MIN_N,

@@ -51,7 +51,7 @@ class DuplicateError(WorkflowError):
 
 
 # ვერსიას არც ამოწმებს, არც ზრდის (B-12) — დანარჩენ ყველა მოქმედებაზე version სავალდებულოა
-NO_VERSION = ("comment", "review")
+NO_VERSION = ("comment", "review", "operator_note_to_qcm")
 # 🔐 ახალი ფაილების ატვირთვა დროებით გამორთულია: Render-ზე `data/uploads` დროებითი დისკია (deploy/გადატვირთვა შლის).
 #    არსებული ფაილების ნახვა და ტექსტური ქმედებები უცვლელია. ჩართვა — მხოლოდ მუდმივი საცავის შემდეგ.
 UPLOADS_ENABLED = False
@@ -176,6 +176,8 @@ def available_actions(db, item, user, role) -> list[str]:
                 acts.append("change_verdict")
             elif not in_dispute and pending_request(db, item) is None:
                 acts.append("request_verdict_change")
+            if in_dispute:
+                acts.append("operator_note_to_qcm")      # მხოლოდ საკუთარი ოქმი (_qc_side → is_item_operator)
         if s == D.AWAITING_QC:
             if item.verdict == D.CLARIFICATION:              # ძველი დაზუსტება — დასრულება ყოველთვის შეიძლება
                 acts += ["resolve_clarification"] + (["clarify_again"] if CLARIFICATION_ENABLED else [])
@@ -411,7 +413,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         raise WorkflowError("ფოტოს ატვირთვა მხოლოდ კონტროლს შეუძლია.")
     if versioned:
         _bump_version(db, item, v)                   # პირველი ჩაწერა ტრანზაქციაში
-    elif action == "comment":
+    elif action in ("comment", "operator_note_to_qcm"):
         _use_token(db, user, form.get("once"))
 
     frm = item.state
@@ -671,6 +673,14 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         if not comment and not any(getattr(f, "filename", "") for f in (files or [])):
             raise WorkflowError("დაწერეთ კომენტარი ან მიამაგრეთ ფაილი.")
         ev_action, to = "comment", frm
+    elif action == "operator_note_to_qcm":
+        # „არ ვეთანხმები“: ოპერატორის კომენტარი QC მენეჯერს — QC-ის შიდა მოვლენა (ველს არ ჩანს, scope.QC_INTERNAL_EVENTS);
+        # მდგომარეობა / ვერდიქტი / კოდები / რიგი უცვლელია (სალომე, 2026-11-17)
+        if not comment:
+            raise WorkflowError("დაწერეთ კომენტარი QC მენეჯერისთვის.")
+        if files:
+            raise WorkflowError("ამ კომენტარს ფაილი არ ერთვის.")
+        ev_action, to = "operator_note_to_qcm", frm
     else:
         raise WorkflowError("უცნობი მოქმედება.")
 

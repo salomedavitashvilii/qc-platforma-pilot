@@ -209,6 +209,7 @@ EVENT_LABELS = {
     "manager_assigned": "მიეწერა მენეჯერი",
     "converted_to_sporadic": "გადავიდა სპორადულში",
     "comment": "კომენტარი",
+    "operator_note_to_qcm": "QC ოპერატორის კომენტარი QC მენეჯერს",
     "legacy_import": "გადმოტანილია ძველი ცხრილიდან",
 }
 

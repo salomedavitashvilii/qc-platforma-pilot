@@ -56,3 +56,23 @@ UI-ის ზონა: `app/templates/`, `app/static/`, `app/templating.py`. Ba
 * `repeat_warnings` (მხოლოდ QC როლებს; სხვებს — `[]`): [{surveyor_id, code, name, count, on_this_item, recent[{item_id,
   protocol, verdict, sent}]}]. ჩვენება: „ამ ამზომველს კოდზე X უკვე N შემთხვევა აქვს“ + ბოლო ოქმების ბმულები
   (`/items/<id>`). მხოლოდ ინფორმაცია — ღილაკი / ავტომატური ვერდიქტი არა.
+
+## 8. პასუხი UI-ის კონტრაქტზე (`UI-BACKEND-contracts-2026-11-17.md`) — Backend-ში დამატებულია
+* §1 `GET /api/stats` → `trend_by_operator` [{id, name, checked, active_days, active_day_avg, days[{day, checked, positive,
+  negative, recommendation}]}] + `trend_by_operator_range` {date_from, date_to}. დღე = `trend_daily`-ის იგივე (**checked_at**).
+  მხოლოდ მონაცემიანი დღეები; დიაპაზონი ≤ 366 დღე. როლები: QC მენეჯერი, ადმინი, კოორდინატორი, სამსახურის უფროსი (სხვას ველი არ აქვს).
+  რამდენიმე ოპერატორი: `operator=1&operator=2` (`/api/stats`, რეპორტები).
+* „აქტიური დღის საშუალო“ (სალომე): შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა — ეს დასახელება UI-შიც და Excel-შიც.
+  (`/api/stats/operators` → `totals.daily_avg` იგივე წესით; `metrics.daily_avg.label` = „აქტიური დღის საშუალო“.)
+* §2 QC ექსპორტი: `state` — `D.STATES` (მათ შორის `pending`) + `pending_saved` / `pending_unsaved`; `verdict` — მრავალჯერადი.
+  ფაილის სახელში — არჩეული სტატუსები.
+* §3 `/qc/disagreements` — QC ოპერატორსაც (მხოლოდ საკუთარი; გადაწყვეტის ღილაკი არ აქვს). მოქმედება
+  `action=operator_note_to_qcm` (`comment` სავალდებულო, `once`; `version` საჭირო არ არის) — `acts`-ში ჩნდება მხოლოდ
+  საკუთარ `awaiting_qcm` ოქმზე. მოვლენა QC-ის შიდაა (ველს არ ჩანს), მდგომარეობა / ვერდიქტი / რიგი უცვლელია;
+  `EVENT_LABELS["operator_note_to_qcm"]` = „QC ოპერატორის კომენტარი QC მენეჯერს“.
+* §4 `saved=1|0` — alias (`draft=saved|unsaved`, „გასავლელში“). §6 — ჩანართები `saved` / `all` (`all`-ში `pending`-იც).
+* §5 სპორადული: ბლოკებით განაწილება ახლა **ორივე** რეჟიმშია (`sporadic.distribute`); `pv.operators[].blocks` ორივეში.
+* §7 რეპორტები: `report_exports` {daily, weekly, decisions: URL} — URL-ს მიმდინარე ფილტრების query ემატება;
+  ალტერნატიული ფორმაც მუშაობს: `/stats/report.xlsx?type=…`. A/B — შემოწმებული (checked_at) + აქტიური დღის საშუალო +
+  ხარვეზი % (უარყოფითი ÷ შემოწმებული); B-ს მეორე ფურცელი — კვირის აქტიური დღის საშუალო; „შვებულება / ტექნიკური“ —
+  „მონაცემი არ არის“ (JSON: `leave`).

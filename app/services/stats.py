@@ -75,6 +75,9 @@ def parse_filters(q) -> dict:
     g = lambda k: (q.get(k) or "").strip()
     f = {k: g(k) for k in ("date_from", "date_to", "kind", "operator", "manager", "surveyor",
                            "zone", "verdict", "code", "cad", "protocol", "group", "severity", "source", "state")}
+    ops = q.getlist("operator") if hasattr(q, "getlist") else []
+    # რამდენიმე ოპერატორი (operator=1&operator=2, 2026-11-17); ერთი — როგორც ადრე (`operator`)
+    f["operators"] = [int(x) for x in dict.fromkeys(ops) if str(x).strip().isdigit()] if len(ops) > 1 else []
     if f["state"] not in D.STATES:                      # ოქმის მიმდინარე მდგომარეობა (2026-11-17); არასწორი → ფილტრის გარეშე
         f["state"] = ""
     if f["source"] not in SOURCES:
@@ -116,7 +119,9 @@ def conditions(ctx, f, checked_only=True, db=None):
         c.append(QcItem.is_legacy.is_(True))
     elif f.get("source") == SOURCE_NEW:
         c.append(QcItem.is_legacy.is_not(True))
-    if f.get("operator", "").isdigit() and scope.can_see_operator_stats(ctx):
+    if f.get("operators") and scope.can_see_operator_stats(ctx):
+        c.append(QcItem.operator_id.in_(f["operators"]))
+    elif f.get("operator", "").isdigit() and scope.can_see_operator_stats(ctx):
         c.append(QcItem.operator_id == int(f["operator"]))
     if f.get("manager", "").isdigit():
         mid = int(f["manager"])
@@ -570,3 +575,30 @@ def team_surveyors(db, manager_id):
     if not t:
         return []
     return sorted((m.user for m in t.members if m.valid_to is None), key=lambda u: u.full_name)
+
+
+def trend_by_operator(db, ctx, f, max_days=366):
+    """ოპერატორი × დღე — იგივე თარიღი და ჭრილი, რაც `trend(by="day")`-ში (checked_at, თბილისის დროით, `conditions`).
+    მხოლოდ მონაცემიანი დღეები. დიაპაზონი ≤ max_days (date_from-ის გარეშე — date_to-მდე ბოლო max_days დღე).
+    active_day_avg = შემოწმებული ÷ აქტიური დღე (≥1 შემოწმება) — „აქტიური დღის საშუალო“ (სალომე, 2026-11-17)."""
+    today = dt.datetime.now(TBILISI).date()
+    hi = min(_day(f.get("date_to")) or today, today)
+    lo = _day(f.get("date_from")) or hi - dt.timedelta(days=max_days - 1)
+    lo = max(min(lo, hi), hi - dt.timedelta(days=max_days - 1))
+    ff = {**f, "date_from": lo.isoformat(), "date_to": hi.isoformat()}
+    per = defaultdict(lambda: defaultdict(lambda: {"checked": 0, "positive": 0, "negative": 0, "recommendation": 0}))
+    for op, ts, verdict in db.execute(select(QcItem.operator_id, QcItem.checked_at, QcItem.verdict)
+                                      .where(conditions(ctx, ff, db=db), QcItem.operator_id.is_not(None))):
+        d = per[op][tbilisi_date(ts).isoformat()]
+        d["checked"] += 1
+        if verdict in ("positive", "negative", "recommendation"):
+            d[verdict] += 1
+    names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(list(per) or [-1]))).all())
+    out = []
+    for op, days in per.items():
+        n = sum(d["checked"] for d in days.values())
+        out.append({"id": op, "name": names.get(op, ""), "checked": n, "active_days": len(days),
+                    "active_day_avg": round(n / len(days), 1) if days else 0,
+                    "days": [{"day": k, **v} for k, v in sorted(days.items())]})
+    return {"date_from": lo.isoformat(), "date_to": hi.isoformat(),
+            "operators": sorted(out, key=lambda x: (-x["checked"], x["name"]))}

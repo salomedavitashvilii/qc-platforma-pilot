@@ -58,6 +58,11 @@ def compute(db, ctx, f):
         out["zones"] = S.zones(db, ctx, f, zone_names())
     if "restricted" in sec:
         out["restricted"] = S.restricted(db, ctx, f)
+    if OS.allowed(ctx):          # ოპერატორების შედარება / რეპორტები — QC მენეჯერი, ადმინი, კოორდინატორი, სამსახურის უფროსი
+        tb = S.trend_by_operator(db, ctx, f)
+        out["trend_by_operator"] = tb["operators"]
+        out["trend_by_operator_range"] = {"date_from": tb["date_from"], "date_to": tb["date_to"]}
+        out["report_exports"] = {k: f"/stats/reports/{k}.xlsx" for k in SR.KINDS}   # + მიმდინარე ფილტრების query
     return out
 
 
@@ -113,6 +118,12 @@ def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get
     if kind not in SR.KINDS:
         raise HTTPException(404, "უცნობი რეპორტი.")
     return SR.build(db, ctx, _report_filters(request), kind)
+
+
+@router.get("/stats/report.xlsx")
+def report_xlsx_alias(request: Request, type: str = "daily", ctx=Depends(current), db=Depends(get_db)):
+    """UI-ის შემოთავაზებული ფორმა (`?type=daily|weekly|decisions`) — იგივე რეპორტი."""
+    return report_xlsx(type, request, ctx, db)
 
 
 @router.get("/stats/reports/{kind}.xlsx")

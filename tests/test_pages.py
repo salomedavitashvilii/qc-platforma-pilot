@@ -30,7 +30,8 @@ def world(db, people):
 
 PAGES = {
     D.QC_OPERATOR: ("op", ["/", "/qc", "/qc?tab=returned", "/qc?tab=sent", "/qc?tab=closed", "/stats",
-                           "/api/stats", "/items/{a}?queue=1", "/items/{b}"]),
+                           "/api/stats", "/items/{a}?queue=1", "/items/{b}",
+                           "/qc/disagreements"]),       # საკუთარი სადავო ოქმები, ნახვით (სალომე, 2026-11-17)
     D.QC_MANAGER: ("qcm", ["/", "/qc", "/qc/disagreements", "/qc/requests", "/items/{b}", "/distribution",
                            "/distribution/sporadic", "/stats", "/api/stats", "/checked"]),
     D.FIELD_MANAGER: ("mgr", ["/", "/field", "/field?tab=manager", "/items/{b}", "/stats", "/preqc"]),
@@ -41,7 +42,7 @@ PAGES = {
                         "/admin/emails", "/admin/teams", "/about"]),
 }
 FORBIDDEN = {
-    D.QC_OPERATOR: ["/preqc", "/field", "/distribution", "/qc/disagreements"],
+    D.QC_OPERATOR: ["/preqc", "/field", "/distribution", "/qc/requests"],
     D.QC_MANAGER: ["/preqc"],
     D.ADMIN: [],
     D.COORDINATOR: ["/preqc", "/qc", "/distribution"],
