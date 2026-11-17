@@ -215,7 +215,7 @@ def test_manual_surveyor_link_delivers_defect_to_that_account_only(db, pilot, tm
     with login(pilot["op0"], D.QC_OPERATOR) as c:                  # a non-surveyor cannot be linked
         r = c.post(f"/items/{item.id}/action", headers=ORIGIN, follow_redirects=False,
                    data={**base, "surveyors": str(pilot["op1"].id), "version": str(item.version)})
-        assert "err=" in r.headers["location"]
+        assert r.status_code == 200 and r.context["err"]               # 2026-11-17: იმავე გვერდზე, form_restore
         db.refresh(item)
         assert item.first_sent_at is None and [p.user_id for p in item.surveyors] == [None]
         r = c.post(f"/items/{item.id}/action", headers=ORIGIN, follow_redirects=False,

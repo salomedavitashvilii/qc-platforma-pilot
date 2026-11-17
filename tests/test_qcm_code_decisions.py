@@ -97,7 +97,8 @@ def test_incomplete_or_unconfirmed_decision_changes_nothing(db, people):
         r2 = post(c, db, iid, action="qcm_codes", comment="x", **{"code__SLR-03": "x", "code__ATR-04": "stand"})
         r3 = post(c, db, iid, action="qcm_codes", **{"code__SLR-03": "field_right", "code__ATR-04": "field_right"})
         r4 = post(c, db, iid, action="qcm_codes", **{"code__SLR-03": "stand", "code__ATR-04": "field_right"})  # no comment
-    assert all("err=" in r.headers["location"] for r in (r1, r2, r3, r4))
+    # 2026-11-17: შევსების შეცდომა — გვერდი იმავე მისამართზე (200), შეცდომით და შევსებული ველებით (form_restore)
+    assert all(r.status_code == 200 and "location" not in r.headers for r in (r1, r2, r3, r4))
     assert state(db, iid) == before and qcm_events(db, iid) == []
 
 
@@ -125,7 +126,7 @@ def test_old_records_without_codes_or_without_per_code_data(db, people):
     with login(people["qcm"], D.QC_MANAGER) as c:
         page = c.get(f"/items/{bare}").text
         assert 'value="qcm_codes"' not in page and 'value="qcm_stand"' in page    # old form only
-        assert "err=" in post(c, db, bare, action="qcm_codes", comment="x").headers["location"]
+        assert post(c, db, bare, action="qcm_codes", comment="x").status_code == 200      # 2026-11-17: form_restore
         assert "ok=" in post(c, db, bare, action="qcm_stand", comment="ძველი წესით").headers["location"]
         hist = c.get(f"/items/{bare}").text
     assert state(db, bare)[0] == D.AWAITING_FIELD and 'class="qcm-code-list"' not in hist

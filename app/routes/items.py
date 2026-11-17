@@ -14,7 +14,7 @@ from .. import domain as D
 from .. import scope
 from ..config import APP_DIR, UPLOAD_DIR
 from ..db import get_db
-from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcReview,
+from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
 from ..services import anon, legacy_privacy, notify, qc_notes, repeat_codes
@@ -51,6 +51,11 @@ def _load(db, item_id, ctx):
 
 @router.get("/items/{item_id}")
 def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
+    return _detail(request, ctx, db, item_id)
+
+
+def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, **extra):
+    """ოქმის გვერდი. back / queue — POST-ის ხელახალ ჩვენებაზე (RESTORE_ACTIONS) ფორმიდან, სხვა დროს — query-დან."""
     item = _load(db, item_id, ctx)
     events = db.scalars(select(QcEvent).where(QcEvent.item_id == item.id)
                         .options(selectinload(QcEvent.actor)).order_by(QcEvent.id)).all()
@@ -101,12 +106,12 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
             if ev is not None:
                 emails[ev.id].append(m)
     qc_role = ctx.role in (D.QC_OPERATOR, D.QC_MANAGER)
-    back = safe_path(request.query_params.get("back"), "/qc" if qc_role else "/field")
+    back = safe_path(back if back is not None else request.query_params.get("back"), "/qc" if qc_role else "/field")
     # ხედი (ფერები, მენიუ) — საიდანაც მოვიდა: QC სიიდან თუ ველის სიიდან
     view = "qc" if (qc_role or back.startswith("/qc")) else "field"
     if ctx.role in D.FIELD_ROLES:
         view = "field"
-    queue = request.query_params.get("queue") == "1" and item.state == D.PENDING
+    queue = (queue if queue is not None else request.query_params.get("queue") == "1") and item.state == D.PENDING
     next_id = next_pending(db, ctx, item.id, section_kind(db, back, item.id))         if ctx.role == D.QC_OPERATOR and queue else None
     review = db.get(QcReview, item.id) if (ctx.role in (D.QC_MANAGER, D.ADMIN) or
                                            (ctx.role == D.QC_OPERATOR)) else None
@@ -140,7 +145,39 @@ def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_
                               "assigned": bool(item.surveyors)}
                              if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN)
                              and item.kind == D.SPORADIC and (item.sporadic_meta or {}).get("surveyor_unresolved")
-                             else None))
+                             else None),
+        status_code=status_code, **extra)
+
+
+# გაგზავნა სტატუსის გარეშე (2026-11-17): ამ მოქმედებების შეცდომაზე (WorkflowError) გადამისამართება აღარ ხდება — ოქმის
+# გვერდი იმავე მისამართზე ხელახლა იხატება (200) შეცდომით და შევსებული ველებით (form_restore), რომ დაწერილი კომენტარი
+# და უკვე არჩეული სტატუსები არ დაიკარგოს. ბაზაში არაფერი იწერება (rollback). ატვირთული ფაილი ვერ აღდგება — თავიდან.
+RESTORE_ACTIONS = ("send", "qcm_codes")
+RESTORE_SKIP = ("version", "once", "action", "files", "back", "go_next")
+
+
+def form_restore(form, data) -> dict:
+    """ფორმის ტექსტური ველები შაბლონისთვის: {ველი: მნიშვნელობა}; მრავლობითი (surveyors, marks) — სიად. ფაილი — არა."""
+    out = {k: v for k, v in data.items() if k not in RESTORE_SKIP and isinstance(v, str)}
+    for k in ("surveyors", "marks"):
+        if k in data:
+            out[k] = [str(x) for x in form.getlist(k)]
+    return out
+
+
+def restorable(db, item_id, ctx, act) -> bool:
+    """ხელახალი ჩვენება მხოლოდ შევსების შეცდომაზე: მოქმედება ამ როლს ამ მდგომარეობაში ნებადართული აქვს. უფლების
+    ნაკლებობა / მოძველებული ფორმა — როგორც ადრე (გადამისამართება შეცდომით)."""
+    item = _load(db, item_id, ctx)
+    need = "qcm_stand" if act == "qcm_codes" else act
+    return need in available_actions(db, item, ctx.user, ctx.role)
+
+
+def missing_codes(db, item_id, data) -> list[str]:
+    """ხარვეზის კოდები, რომლებზეც სტატუსი (code__<კოდი>) არ არის არჩეული — UI-ში მოსანიშნად (რამდენიმე ხარვეზი ერთად)."""
+    from ..workflow import CODE_DECISIONS
+    codes = db.scalars(select(QcItemCode.code).where(QcItemCode.item_id == item_id).order_by(QcItemCode.code)).all()
+    return [c for c in codes if data.get(f"code__{c}") not in CODE_DECISIONS]
 
 
 MESSAGES = {
@@ -209,6 +246,11 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     except WorkflowError as e:
         db.rollback()
         discard_new_files(db)
+        db.expire_all()
+        if act in RESTORE_ACTIONS and restorable(db, item_id, ctx, act):
+            return _detail(request, ctx, db, item_id, back=back, queue=bool(data.get("go_next")), status_code=200,
+                           err=str(e), form_restore=form_restore(form, data), form_restore_action=act,
+                           form_restore_missing=missing_codes(db, item_id, data) if act == "qcm_codes" else [])
         return redirect(f"/items/{item_id}?back={quote(back)}", err=str(e))
     except Exception:
         db.rollback()
