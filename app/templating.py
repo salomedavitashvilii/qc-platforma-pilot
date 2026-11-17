@@ -179,6 +179,10 @@ def nav_items(role):
         items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
     if role in (D.QC_MANAGER, D.ADMIN):
         items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
+        from . import config as _cfg                          # ოქმის არქივი (QCP_ARCHIVE) — გამორთულზე არაფერი ჩანს
+        if getattr(_cfg, "ARCHIVE_ENABLED", False):
+            items.append(("/qc/delete-requests", "წაშლის მოთხოვნები", "delrequests"))
+            items.append(("/qc/archive", "არქივი", "archive"))
         items.append(("/qc/requests", "სტატუსის მოთხოვნები", "requests"))
         items.append(("/distribution", "განაწილება", "distribution"))
     if role in D.ROLES:
@@ -194,7 +198,8 @@ def nav_items(role):
 def nav_counts(ctx):
     """QC მენეჯერის მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე:
     „არ დათანხმებულები“ (/qc/disagreements) და „სტატუსის მოთხოვნები“ (/qc/requests). სხვა როლს — {}."""
-    if getattr(ctx, "role", None) != D.QC_MANAGER:
+    role = getattr(ctx, "role", None)
+    if role not in (D.QC_MANAGER, D.ADMIN):
         return {}
     from sqlalchemy import func, select
 
@@ -203,7 +208,16 @@ def nav_counts(ctx):
     from .models import QcItem, VerdictRequest
     try:
         with SessionLocal() as db:
-            return {"disputes": db.scalar(select(func.count(QcItem.id)).where(
+            out = {} if role == D.QC_MANAGER else None
+            from . import config as _cfg
+            if getattr(_cfg, "ARCHIVE_ENABLED", False):              # წაშლის მოთხოვნები — წითელი მრიცხველი
+                from .services import archive as _A
+                arch = {"delrequests": _A.pending_count(db)}
+            else:
+                arch = {}
+            if out is None:                                             # ადმინს — მხოლოდ წაშლის მოთხოვნების მრიცხველი
+                return arch
+            return {**arch, "disputes": db.scalar(select(func.count(QcItem.id)).where(
                         scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)) or 0,
                     "requests": db.scalar(select(func.count(VerdictRequest.id)).where(
                         VerdictRequest.status == "pending")) or 0}
