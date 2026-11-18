@@ -140,6 +140,8 @@ def build(db, ctx, f, kind) -> dict:
                      "week_avg_exact": [v / len(col_days[i][k]) if col_days[i].get(k) else 0
                                         for k, v in enumerate(per[i])]})
     col_tot = [sum(r["values"][k] for r in rows) for k in range(len(cols))]
+    if kind == "daily":                                       # დაბრუნებული პასუხების დამუშავება (2026-11-18)
+        _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since)
     out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows)},
                leave="მონაცემი არ არის",
                definitions="შემოწმებული = სტატუსი მიენიჭა (checked_at), თბილისის დროით — /stats-ის იგივე ჭრილი. "
@@ -147,6 +149,33 @@ def build(db, ctx, f, kind) -> dict:
                            f"შემოწმებული. სულ — {since.isoformat()}-იდან {hi.isoformat()}-მდე. "
                            "შვებულება / ტექნიკური: მონაცემი არ არის.")
     return out
+
+
+RECHECK_LABEL = "დაბრუნებული პასუხების დამუშავება"
+
+
+def _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since):
+    """Report A: QC ოპერატორის მიერ დამუშავებული დაბრუნებული (ველის) პასუხები — იგივე წესი, რაც ოპერატორების
+    სტატისტიკის `rechecked`-ში (operator_stats): მოვლენა qc_confirmed / qc_returned / clarification_resolved,
+    actor_role = QC ოპერატორი, **ვინც შეასრულა**, მოვლენის რეალური დროით (თბილისი); ერთი მოვლენა = ერთი დამუშავება.
+    ოქმის ფილტრები — /stats-ის იგივე (თარიღის გარეშე); სვეტები — იგივე დღეები; სულ — since-იდან. მხოლოდ კითხვა."""
+    from ..models import QcEvent
+    nodate = S.conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db)
+    t1, t2 = S._date(since.isoformat()), S._date(hi.isoformat(), True)
+    by_op = {r["operator_id"]: r for r in rows}
+    for r in rows:
+        r["rechecked"], r["rechecked_total"] = [0] * len(cols), 0
+    q = (select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id)
+         .where(nodate, QcEvent.action.in_(S.RECHECK_ACTIONS), QcEvent.actor_role == D.QC_OPERATOR,
+                QcEvent.at >= t1, QcEvent.at <= t2))
+    for actor, ts in db.execute(q):
+        r = by_op.get(actor)
+        if r is None:
+            continue                                            # ოპერატორი სიაში არ არის (ფილტრი) — არ ითვლება
+        d = S.tbilisi_date(ts)
+        r["rechecked_total"] += 1
+        if lo <= d <= hi and col_of(d) in pos and not (f.get("weekdays_only") and d.weekday() >= 5):
+            r["rechecked"][pos[col_of(d)]] += 1
 
 
 def workbook(data):
@@ -175,6 +204,15 @@ def workbook(data):
                                                     r["active_days"]])
             ws.cell(ws.max_row, len(labels) + 4).number_format = "0.0%"
         ws.append(["სულ"] + data["totals"]["columns"] + [None, data["totals"]["total"]])
+    recheck_head = None
+    if data["kind"] == "daily" and any("rechecked" in r for r in data["rows"]):
+        ws.append([])                                       # ცალკე ბლოკი — ძირითადი ცხრილი უცვლელია
+        ws.append([RECHECK_LABEL] + labels + [None, f"სულ ({since}-იდან)"])
+        recheck_head = ws.max_row
+        for r in data["rows"]:
+            ws.append([r["label"]] + r["rechecked"] + [None, r["rechecked_total"]])
+        ws.append(["სულ"] + [sum(r["rechecked"][k] for r in data["rows"]) for k in range(len(labels))]
+                  + [None, sum(r["rechecked_total"] for r in data["rows"])])
     for c in ws[1]:
         c.font, c.fill = Font(bold=True), head_fill
         c.alignment = Alignment(wrap_text=True, horizontal="center", vertical="center")
@@ -182,6 +220,9 @@ def workbook(data):
         row[0].font = Font(bold=True)
         for c in row[len(labels) + 1:]:
             c.fill = sum_fill
+    if recheck_head:
+        for c in ws[recheck_head]:
+            c.font, c.fill = Font(bold=True), head_fill
     ws.column_dimensions["A"].width = 30
     ws.freeze_panes = "B2"
     if data["kind"] == "weekly":                 # კვირის აქტიური დღის საშუალო (ნიმუშის B ცხრილის მსგავსი რიცხვები)
