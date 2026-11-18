@@ -227,8 +227,14 @@ def test_qcm_direct_change_own_decision_only(db, people):
     assert db.get(QcItem, own.id).state == D.RETURNED_TO_MANAGER
     req = db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == own.id))
     assert req.direct and req.status == "approved" and req.requested_by_id == req.decided_by_id == people["qcm"].id
-    assert "err=" in post(c, f"/items/{other.id}/decision-change/direct", reason="x").headers["location"]
+    # 2026-11-18 (სალომე): ოპერატორის გადაწყვეტილებაც — პირდაპირ, მოთხოვნის გარეშე; მიზეზი სავალდებულოა
+    assert "err=" in post(c, f"/items/{other.id}/decision-change/direct", reason="").headers["location"]
     assert snapshot(db, other)[0] == D.CLOSED
+    assert "ok=" in post(c, f"/items/{other.id}/decision-change/direct", reason="x").headers["location"]
+    db.expire_all()
+    r2 = db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == other.id))
+    assert r2.direct and r2.reason == "x" and r2.decided_by_id == people["qcm"].id and r2.from_decision == C.CONFIRM
+    assert any(e.actor_id == people["qcm"].id for e in events(db, other, "decision_changed"))
 
 
 def test_only_last_decision_and_archived_blocked(db, people):
@@ -329,7 +335,7 @@ def test_item_head_link_to_decision_card(db, people):
     it = confirmed(db, people)
     html = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text
     assert 'class="dc-jump" href="#decision-change"' in html and 'id="decision-change"' in html
-    assert 'class="dc-jump"' not in login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text   # სხვისი გადაწყვეტილება
+    assert 'class="dc-jump"' in login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text   # 2026-11-18: სხვისიც იცვლება
     assert "მოთხოვნა იქმნება ოქმის გვერდიდან" in login(people["qcm"], D.QC_MANAGER).get("/qc/decision-changes").text
 
 
@@ -352,7 +358,7 @@ def test_card_never_empty_legacy_and_others_decision(db, people):
     ev.approx = False
     db.commit()
     qcm = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}")
-    assert "ბოლო გადაწყვეტილება ოპერატორისაა" in qcm.text
+    assert qcm.context["decision_change"]["can_change"] is True          # 2026-11-18: პირდაპირ, ოპერატორისზეც
 
 
 def test_legacy_item_full_flow_and_view_as(db, people, monkeypatch):

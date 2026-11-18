@@ -5,7 +5,8 @@ QC გადაწყვეტილების შეცვლა (2026-11-17,
 
   • მოთხოვნა — მხოლოდ QC ოპერატორი, საკუთარ ოქმზე (operator_id), მიზეზი სავალდებულოა.
   • განხილვა (დამტკიცება / უარყოფა) — QC მენეჯერი და ადმინი; უარყოფას მიზეზი სჭირდება.
-  • QC მენეჯერი / ადმინი საკუთარ (ბოლო) გადაწყვეტილებას პირდაპირ ცვლის — მიზეზით, იმავე ჩანაწერით (direct).
+  • QC მენეჯერი / ადმინი ბოლო გადაწყვეტილებას (ნებისმიერი ავტორის — ოპერატორისასაც, 2026-11-18) პირდაპირ ცვლის,
+    მოთხოვნის გარეშე — მიზეზი სავალდებულოა, იმავე ჩანაწერით (direct).
   • „მომხმარებლის ხედი“ — მხოლოდ ნახვა (main.csrf_guard ყველა POST-ს ბლოკავს).
   • განხილვამდე ძველი გადაწყვეტილება ძალაშია — ოქმში არაფერი იცვლება; ველის პასუხი არ იბლოკება.
   • იცვლება მხოლოდ ბოლო გადაწყვეტილება და მხოლოდ შესაბამის მდგომარეობაში:
@@ -144,8 +145,7 @@ def can_change_directly(db, item, user, role) -> bool:
     if not enabled() or role not in MANAGERS:
         return False
     ev, dec = last_decision(db, item.id)
-    return ev is not None and ev.actor_id == user.id and blocked_reason(db, item, ev, dec) is None \
-        and pending(db, item.id) is None
+    return ev is not None and blocked_reason(db, item, ev, dec) is None and pending(db, item.id) is None
 
 
 def request(db, item, user, role, reason, manager_required=False) -> DecisionChangeRequest:
@@ -337,8 +337,6 @@ def change_directly(db, item, user, role, reason, manager_required=False):
     why = blocked_reason(db, item, ev, dec)
     if why:
         raise DecisionChangeError(why)
-    if ev.actor_id != user.id:
-        raise DecisionChangeError("პირდაპირ შეიცვლება მხოლოდ საკუთარი გადაწყვეტილება; სხვისზე — ოპერატორის მოთხოვნით.")
     if pending(db, item.id) is not None:
         raise DecisionChangeError("ამ ოქმზე ღია მოთხოვნაა — ჯერ ის განიხილეთ.")
     to = RETURN if dec == CONFIRM else CONFIRM
@@ -376,8 +374,6 @@ def _note(db, ctx, item, ev, req):
         return None
     if ctx.role == D.QC_OPERATOR and item.operator_id != ctx.user.id:
         return "გადაწყვეტილების შეცვლის მოთხოვნა შეუძლია ოქმის QC ოპერატორს."
-    if ctx.role in MANAGERS and ev.actor_id != ctx.user.id:
-        return "ბოლო გადაწყვეტილება ოპერატორისაა — იცვლება მისი მოთხოვნით (განხილვა: „გადაწყვეტილების შეცვლა“)."
     return None
 
 
