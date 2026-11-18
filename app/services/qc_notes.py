@@ -52,3 +52,29 @@ def recent_notes(db, ctx, limit=LIMIT, now=None) -> list[dict]:
             if len(out) >= limit:
                 break
     return out
+
+
+# ── QC მენეჯერის კომენტარების ისტორია „არ დათანხმებულ“ ოქმზე (2026-11-18) ───────────────────────────
+# ადრესატი — მხოლოდ მოვლენის შენახული სახეობით (action), ტექსტით არაფერი იგულისხმება:
+#   ამზომველისთვის — qcm_stand / qcm_field_right / qcm_both_right (ფორმის ველი „განმარტება ამზომველისთვის“);
+#   QC ოპერატორისთვის — qc_reviewed (QC მენეჯერის შეფასება ოპერატორის მუშაობაზე, QC-ის შიდა მოვლენა).
+# ჩვეულებრივი „კომენტარი“ (comment) ადრესატს არ ინახავს — ყველას უჩანს, ამიტომ აქ არ შედის.
+QCM_HISTORY_LIMIT = 7
+QCM_TO_SURVEYOR = ("qcm_stand", "qcm_field_right", "qcm_both_right")
+QCM_TO_OPERATOR = ("qc_reviewed",)
+QCM_CATS = {"surveyor": "ამზომველისთვის", "operator": "QC ოპერატორისთვის"}
+
+
+def qcm_history(events, limit=QCM_HISTORY_LIMIT) -> list[dict]:
+    """[{"text", "at", "cat", "cat_label", "action"}] — ამ ოქმის უკვე ჩატვირთული მოვლენებიდან (ახალი მოთხოვნა არ არის):
+    QC მენეჯრის (ან ადმინის QC მენეჯრის ქმედებით) ბოლო `limit` კომენტარი, უახლესი თავში."""
+    out = []
+    for e in events:
+        if e.actor_role not in (D.QC_MANAGER, D.ADMIN) or not (e.comment or "").strip():
+            continue
+        cat = "surveyor" if e.action in QCM_TO_SURVEYOR else "operator" if e.action in QCM_TO_OPERATOR else None
+        if cat:
+            out.append({"text": e.comment, "at": e.at, "cat": cat, "cat_label": QCM_CATS[cat], "action": e.action,
+                        "_k": (e.at, e.id)})
+    out.sort(key=lambda x: x["_k"], reverse=True)
+    return [{k: v for k, v in x.items() if k != "_k"} for x in out[:limit]]

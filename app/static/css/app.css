@@ -374,6 +374,18 @@ p:last-child { margin-bottom: 0; }
 .rn-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; color: var(--text);
   max-height: 7.75em; overflow-y: auto; scrollbar-width: thin; }
 .rn-empty { margin: 0; }
+/* QC მენეჯრის კომენტარების ისტორია (არ დათანხმებული) — ფილტრი radio-თი, JS-ის გარეშე */
+.qcm-hist .qh-r { position: absolute; opacity: 0; pointer-events: none; }
+.qcm-hist .qh-seg { margin: 0 0 10px; }
+.qcm-hist .qh-seg .kchip { cursor: pointer; }
+#qh-all:checked ~ .qh-seg [for="qh-all"], #qh-sv:checked ~ .qh-seg [for="qh-sv"], #qh-op:checked ~ .qh-seg [for="qh-op"] {
+  background: var(--card); color: var(--text); box-shadow: var(--shadow-2), 0 0 0 1px var(--ring); }
+.qcm-hist .qh-r:focus-visible ~ .qh-seg { outline: 2px solid var(--ring); outline-offset: 2px; }
+.qcm-hist .qh-empty { list-style: none; display: none; }
+#qh-all:checked ~ .rn-list .qh-empty-all:not([hidden]), #qh-sv:checked ~ .rn-list .qh-empty-sv,
+#qh-op:checked ~ .rn-list .qh-empty-op { display: block; }
+#qh-sv:checked ~ .rn-list .qh-operator, #qh-op:checked ~ .rn-list .qh-surveyor { display: none; }
+.qcm-hist .rn-head { justify-content: space-between; }
 .notice .quote { flex-basis: 100%; color: var(--text); }
 .notice form { flex-basis: 100%; color: var(--text); }
 

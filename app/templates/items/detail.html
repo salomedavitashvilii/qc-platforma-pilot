@@ -555,7 +555,32 @@
 </div>
 
 <div class="ws-side">
-  {% if recent_notes is not none %}
+  {% if qcm_history is not none %}
+  {#- QC მენეჯერი, „არ დათანხმებული“: ბოლო 7 კომენტარი ამ ოქმზე (ადრესატი — მოვლენის სახეობით); ფილტრი — CSS (radio),
+      იგივე 7 ჩანაწერი, დამატებითი მოთხოვნის გარეშე -#}
+  {%- set n_sv = qcm_history|selectattr('cat', 'equalto', 'surveyor')|list|length %}
+  {%- set n_op = qcm_history|selectattr('cat', 'equalto', 'operator')|list|length %}
+  <section class="card recent-notes qcm-hist" aria-labelledby="qcm-hist-h">
+    <div class="card-head"><h2 id="qcm-hist-h">ჩემი კომენტარები</h2><span class="muted small">{{ qcm_history|length }}</span></div>
+    <div class="card-body">
+      <input class="qh-r" type="radio" name="qh" id="qh-all" checked><input class="qh-r" type="radio" name="qh" id="qh-sv"><input class="qh-r" type="radio" name="qh" id="qh-op">
+      <div class="kind-chips qh-seg" role="group" aria-label="ადრესატი">
+        <label class="kchip" for="qh-all">ყველა</label><label class="kchip" for="qh-sv">ამზომველისთვის</label><label class="kchip" for="qh-op">QC ოპერატორისთვის</label>
+      </div>
+      <ul class="rn-list">
+        {% for n in qcm_history %}
+        <li class="rn-item qh-{{ n.cat }}">
+          <div class="rn-head"><span class="tag qh-tag">{{ n.cat_label }}</span><span class="muted small qh-at">{{ n.at|dt }}</span></div>
+          <div class="rn-text">{{ n.text }}</div>
+        </li>
+        {% endfor %}
+        <li class="qh-empty qh-empty-all"{% if qcm_history %} hidden{% endif %}><p class="muted small rn-empty">კომენტარი ჯერ არ არის</p></li>
+        {% if not n_sv %}<li class="qh-empty qh-empty-sv"><p class="muted small rn-empty">ამზომველისთვის კომენტარი არ არის</p></li>{% endif %}
+        {% if not n_op %}<li class="qh-empty qh-empty-op"><p class="muted small rn-empty">QC ოპერატორისთვის კომენტარი არ არის</p></li>{% endif %}
+      </ul>
+    </div>
+  </section>
+  {% elif recent_notes is not none %}
   {# QC ოპერატორი: საკუთარი ბოლო 5 შენიშვნა ყველა თარიღიდან (უარყოფითი / რეკომენდაცია) — მხოლოდ ტექსტი და სტატუსი, სწრაფი კოპირებისთვის #}
   <section class="card recent-notes" aria-labelledby="recent-notes-h">
     <div class="card-head"><h2 id="recent-notes-h">ბოლო შენიშვნები</h2><span class="muted small">{{ recent_notes|length }}</span></div>
