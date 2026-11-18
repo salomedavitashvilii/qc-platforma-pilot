@@ -16,6 +16,7 @@ from .. import scope
 from ..db import get_db
 from ..models import ItemPerson, QcEvent, QcItem, VerdictRequest
 from ..security import require
+from ..services import qc_notes
 from ..services import stats as S
 from ..services.listfilter import ListFilter
 from .common import paginate_items, qs, redirect, render
@@ -383,6 +384,16 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
     return render(request, ctx, "qc/disputes.html", active="disputes", rows=rows, total=total,
                   page=page, pages=pages, p=p, operators=flt["operators"], by_kind=by_kind,
                   flt=flt, qs=lambda **o: qs(p, **o))
+
+
+@router.get("/qc/my-comments")
+def my_comments(request: Request, cat: str = "", page: int = 1, ctx=Depends(require(D.QC_MANAGER, D.ADMIN)),
+                db=Depends(get_db)):
+    """QC მენეჯერის „ჩემი კომენტარები“ — სრული ისტორია ყველა ოქმიდან, გვერდებად (services/qc_notes.qcm_page).
+    მხოლოდ კითხვა; ადრესატის ფილტრი — მოვლენის სახეობით."""
+    data = qc_notes.qcm_page(db, ctx, cat or None, page)
+    p = {"cat": data["cat"] or ""}
+    return render(request, ctx, "qc/my_comments.html", active="mycomments", **data, qs=lambda **o: qs(p, **o))
 
 
 @router.get("/qc/requests")

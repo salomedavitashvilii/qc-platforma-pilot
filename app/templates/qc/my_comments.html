@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager with context %}
+{% from "_icons.html" import icon %}
+{% block title %}ჩემი კომენტარები{% endblock %}
+{% block content %}
+{#- context (routes/qc.my_comments → services/qc_notes.qcm_page): rows, total, page, pages, counts {all, surveyor, operator},
+    cat = None | surveyor | operator, qs. მხოლოდ შესული მომხმარებლის კომენტარები; ადრესატი — მოვლენის სახეობით. -#}
+{%- set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
+<div class="page-head">
+  <div>
+    <h1>ჩემი კომენტარები</h1>
+    <div class="sub">თქვენი განმარტებები ამზომველისთვის („არ ვეთანხმები“-ს განხილვისას) და შენიშვნები QC ოპერატორისთვის — ყველა ოქმიდან, უახლესი თავში.</div>
+  </div>
+  <span class="chip c-blue">{{ counts.all|num }} კომენტარი</span>
+</div>
+<nav class="wtabs" aria-label="ადრესატი">
+  <a class="wtab{% if not cat %} active{% endif %}" href="/qc/my-comments"{% if not cat %} aria-current="page"{% endif %}>ყველა <span class="cnt">{{ counts.all|num }}</span></a>
+  <a class="wtab{% if cat == 'surveyor' %} active{% endif %}" href="/qc/my-comments?cat=surveyor"{% if cat == 'surveyor' %} aria-current="page"{% endif %}>ამზომველისთვის <span class="cnt">{{ counts.surveyor|num }}</span></a>
+  <a class="wtab{% if cat == 'operator' %} active{% endif %}" href="/qc/my-comments?cat=operator"{% if cat == 'operator' %} aria-current="page"{% endif %}>QC ოპერატორისთვის <span class="cnt">{{ counts.operator|num }}</span></a>
+</nav>
+{% if rows %}
+<ol class="mc-list">
+  {% for n in rows %}
+  <li class="card mc-item qh-{{ n.cat }}">
+    <div class="mc-top">
+      <span class="tag qh-tag">{{ n.cat_label }}</span><span class="qh-act">{{ n.action_label }}</span>
+      <time class="qh-at" datetime="{{ n.at.isoformat() if n.at else '' }}">{{ n.at|dt }}</time>
+    </div>
+    <div class="mc-text" id="mc-t-{{ n.id }}">{{ n.text }}</div>
+    <div class="mc-foot">
+      <a class="mc-proto mono" href="/items/{{ n.item_id }}?back={{ here|urlencode }}">ოქმი {{ n.protocol }} <span aria-hidden="true">→</span></a>
+      <button type="button" class="btn btn-ghost btn-sm mc-more" data-mc-more aria-controls="mc-t-{{ n.id }}" aria-expanded="false" hidden>სრულად ნახვა</button>
+      <button type="button" class="copy-btn" data-copy="{{ n.text }}" data-copy-ok="დაკოპირდა" aria-label="კოპირება" title="კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% if pages > 1 %}<div class="card mc-pager">{{ pager(page, pages, total, qs) }}</div>{% endif %}
+{% elif counts.all %}
+<div class="card"><div class="empty">
+  <h2>ამ ფილტრით კომენტარი არ არის</h2>
+  <p>{{ 'ამზომველისთვის განმარტება ჯერ არ დაგიწერიათ.' if cat == 'surveyor' else 'QC ოპერატორისთვის შენიშვნა ჯერ არ დაგიწერიათ.' }}</p>
+  <p><a href="/qc/my-comments">ყველა კომენტარის ნახვა ({{ counts.all|num }})</a></p>
+</div></div>
+{% else %}
+<div class="card"><div class="empty">
+  <h2>კომენტარი ჯერ არ გაქვთ</h2>
+  <p>აქ გამოჩნდება „არ დათანხმებული“ ოქმების განხილვისას დაწერილი განმარტებები ამზომველისთვის და QC ოპერატორის შეფასების შენიშვნები.</p>
+  <p><a href="/qc/disagreements">არ დათანხმებულ ოქმებზე გადასვლა</a></p>
+</div></div>
+{% endif %}
+{% endblock %}
