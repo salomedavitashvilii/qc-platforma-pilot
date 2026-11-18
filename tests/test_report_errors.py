@@ -75,10 +75,11 @@ def setup_errors(db, people):
 
 
 def test_error_rate_definition_and_no_double_count(db, people):
-    total = setup_errors(db, people)                                              # 12 ოქმი, ყველა op-ის
+    total = setup_errors(db, people)                                              # 12 ოქმი, ყველა op-ის (2 ისტორიული)
     errors = 5                                                                    # A, wrong, B, A+B, ნაწილობრივი
     row = rate_row(login(people["qcm"], D.QC_MANAGER), people["op"].full_name)
-    assert row[7] == total and abs(row[8] - errors / total) < 1e-9
+    assert row[7] == total                                                        # „სულ“ — ისტორიულის ჩათვლით
+    assert abs(row[8] - errors / (total - 2)) < 1e-9                              # „ხარვეზი %“ — ისტორიულის გარეშე
     ws = load_workbook(io.BytesIO(login(people["qcm"], D.QC_MANAGER).get(URL).content))[SR.FULL_SHEETS[0]]
     assert ws.cell(2, 9).number_format == "0.0%"
 
@@ -133,3 +134,22 @@ def test_head_of_service_sees_operator_data_field_roles_do_not(db, people):
     page = head.get("/stats").text
     assert "rep-filters" in page and 'name="qc_error"' in page
     assert 'name="qc_error"' not in login(people["mgr"], D.FIELD_MANAGER).get("/stats").text
+
+
+
+def test_legacy_protocols_cannot_dilute_error_rate(db, people):
+    """ისტორიული ოქმები (თუნდაც „არ ვეთანხმები“ + „დადებითი“) „ხარვეზი %“-ს არ ცვლის — არც მრიცხველში, არც მნიშვნელში;
+    „სულ შემოწმებული“ მათ ითვლის."""
+    item(db, people, 501, D.POSITIVE, qc_error=True)                              # 1 შეცდომა / 2 ახალი
+    item(db, people, 502, D.NEGATIVE)
+    db.commit()
+    q = login(people["qcm"], D.QC_MANAGER)
+    before = rate_row(q, people["op"].full_name)
+    assert before[7] == 2 and before[8] == 0.5
+    for k in range(40):                                                           # 40 ისტორიული, შეცდომის გარეშე
+        item(db, people, 600 + k, D.NEGATIVE, legacy=True)
+    leg = item(db, people, 700, D.POSITIVE, legacy=True, field_response=D.R_DISAGREE, dispute_count=1)
+    review(db, leg, D.MARK_WRONG, source="legacy_xlsx")
+    db.commit()
+    after = rate_row(q, people["op"].full_name)
+    assert after[7] == 43 and after[8] == 0.5                                     # ჯამი გაიზარდა, % — უცვლელი

@@ -246,12 +246,14 @@ def _statuses(db, ids, lo, hi):
 def error_rates(db, ctx, f, start, hi) -> dict:
     """„ხარვეზი %“ (2026-11-18): {ოპერატორი: (შეცდომა, შემოწმებული)} — შემოწმებული ოქმები [start, hi] (checked_at, იგივე
     ფილტრები და არქივის წესი, რაც რეპორტში); შეცდომა = stats.qc_error_clause (ერთხელ ოქმზე). ოპერატორი — ვინც ოქმი
-    გაგზავნა (პირველი `sent` მოვლენა QC ოპერატორის როლით; გადანაწილება მას არ ცვლის); ისტორიულზე — operator_id."""
+    გაგზავნა (პირველი `sent` მოვლენა QC ოპერატორის როლით; გადანაწილება მას არ ცვლის). ისტორიული ოქმი არ შედის —
+    ფურცლების დანარჩენ ჯამებში რჩება."""
     from sqlalchemy import case
     from ..models import QcEvent
     cond = S.conditions(ctx, {**f, "date_from": start.isoformat(), "date_to": hi.isoformat()}, db=db)
     err = case((S.qc_error_clause(db), 1), else_=0)
-    rows = db.execute(select(QcItem.id, QcItem.operator_id, err).where(cond)).all()
+    # ისტორიული (Excel) ოქმი — არც მრიცხველში, არც მნიშვნელში (სალომე, 2026-11-18): მისი შეცდომები სრულად არ აღდგება
+    rows = db.execute(select(QcItem.id, QcItem.operator_id, err).where(cond, QcItem.is_legacy.is_not(True))).all()
     sender = {}
     for iid, actor in db.execute(select(QcEvent.item_id, QcEvent.actor_id)
                                  .where(QcEvent.action == "sent", QcEvent.actor_role == D.QC_OPERATOR)
@@ -380,8 +382,9 @@ def full_workbook(rep):
               f"წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
               "„ხარვეზი %“ = დადასტურებული QC შეცდომის ოქმები ÷ ოპერატორის შემოწმებული ოქმები (იგივე პერიოდი და ფილტრები). "
               "შეცდომა: QC მენეჯერმა ველი გაამართლა (სრულად ან ნაწილობრივ, კოდებით); QC მენეჯრის შეფასება „არასწორი "
-              "ხარვეზი“; „გამორჩენილი ხარვეზი“ დადებით ოქმზე. ძველი Excel-ის TYPE არ ითვლება. ოპერატორი — ვინც ოქმი "
-              "გაგზავნა." if rep.get("show_errors") else "„ხარვეზი %“ — თქვენს როლს არ უჩანს.",
+              "ხარვეზი“; „გამორჩენილი ხარვეზი“ დადებით ოქმზე. ოპერატორი — ვინც ოქმი გაგზავნა. ისტორიული (Excel) ოქმები "
+              "„ხარვეზი %“-ში არ შედის (არც მრიცხველში, არც მნიშვნელში); დანარჩენ ჯამებში — კი."
+              if rep.get("show_errors") else "„ხარვეზი %“ — თქვენს როლს არ უჩანს.",
               "ფილტრები: " + (", ".join(f"{FILTER_LABELS[k]}: {v}" for k, v in rep.get("filters", {}).items())
                               or "— (სტანდარტული რეპორტი)")):
         ws.append([t])
