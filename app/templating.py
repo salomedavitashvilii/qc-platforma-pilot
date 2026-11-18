@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Jinja2 შაბლონები და ქართული ფორმატირების დამხმარეები."""
 import datetime as dt
+from contextlib import contextmanager
 import json
 import re
 
@@ -194,7 +195,25 @@ def nav_items(role):
     return items
 
 
-def request_counts(ctx):
+def _request_db(request):
+    """მოთხოვნის სესია (db.get_db → request.state.db) ან None."""
+    st = getattr(request, "state", None)
+    return getattr(st, "db", None) if st is not None else None
+
+
+@contextmanager
+def _session(request):
+    """მოთხოვნის არსებული სესია (ახალი კავშირი არ იხსნება) ან — მის გარეშე — დროებითი, როგორც ადრე."""
+    db = _request_db(request)
+    if db is not None:
+        yield db
+        return
+    from .db import SessionLocal
+    with SessionLocal() as s:
+        yield s
+
+
+def request_counts(ctx, request=None):
     """„სტატუსის მოთხოვნები“ (ერთი მენიუს პუნქტი, 2026-11-18): განყოფილებები და განსახილველის რაოდენობა — QC მენეჯერსა და
     ადმინს (სამივეზე მათ შეუძლიათ გადაწყვეტა). გამორთული ფუნქციის განყოფილება არ ჩანს. ჯამი = განყოფილებების ჯამი."""
     role = getattr(ctx, "role", None)
@@ -203,11 +222,10 @@ def request_counts(ctx):
     from sqlalchemy import func, select
 
     from . import config as _cfg
-    from .db import SessionLocal
     from .models import VerdictRequest
     secs = []
     try:
-        with SessionLocal() as db:
+        with _session(request) as db:
             secs.append({"key": "status", "label": "სტატუსის მოთხოვნები", "href": "/qc/requests",
                          "count": db.scalar(select(func.count(VerdictRequest.id))
                                             .where(VerdictRequest.status == "pending")) or 0})
@@ -224,7 +242,7 @@ def request_counts(ctx):
     return {"sections": secs, "total": sum(s_["count"] for s_ in secs)}
 
 
-def nav_counts(ctx):
+def nav_counts(ctx, request=None):
     """მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე: „არ დათანხმებულები“ (QC მენეჯერი) და
     „სტატუსის მოთხოვნები“ = სამი განყოფილების ჯამი (request_counts; QC მენეჯერი / ადმინი). სხვა როლს — {}."""
     role = getattr(ctx, "role", None)
@@ -233,12 +251,11 @@ def nav_counts(ctx):
     from sqlalchemy import func, select
 
     from . import scope
-    from .db import SessionLocal
     from .models import QcItem
-    out = {"requests": request_counts(ctx)["total"]}
+    out = {"requests": request_counts(ctx, request)["total"]}
     if role == D.QC_MANAGER:
         try:
-            with SessionLocal() as db:
+            with _session(request) as db:
                 out["disputes"] = db.scalar(select(func.count(QcItem.id)).where(
                     scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)) or 0
         except Exception:

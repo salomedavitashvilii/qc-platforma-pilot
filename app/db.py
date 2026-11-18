@@ -2,6 +2,7 @@
 """ბაზასთან კავშირი (SQLAlchemy 2). SQLite — პროტოტიპი; PostgreSQL — საწარმოო."""
 import os
 
+from fastapi import Request
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -55,9 +56,13 @@ def verify_database() -> None:
         raise RuntimeError("PostgreSQL: the application must not connect as a superuser")
 
 
-def get_db():
+def get_db(request: Request):
+    """მოთხოვნის ერთი სესია. request.state.db — იმავე სესიით კითხულობს მენიუს მრიცხველები (templating.nav_counts),
+    რომ გვერდი მეორე კავშირს არ იკავებდეს (2026-11-18, pool-ის ამოწურვა)."""
     db = SessionLocal()
+    request.state.db = db
     try:
         yield db
     finally:
+        request.state.db = None
         db.close()

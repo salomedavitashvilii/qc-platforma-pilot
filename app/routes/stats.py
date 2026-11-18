@@ -16,6 +16,7 @@ from ..config import DEV_PAGES
 from ..db import get_db
 from ..models import DefectCode, Mission
 from ..security import cache_scope, current
+from ..services.heavy import heavy
 from ..services import code_decisions as CD
 from ..services import operator_stats as OS
 from ..services import stat_reports as SR
@@ -106,7 +107,8 @@ def stats_tabler_preview(request: Request, ctx=Depends(current)):
 @router.get("/api/stats")
 def stats_api(request: Request, ctx=Depends(current), db=Depends(get_db)):
     f = S.parse_filters(request.query_params)
-    return compute(db, ctx, f)
+    with heavy(db):                             # pool-ის დაცვა (services/heavy) — შედეგი უცვლელია
+        return compute(db, ctx, f)
 
 
 @router.get("/api/stats/operators")
@@ -115,7 +117,8 @@ def operators_api(request: Request, by: str = "week", ctx=Depends(current), db=D
     კოორდინატორი, სამსახურის უფროსი; სხვა როლი → 403."""
     if not OS.allowed(ctx):
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
-    return OS.series(db, ctx, S.parse_filters(request.query_params), by)
+    with heavy(db):
+        return OS.series(db, ctx, S.parse_filters(request.query_params), by)
 
 
 def _report_filters(request):
@@ -131,7 +134,8 @@ def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
     if kind not in SR.KINDS:
         raise HTTPException(404, "უცნობი რეპორტი.")
-    return SR.build(db, ctx, _report_filters(request), kind)
+    with heavy(db):
+        return SR.build(db, ctx, _report_filters(request), kind)
 
 
 @router.get("/stats/report.xlsx")
@@ -146,7 +150,8 @@ def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(ge
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
     if kind not in SR.KINDS:
         raise HTTPException(404, "უცნობი რეპორტი.")
-    data = SR.build(db, ctx, _report_filters(request), kind)
+    with heavy(db):
+        data = SR.build(db, ctx, _report_filters(request), kind)
     buf = io.BytesIO()
     SR.workbook(data).save(buf)
     buf.seek(0)
@@ -166,7 +171,8 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db))
     q = request.query_params
     f = S.parse_filters({k: q.get(k) for k in ("date_to",)})
     f["since"] = (q.get("since") or "").strip()
-    rep = SR.full_report(db, ctx, f, source=(q.get("source") or "").strip() or None)
+    with heavy(db):
+        rep = SR.full_report(db, ctx, f, source=(q.get("source") or "").strip() or None)
     buf = io.BytesIO()
     SR.full_workbook(rep).save(buf)
     buf.seek(0)
@@ -179,7 +185,8 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db))
 @router.get("/stats/export.xlsx")
 def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
     f = S.parse_filters(request.query_params)
-    data = compute(db, ctx, f)
+    with heavy(db):
+        data = compute(db, ctx, f)
     wb = Workbook()
     ws = wb.active
     ws.title = "ჯამური"

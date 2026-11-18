@@ -128,11 +128,20 @@ def cache_scope(request: Request, ctx: Ctx, purpose: str = "stats") -> str:
     საიდუმლოთი — სესია (sid), ნამდვილი (შესული) მომხმარებელი, აქტიური მომხმარებელი, როლი, „მომხმარებლის ხედის“ ადმინი,
     დანიშნულება. ნიშნიდან sid ან სხვა საიდუმლო ვერ აღდგება. იცვლება: შესვლა / გასვლა (ახალი sid), როლის შეცვლა, View As
     ჩართვა / გამორთვა / სხვა მომხმარებელი. სესიის გარეშე — ცარიელი სტრიქონი (cache არ გამოიყენება)."""
-    s, real = read_session(request)
-    if s is None or real is None:
+    # ბაზის გარეშე (2026-11-18, pool-ის ამოწურვა): სესიის ვალიდურობა იმავე მოთხოვნაში `current`-მა უკვე შეამოწმა;
+    # sid — ხელმოწერილი cookie-დან; ნამდვილი მომხმარებელი — View As-ში viewer (= სესიის მომხმარებელი), სხვაგან ctx.user.
+    # მნიშვნელობები იგივეა, რაც read_session-ით — ნიშანი არ იცვლება (Session Cache არ ნულდება).
+    raw = request.cookies.get(SESSION_COOKIE)
+    try:
+        sid = _signer.loads(raw) if raw else None
+    except BadSignature:
+        sid = None
+    if not sid or getattr(ctx, "user", None) is None:
         return ""
-    viewer = ctx.viewer.id if getattr(ctx, "viewer", None) is not None else ""
-    msg = "|".join(map(str, (CACHE_SCOPE_VERSION, purpose, s.sid, real.id, ctx.user.id, ctx.role, viewer)))
+    viewer_u = getattr(ctx, "viewer", None)
+    real_id = viewer_u.id if viewer_u is not None else ctx.user.id
+    viewer = viewer_u.id if viewer_u is not None else ""
+    msg = "|".join(map(str, (CACHE_SCOPE_VERSION, purpose, sid, real_id, ctx.user.id, ctx.role, viewer)))
     return hmac.new(SESSION_SECRET.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
 
 
