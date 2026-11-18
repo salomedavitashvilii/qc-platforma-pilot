@@ -140,9 +140,9 @@ async def _login_required(request: Request, exc: LoginRequired):
 @app.exception_handler(HTTPException)
 async def _http_error(request: Request, exc: HTTPException):
     if request.url.path.startswith("/api/"):
-        return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+        return JSONResponse({"error": exc.detail}, status_code=exc.status_code, headers=exc.headers)  # Retry-After (503)
     titles = {403: "წვდომა შეზღუდულია", 404: "ვერ მოიძებნა"}
     return templates.TemplateResponse(
         request, "error.html",
         {"code": exc.status_code, "title": titles.get(exc.status_code, "შეცდომა"),
-         "detail": exc.detail}, status_code=exc.status_code)
+         "detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)

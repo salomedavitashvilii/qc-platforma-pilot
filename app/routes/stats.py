@@ -16,7 +16,7 @@ from ..config import DEV_PAGES
 from ..db import get_db
 from ..models import DefectCode, Mission
 from ..security import cache_scope, current
-from ..services.heavy import heavy
+from ..services.heavy import heavy, stats_slot
 from ..services import code_decisions as CD
 from ..services import operator_stats as OS
 from ..services import stat_reports as SR
@@ -104,14 +104,14 @@ def stats_tabler_preview(request: Request, ctx=Depends(current)):
     return render(request, ctx, "stats/tabler_preview.html")
 
 
-@router.get("/api/stats")
+@router.get("/api/stats", dependencies=[Depends(stats_slot)])
 def stats_api(request: Request, ctx=Depends(current), db=Depends(get_db)):
     f = S.parse_filters(request.query_params)
     with heavy(db):                             # pool-ის დაცვა (services/heavy) — შედეგი უცვლელია
         return compute(db, ctx, f)
 
 
-@router.get("/api/stats/operators")
+@router.get("/api/stats/operators", dependencies=[Depends(stats_slot)])
 def operators_api(request: Request, by: str = "week", ctx=Depends(current), db=Depends(get_db)):
     """QC ოპერატორების სვეტოვანი შედარება (services/operator_stats — მეტრიკების განმარტება). QC მენეჯერი, ადმინი,
     კოორდინატორი, სამსახურის უფროსი; სხვა როლი → 403."""
@@ -127,7 +127,7 @@ def _report_filters(request):
     return f
 
 
-@router.get("/api/stats/reports/{kind}")
+@router.get("/api/stats/reports/{kind}", dependencies=[Depends(stats_slot)])
 def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
     """რეპორტი A/B/C JSON-ად (UI-ის გადახედვისთვის) — იგივე მონაცემი, რაც Excel-ში (services/stat_reports)."""
     if not SR.allowed(ctx):
@@ -138,13 +138,13 @@ def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get
         return SR.build(db, ctx, _report_filters(request), kind)
 
 
-@router.get("/stats/report.xlsx")
+@router.get("/stats/report.xlsx", dependencies=[Depends(stats_slot)])
 def report_xlsx_alias(request: Request, type: str = "daily", ctx=Depends(current), db=Depends(get_db)):
     """UI-ის შემოთავაზებული ფორმა (`?type=daily|weekly|decisions`) — იგივე რეპორტი."""
     return report_xlsx(type, request, ctx, db)
 
 
-@router.get("/stats/reports/{kind}.xlsx")
+@router.get("/stats/reports/{kind}.xlsx", dependencies=[Depends(stats_slot)])
 def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
     if not SR.allowed(ctx):
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
@@ -161,7 +161,7 @@ def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(ge
                                       "Cache-Control": "no-store"})
 
 
-@router.get("/stats/full-report.xlsx")
+@router.get("/stats/full-report.xlsx", dependencies=[Depends(stats_slot)])
 def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db)):
     """ერთიანი რეპორტი (2026-11-18): ერთი XLSX, სამი ფურცელი — services/stat_reports.full_report. ნაგულისხმევი:
     მიმდინარე კვირა (ორშ–პარ), ბოლო 4 კვირა, „სულ“ 1 ივლისიდან, წყარო — ყველა. გადამოწმებისთვის: date_to, since,
@@ -182,7 +182,7 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db))
                                       "Cache-Control": "no-store"})
 
 
-@router.get("/stats/export.xlsx")
+@router.get("/stats/export.xlsx", dependencies=[Depends(stats_slot)])
 def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
     f = S.parse_filters(request.query_params)
     with heavy(db):

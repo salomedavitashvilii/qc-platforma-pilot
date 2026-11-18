@@ -153,3 +153,97 @@ def test_cache_scope_token_unchanged_normal_and_view_as(db, people):
     t_view = token(a)
     assert t_view == old(a, people["qcm"].id, D.QC_MANAGER, viewer=people["admin"].id)
     assert t_view not in (t_admin, token(q))
+
+
+# ── QA blocker-ები (2026-11-18): ლოდინი threadpool-ს არ იკავებს; pool timeout / გაუქმება → 503 + Retry-After ──
+def test_waiting_for_slot_does_not_occupy_a_threadpool_worker(monkeypatch):
+    """threadpool = 1 worker; slot დაკავებულია; მოლოდინე მოთხოვნის დროს იმავე worker-ზე სხვა სამუშაო მაშინვე სრულდება;
+    slot-ის გათავისუფლებისას მოლოდინე იღებს მას; ვადის გასვლისას — 503 + Retry-After."""
+    import asyncio
+    import anyio
+    from fastapi import HTTPException
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    monkeypatch.setattr(H, "_slots", slots)
+    monkeypatch.setattr(H, "WAIT_S", 2.0)
+
+    async def scenario():
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+        got = asyncio.Event()
+
+        async def waiter():
+            agen = H.stats_slot()
+            await agen.__anext__()                      # slot მიღებულია
+            got.set()
+            await agen.aclose()
+        task = asyncio.create_task(waiter())
+        await asyncio.sleep(0.2)                        # მოთხოვნა ელოდება
+        assert not got.is_set()
+        assert await asyncio.wait_for(anyio.to_thread.run_sync(lambda: "free"), 1) == "free"   # worker თავისუფალია
+        slots.release()
+        await asyncio.wait_for(task, 2)
+        assert got.is_set()
+        monkeypatch.setattr(H, "WAIT_S", 0.1)
+        slots.acquire()
+        try:
+            with pytest.raises(HTTPException) as e:
+                await H.stats_slot().__anext__()
+            assert e.value.status_code == 503 and e.value.headers["Retry-After"] == str(H.RETRY_AFTER_S)
+        finally:
+            slots.release()
+    asyncio.run(scenario())
+    assert slots._value == 1                            # slot არ „დაიკარგა“
+
+
+def test_slot_wait_runs_before_db_and_busy_has_retry_after(db, people, monkeypatch):
+    from app.routes import stats as R
+    routes = {r.path: r for r in R.router.routes}
+    for path in ("/api/stats", "/api/stats/operators", "/api/stats/reports/{kind}", "/stats/report.xlsx",
+                 "/stats/reports/{kind}.xlsx", "/stats/full-report.xlsx", "/stats/export.xlsx"):
+        assert any(d.dependency is H.stats_slot for d in routes[path].dependencies), path
+    c = login(people["qcm"], D.QC_MANAGER)
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    monkeypatch.setattr(H, "_slots", slots)
+    monkeypatch.setattr(H, "WAIT_S", 0.05)
+    r = c.get("/api/stats?source=all")
+    assert r.status_code == 503 and r.headers["retry-after"] == str(H.RETRY_AFTER_S)
+    slots.release()
+
+
+class _PgErr(Exception):
+    def __init__(self, msg, sqlstate):
+        super().__init__(msg)
+        self.sqlstate = sqlstate
+
+
+def test_pool_timeout_and_query_cancel_become_503_other_errors_do_not(db):
+    from fastapi import HTTPException
+    from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeout
+    cases = [PoolTimeout("QueuePool limit of size 3 overflow 2 reached"),
+             OperationalError("SELECT 1", {}, _PgErr("отмена выполнения оператора / გაუქმდა", "57014")),  # ენა — არა
+             OperationalError("SELECT 1", {}, Exception("canceling statement due to statement timeout"))]
+    for exc in cases:
+        with pytest.raises(HTTPException) as e:
+            with H.heavy(db):
+                raise exc
+        assert e.value.status_code == 503 and e.value.headers["Retry-After"] == str(H.RETRY_AFTER_S), exc
+    for exc in (OperationalError("SELECT 1", {}, _PgErr("deadlock detected", "40P01")), RuntimeError("bug"),
+                ValueError("x")):
+        with pytest.raises(type(exc)):                  # სხვა შეცდომა — არ იმალება
+            with H.heavy(db):
+                raise exc
+    assert engine.pool.checkedout() == 0
+
+
+def test_pool_timeout_in_stats_endpoint_returns_503(db, people, monkeypatch):
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+    from app.routes import stats as R
+
+    def boom(*a, **k):
+        raise PoolTimeout("QueuePool limit of size 3 overflow 2 reached, connection timed out")
+    c = login(people["qcm"], D.QC_MANAGER)
+    monkeypatch.setattr(R, "compute", boom)
+    r = c.get("/api/stats?source=all")
+    assert r.status_code == 503 and r.headers["retry-after"] == str(H.RETRY_AFTER_S) and H.BUSY in r.text
+    assert H._slots._value == H.CONCURRENCY and engine.pool.checkedout() == 0
