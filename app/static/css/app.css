@@ -471,7 +471,8 @@ input[type=file]::file-selector-button:hover { border-color: var(--accent); back
   transition: background var(--t-fast), border-color var(--t-fast), box-shadow var(--t-fast), transform var(--t-fast), color var(--t-fast);
 }
 .btn:active { transform: translateY(1px) scale(.985); }
-.btn-primary { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, white), var(--accent)); color: var(--accent-ink);
+.btn-primary { background: var(--accent);   /* ძველი ბრაუზერი (Chrome < 111, Windows 7): color-mix არ იცის → ღილაკი არ ქრება */
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, white), var(--accent)); color: var(--accent-ink);
   box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 6px 16px -6px color-mix(in srgb, var(--accent) 75%, transparent); }
 .btn-primary:hover { background: var(--accent-hover); box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 10px 22px -8px color-mix(in srgb, var(--accent) 80%, transparent); }
 .btn-secondary { background: var(--card); color: var(--text); border-color: var(--border-strong); }
