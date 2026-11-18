@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """QC ოპერატორის „გასავლელის“ რიგი ბლოკებით (2026-11-18): ბლოკი გვერდიგვერდ, ნაკვეთი რიცხვით ↑, ბლოკების რიგი
-სტაბილური hash-ით (არა assigned_at / არა სრული კოდი), სპორადული — ჯერ, ძველი წესით; „შემდეგი ოქმი“ — იგივე რიგი;
+სტაბილური hash-ით (არა assigned_at / არა სრული კოდი), სისტემური — ჯერ, სპორადული — მერე, ძველი შიდა წესით; „შემდეგი ოქმი“ — იგივე რიგი;
 გვერდებად დაყოფა — იგივე რიგი; QC მენეჯერის რიგი — უცვლელი. მხოლოდ გამოგონილი მონაცემი."""
 import datetime as dt
 import hashlib
@@ -47,11 +47,11 @@ def todo_ids(client, **params):
 
 
 def expected(db, items, spor):
-    sp = sorted(spor, key=lambda i: (i.assigned_at, i.id))             # სპორადული — ძველი წესი, ჯერ
+    sp = sorted(spor, key=lambda i: (i.assigned_at, i.id))             # სპორადული — ძველი შიდა წესი
     order = sorted(BLOCKS, key=lambda b: hashlib.sha1(b.encode()).hexdigest())
     sy = [i for b in order for i in sorted((x for x in items if x.cadcode.startswith(b + ".")),
                                            key=lambda x: int(x.cadcode.rsplit(".", 1)[1]))]
-    return [i.id for i in sp + sy]
+    return [i.id for i in sy + sp]                                     # სისტემური — ჯერ (2026-11-18)
 
 
 def test_blocks_contiguous_parcels_numeric_hash_order(db, people):

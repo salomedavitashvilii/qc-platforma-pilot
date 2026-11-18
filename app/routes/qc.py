@@ -76,7 +76,7 @@ def export_condition(states, t1, t2):
 QUEUE_ORDER = (QcItem.assigned_at.asc().nulls_last(), QcItem.block_key, QcItem.cadcode, QcItem.id)
 
 # ── QC ოპერატორის „გასავლელის“ რიგი (2026-11-18, სალომე) ──────────────────────────────────────────────────────
-# • სპორადული — ჯერ, არსებული წესით (QUEUE_ORDER: assigned_at ↑ nulls last, block_key, cadcode, id);
+# • სისტემური — ჯერ; სპორადული — მათ შემდეგ, არსებული შიდა წესით (QUEUE_ORDER: assigned_at ↑ nulls last, block_key, cadcode, id);
 # • სისტემური — ბლოკებად: ბლოკი = საკადასტრო კოდი ბოლო სეგმენტის გარეშე (algo.block_key, სრული კოდიდან — ბაზის
 #   block_key-ზე არ ეყრდნობა); ბლოკის ყველა ოქმი გვერდიგვერდ; ბლოკების რიგი — ბლოკის კოდის SHA-1 (სტაბილური,
 #   დეტერმინისტული, სამენეჯეროები ირევა); ბლოკის შიგნით — ნაკვეთი (ბოლო სეგმენტი) რიცხვით ↑, მერე კოდი, id.
@@ -97,8 +97,8 @@ def operator_queue_key(item_id, kind, cadcode, assigned_at, block_key):
     from ..services.distribution.algo import block_key as block_of
     if kind == D.SYSTEMATIC:
         b = block_of(cadcode)
-        return (1, hashlib.sha1(b.encode("utf-8")).hexdigest(), b, _parcel(cadcode), cadcode or "", item_id)
-    return (0, assigned_at is None, assigned_at or _FAR, block_key or "", cadcode or "", item_id)
+        return (0, hashlib.sha1(b.encode("utf-8")).hexdigest(), b, _parcel(cadcode), cadcode or "", item_id)
+    return (1, assigned_at is None, assigned_at or _FAR, block_key or "", cadcode or "", item_id)
 
 
 def operator_queue_ids(db, stmt):
