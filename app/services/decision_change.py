@@ -221,6 +221,29 @@ def void_stale(db, item, user, role, why=None):
     return req
 
 
+def table_present(db) -> bool:
+    """decision_change_requests არსებობს? (migration ჯერ შეიძლება არ იყოს გაშვებული). იმავე სესიის კავშირით —
+    წარუმატებელი მოთხოვნა არ ხდება, ამიტომ PostgreSQL-ის ტრანზაქცია არ წყდება."""
+    from sqlalchemy import inspect
+    return inspect(db.connection()).has_table(TABLES[0])
+
+
+def void_for_archive(db, item, user, role, why):
+    """არქივირება: ოქმის ღია მოთხოვნა → void, **flag-ისგან დამოუკიდებლად** (QCP_DECISION_CHANGE=0-ზეც), რომ flag-ის
+    ხელახლა ჩართვისას „მკვდარი“ მოთხოვნა მრიცხველში არ დაბრუნდეს. ცხრილი არ არის → არაფერი. იმავე ტრანზაქციაში,
+    რაც არქივირება (შეცდომა → ყველაფერი უკან). მოვლენა + audit — როგორც void_stale-ში."""
+    if not table_present(db):
+        return None
+    req = pending(db, item.id)
+    if req is None:
+        return None
+    req.status, req.decided_at, req.decision_comment = "void", dt.datetime.now(), why
+    req.decided_by_id, req.decided_by_role = user.id, role
+    _log(db, item, user, role, "decision_change_void", item.state, item.state, why,
+         {"request_id": req.id, "from": req.from_decision, "to": req.to_decision})
+    return req
+
+
 def _bump(db, item):
     """ოპტიმისტური ბლოკი — ღია ფორმები (სხვა ჩანართი) მოძველდება; ერთდროული ცვლილება → შეცდომა."""
     n = db.execute(update(QcItem).where(QcItem.id == item.id, QcItem.version == item.version)

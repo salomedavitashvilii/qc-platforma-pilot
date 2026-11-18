@@ -209,3 +209,62 @@ def test_repeat_defect_block_hidden_everywhere_logic_kept(db, people):
         assert "repeat-sum" not in html and "განმეორებითი ხარვეზი" not in html, who
     closed = db.scalar(select(QcItem).where(QcItem.protocol_number == "8100600"))
     assert "repeat-sum" not in login(people["qcm"], D.QC_MANAGER).get(f"/items/{closed.id}").text
+
+
+# ── 5. Codex blocker: არქივი QCP_DECISION_CHANGE=0-ზე ღია მოთხოვნას ხურავს (ცხრილით და ცხრილის გარეშე) ──
+def test_archive_voids_decision_request_with_flag_off_and_badge_stays_zero(db, people, monkeypatch):
+    monkeypatch.setattr(config, "ARCHIVE_ENABLED", True)
+    monkeypatch.setattr(config, "DECISION_CHANGE_ENABLED", True)
+    it = confirmed(db, people, "8100701")
+    C.request(db, it, people["op"], D.QC_OPERATOR, "შეცვლა — გამოგონილი")
+    db.commit()
+    monkeypatch.setattr(config, "DECISION_CHANGE_ENABLED", False)                  # ფუნქცია გამორთულია
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    assert "ok=" in post(qcm, f"/items/{it.id}/archive", reason="არქივი").headers["location"]
+    db.expire_all()
+    req = db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == it.id))
+    assert req.status == "void" and req.decision_comment == "ოქმი არქივირებულია." and req.decided_by_id == people["qcm"].id
+    ev = db.scalar(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "decision_change_void"))
+    assert ev is not None and ev.data["request_id"] == req.id
+    from app.models import AuditLog
+    assert db.scalar(select(AuditLog.id).where(AuditLog.action == "decision_change_void")) is not None
+    monkeypatch.setattr(config, "DECISION_CHANGE_ENABLED", True)                   # ხელახლა ჩართვა
+    page = qcm.get("/qc/decision-changes")
+    assert page.context["pending"] == 0
+    nav = sidebar(qcm.get("/").text)
+    m = re.search(r'href="/qc/requests"[^>]*>.*?</a>', nav, re.S)
+    assert m and 'class="cnt hot"' not in m.group(0)                               # მრიცხველი არ დაბრუნდა
+
+
+def test_archive_works_without_decision_change_table(db, people, monkeypatch):
+    monkeypatch.setattr(config, "ARCHIVE_ENABLED", True)
+    monkeypatch.setattr(config, "DECISION_CHANGE_ENABLED", False)
+    DecisionChangeRequest.__table__.drop(db.get_bind())                           # migration ჯერ არ გაშვებულა
+    db.commit()
+    assert C.table_present(db) is False
+    it = make_item(db, people, "8100702", "t1")
+    it.state = D.CLOSED
+    db.commit()
+    assert "ok=" in post(login(people["admin"], D.ADMIN), f"/items/{it.id}/archive", reason="ცხრილის გარეშე")\
+        .headers["location"]
+    db.expire_all()
+    assert db.get(QcItem, it.id).state == D.ARCHIVED and db.get(ItemArchive, it.id).previous_state == D.CLOSED
+
+
+def test_archive_cleanup_rolls_back_with_archive(db, people, monkeypatch):
+    """გასუფთავება იმავე ტრანზაქციაშია: შეცდომა → არც არქივი, არც void."""
+    monkeypatch.setattr(config, "ARCHIVE_ENABLED", True)
+    monkeypatch.setattr(config, "DECISION_CHANGE_ENABLED", True)
+    it = confirmed(db, people, "8100703")
+    C.request(db, it, people["op"], D.QC_OPERATOR, "შეცვლა")
+    db.commit()
+
+    def boom(*a, **k):
+        raise RuntimeError("synthetic failure")
+    monkeypatch.setattr(C, "_log", boom)
+    with pytest.raises(RuntimeError):
+        A.archive_direct(db, it, people["qcm"], D.QC_MANAGER, "x")
+    db.rollback()
+    db.expire_all()
+    assert db.get(QcItem, it.id).state == D.CLOSED and db.get(ItemArchive, it.id) is None
+    assert C.pending(db, it.id) is not None

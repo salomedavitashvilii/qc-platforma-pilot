@@ -124,7 +124,7 @@ def _close_open_requests(db, item, user, role, now):
     for vr in db.scalars(select(VerdictRequest).where(VerdictRequest.item_id == item.id,
                                                       VerdictRequest.status == "pending")):
         vr.status, vr.decided_by_id, vr.decided_at, vr.decision_comment = "rejected", user.id, now, why
-    decision_change.void_stale(db, item, user, role, why)
+    decision_change.void_for_archive(db, item, user, role, why)      # flag-ისგან დამოუკიდებლად (ცხრილი თუ არის)
 
 
 def _archive(db, item, user, role, reason, req=None):
