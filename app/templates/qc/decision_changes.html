@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}გადაწყვეტილების შეცვლა{% endblock %}
+{% from "qc/_request_tabs.html" import request_tabs with context %}
 {% block content %}
 {# context (Backend route `decision_changes_page`, GET /qc/decision-changes): requests = /api/qc/decision-changes-ის `requests`,
    pending = რიცხვი, status = pending | approved | rejected | void | all #}
@@ -8,15 +9,11 @@
   <div>
     <h1>გადაწყვეტილების შეცვლა</h1>
     <div class="sub">QC ოპერატორის მოთხოვნა ბოლო გადაწყვეტილების („დადასტურება“ / „დაბრუნება“) შეცვლაზე. განხილვამდე ძველი გადაწყვეტილება ძალაშია.</div>
-    <p class="hint">მოთხოვნა იქმნება ოქმის გვერდიდან — ბარათი „QC-ის გადაწყვეტილება“ (ოქმის თავში ბმული „გადაწყვეტილების შეცვლა ↓“). ჩანს QC ოპერატორს საკუთარ ოქმზე, თუ ბოლო გადაწყვეტილება იყო „გასწორდა — დადასტურება“ (ოქმი დასრულებულია) ან „არ არის გასწორებული — დაბრუნება“ (ველს ჯერ არ უპასუხია). QC მენეჯერი საკუთარ გადაწყვეტილებას იქვე პირდაპირ ცვლის. ისტორიულ ოქმზე — არა.</p>
+    <p class="hint">მოთხოვნა იქმნება ოქმის გვერდიდან — ბარათი „QC-ის გადაწყვეტილება“ (ოქმის თავში ბმული „გადაწყვეტილების შეცვლა ↓“). ჩანს QC ოპერატორს საკუთარ ოქმზე, თუ ბოლო გადაწყვეტილება პლატფორმაშია მიღებული და იყო „გასწორდა — დადასტურება“ (ოქმი დასრულებულია) ან „არ არის გასწორებული — დაბრუნება“ (ველს ჯერ არ უპასუხია); ისტორიულ ოქმზეც. იმპორტირებული გადაწყვეტილება არ იცვლება. QC მენეჯერი საკუთარ გადაწყვეტილებას იქვე პირდაპირ ცვლის.</p>
   </div>
   {% if pending %}<span class="chip c-red">{{ pending|num }} განსახილველი</span>{% endif %}
 </div>
-<nav class="wtabs" aria-label="სტატუსი">
-  {% for k, lbl in [('pending', 'განსახილველი'), ('approved', 'დამტკიცებული'), ('rejected', 'უარყოფილი'), ('void', 'ბათილი'), ('all', 'ყველა')] %}
-  <a class="wtab {% if status == k %}active{% endif %}"{% if status == k %} aria-current="page"{% endif %} href="/qc/decision-changes?status={{ k }}">{{ lbl }}{% if k == 'pending' and pending %} <span class="cnt hot">{{ pending|num }}</span>{% endif %}</a>
-  {% endfor %}
-</nav>
+{{ request_tabs('decision', [('/qc/decision-changes?status=pending', 'განსახილველი', status == 'pending'), ('/qc/decision-changes?status=approved', 'დამტკიცებული', status == 'approved'), ('/qc/decision-changes?status=rejected', 'უარყოფილი', status == 'rejected'), ('/qc/decision-changes?status=void', 'ბათილი', status == 'void'), ('/qc/decision-changes?status=all', 'ყველა', status == 'all')]) }}
 {% if requests %}
 <div class="dr-list">
   {% for r in requests %}

@@ -1,0 +1,13 @@
+{#- „სტატუსის მოთხოვნები“ — ერთი მენიუს პუნქტი, სამი განყოფილება (2026-11-18): სტატუსის / წაშლის / გადაწყვეტილების შეცვლის
+    მოთხოვნები. მრიცხველები — request_counts(ctx) (იგივე, რაც მენიუში; ჯამი = განყოფილებების ჯამი). chips — სტატუსის ფილტრი. -#}
+{% macro request_tabs(current, chips=None) %}
+{%- set rc = request_counts(ctx) %}
+<nav class="wtabs rq-sections" aria-label="მოთხოვნების სახეობა">
+  {%- for s in rc.sections %}
+  <a class="wtab{% if s.key == current %} active{% endif %}"{% if s.key == current %} aria-current="page"{% endif %} href="{{ s.href }}">{{ s.label }}{% if s.count %} <span class="cnt hot" title="განსახილველი">{{ s.count|num }}</span>{% endif %}</a>
+  {%- endfor %}
+  {%- if chips %}
+  <span class="kind-chips" role="group" aria-label="სტატუსი">{% for href, label, on in chips %}<a class="kchip{% if on %} on{% endif %}"{% if on %} aria-current="true"{% endif %} href="{{ href }}">{{ label }}</a>{% endfor %}</span>
+  {%- endif %}
+</nav>
+{% endmacro %}

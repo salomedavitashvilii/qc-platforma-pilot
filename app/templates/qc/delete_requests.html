@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}წაშლის მოთხოვნები{% endblock %}
+{% from "qc/_request_tabs.html" import request_tabs with context %}
 {% block content %}
 {# context (Backend route `requests_page`, GET /qc/delete-requests): requests = /api/qc/delete-requests-ის `requests`, pending = რიცხვი,
    status = pending | approved | rejected | all #}
@@ -7,15 +8,11 @@
   <div>
     <h1>წაშლის მოთხოვნები</h1>
     <div class="sub">QC ოპერატორის მოთხოვნა ოქმის წაშლაზე. დამტკიცებისას ოქმი არქივში გადადის (ფიზიკურად არ იშლება).</div>
-    <p class="hint">ღილაკი „წაშლა“ ჩანს ოქმის გვერდის თავში (სტატუსის ხაზზე) მხოლოდ <b>გასავლელ</b> ოქმზე: QC ოპერატორს — საკუთარზე (მოთხოვნა), QC მენეჯერს / ადმინს — „წაშლა (არქივი)“ ნებისმიერზე (პირდაპირ). გაგზავნილ, დასრულებულ და ისტორიულ ოქმზე — არა.</p>
+    <p class="hint">ღილაკი „წაშლა“ ჩანს ოქმის გვერდის თავში (სტატუსის ხაზზე) ნებისმიერი მდგომარეობის ოქმზე, გარდა უკვე არქივირებულისა (ისტორიულის ჩათვლით): QC ოპერატორს — საკუთარ ოქმზე (მოთხოვნა, მიზეზით), QC მენეჯერს / ადმინს — „წაშლა (არქივი)“ ნებისმიერზე (პირდაპირ, მიზეზით). ოქმის ისტორია და გადაწყვეტილებები ინახება.</p>
   </div>
   {% if pending %}<span class="chip c-red">{{ pending|num }} განსახილველი</span>{% endif %}
 </div>
-<nav class="wtabs" aria-label="სტატუსი">
-  {% for k, lbl in [('pending', 'განსახილველი'), ('approved', 'დამტკიცებული'), ('rejected', 'უარყოფილი'), ('all', 'ყველა')] %}
-  <a class="wtab {% if status == k %}active{% endif %}"{% if status == k %} aria-current="page"{% endif %} href="/qc/delete-requests?status={{ k }}">{{ lbl }}{% if k == 'pending' and pending %} <span class="cnt hot">{{ pending|num }}</span>{% endif %}</a>
-  {% endfor %}
-</nav>
+{{ request_tabs('delete', [('/qc/delete-requests?status=pending', 'განსახილველი', status == 'pending'), ('/qc/delete-requests?status=approved', 'დამტკიცებული', status == 'approved'), ('/qc/delete-requests?status=rejected', 'უარყოფილი', status == 'rejected'), ('/qc/delete-requests?status=all', 'ყველა', status == 'all')]) }}
 {% if requests %}
 <div class="dr-list">
   {% for r in requests %}

@@ -181,10 +181,7 @@ def nav_items(role):
         items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
         from . import config as _cfg                          # ოქმის არქივი (QCP_ARCHIVE) — გამორთულზე არაფერი ჩანს
         if getattr(_cfg, "ARCHIVE_ENABLED", False):
-            items.append(("/qc/delete-requests", "წაშლის მოთხოვნები", "delrequests"))
             items.append(("/qc/archive", "არქივი", "archive"))
-        if getattr(_cfg, "DECISION_CHANGE_ENABLED", False):       # QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE)
-            items.append(("/qc/decision-changes", "გადაწყვეტილების შეცვლა", "decchanges"))
         items.append(("/qc/requests", "სტატუსის მოთხოვნები", "requests"))
         items.append(("/distribution", "განაწილება", "distribution"))
     if role in D.ROLES:
@@ -197,9 +194,39 @@ def nav_items(role):
     return items
 
 
+def request_counts(ctx):
+    """„სტატუსის მოთხოვნები“ (ერთი მენიუს პუნქტი, 2026-11-18): განყოფილებები და განსახილველის რაოდენობა — QC მენეჯერსა და
+    ადმინს (სამივეზე მათ შეუძლიათ გადაწყვეტა). გამორთული ფუნქციის განყოფილება არ ჩანს. ჯამი = განყოფილებების ჯამი."""
+    role = getattr(ctx, "role", None)
+    if role not in (D.QC_MANAGER, D.ADMIN):
+        return {"sections": [], "total": 0}
+    from sqlalchemy import func, select
+
+    from . import config as _cfg
+    from .db import SessionLocal
+    from .models import VerdictRequest
+    secs = []
+    try:
+        with SessionLocal() as db:
+            secs.append({"key": "status", "label": "სტატუსის მოთხოვნები", "href": "/qc/requests",
+                         "count": db.scalar(select(func.count(VerdictRequest.id))
+                                            .where(VerdictRequest.status == "pending")) or 0})
+            if getattr(_cfg, "ARCHIVE_ENABLED", False):
+                from .services import archive as _A
+                secs.append({"key": "delete", "label": "წაშლის მოთხოვნები", "href": "/qc/delete-requests",
+                             "count": _A.pending_count(db)})
+            if getattr(_cfg, "DECISION_CHANGE_ENABLED", False):
+                from .routes.decision_change import pending_count as _dc_pending
+                secs.append({"key": "decision", "label": "გადაწყვეტილების შეცვლა", "href": "/qc/decision-changes",
+                             "count": _dc_pending(db)})
+    except Exception:                       # მრიცხველი დამხმარეა — მისი შეცდომა გვერდს არ აჩერებს
+        secs = [{**s_, "count": 0} for s_ in secs] or             [{"key": "status", "label": "სტატუსის მოთხოვნები", "href": "/qc/requests", "count": 0}]
+    return {"sections": secs, "total": sum(s_["count"] for s_ in secs)}
+
+
 def nav_counts(ctx):
-    """QC მენეჯერის მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე:
-    „არ დათანხმებულები“ (/qc/disagreements) და „სტატუსის მოთხოვნები“ (/qc/requests). სხვა როლს — {}."""
+    """მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე: „არ დათანხმებულები“ (QC მენეჯერი) და
+    „სტატუსის მოთხოვნები“ = სამი განყოფილების ჯამი (request_counts; QC მენეჯერი / ადმინი). სხვა როლს — {}."""
     role = getattr(ctx, "role", None)
     if role not in (D.QC_MANAGER, D.ADMIN):
         return {}
@@ -207,27 +234,16 @@ def nav_counts(ctx):
 
     from . import scope
     from .db import SessionLocal
-    from .models import QcItem, VerdictRequest
-    try:
-        with SessionLocal() as db:
-            out = {} if role == D.QC_MANAGER else None
-            from . import config as _cfg
-            if getattr(_cfg, "ARCHIVE_ENABLED", False):              # წაშლის მოთხოვნები — წითელი მრიცხველი
-                from .services import archive as _A
-                arch = {"delrequests": _A.pending_count(db)}
-            else:
-                arch = {}
-            if getattr(_cfg, "DECISION_CHANGE_ENABLED", False):       # გადაწყვეტილების შეცვლის მოთხოვნები
-                from .routes.decision_change import pending_count as _dc_pending
-                arch["decchanges"] = _dc_pending(db)
-            if out is None:                                             # ადმინს — მხოლოდ წაშლის მოთხოვნების მრიცხველი
-                return arch
-            return {**arch, "disputes": db.scalar(select(func.count(QcItem.id)).where(
-                        scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)) or 0,
-                    "requests": db.scalar(select(func.count(VerdictRequest.id)).where(
-                        VerdictRequest.status == "pending")) or 0}
-    except Exception:                       # მრიცხველი დამხმარეა — მისი შეცდომა გვერდს არ აჩერებს
-        return {}
+    from .models import QcItem
+    out = {"requests": request_counts(ctx)["total"]}
+    if role == D.QC_MANAGER:
+        try:
+            with SessionLocal() as db:
+                out["disputes"] = db.scalar(select(func.count(QcItem.id)).where(
+                    scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)) or 0
+        except Exception:
+            pass
+    return out
 
 
 _PROTOCOL_RE = re.compile(r"\d{4,12}")
@@ -246,6 +262,7 @@ def redi_url(protocol_number) -> str | None:
 env.globals["redi_url"] = redi_url
 env.globals["nav_items"] = nav_items
 env.globals["nav_counts"] = nav_counts
+env.globals["request_counts"] = request_counts
 env.globals["has_route"] = has_route
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402
 from .workflow import CLARIFICATION_ENABLED as _CLAR, VERDICT_CHOICES as _VCH  # noqa: E402

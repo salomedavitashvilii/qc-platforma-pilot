@@ -8,7 +8,7 @@ QC სამუშაო სივრცე: გასავლელი / უ�
    ფილტრი რჩება (ძებნისთვის). QC მენეჯერს/ადმინს ყველგან ყველა ფილტრი აქვს.
 """
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import case, exists, func, select, true
+from sqlalchemy import and_, case, exists, func, or_, select, true
 from sqlalchemy.orm import selectinload
 
 from .. import domain as D
@@ -118,7 +118,19 @@ def next_returned(db, ctx, after_id, list_url="/qc?tab=returned"):
     p["kind"] = section_kind(db, list_url, after_id) or p.get("kind") or default_kind(ctx) or "all"
     f = ListFilter(ctx, p, limited=restricted_filters(ctx, "returned"))
     stmt = f.apply(select(QcItem.id).where(scope.item_filter(ctx), TABS["returned"][1](), QcItem.id != after_id))
+    # წინ მოძრაობა რიგში (2026-11-18): მიმდინარე ოქმის პოზიციის შემდეგ (field_responded_at ↑ nulls last, id) — გამოტოვებული
+    # ან უკვე გავლილი ოქმი თავიდან აღარ იხსნება; რიგის ბოლოს — სიაში. გადაწყვეტილების შემდეგაც და გამოტოვებისასაც.
+    cur = db.execute(select(QcItem.field_responded_at, QcItem.id).where(QcItem.id == after_id)).first()         if after_id else None
+    if cur is not None:
+        fra = QcItem.field_responded_at
+        stmt = stmt.where(or_(fra > cur[0], and_(fra == cur[0], QcItem.id > cur[1]), fra.is_(None))
+                          if cur[0] is not None else and_(fra.is_(None), QcItem.id > cur[1]))
     return db.scalar(stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id).limit(1))
+
+
+def returned_list_url(back):
+    """დაბრუნებულის სია (ფილტრებით) back-იდან; სხვა შემთხვევაში — ნაგულისხმევი."""
+    return back if back and back.startswith("/qc?") and "tab=returned" in back else "/qc?tab=returned"
 
 
 def next_pending(db, ctx, after_id=None, kind=None):
@@ -170,7 +182,8 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
     source = request.query_params.get("source") or "new"
     scond = QcItem.is_legacy.is_(True) if source == "legacy" else true() if source == "all" else \
         QcItem.is_legacy.is_not(True)
-    rows = db.scalars(select(QcItem).where(scope.item_filter(ctx), export_condition(states, t1, t2), vcond,
+    rows = db.scalars(select(QcItem).where(scope.item_filter(ctx), QcItem.state != D.ARCHIVED,
+                                           export_condition(states, t1, t2), vcond,
                                            kcond, scond)
         .options(selectinload(QcItem.codes), selectinload(QcItem.operator), selectinload(QcItem.field_manager),
                  selectinload(QcItem.people).selectinload(ItemPerson.user))
@@ -270,6 +283,20 @@ def qc_next(request: Request, after: int = 0, kind: str = "", ctx=Depends(requir
         where = {D.SYSTEMATIC: " სისტემურ განყოფილებაში", D.SPORADIC: " სპორადულ განყოფილებაში"}.get(k, "")
         return redirect(lst, ok=f"გაუვლელი ოქმი{where} აღარ დარჩა. შენახული ოქმები ჩანს „გასავლელში“.")
     return redirect(f"/items/{nid}?back={quote(lst, safe='')}&queue=1")
+
+
+@router.get("/qc/returned/next")
+def returned_next(request: Request, after: int = 0, back: str = "", ctx=Depends(require(*QC_ROLES)),
+                  db=Depends(get_db)):
+    """დაბრუნებული პასუხის გადამოწმება: შემდეგი ოქმი **გადაწყვეტილების გარეშე** (2026-11-18). ოქმი არ იცვლება — მხოლოდ
+    ნავიგაცია რიგით წინ (next_returned); წვდომა — scope.item_filter. გასავლელის „გამოტოვების აკრძალვა“ უცვლელია."""
+    from urllib.parse import quote
+    from ..security import safe_path
+    lst = returned_list_url(safe_path(back, "/qc?tab=returned"))
+    nid = next_returned(db, ctx, after or None, lst)
+    if nid is None:
+        return redirect(lst, ok="რიგში შემდეგი დაბრუნებული ოქმი აღარ არის. გამოტოვებული ოქმები სიაში რჩება.")
+    return redirect(f"/items/{nid}?back={quote(lst, safe='')}")
 
 
 @router.get("/qc/disputes")

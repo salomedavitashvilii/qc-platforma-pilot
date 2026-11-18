@@ -17,7 +17,7 @@
 {#- ხელახალი ჩვენება POST-ის მისამართზეა (/items/N/action) — JS ოქმის ჩვეულებრივ მისამართს აბრუნებს, რომ F5-მა ფორმა თავიდან არ გაგზავნოს -#}
 <div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
   <div>
-    <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}{% if decision_change and not ctx.viewer and (decision_change.can_request or decision_change.can_change or decision_change.can_decide) %} · <a class="dc-jump" href="#decision-change">{{ 'გადაწყვეტილების შეცვლის მოთხოვნა განსახილველია ↓' if decision_change.can_decide else 'გადაწყვეტილების შეცვლა ↓' }}</a>{% endif %}</div>
+    <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}{% if skip_url %} · <a class="skip-next" href="{{ skip_url }}" title="ეს ოქმი სიაში რჩება გადაუწყვეტელი — სტატუსი არ იცვლება">შემდეგი დაბრუნებული ოქმი (გამოტოვება) →</a>{% endif %}{% if decision_change and not ctx.viewer and (decision_change.can_request or decision_change.can_change or decision_change.can_decide) %} · <a class="dc-jump" href="#decision-change">{{ 'გადაწყვეტილების შეცვლის მოთხოვნა განსახილველია ↓' if decision_change.can_decide else 'გადაწყვეტილების შეცვლა ↓' }}</a>{% endif %}</div>
     <h1 class="mono">ოქმი {{ item.protocol_number }}{% set redi = redi_url(item.protocol_number) %}{% if redi %} <a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener noreferrer" title="ოქმი REDI-ში — ახალ ჩანართში">REDI ↗</a><button type="button" class="copy-btn redi-copy" data-copy="{{ redi }}" data-copy-ok="REDI ბმული დაკოპირდა — ჩასვით REDI-ის ჩანართში" aria-label="REDI ბმულის კოპირება" title="REDI ბმულის კოპირება (თუ REDI ავტორიზაციას ითხოვს — ჩასვით უკვე გახსნილ REDI-ის ჩანართში)"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}</h1>
     <div class="ws-cad" title="საკადასტრო კოდი" style="margin-top:8px">{% for part in (item.cadcode or '').split('.') %}<span>{{ part }}</span>{% endfor %}</div>
     <div class="sub" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
@@ -42,27 +42,7 @@
   <div class="arch-note" role="note"><b>წაშლის მოთხოვნა განხილვის მოლოდინშია</b> — {{ pr.requested_by or '—' }}{% if pr.requested_at %}, {{ pr.requested_at|dt }}{% endif %}.
     <span class="arch-why">მიზეზი: {{ pr.reason or '—' }}</span></div>
   {% endif %}
-  {% if repeat_warnings %}
-  {% set rw_here = repeat_warnings|selectattr('on_this_item')|list %}
-  <details class="repeat-sum">
-    <summary><span class="rs-ico" aria-hidden="true">!</span><b>განმეორებითი ხარვეზი:</b> {{ repeat_warnings|length }} კოდი{% if rw_here %} · ამ ოქმზე {{ rw_here|length }}{% endif %}
-      <span class="muted small rs-hint">ამზომველს იგივე კოდი ≥3 წინა ოქმზე აქვს · საინფორმაციოდ</span></summary>
-    <div class="rs-body">
-      {% for sid, ws in repeat_warnings|groupby('surveyor_id') %}
-      {% set sv = item.surveyors|selectattr('user_id', 'equalto', sid)|first %}
-      <div class="rs-sv">{{ sv.display_name if sv else 'ამზომველი' }}</div>
-      <ul class="rs-list">
-        {% for w in ws|sort(attribute='count', reverse=True)|sort(attribute='on_this_item', reverse=True) %}
-        <li><div class="rs-top"><span class="code-chip{% if w.on_this_item %} here{% endif %}">{{ w.code }}</span>
-            <span class="rs-n"><b>{{ w.count }}</b> წინა</span>{% if w.on_this_item %}<span class="tag tag-warn">ამ ოქმზეც</span>{% endif %}
-            <span class="rs-links">{% for r in w.recent[:3] %}<a href="/items/{{ r.item_id }}" title="{% if r.sent %}{{ r.sent[8:10] }}.{{ r.sent[5:7] }}.{{ r.sent[:4] }}{% endif %}">{{ r.protocol }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if w.count > 3 %} …{% endif %}</span></div>
-          {% if w.name %}<div class="rs-name" title="{{ w.name }}">{{ w.name }}</div>{% endif %}</li>
-        {% endfor %}
-      </ul>
-      {% endfor %}
-    </div>
-  </details>
-  {% endif %}
+  {#- „განმეორებითი ხარვეზი“ ბლოკი ამოღებულია (სალომე, 2026-11-18); services/repeat_codes და მონაცემები უცვლელია -#}
   <div class="counters">
     {% if archive and (archive.can_request or archive.can_archive) and not ctx.viewer %}
     <details class="arch-act">

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import verdict with context %}
 {% block title %}სტატუსის შეცვლის მოთხოვნები{% endblock %}
+{% from "qc/_request_tabs.html" import request_tabs with context %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -9,6 +10,7 @@
   </div>
   <span class="chip c-blue">{{ pending|length }} განსახილველი</span>
 </div>
+{{ request_tabs('status') }}
 <div class="card">
   <div class="card-head"><h2>განსახილველი</h2></div>
   <div class="card-body flush table-wrap">

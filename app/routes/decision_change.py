@@ -167,5 +167,5 @@ def decision_changes_page(request: Request, status: str = "pending", ctx=Depends
     """QC მენეჯერი / ადმინი: მოთხოვნების სია — pending | approved | rejected | void | all; იგივე მონაცემი, რაც API-ში."""
     _on()
     status = status if status in STATUSES else "pending"
-    return render(request, ctx, "qc/decision_changes.html", active="decchanges", status=status,
+    return render(request, ctx, "qc/decision_changes.html", active="requests", status=status,
                   requests=[request_row(r) for r in _rows(db, status)], pending=pending_count(db))

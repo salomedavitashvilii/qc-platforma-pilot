@@ -17,14 +17,14 @@ from ..db import get_db
 from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
-from ..services import anon, decision_change, legacy_privacy, notify, qc_notes, repeat_codes
+from ..services import anon, decision_change, legacy_privacy, notify, qc_notes
 from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
                         keep_new_files, pending_request)
 from .common import redirect, render
 from . import archive as archive_routes
-from .qc import next_pending, next_returned, section_kind, todo_url
+from .qc import next_pending, next_returned, returned_list_url, section_kind, todo_url
 
 router = APIRouter()
 
@@ -113,6 +113,9 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         view = "field"
     queue = (queue if queue is not None else request.query_params.get("queue") == "1") and item.state == D.PENDING
     next_id = next_pending(db, ctx, item.id, section_kind(db, back, item.id))         if ctx.role == D.QC_OPERATOR and queue else None
+    # დაბრუნებული პასუხის გადამოწმება (AWAITING_QC): შემდეგზე გადასვლა გადაწყვეტილების გარეშე (2026-11-18) — მხოლოდ QC მხარე
+    skip_url = (f"/qc/returned/next?after={item.id}&back={quote(returned_list_url(back), safe='')}"
+                if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) and item.state == D.AWAITING_QC else None)
     review = db.get(QcReview, item.id) if (ctx.role in (D.QC_MANAGER, D.ADMIN) or
                                            (ctx.role == D.QC_OPERATOR)) else None
     if review is not None:
@@ -120,7 +123,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
     cc_only = (ctx.role == D.FIELD_MANAGER and is_item_manager(item, ctx.user)
                and not is_primary_manager(item, ctx.user))
     active = "disputes" if back.startswith("/qc/disagreements") else \
-        "requests" if back.startswith("/qc/requests") else view
+        "requests" if back.startswith(("/qc/requests", "/qc/delete-requests", "/qc/decision-changes")) else view
     return render(request, ctx, "items/detail.html", active=active, view=view,
         item=legacy_privacy.item_for(ctx.role, db, item), events=events, atts=atts, acts=acts, emails=emails,
         responses=allowed_responses(db, item.verdict) if item.verdict else [],
@@ -128,7 +131,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         responder=db.get(User, item.field_responder_id) if item.field_responder_id else None,
         pending_req=pending_request(db, item), review=review, cc_only=cc_only,
         catalog=catalog, catalog_map={c.code: c for c in catalog}, surveyor_options=surveyor_options,
-        operators=operators, manager_options=manager_options, queue=queue, next_id=next_id,
+        operators=operators, manager_options=manager_options, queue=queue, next_id=next_id, skip_url=skip_url,
         show_operator=show_operator,
         legacy_label=legacy_privacy.source_label(ctx.role, item),
         once=secrets.token_urlsafe(24),       # კომენტარის ფორმის ერთჯერადი token (T-019)
@@ -136,9 +139,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         recent_notes=qc_notes.recent_notes(db, ctx) if ctx.role == D.QC_OPERATOR else None,
         show_false_fix=scope.can_see_false_fix(ctx),
         show_qc_error=scope.can_see_restricted_stats(ctx), back=back,
-        # ℹ განმეორებითი ხარვეზი ამზომველთან — მხოლოდ QC მხარეს, საინფორმაციოდ (services/repeat_codes)
-        repeat_warnings=repeat_codes.warnings(db, item)
-        if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) else [],
+        # „განმეორებითი ხარვეზი“ — UI-დან ამოღებულია (2026-11-18); services/repeat_codes უცვლელია, აქ აღარ ითვლება
         # სპორადული: ამზომველი იმპორტისას ვერ მოიძებნა — ფაილის სახელი (მხოლოდ QC მხარეს); ამზომველს ოპერატორი ირჩევს
         archive=archive_routes.detail_context(db, ctx, item),   # წაშლის მოთხოვნა / არქივი (QCP_ARCHIVE)
         # QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE; services/decision_change.detail_context — UI კონტრაქტი)
@@ -279,7 +280,7 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     if act in ("qc_confirm", "qc_return") and ctx.role in D.QC_ROLES:
         # დაბრუნებულის გადამოწმება („შესწორდა“ / „არ შესწორდა“) წარმატებით → შემდეგი დაბრუნებული ოქმი („უკან მობრუნებული“-ს
         # რიგი და აქტიური ფილტრები); აღარ დარჩა → სიაში. შეცდომა ზემოთ ბრუნდება ოქმზე (2026-11-17)
-        lst = back if back.startswith("/qc?") and "tab=returned" in back else "/qc?tab=returned"
+        lst = returned_list_url(back)
         nid = next_returned(db, ctx, item.id, lst)
         if nid:
             return redirect(f"/items/{nid}?back={quote(lst)}", ok=ok + " გაიხსნა შემდეგი ოქმი.")

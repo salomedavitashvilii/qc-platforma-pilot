@@ -306,10 +306,10 @@ def test_requests_page_counter_and_item_forms(db, people):
     qcm = login(people["qcm"], D.QC_MANAGER)
     r = qcm.get("/qc/decision-changes")
     assert r.status_code == 200 and "ფოტო ისევ აკლია — გამოგონილი" in r.text and r.context["pending"] == 1
-    assert 'href="/qc/decision-changes"' in r.text                             # მენიუ
+    assert 'href="/qc/decision-changes"' in r.text                             # განყოფილების ჩანართი („სტატუსის მოთხოვნები“)
     assert r.context["requests"][0]["protocol_number"] == it.protocol_number
-    home = qcm.get("/").text
-    assert 'href="/qc/decision-changes"' in home
+    home = qcm.get("/").text                                                   # მენიუ — ერთი პუნქტი, ჯამური მრიცხველით
+    assert 'href="/qc/requests"' in home and 'href="/qc/decision-changes"' not in home
     rid = r.context["requests"][0]["id"]
     assert f"/qc/decision-changes/{rid}/approve" in qcm.get(f"/items/{it.id}").text   # ოქმზეც — განხილვა
     rr = post(qcm, f"/qc/decision-changes/{rid}/reject", comment="სწორია", back="/qc/decision-changes")

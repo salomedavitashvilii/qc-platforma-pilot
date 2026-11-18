@@ -115,7 +115,7 @@ def _date(s, end=False):
 
 def conditions(ctx, f, checked_only=True, db=None):
     """db-ით კოდის / ჯგუფის / სიმძიმის ფილტრი QC მენეჯერის მიერ უარყოფილ კოდს არ ითვლის (code_decisions)."""
-    c = [scope.item_filter(ctx)]
+    c = [scope.item_filter(ctx), QcItem.state != D.ARCHIVED]   # არქივი (წაშლილი) — სტატისტიკაში არა, ნებისმიერი წინა მდგომარეობიდან
     if checked_only:
         c.append(QcItem.checked_at.is_not(None))
     if f.get("date_from") and _date(f["date_from"]):

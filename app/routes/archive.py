@@ -134,7 +134,7 @@ def requests_page(request: Request, status: str = "pending", ctx=Depends(require
     """წაშლის მოთხოვნები: ფილტრი pending | approved | rejected | all; `pending` — წითელი მრიცხველი."""
     _on()
     status = _status(status)
-    return render(request, ctx, "qc/delete_requests.html", active="delrequests", status=status,
+    return render(request, ctx, "qc/delete_requests.html", active="requests", status=status,
                   requests=[A.request_row(r) for r in _requests(db, status)], pending=A.pending_count(db))
 
 

@@ -86,9 +86,8 @@ def test_direct_archive_rules_and_blocked_cases(db, people, on):
     leg.is_legacy = True
     db.commit()
     assert _post(login(people["op"], D.QC_OPERATOR), f"/items/{p.id}/archive", reason="x").status_code == 403
-    for who, role in (("qcm", D.QC_MANAGER), ("admin", D.ADMIN)):
-        c = login(people[who], role)
-        assert "err" in _q(_post(c, f"/items/{sent.id}/archive", reason="x"))[1]   # გაგზავნილი — არა
+    # 2026-11-18 (სალომე): ნებისმიერი მდგომარეობა (გაგზავნილიც) — QC მენეჯერი / ადმინი პირდაპირ
+    assert "ok" in _q(_post(login(people["admin"], D.ADMIN), f"/items/{sent.id}/archive", reason="გაგზავნილი"))[1]
     # 2026-11-18 (სალომე): ისტორიული გასავლელი ოქმიც არქივირდება (ადრე — აკრძალული იყო)
     assert "ok" in _q(_post(login(people["qcm"], D.QC_MANAGER), f"/items/{leg.id}/archive", reason="ისტორიული"))[1]
     c = login(people["admin"], D.ADMIN)
@@ -96,21 +95,31 @@ def test_direct_archive_rules_and_blocked_cases(db, people, on):
     assert "ok" in _q(_post(c, f"/items/{p.id}/archive", reason="ტესტის ჩანაწერი"))[1]
     assert "err" in _q(_post(c, f"/items/{p.id}/archive", reason="ორჯერ"))[1]               # უკვე არქივშია
     db.expire_all()
-    assert db.get(QcItem, sent.id).state == D.AWAITING_FIELD and db.get(QcItem, leg.id).state == D.ARCHIVED
+    assert db.get(QcItem, sent.id).state == D.ARCHIVED and db.get(QcItem, leg.id).state == D.ARCHIVED
+    assert db.get(ItemArchive, sent.id).previous_state == D.AWAITING_FIELD
     assert db.get(ItemArchive, p.id).request_id is None
 
 
 def test_approval_blocked_when_item_is_no_longer_pending(db, people, on):
+    """2026-11-18: მდგომარეობის შეცვლა შუალედში აღარ ბლოკავს (ნებისმიერი მდგომარეობა); ბლოკავს მხოლოდ უკვე არქივი."""
     it = make_item(db, people, "8000021", "c1")
     req = A.request(db, it, people["op"], D.QC_OPERATOR, "მიზეზი")
     db.commit()
     it.state, it.first_sent_at, it.verdict = D.AWAITING_FIELD, dt.datetime.now(), D.NEGATIVE   # გაიგზავნა შუალედში
     db.commit()
     r = _post(login(people["qcm"], D.QC_MANAGER), f"/qc/delete-requests/{req.id}/approve", reason="ok")
-    assert "აღარ არის გასავლელი" in _q(r)[1]["err"][0]
+    assert "ok" in _q(r)[1]
     db.expire_all()
-    assert db.get(QcItem, it.id).state == D.AWAITING_FIELD and db.get(ItemDeleteRequest, req.id).status == "pending"
-    assert db.get(ItemArchive, it.id) is None
+    assert db.get(QcItem, it.id).state == D.ARCHIVED and db.get(ItemArchive, it.id).previous_state == D.AWAITING_FIELD
+    it2 = make_item(db, people, "8000022", "c2")
+    req2 = A.request(db, it2, people["op"], D.QC_OPERATOR, "მიზეზი")
+    db.commit()
+    it2.state = D.ARCHIVED                                                   # უკვე არქივშია (სხვამ)
+    db.commit()
+    r = _post(login(people["qcm"], D.QC_MANAGER), f"/qc/delete-requests/{req2.id}/approve", reason="ok")
+    assert "უკვე არქივირებულია" in _q(r)[1]["err"][0]
+    db.expire_all()
+    assert db.get(ItemDeleteRequest, req2.id).status == "pending" and db.get(ItemArchive, it2.id) is None
 
 
 def test_archived_item_is_invisible_in_the_active_platform(db, people, on, tmp_path):

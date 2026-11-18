@@ -4,10 +4,13 @@
 ადამიანები, კომენტარები და ისტორია ბაზაში რჩება; ოქმი გადადის `state = archived` მდგომარეობაში და აქტიური სიებიდან,
 რიგებიდან, სტატისტიკიდან და ექსპორტიდან ქრება (ისინი კონკრეტულ მდგომარეობებს / გაგზავნის თარიღს ფილტრავს).
 
-  • QC ოპერატორი — მხოლოდ საკუთარ **გასავლელ** (შენახულის ჩათვლით) ოქმზე: წაშლის მოთხოვნა, მიზეზი სავალდებულოა.
+  • ნებისმიერი მდგომარეობა, გარდა უკვე არქივირებულისა (2026-11-18): გასავლელი, გაგზავნილი, ველზე / მენეჯერთან / QC-სთან,
+    დასრულებული, ისტორიული. close_reason, გადაწყვეტილებები და მოვლენები არ იცვლება — მხოლოდ state (previous_state ინახება).
+  • QC ოპერატორი — მხოლოდ საკუთარ ოქმზე: წაშლის მოთხოვნა, მიზეზი სავალდებულოა.
   • QC მენეჯერი / ადმინი — მოთხოვნის დამტკიცება ან უარყოფა (საკუთარი მიზეზით) ან პირდაპირი არქივირება (მიზეზით).
-  • გაგზავნილი, დასრულებული, ისტორიული და უკვე არქივირებული — არა. ერთ ოქმზე ერთი აქტიური მოთხოვნა (ბაზის unique).
-  • დამტკიცება ატომურია: `UPDATE … WHERE state = 'pending'` — ოქმი უკვე აღარ არის გასავლელი → დაბლოკილია (rollback).
+  • ერთ ოქმზე ერთი აქტიური მოთხოვნა (ბაზის unique). არქივირებისას ოქმის სხვა ღია მოთხოვნები იხურება ისტორიით
+    (სტატუსის მოთხოვნა → rejected, გადაწყვეტილების შეცვლა → void).
+  • დამტკიცება ატომურია: `UPDATE … WHERE state <> 'archived'` — ერთდროული არქივირება → შეცდომა (rollback).
   • აუდიტი: QC-ის შიდა მოვლენა ოქმის ისტორიაში (delete_requested / delete_rejected / archived) + audit_log.
 ფუნქცია ჩართულია მხოლოდ `QCP_ARCHIVE=1`-ით და migration-ის (scripts/migrate_archive.py) შემდეგ.
 """
@@ -34,8 +37,9 @@ def enabled() -> bool:
 
 
 def archivable(item) -> bool:
-    """გასავლელი (შენახულის ჩათვლით). ისტორიული (is_legacy) ოქმიც — სალომე, 2026-11-18."""
-    return item.state == D.PENDING
+    """ნებისმიერი მდგომარეობა, გარდა უკვე არქივირებულისა (სალომე, 2026-11-18): გასავლელი, გაგზავნილი, ველზე / მენეჯერთან /
+    QC-სთან, დასრულებული, ისტორიული. ოქმის ისტორია, გადაწყვეტილებები და close_reason არ იცვლება — მხოლოდ state."""
+    return item.state != D.ARCHIVED
 
 
 def can_request(item, user, role) -> bool:
@@ -75,7 +79,7 @@ def request(db, item, user, role, reason) -> ItemDeleteRequest:
         raise ArchiveError("ფუნქცია გამორთულია.")
     reason = _reason(reason)
     if not can_request(item, user, role):
-        raise ArchiveError("წაშლის მოთხოვნა შესაძლებელია მხოლოდ საკუთარ გასავლელ ოქმზე.")
+        raise ArchiveError("წაშლის მოთხოვნა შესაძლებელია მხოლოდ საკუთარ (არაარქივირებულ) ოქმზე.")
     if pending_request(db, item.id) is not None:
         raise ArchiveError("ამ ოქმზე წაშლის მოთხოვნა უკვე განხილვის მოლოდინშია.")
     req = ItemDeleteRequest(item_id=item.id, requested_by_id=user.id, reason=reason, status="pending")
@@ -111,18 +115,33 @@ def reject(db, req_id, user, role, reason) -> ItemDeleteRequest:
     return req
 
 
+def _close_open_requests(db, item, user, role, now):
+    """არქივირებულ ოქმზე სხვა ღია მოთხოვნები აღარ განიხილება — იხურება ისტორიით (წაშლა არა):
+    სტატუსის შეცვლის მოთხოვნა → rejected, გადაწყვეტილების შეცვლის მოთხოვნა → void (services/decision_change)."""
+    from ..models import VerdictRequest
+    from . import decision_change
+    why = "ოქმი არქივირებულია."
+    for vr in db.scalars(select(VerdictRequest).where(VerdictRequest.item_id == item.id,
+                                                      VerdictRequest.status == "pending")):
+        vr.status, vr.decided_by_id, vr.decided_at, vr.decision_comment = "rejected", user.id, now, why
+    decision_change.void_stale(db, item, user, role, why)
+
+
 def _archive(db, item, user, role, reason, req=None):
+    prev = db.scalar(select(QcItem.state).where(QcItem.id == item.id))
+    now = dt.datetime.now()
     n = db.execute(update(QcItem)
-                   .where(QcItem.id == item.id, QcItem.state == D.PENDING)
-                   .values(state=D.ARCHIVED, version=QcItem.version + 1, updated_at=dt.datetime.now())).rowcount
+                   .where(QcItem.id == item.id, QcItem.state != D.ARCHIVED)
+                   .values(state=D.ARCHIVED, version=QcItem.version + 1, updated_at=now)).rowcount
     if n != 1:
-        raise ArchiveError("ოქმი უკვე აღარ არის გასავლელი — არქივირება შეუძლებელია.")
+        raise ArchiveError("ოქმი უკვე არქივირებულია.")
     db.expire(item)
     db.add(ItemArchive(item_id=item.id, archived_by_id=user.id, archived_by_role=role, reason=reason,
-                       previous_state=D.PENDING, request_id=req.id if req is not None else None))
-    _log(db, item, user, role, "archived", D.PENDING, D.ARCHIVED, reason,
+                       previous_state=prev, request_id=req.id if req is not None else None))
+    _log(db, item, user, role, "archived", prev, D.ARCHIVED, reason,
          {"request_id": req.id if req is not None else None,
-          "requested_by_id": req.requested_by_id if req is not None else None})
+          "requested_by_id": req.requested_by_id if req is not None else None, "previous_state": prev})
+    _close_open_requests(db, item, user, role, now)
 
 
 def approve(db, req_id, user, role, reason) -> ItemDeleteRequest:
