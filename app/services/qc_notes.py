@@ -65,12 +65,16 @@ QCM_TO_OPERATOR = ("qc_reviewed",)
 QCM_CATS = {"surveyor": "ამზომველისთვის", "operator": "QC ოპერატორისთვის"}
 
 
-def qcm_history(events, limit=QCM_HISTORY_LIMIT) -> list[dict]:
+def qcm_history(events, user_id, limit=QCM_HISTORY_LIMIT) -> list[dict]:
     """[{"text", "at", "cat", "cat_label", "action"}] — ამ ოქმის უკვე ჩატვირთული მოვლენებიდან (ახალი მოთხოვნა არ არის):
-    QC მენეჯრის (ან ადმინის QC მენეჯრის ქმედებით) ბოლო `limit` კომენტარი, უახლესი თავში."""
+    **მხოლოდ `user_id`-ის** (შესული QC მენეჯრის) ბოლო `limit` კომენტარი, უახლესი თავში. ავტორის ფილტრი — დალაგებამდე და
+    ლიმიტამდე; ავტორის გარეშე (actor_id = NULL) ჩანაწერი არასოდეს მიეწერება მიმდინარე მომხმარებელს."""
     out = []
+    if user_id is None:
+        return out
     for e in events:
-        if e.actor_role not in (D.QC_MANAGER, D.ADMIN) or not (e.comment or "").strip():
+        if e.actor_id is None or e.actor_id != user_id or e.actor_role not in (D.QC_MANAGER, D.ADMIN) \
+                or not (e.comment or "").strip():
             continue
         cat = "surveyor" if e.action in QCM_TO_SURVEYOR else "operator" if e.action in QCM_TO_OPERATOR else None
         if cat:

@@ -5,8 +5,10 @@
 როლი, უფლება და სტატისტიკის დათვლა არ იცვლება.
 
   • უფლება: QC მენეჯერი და ადმინი („მომხმარებლის ხედში“ ჩაწერა ცენტრალურად იბლოკება — main.csrf_guard).
-  • დიაპაზონი → თითო ჩანაწერი ყოველ სამუშაო დღეზე (ორშ–პარ; ≤ MAX_DAYS დღე). ერთი შენახვის ჩანაწერები ერთი ჯგუფია
-    (ოპერატორი + სახე + created_at + ავტორი) — სიაში ერთ სტრიქონად ჩანს და ერთად უქმდება.
+  • დიაპაზონი → თითო ჩანაწერი ყოველ სამუშაო დღეზე (ორშ–პარ; ≤ MAX_DAYS დღე). ერთი შენახვის ჩანაწერები ერთი ჯგუფია —
+    ჯგუფის ნომერი = შენახვის პირველი ჩანაწერის id, ინახება `delta`-ში (სტატუსის სახეებზე delta სხვაგან არ გამოიყენება;
+    რაოდენობის შესწორება ფორმაში არ არის). ასე ერთ წამში გაკეთებული ორი შენახვა არ ერევა; migration არ სჭირდება.
+    ძველი ჩანაწერი (delta = 0, ჯგუფის ნომრის გარეშე) — ცალკე ჯგუფია და მხოლოდ თავად უქმდება.
   • გადაფარვა: დღე, რომელზეც ოპერატორს უკვე აქვს აქტიური სტატუსი (ნებისმიერი სახის), გამოტოვდება — დუბლიკატი არ
     იქმნება; რამდენი გამოტოვდა — შეტყობინებაში და audit-ში.
   • გაუქმება: ჩანაწერი არ იშლება — revoked_by / revoked_at; audit_log ორივე მოქმედებაზე.
@@ -69,12 +71,17 @@ def add(db, user, role, operator_id, kind, d1, d2, note=None):
         raise AdjustmentError("ამ დღეებზე ოპერატორს სტატუსი უკვე აქვს — ახალი ჩანაწერი არ შეიქმნა.")
     now = dt.datetime.now().replace(microsecond=0)
     note = (note or "").strip()[:NOTE_MAX] or None
-    for d in new:
-        db.add(ReportAdjustment(operator_id=operator_id, day=d, kind=kind, delta=0, note=note,
+    first = ReportAdjustment(operator_id=operator_id, day=new[0], kind=kind, delta=0, note=note,
+                             created_by_id=user.id, created_at=now)
+    db.add(first)
+    db.flush()                                            # id → ჯგუფის ნომერი (უნიკალური, ერთ წამშიც)
+    first.delta = first.id
+    for d in new[1:]:
+        db.add(ReportAdjustment(operator_id=operator_id, day=d, kind=kind, delta=first.id, note=note,
                                 created_by_id=user.id, created_at=now))
     db.add(AuditLog(actor_id=user.id, action="report_adjustment_added", entity="user", entity_id=operator_id,
                     detail={"kind": kind, "from": d1.isoformat(), "to": d2.isoformat(), "created": len(new),
-                            "skipped": len(days) - len(new), "note": note}))
+                            "skipped": len(days) - len(new), "note": note, "group": first.id}))
     db.flush()
     return len(new), len(days) - len(new)
 
@@ -87,35 +94,46 @@ def revoke(db, user, role, anchor_id):
     if a is None or a.revoked_at is not None or a.kind not in KINDS:
         raise AdjustmentError("ჩანაწერი ვერ მოიძებნა ან უკვე გაუქმებულია.")
     now = dt.datetime.now().replace(microsecond=0)
-    rows = db.scalars(select(ReportAdjustment).where(
-        ReportAdjustment.operator_id == a.operator_id, ReportAdjustment.kind == a.kind,
-        ReportAdjustment.created_at == a.created_at, ReportAdjustment.created_by_id.is_(a.created_by_id)
-        if a.created_by_id is None else ReportAdjustment.created_by_id == a.created_by_id,
-        ReportAdjustment.revoked_at.is_(None))).all()
+    if a.delta:                                           # ჯგუფი — მხოლოდ ამ შენახვის ჩანაწერები
+        rows = db.scalars(select(ReportAdjustment).where(
+            ReportAdjustment.delta == a.delta, ReportAdjustment.operator_id == a.operator_id,
+            ReportAdjustment.kind == a.kind, ReportAdjustment.revoked_at.is_(None))).all()
+    else:                                                 # ძველი, ჯგუფის ნომრის გარეშე — მხოლოდ თავად
+        rows = [a]
     for r in rows:
         r.revoked_by_id, r.revoked_at = user.id, now
     db.add(AuditLog(actor_id=user.id, action="report_adjustment_revoked", entity="user", entity_id=a.operator_id,
                     detail={"kind": a.kind, "from": min(r.day for r in rows).isoformat(),
-                            "to": max(r.day for r in rows).isoformat(), "count": len(rows)}))
+                            "to": max(r.day for r in rows).isoformat(), "count": len(rows), "group": a.delta or a.id}))
     db.flush()
     return len(rows)
 
 
 def groups(db, limit=200):
-    """სიისთვის: ჯგუფი = ერთი შენახვა. აქტიური ჯერ, მერე გაუქმებული; ახალი — თავში."""
-    q = (select(ReportAdjustment.operator_id, ReportAdjustment.kind, ReportAdjustment.created_at,
-                ReportAdjustment.created_by_id, ReportAdjustment.revoked_at.is_(None).label("active"),
-                func.min(ReportAdjustment.id), func.min(ReportAdjustment.day), func.max(ReportAdjustment.day),
-                func.count(ReportAdjustment.id), func.max(ReportAdjustment.note), func.max(ReportAdjustment.revoked_at),
-                func.max(ReportAdjustment.revoked_by_id))
+    """სიისთვის: ჯგუფი = ერთი შენახვა (delta = ჯგუფის id; ძველი delta = 0 — თითო ჩანაწერი). აქტიური ჯერ, ახალი თავში.
+    `id` — ჯგუფის ჩანაწერი, რომლითაც გაუქმება ხდება (ჯგუფის ნომერი ან ძველი ჩანაწერის id)."""
+    from sqlalchemy import case
+    gid = case((ReportAdjustment.delta != 0, ReportAdjustment.delta), else_=ReportAdjustment.id)
+    act = ReportAdjustment.revoked_at.is_(None)
+    q = (select(ReportAdjustment.operator_id, ReportAdjustment.kind, func.max(ReportAdjustment.created_at),
+                func.max(ReportAdjustment.created_by_id), act.label("active"), gid.label("gid"),
+                func.min(ReportAdjustment.day), func.max(ReportAdjustment.day), func.count(ReportAdjustment.id),
+                func.max(ReportAdjustment.note), func.max(ReportAdjustment.revoked_at),
+                func.max(ReportAdjustment.revoked_by_id), func.min(ReportAdjustment.id))
          .where(ReportAdjustment.kind.in_(KINDS))
-         .group_by(ReportAdjustment.operator_id, ReportAdjustment.kind, ReportAdjustment.created_at,
-                   ReportAdjustment.created_by_id, ReportAdjustment.revoked_at.is_(None))
-         .order_by(ReportAdjustment.revoked_at.is_(None).desc(), ReportAdjustment.created_at.desc()).limit(limit))
+         .group_by(ReportAdjustment.operator_id, ReportAdjustment.kind, gid, act)
+         .order_by(act.desc(), func.max(ReportAdjustment.created_at).desc(), gid.desc()).limit(limit))
     rows = db.execute(q).all()
     ids = {r[0] for r in rows} | {r[3] for r in rows if r[3]} | {r[11] for r in rows if r[11]}
     names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids or {-1}))).all())
-    return [{"id": r[5], "operator": names.get(r[0], "—"), "kind": r[1], "label": D.REPORT_ADJ_KINDS.get(r[1], r[1]),
-             "from": r[6], "to": r[7], "days": r[8], "note": r[9], "created_at": r[2],
-             "created_by": names.get(r[3], "—"), "active": bool(r[4]), "revoked_at": r[10],
-             "revoked_by": names.get(r[11], "—") if r[11] else None} for r in rows]
+    out = []
+    for r in rows:
+        anchor = r[12]
+        if r[4]:                                          # აქტიური ჯგუფი — გასაუქმებელი ჩანაწერი აქტიური უნდა იყოს
+            anchor = db.scalar(select(func.min(ReportAdjustment.id)).where(
+                gid == r[5], ReportAdjustment.operator_id == r[0], ReportAdjustment.kind == r[1], act))
+        out.append({"id": anchor, "group": r[5], "operator": names.get(r[0], "—"), "kind": r[1],
+                    "label": D.REPORT_ADJ_KINDS.get(r[1], r[1]), "from": r[6], "to": r[7], "days": r[8], "note": r[9],
+                    "created_at": r[2], "created_by": names.get(r[3], "—"), "active": bool(r[4]), "revoked_at": r[10],
+                    "revoked_by": names.get(r[11], "—") if r[11] else None})
+    return out

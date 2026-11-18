@@ -112,3 +112,41 @@ def test_report_counts_equal_stats_counts(db, people):
     assert rows["სულ შემოწმდა"][6] == k["checked"]
     assert (rows["დადებითი"][6], rows["უარყოფითი"][6], rows["რეკომენდაცია"][6]) == \
         (k["positive"], k["negative"], k["recommendation"])
+
+
+def test_same_second_submissions_are_separate_groups(db, people, monkeypatch):
+    """BLOCKER 2: ორი დამოუკიდებელი შენახვა ზუსტად ერთ წამში (იგივე ოპერატორი, სახე, ავტორი) — ორი ჯგუფი;
+    ერთის გაუქმება მეორეს არ ეხება. ძველი ჩანაწერი (delta = 0) — მხოლოდ თავად უქმდება."""
+    from app.services import report_adjustments as RA
+
+    class Frozen(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 18, 12, 0, 0)
+    monkeypatch.setattr(RA.dt, "datetime", Frozen)
+    op, q = people["op"], people["qcm"]
+    RA.add(db, q, D.QC_MANAGER, op.id, D.ADJ_VACATION, dt.date(2026, 10, 19), dt.date(2026, 10, 20))   # ჯგუფი A
+    RA.add(db, q, D.QC_MANAGER, op.id, D.ADJ_VACATION, dt.date(2026, 10, 26), dt.date(2026, 10, 27))   # ჯგუფი B
+    db.commit()
+    rows = db.scalars(select(ReportAdjustment).order_by(ReportAdjustment.id)).all()
+    assert len({r.created_at for r in rows}) == 1                                     # ერთი და იგივე წამი
+    ga, gb = rows[0].delta, rows[2].delta
+    assert ga and gb and ga != gb and rows[1].delta == ga and rows[3].delta == gb
+    gs = RA.groups(db)
+    assert len(gs) == 2 and sorted(g["days"] for g in gs) == [2, 2]
+    monkeypatch.undo()
+    b_anchor = next(g["id"] for g in gs if g["from"] == dt.date(2026, 10, 26))
+    assert "ok=" in post(login(q, D.QC_MANAGER), f"{FORM}/{b_anchor}/revoke").headers["location"]
+    assert active(db, op.id) == [dt.date(2026, 10, 19), dt.date(2026, 10, 20)]         # A უცვლელი
+    # ძველი ჩანაწერები ჯგუფის ნომრის გარეშე, იგივე წამით — თითოეული მხოლოდ თავად
+    t = dt.datetime(2026, 11, 1, 9, 0, 0)
+    for d in (dt.date(2026, 11, 2), dt.date(2026, 11, 3)):
+        db.add(ReportAdjustment(operator_id=op.id, day=d, kind=D.ADJ_SICK, delta=0, created_by_id=q.id, created_at=t))
+    db.commit()
+    old = db.scalars(select(ReportAdjustment).where(ReportAdjustment.kind == D.ADJ_SICK)
+                     .order_by(ReportAdjustment.id)).all()
+    assert len([g for g in RA.groups(db) if g["kind"] == D.ADJ_SICK]) == 2
+    post(login(q, D.QC_MANAGER), f"{FORM}/{old[0].id}/revoke")
+    assert active(db, op.id) == [dt.date(2026, 10, 19), dt.date(2026, 10, 20), dt.date(2026, 11, 3)]
+    audit = db.scalars(select(AuditLog.detail).where(AuditLog.action == "report_adjustment_revoked")).all()
+    assert [a["count"] for a in audit] == [2, 1]

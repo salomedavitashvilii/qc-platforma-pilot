@@ -81,10 +81,33 @@ def test_empty_state_and_real_workflow_comment(db, people):
 
 def test_classifier_uses_only_event_type():
     class E:
-        def __init__(self, i, action, role, comment):
+        def __init__(self, i, action, role, comment, actor=1):
             self.id, self.action, self.actor_role, self.comment, self.at = i, action, role, comment, T0
+            self.actor_id = actor
     out = qc_notes.qcm_history([E(1, "qcm_both_right", D.QC_MANAGER, "ოპერატორს ვწერ ტექსტში"),
                                 E(2, "qc_reviewed", D.QC_MANAGER, "ამზომველს — ტექსტში"),
-                                E(3, "qcm_stand", D.QC_MANAGER, "   "), E(4, "qcm_stand", D.QC_OPERATOR, "x")])
+                                E(3, "qcm_stand", D.QC_MANAGER, "   "), E(4, "qcm_stand", D.QC_OPERATOR, "x")], 1)
     assert [(x["text"], x["cat"]) for x in out] == [("ამზომველს — ტექსტში", "operator"),
                                                    ("ოპერატორს ვწერ ტექსტში", "surveyor")]
+
+
+def test_only_current_qc_manager_author_filter_before_limit(db, people):
+    """BLOCKER 1: ორი QC მენეჯერი ერთ ოქმზე — „ჩემი კომენტარები“ მხოლოდ შესულისაა; ფილტრი ლიმიტამდე; ავტორის გარეშე
+    ჩანაწერი არასოდეს მიეწერება მიმდინარე მომხმარებელს."""
+    from tests.conftest import make_user
+    iid = disputed(db, people, "7800010")
+    other = make_user(db, "მეორე QC მენეჯერი (გამოგონილი)", D.QC_MANAGER)
+    q = people["qcm"]
+    for k in range(3):
+        ev(db, iid, q, D.QC_MANAGER, "qcm_stand", f"ჩემი {k}", k)                     # ძველი (0..2)
+    for k in range(8):
+        ev(db, iid, other, D.QC_MANAGER, "qc_reviewed", f"სხვისი {k}", 10 + k)        # უფრო ახალი (10..17)
+    db.add(QcEvent(item_id=iid, at=T0 + dt.timedelta(minutes=30), actor_id=None, actor_role=D.QC_MANAGER,
+                   action="qcm_stand", from_state=D.AWAITING_QCM, to_state=D.AWAITING_QCM, comment="ავტორის გარეშე"))
+    db.commit()
+    mine = page(people, iid).context["qcm_history"]
+    assert [x["text"] for x in mine] == ["ჩემი 2", "ჩემი 1", "ჩემი 0"]              # სხვისი 8 ლიმიტს არ „ჭამს“
+    theirs = login(other, D.QC_MANAGER).get(f"/items/{iid}").context["qcm_history"]
+    assert [x["text"] for x in theirs] == [f"სხვისი {k}" for k in range(7, 0, -1)]   # 7 უახლესი, მხოლოდ საკუთარი
+    assert all("ავტორის გარეშე" != x["text"] for x in mine + theirs)
+    assert qc_notes.qcm_history([], None) == []

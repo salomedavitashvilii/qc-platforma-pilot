@@ -138,7 +138,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         zone_name=zone_names().get(item.zone or "", ""),
         recent_notes=qc_notes.recent_notes(db, ctx) if ctx.role == D.QC_OPERATOR else None,
         # QC მენეჯერი, „არ დათანხმებული“ ოქმი: საკუთარი კომენტარების ისტორია (რუკის ნაცვლად) — ჩატვირთული მოვლენებიდან
-        qcm_history=qc_notes.qcm_history(events) if ctx.role == D.QC_MANAGER and (
+        qcm_history=qc_notes.qcm_history(events, ctx.user.id) if ctx.role == D.QC_MANAGER and (
             item.dispute_count or item.state == D.AWAITING_QCM) else None,
         show_false_fix=scope.can_see_false_fix(ctx),
         show_qc_error=scope.can_see_restricted_stats(ctx), back=back,
