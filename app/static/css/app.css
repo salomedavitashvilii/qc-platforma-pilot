@@ -2226,12 +2226,16 @@ table.rep td.r-sum { background: var(--sunk); }
 .arch-note.gone { background: var(--crit-soft); color: var(--crit-ink); border-color: color-mix(in srgb, var(--crit-ink) 25%, transparent); }
 .arch-why { display: block; margin-top: 2px; color: var(--text-2); }
 .arch-act { position: relative; }
+/* .page-head = isolation:isolate → popover-ის z-index მის გარეთ არ მოქმედებს; ღია popover-ისას მთელი სათაური ქვედა ბარათებზე მაღლა (იგივე, რაც .exp-status) */
+.page-head:has(.arch-act[open]) { z-index: 50; }
 .arch-act > summary { list-style: none; cursor: pointer; color: var(--crit-ink); }
 .arch-act > summary::-webkit-details-marker { display: none; }
-.arch-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 45; width: min(360px, calc(100vw - 32px)); padding: 12px;
+.arch-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 45; width: min(400px, calc(100vw - 32px)); padding: 14px;
   background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12));
   display: grid; gap: 8px; text-align: left; }
-.arch-pop textarea { min-height: 84px; }
+.arch-pop .label { margin: 4px 0 0; }
+.arch-pop textarea { width: 100%; min-height: 110px; max-height: 40vh; overflow-y: auto; font-size: 14px; overflow-wrap: anywhere; }
+.arch-pop .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 4px 0 0; }
 .arch-lead { margin: 0; font-size: 12.5px; color: var(--text-2); line-height: 1.5; }
 .dr-list { display: grid; gap: 10px; }
 .dr-item { padding: 14px 16px; }

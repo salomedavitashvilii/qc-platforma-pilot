@@ -53,6 +53,7 @@
         <label class="label" for="arch-reason">მიზეზი <span class="muted small">(სავალდებულო)</span></label>
         <textarea id="arch-reason" name="reason" required maxlength="1000" placeholder="რატომ უნდა წაიშალოს ეს ოქმი…"></textarea>
         <div class="form-actions">
+          <button class="btn btn-secondary btn-sm" type="button" data-arch-cancel>გაუქმება</button>
           <button class="btn btn-danger btn-sm" type="submit" data-confirm="{{ 'არქივირდეს ოქმი ' ~ item.protocol_number ~ '? ოქმი სიებიდან გაქრება.' if archive.can_archive else 'გაეგზავნოს წაშლის მოთხოვნა ოქმზე ' ~ item.protocol_number ~ '?' }}">{{ 'არქივირება' if archive.can_archive else 'მოთხოვნის გაგზავნა' }}</button>
         </div>
       </form>

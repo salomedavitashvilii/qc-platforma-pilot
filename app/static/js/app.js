@@ -577,6 +577,13 @@ document.addEventListener('click', function (e) {
   document.addEventListener('click', function (e) {
     document.querySelectorAll('.ms-drop[open], .exp-status[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
   });
+  // „წაშლა“ (.arch-act): გახსნისას ფოკუსი მიზეზის ველზე; „გაუქმება“ / Escape — დახურვა, ფოკუსი ღილაკზე
+  document.querySelectorAll('.arch-act').forEach(function (d) {
+    var s = d.querySelector('summary'), t = d.querySelector('textarea'), c = d.querySelector('[data-arch-cancel]');
+    d.addEventListener('toggle', function () { if (d.open && t) t.focus(); });
+    if (c) c.addEventListener('click', function () { d.open = false; if (s) s.focus(); });
+    d.addEventListener('keydown', function (e) { if (e.key === 'Escape' && d.open) { e.preventDefault(); d.open = false; if (s) s.focus(); } });
+  });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     document.querySelectorAll('.ms-drop[open], .exp-status[open]').forEach(function (d) { d.open = false; var s = d.querySelector('summary'); if (s) s.focus(); });
