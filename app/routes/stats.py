@@ -29,8 +29,8 @@ router = APIRouter()
 SECTIONS = {
     # კოორდინატორი — ოპერატორების ცხრილი და შეზღუდული სტატისტიკა (2026-11-11, სალომე; ადრე T-015 — არა)
     D.COORDINATOR: ["kpi", "trend", "operators", "managers", "surveyors", "codes", "zones", "restricted"],
-    # სამსახურის უფროსი — ხარვეზების სტატისტიკა, „კონტროლის სტატისტიკის" (ოპერატორების) გარეშე
-    D.HEAD_OF_SERVICE: ["kpi", "trend", "managers", "surveyors", "codes", "zones"],
+    # სამსახურის უფროსი — ოპერატორების ცხრილი და შეზღუდული სტატისტიკა (2026-11-18, სალომე — გაფართოებული წვდომა)
+    D.HEAD_OF_SERVICE: ["kpi", "trend", "operators", "managers", "surveyors", "codes", "zones", "restricted"],
     D.ADMIN: ["kpi", "trend", "operators", "managers", "surveyors", "codes", "zones", "restricted"],
     D.QC_MANAGER: ["kpi", "trend", "operators", "managers", "codes", "zones", "restricted"],
     D.QC_OPERATOR: ["kpi", "trend", "operators", "codes", "zones"],
@@ -169,7 +169,7 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db))
     if not SR.allowed(ctx):
         raise HTTPException(403, "რეპორტზე წვდომა თქვენს როლს არ აქვს.")
     q = request.query_params
-    f = S.parse_filters({k: q.get(k) for k in ("date_to",)})
+    f = S.parse_filters(q)                      # „ფილტრები“ (2026-11-18): იგივე ფილტრები და უფლებები, რაც /stats-ში
     f["since"] = (q.get("since") or "").strip()
     with heavy(db):
         rep = SR.full_report(db, ctx, f, source=(q.get("source") or "").strip() or None)

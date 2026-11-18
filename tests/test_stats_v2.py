@@ -115,7 +115,8 @@ def test_codes_respect_role_scope(db, world, people):
 @pytest.mark.parametrize("who,role,ops,qcerr,falsefix", [
     ("admin", D.ADMIN, True, True, True), ("qcm", D.QC_MANAGER, True, True, True),
     ("coord", D.COORDINATOR, True, True, True), ("op", D.QC_OPERATOR, True, False, False),
-    ("head", D.HEAD_OF_SERVICE, False, False, False), ("mgr", D.FIELD_MANAGER, False, False, True),
+    ("head", D.HEAD_OF_SERVICE, True, True, False),          # 2026-11-18: უფროსს — ოპერატორები + QC შეცდომები
+    ("mgr", D.FIELD_MANAGER, False, False, True),
     ("sv", D.SURVEYOR, False, False, False)])
 def test_section_visibility_per_role(db, world, who, role, ops, qcerr, falsefix):
     d = api(world, who, role)

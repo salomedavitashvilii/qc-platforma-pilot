@@ -65,11 +65,12 @@ def test_pages_open(db, people, world, role):
         assert c.get(u).status_code in (403, 404), (role, u)
 
 
-def test_head_of_service_stats_without_operator_sections(db, people, world):
+def test_head_of_service_stats_with_operator_sections(db, people, world):
+    # 2026-11-18 (სალომე): სამსახურის უფროსს — ოპერატორების ცხრილი და QC შეცდომების სტატისტიკა (გაფართოებული წვდომა)
     c = TestClient(app)
     login(c, people["head"], D.HEAD_OF_SERVICE)
     d = c.get("/api/stats").json()
-    assert "operators" not in d and "restricted" not in d and "managers" in d
+    assert "operators" in d and "qc_errors" in d["restricted"] and "managers" in d
 
 
 def test_secondary_manager_sees_cc_but_cannot_confirm(db, people, world):
