@@ -677,3 +677,27 @@ document.addEventListener('click', function (e) {
   const first = document.querySelector('[data-restore-focus]');
   if (first) focusFirst(first.closest('.req-group'));
 })();
+
+/* data-need="#ველი": ღილაკი (მაგ. „უარყოფა“) ცარიელ ველზე არ იგზავნება — ჩვენი შეტყობინება ფორმაში (data-need-err). */
+(function () {
+  'use strict';
+  document.addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-need]');
+    if (!b || !b.form) return;
+    const f = b.form.querySelector(b.dataset.need);
+    const msg = b.form.querySelector('[data-need-err]');
+    if (f && !f.value.trim()) {
+      e.preventDefault(); e.stopPropagation();
+      if (msg) msg.hidden = false;
+      f.setAttribute('aria-invalid', 'true');
+      f.focus();
+    }
+  }, true);
+  document.addEventListener('input', function (e) {
+    const f = e.target;
+    if (!f.form || f.getAttribute('aria-invalid') !== 'true') return;
+    f.removeAttribute('aria-invalid');
+    const msg = f.form.querySelector('[data-need-err]');
+    if (msg) msg.hidden = true;
+  });
+})();

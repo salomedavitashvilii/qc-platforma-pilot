@@ -1942,6 +1942,27 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 .qcm-codes h3, .qcm-or { margin: 0; font-size: 14.5px; }
 .qcm-or { margin-top: 12px; color: var(--text-2); }
 .qcm-code { margin: 0; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 11px; display: grid; gap: 6px; min-width: 0; }
+/* QC გადაწყვეტილების შეცვლა (ოქმის ბარათი + /qc/decision-changes) */
+.dc-now { font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--sunk); }
+.dc-now.dc-confirm { background: var(--good-soft); color: var(--good-ink); }
+.dc-now.dc-return { background: var(--crit-soft); color: var(--crit-ink); }
+.dc-pending { border: 1px solid var(--warn-ink); background: var(--warn-soft); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; }
+.dc-pending .quote { margin: 0; }
+.dc-title, .dc-meta { margin: 0; }
+.dc-meta { font-size: 13px; color: var(--text-2); }
+.dc-decide { display: grid; gap: 6px; }
+.dc-decide textarea { min-height: 56px; }
+.dc-blocked { margin: 0; color: var(--muted); font-size: 13.5px; }
+.dc-form form { display: grid; gap: 8px; margin-top: 8px; }
+.dc-hist { margin-top: 12px; font-size: 13.5px; }
+.dc-hist summary { cursor: pointer; color: var(--text-2); }
+.dc-hist ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.dc-hist li { padding: 8px 10px; border: 1px solid var(--hairline); border-radius: 10px; }
+.dc-st { font-size: 12px; font-weight: 600; margin-right: 6px; }
+.dc-st-approved { color: var(--good-ink); } .dc-st-rejected { color: var(--crit-ink); } .dc-st-void { color: var(--muted); }
+.dc-move { font-size: 13.5px; }
+.dr-void { color: var(--muted); }
+.redi-link { font-family: inherit; font-size: 13px; font-weight: 600; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
 /* სავალდებულო სტატუსი — შეცდომა ველთან (გაგზავნა სტატუსის გარეშე, 2026-11-17) */
 .field-err { margin: 6px 0 0; color: var(--crit-ink); font-size: 13px; font-weight: 600; }
 .req-group[aria-invalid="true"] .verdicts { border-radius: 12px; box-shadow: 0 0 0 2px var(--crit-ink); }

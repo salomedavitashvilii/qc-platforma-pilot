@@ -163,7 +163,7 @@ def _rows(db, status):
 
 
 @router.get("/qc/decision-changes")
-def page(request: Request, status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def decision_changes_page(request: Request, status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
     """QC მენეჯერი / ადმინი: მოთხოვნების სია — pending | approved | rejected | void | all; იგივე მონაცემი, რაც API-ში."""
     _on()
     status = status if status in STATUSES else "pending"

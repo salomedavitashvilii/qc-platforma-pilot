@@ -18,8 +18,7 @@
 <div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
   <div>
     <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}</div>
-    {%- set redi = redi_url(item.protocol_number) %}
-    <h1 class="mono">ოქმი {% if redi %}<a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener" title="REDI-ში გახსნა (ახალ ჩანართში)">{{ item.protocol_number }}<span class="sr"> — REDI-ში გახსნა, ახალ ჩანართში</span><span aria-hidden="true"> ↗</span></a>{% else %}{{ item.protocol_number }}{% endif %}</h1>
+    <h1 class="mono">ოქმი {{ item.protocol_number }}{% set redi = redi_url(item.protocol_number) %}{% if redi %} <a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener noreferrer" title="ოქმი REDI-ში — ახალ ჩანართში">REDI ↗</a>{% endif %}</h1>
     <div class="ws-cad" title="საკადასტრო კოდი" style="margin-top:8px">{% for part in (item.cadcode or '').split('.') %}<span>{{ part }}</span>{% endfor %}</div>
     <div class="sub" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
       {{ state_chip(item.state, view, item.close_reason, item.is_draft) }}
@@ -43,20 +42,6 @@
   <div class="arch-note" role="note"><b>წაშლის მოთხოვნა განხილვის მოლოდინშია</b> — {{ pr.requested_by or '—' }}{% if pr.requested_at %}, {{ pr.requested_at|dt }}{% endif %}.
     <span class="arch-why">მიზეზი: {{ pr.reason or '—' }}</span></div>
   {% endif %}
-  {% if decision_change and decision_change.pending %}{% set dp = decision_change.pending %}
-  <div class="arch-note" role="note" id="dc-pending"><b>გადაწყვეტილების შეცვლის მოთხოვნა განხილვაშია</b> — {{ dp.requested_by.full_name if dp.requested_by else '—' }}{% if dp.requested_at %}, {{ dp.requested_at|dt }}{% endif %}.
-    <span class="arch-why">„{{ decision_change.decision_label }}“ → „{{ decision_change.target_label }}“. ძველი გადაწყვეტილება ძალაშია განხილვამდე.</span>
-    <span class="arch-why">მიზეზი: {{ dp.reason }}</span>
-    {% if decision_change.can_decide %}
-    <form class="dr-decide" method="post">
-      <input type="hidden" name="back" value="/items/{{ item.id }}">
-      <label class="sr" for="dc-comment">კომენტარი</label>
-      <input id="dc-comment" type="text" name="comment" maxlength="1000" placeholder="კომენტარი (უარყოფისას სავალდებულო)">
-      <button class="btn btn-primary btn-sm" type="submit" formaction="/qc/decision-changes/{{ dp.id }}/approve" data-confirm="დამტკიცდეს? გადაწყვეტილება შეიცვლება: {{ decision_change.target_label }}.">დამტკიცება</button>
-      <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/decision-changes/{{ dp.id }}/reject">უარყოფა</button>
-    </form>
-    {% endif %}</div>
-  {% endif %}
   {% if repeat_warnings %}
   {% set rw_here = repeat_warnings|selectattr('on_this_item')|list %}
   <details class="repeat-sum">
@@ -79,18 +64,6 @@
   </details>
   {% endif %}
   <div class="counters">
-    {% if decision_change and (decision_change.can_request or decision_change.can_change) %}{% set dc = decision_change %}
-    <details class="arch-act">
-      <summary class="btn btn-ghost btn-sm arch-btn">გადაწყვეტილების შეცვლა</summary>
-      <form class="arch-pop" method="post" action="/items/{{ item.id }}/decision-change{{ '/direct' if dc.can_change else '' }}">
-        <p class="arch-lead">ახლა: <b>{{ dc.decision_label }}</b> → <b>{{ dc.target_label }}</b>. {% if dc.can_change %}თქვენი გადაწყვეტილება შეიცვლება მაშინვე.{% else %}მოთხოვნა გაეგზავნება QC მენეჯერს; განხილვამდე ძველი გადაწყვეტილება ძალაშია.{% endif %}</p>
-        <label class="label" for="dc-reason">მიზეზი <span class="muted small">(სავალდებულო{% if dc.target == 'return' %}; ველს ჩაუვა დაბრუნების შენიშვნად{% endif %})</span></label>
-        <textarea id="dc-reason" name="reason" required maxlength="2000"></textarea>
-        {% if dc.target == 'return' %}<label class="check"><input type="checkbox" name="manager_required" value="on"> საველე მენეჯრის დადასტურება სავალდებულოა</label>{% endif %}
-        <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">{{ 'შეცვლა' if dc.can_change else 'მოთხოვნის გაგზავნა' }}</button></div>
-      </form>
-    </details>
-    {% endif %}
     {% if archive and (archive.can_request or archive.can_archive) %}
     <details class="arch-act">
       <summary class="btn btn-ghost btn-sm arch-btn">{{ 'წაშლა (არქივი)' if archive.can_archive else 'წაშლა' }}</summary>
@@ -356,6 +329,74 @@
   </div>
   {% endif %}
 
+  {# ── QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE; context decision_change — services/decision_change.detail_context) ── #}
+  {%- set dc = decision_change -%}
+  {%- set DCL = {'confirm': 'დადასტურება', 'return': 'დაბრუნება'} -%}
+  {%- set DCS = {'pending': 'განხილვაშია', 'approved': 'დამტკიცდა', 'rejected': 'უარყოფილია', 'void': 'ბათილია'} -%}
+  {% if dc and (dc.decision or dc.history) %}
+  <div class="card dc-card" id="decision-change">
+    <div class="card-head"><h2>QC-ის გადაწყვეტილება</h2>{% if dc.decision %}<span class="dc-now dc-{{ dc.decision }}">{{ dc.decision_label }}</span>{% endif %}</div>
+    <div class="card-body">
+    {% if dc.pending %}{% set pr = dc.pending %}
+      <div class="dc-pending" role="note">
+        <p class="dc-title"><b>მოთხოვნა განხილვაშია:</b> {{ DCL.get(pr.from_decision, pr.from_decision) }} → {{ DCL.get(pr.to_decision, pr.to_decision) }}{% if pr.data and pr.data.manager_required %} <span class="tag">მენეჯერის ჩართვით</span>{% endif %}</p>
+        <p class="dc-meta">მოითხოვა <b>{{ pr.requested_by.full_name if pr.requested_by else '—' }}</b>{% if pr.requested_at %} · {{ pr.requested_at|dt }}{% endif %}</p>
+        <div class="quote">{{ pr.reason }}</div>
+        <p class="hint">ძველი გადაწყვეტილება ძალაშია, სანამ QC მენეჯერი არ განიხილავს.</p>
+        {% if dc.can_decide and not ctx.viewer %}
+        <form class="dc-decide" method="post" action="/qc/decision-changes/{{ pr.id }}/approve">
+          <input type="hidden" name="back" value="/items/{{ item.id }}?back={{ back|urlencode }}">
+          <label class="label" for="dc-cmt">კომენტარი <span class="muted small">(უარყოფისას სავალდებულო)</span></label>
+          <textarea id="dc-cmt" name="comment" maxlength="1000" rows="2"></textarea>
+          <p class="field-err" data-need-err hidden>უარყოფისთვის დაწერეთ მიზეზი.</p>
+          <div class="form-actions">
+            <button class="btn btn-success btn-sm" type="submit" data-confirm="დამტკიცდეს? გადაწყვეტილება შეიცვლება: {{ DCL.get(pr.to_decision) }}.">✓ დამტკიცება</button>
+            <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/decision-changes/{{ pr.id }}/reject" data-need="#dc-cmt">✗ უარყოფა</button>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+    {% elif dc.blocked %}
+      <p class="dc-blocked">გადაწყვეტილება აღარ იცვლება: {{ dc.blocked }}</p>
+    {% elif (dc.can_request or dc.can_change) and not ctx.viewer %}
+      <details class="edit-box dc-form">
+        <summary>{{ 'გადაწყვეტილების შეცვლა' if dc.can_change else 'გადაწყვეტილების შეცვლის მოთხოვნა — QC მენეჯერის დადასტურებით' }}</summary>
+        <form method="post" action="/items/{{ item.id }}/decision-change{{ '/direct' if dc.can_change else '' }}">
+          <p class="dc-title">{{ dc.decision_label }} → <b>{{ dc.target_label }}</b></p>
+          <label class="label" for="dc-reason">მიზეზი <span class="muted small">(სავალდებულო)</span></label>
+          <textarea id="dc-reason" name="reason" required maxlength="1000" rows="3" placeholder="რატომ უნდა შეიცვალოს გადაწყვეტილება…"></textarea>
+          {% if dc.target == 'return' %}
+          <p class="hint">მიზეზი ველს ჩაუვა, როგორც დაბრუნების შენიშვნა.</p>
+          <label class="check"><input type="checkbox" name="manager_required" value="on"> საჭიროა საველე მენეჯერის ჩართვა</label>
+          {% else %}
+          <p class="hint">დაბრუნება გაუქმდება; ველი ნახავს ნეიტრალურ შეტყობინებას. მიზეზი შიდა ჩანაწერია.</p>
+          {% endif %}
+          <div class="form-actions">
+            <button class="btn btn-warning btn-sm" type="submit" data-confirm="{{ 'შეიცვალოს გადაწყვეტილება: ' ~ dc.target_label ~ '?' if dc.can_change else 'გაეგზავნოს QC მენეჯერს გადაწყვეტილების შეცვლის მოთხოვნა?' }}">{{ 'შეცვლა' if dc.can_change else 'მოთხოვნის გაგზავნა' }}</button>
+          </div>
+          {% if not dc.can_change %}<p class="hint">განხილვამდე ძველი გადაწყვეტილება ძალაშია.</p>{% endif %}
+        </form>
+      </details>
+    {% endif %}
+    {% set past = dc.history|rejectattr('status', 'equalto', 'pending')|list %}
+    {% if past %}
+      <details class="dc-hist"><summary>შეცვლის ისტორია ({{ past|length }})</summary>
+        <ul>
+        {% for r in past|reverse %}
+          <li><span class="dc-st dc-st-{{ r.status }}">{{ 'პირდაპირ შეიცვალა' if r.direct and r.status == 'approved' else DCS.get(r.status, r.status) }}</span>
+            {{ DCL.get(r.from_decision, r.from_decision) }} → {{ DCL.get(r.to_decision, r.to_decision) }}
+            <span class="muted small">· {{ r.requested_by.full_name if r.requested_by else '—' }}{% if r.requested_at %}, {{ r.requested_at|dt }}{% endif %}</span>
+            <div class="small">მიზეზი: {{ r.reason }}</div>
+            {% if r.decided_at and not r.direct %}<div class="small muted">{{ r.decided_by.full_name if r.decided_by else 'სისტემა' }}, {{ r.decided_at|dt }}{% if r.decision_comment %} — {{ r.decision_comment }}{% endif %}</div>{% endif %}
+          </li>
+        {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
   {% if 'resolve_clarification' in acts %}
   <div class="card card-violet">
     <div class="card-head"><h2>დაზუსტება — საბოლოო სტატუსი</h2>{{ response(item.field_response) }}</div>
@@ -566,13 +607,14 @@
     <div class="card-body">
       <ol class="timeline">
       {% for e in events|reverse %}
-        <li class="tl a-{{ e.action }}">
+        <li class="tl a-{{ e.action }}{% if e.action == 'decision_changed' and e.data %} a-{{ 'qc_returned' if e.data.to == 'return' else 'qc_confirmed' }}{% endif %}">
           <span class="dot"></span>
           <div class="when">{{ e.at|dt }}{% if e.approx %} · <span title="ძველი ცხრილი სტატუსებსა და დროებს ზედ წერდა — ზუსტი ქრონოლოგია აღდგენადი არ არის">მიახლოებით</span>{% endif %}</div>
           <div class="what">{{ EVENT_LABELS.get(e.action, e.action) }}
             {% if e.data and e.data.response %} — {{ RESPONSE_LABELS.get(e.data.response, e.data.response) }}{% endif %}
             {% if e.action in ('sent', 'clarification_resolved') and e.data and e.data.verdict %} — {{ VERDICT_LABELS[e.data.verdict] }}{% endif %}
             {% if e.action in ('verdict_changed', 'verdict_change_requested', 'verdict_change_approved', 'verdict_change_rejected') and e.data %} — {{ VERDICT_LABELS.get(e.data.before or e.data.get('from'), '—') }} → {{ VERDICT_LABELS.get(e.data.verdict or e.data.get('to'), '—') }}{% endif %}
+            {% if e.action in ('decision_changed', 'decision_change_requested', 'decision_change_rejected', 'decision_change_void') and e.data and e.data.get('to') %} — {{ {'confirm': 'დადასტურება', 'return': 'დაბრუნება'}.get(e.data.get('from'), '—') }} → {{ {'confirm': 'დადასტურება', 'return': 'დაბრუნება'}.get(e.data.get('to'), '—') }}{% endif %}
             {% if e.action == 'qc_reviewed' and e.data %} — {% for m in e.data.marks or [] %}{{ MARK_LABELS.get(m, m) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
             {% if e.data and e.data.manager_required %} <span class="tag" title="პასუხობს მხოლოდ საველე მენეჯერი">მენეჯერის ჩართვით</span>{% endif %}
             {% if e.data and e.data.code_decisions %}{{ code_decisions(e.data.code_decisions, field_view) }}{% endif %}

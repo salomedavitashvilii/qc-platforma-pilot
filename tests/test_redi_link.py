@@ -26,6 +26,6 @@ def test_detail_page_links_to_redi_in_new_tab(db, people, monkeypatch):
     db.commit()                                                     # ველს მხოლოდ გაგზავნილი ოქმი უჩანს
     for who, role in (("op", D.QC_OPERATOR), ("sv", D.SURVEYOR)):
         html = login(people[who], role).get(f"/items/{it.id}").text
-        assert f'href="{BASE.replace("&", "&amp;")}6123456" target="_blank" rel="noopener"' in html, who
+        assert f'href="{BASE.replace("&", "&amp;")}6123456" target="_blank" rel="noopener noreferrer"' in html, who
     monkeypatch.setattr(config, "REDI_ITEM_URL", "")
     assert "redi-link" not in login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text

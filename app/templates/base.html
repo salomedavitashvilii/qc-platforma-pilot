@@ -25,7 +25,7 @@
   <nav class="nav" aria-label="მთავარი მენიუ">
     {% set ns = namespace(group='', eyebrow='') %}
     {% set navc = nav_counts(ctx) %}
-    {% for href, label, key in nav_items(ctx.role) if key not in ('delrequests', 'archive') or has_route(request, {'delrequests': 'requests_page', 'archive': 'archive_page'}[key]) %}
+    {% for href, label, key in nav_items(ctx.role) if key not in ('delrequests', 'archive', 'decchanges') or has_route(request, {'delrequests': 'requests_page', 'archive': 'archive_page', 'decchanges': 'decision_changes_page'}[key]) %}
       {% set g = 'მართვა და ანალიზი' if key in ('distribution', 'stats', 'admin') else ('ცნობარი' if key in ('notes', 'help', 'about') else 'სამუშაო') %}
       {% if g != ns.group %}<div class="nav-group">{{ g }}</div>{% set ns.group = g %}{% endif %}
       {% if active == key %}{% set ns.eyebrow = g %}{% endif %}

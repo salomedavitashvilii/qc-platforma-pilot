@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block title %}გადაწყვეტილების შეცვლა{% endblock %}
 {% block content %}
-{# context (Backend route `page`, GET /qc/decision-changes): requests = request_row (= /api/qc/decision-changes, თარიღები datetime),
+{# context (Backend route `decision_changes_page`, GET /qc/decision-changes): requests = /api/qc/decision-changes-ის `requests`,
    pending = რიცხვი, status = pending | approved | rejected | void | all #}
+{%- set DCS = {'pending': 'განსახილველი', 'approved': 'დამტკიცდა', 'rejected': 'უარყოფილია', 'void': 'ბათილია'} -%}
 <div class="page-head">
   <div>
     <h1>გადაწყვეტილების შეცვლა</h1>
-    <div class="sub">QC ოპერატორის მოთხოვნა „დადასტურება“ ⇄ „დაბრუნება“ შეცვლაზე. განხილვამდე ძველი გადაწყვეტილება ძალაშია.</div>
+    <div class="sub">QC ოპერატორის მოთხოვნა ბოლო გადაწყვეტილების („დადასტურება“ / „დაბრუნება“) შეცვლაზე. განხილვამდე ძველი გადაწყვეტილება ძალაშია.</div>
   </div>
   {% if pending %}<span class="chip c-red">{{ pending|num }} განსახილველი</span>{% endif %}
 </div>
@@ -15,30 +16,32 @@
   <a class="wtab {% if status == k %}active{% endif %}"{% if status == k %} aria-current="page"{% endif %} href="/qc/decision-changes?status={{ k }}">{{ lbl }}{% if k == 'pending' and pending %} <span class="cnt hot">{{ pending|num }}</span>{% endif %}</a>
   {% endfor %}
 </nav>
-{% set st_lbl = {'pending': 'განსახილველი', 'approved': 'დამტკიცდა', 'rejected': 'უარყოფილია', 'void': 'ბათილია'} %}
 {% if requests %}
 <div class="dr-list">
   {% for r in requests %}
   <article class="card dr-item">
     <div class="dr-head">
-      <a class="mono dr-proto" href="/items/{{ r.item_id }}?back=/qc/decision-changes">ოქმი {{ r.protocol_number }}</a>
-      <span class="cad">{{ r.cadcode }}</span>
-      <span class="tag">{{ KIND_LABELS.get(r.kind, r.kind) }}</span>
-      <span class="dr-st dr-{{ r.status }}">{{ st_lbl.get(r.status, r.status) }}</span>
+      <a class="mono dr-proto" href="/items/{{ r.item_id }}?back={{ ('/qc/decision-changes?status=' ~ status)|urlencode }}">ოქმი {{ r.protocol_number }}</a>
+      {% if r.kind %}<span class="tag">{{ KIND_LABELS.get(r.kind, r.kind) }}</span>{% endif %}
+      <span class="dc-move">{{ r.from_label }} → <b>{{ r.to_label }}</b></span>
+      {% if r.manager_required %}<span class="tag">მენეჯერის ჩართვით</span>{% endif %}
+      <span class="dr-st dr-{{ r.status }}">{{ 'პირდაპირ შეიცვალა' if r.direct and r.status == 'approved' else DCS.get(r.status, r.status) }}</span>
     </div>
-    <p class="dr-meta">„{{ r.from_label }}“ → <b>„{{ r.to_label }}“</b>{% if r.to == 'return' and r.manager_required %} · მენეჯრის დადასტურებით{% endif %}</p>
-    <p class="dr-meta">{{ 'შეცვალა პირდაპირ' if r.direct else 'მოითხოვა' }} <b>{{ r.requested_by or '—' }}</b>{% if r.requested_at %} · {{ r.requested_at|dt }}{% endif %}</p>
+    <p class="dr-meta">მოითხოვა <b>{{ r.requested_by or '—' }}</b>{% if r.requested_at %} · {{ r.requested_at|dt }}{% endif %}</p>
     <div class="quote dr-reason">{{ r.reason }}</div>
     {% if r.status == 'pending' %}
-    <form class="dr-decide" method="post">
-      <input type="hidden" name="back" value="/qc/decision-changes">
-      <label class="sr" for="dc-{{ r.id }}">კომენტარი</label>
-      <input id="dc-{{ r.id }}" type="text" name="comment" maxlength="1000" placeholder="კომენტარი (უარყოფისას სავალდებულო)">
-      <button class="btn btn-primary btn-sm" type="submit" formaction="/qc/decision-changes/{{ r.id }}/approve" data-confirm="დამტკიცდეს? ოქმი {{ r.protocol_number }}: {{ r.to_label }}.">დამტკიცება</button>
-      <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/decision-changes/{{ r.id }}/reject">უარყოფა</button>
-    </form>
-    {% elif not r.direct %}
-    <p class="dr-meta">{{ {'approved': 'დაამტკიცა', 'rejected': 'უარყო', 'void': 'ბათილად გამოცხადდა'}.get(r.status, '') }}{% if r.decided_by %} <b>{{ r.decided_by }}</b>{% endif %}{% if r.decided_at %} · {{ r.decided_at|dt }}{% endif %}{% if r.decision_comment %} — {{ r.decision_comment }}{% endif %}</p>
+      {% if not ctx.viewer %}
+      <form class="dr-decide dc-decide" method="post" action="/qc/decision-changes/{{ r.id }}/approve">
+        <input type="hidden" name="back" value="/qc/decision-changes?status={{ status }}">
+        <label class="sr" for="dc-{{ r.id }}">კომენტარი</label>
+        <input id="dc-{{ r.id }}" type="text" name="comment" maxlength="1000" placeholder="კომენტარი (უარყოფისას სავალდებულო)">
+        <button class="btn btn-success btn-sm" type="submit" data-confirm="დამტკიცდეს? ოქმი {{ r.protocol_number }}: {{ r.to_label }}.">✓ დამტკიცება</button>
+        <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/decision-changes/{{ r.id }}/reject" data-need="#dc-{{ r.id }}">✗ უარყოფა</button>
+        <p class="field-err" data-need-err hidden>უარყოფისთვის დაწერეთ მიზეზი.</p>
+      </form>
+      {% endif %}
+    {% elif r.decided_at %}
+    <p class="dr-meta">{{ {'approved': 'დაამტკიცა', 'rejected': 'უარყო', 'void': 'ბათილად ცნო'}.get(r.status, '') }} <b>{{ r.decided_by or 'სისტემა' }}</b> · {{ r.decided_at|dt }}{% if r.decision_comment %} — {{ r.decision_comment }}{% endif %}</p>
     {% endif %}
   </article>
   {% endfor %}
