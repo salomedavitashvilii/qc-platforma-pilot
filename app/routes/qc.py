@@ -153,7 +153,7 @@ def todo_url(kind):
     return f"/qc?tab=todo&kind={kind}" if kind in KINDS else "/qc?tab=todo"
 
 
-def next_returned(db, ctx, after_id, list_url="/qc?tab=returned"):
+def next_returned(db, ctx, after_id, list_url="/qc?tab=returned", wrap=False):
     """„უკან მობრუნებულის“ შემდეგი დასამუშავებელი ოქმი (AWAITING_QC): იგივე წვდომა (scope.item_filter), იგივე რიგი და
     იგივე ფილტრები, რაც /qc?tab=returned სიაში (list_url-ის query — kind, ოქმი, კოდი, ზონა…). დამუშავებული ოქმი
     AWAITING_QC-ს ტოვებს, ამიტომ აღარ ბრუნდება. ბაზაში არაფერი იწერება."""
@@ -165,11 +165,18 @@ def next_returned(db, ctx, after_id, list_url="/qc?tab=returned"):
     # წინ მოძრაობა რიგში (2026-11-18): მიმდინარე ოქმის პოზიციის შემდეგ (field_responded_at ↑ nulls last, id) — გამოტოვებული
     # ან უკვე გავლილი ოქმი თავიდან აღარ იხსნება; რიგის ბოლოს — სიაში. გადაწყვეტილების შემდეგაც და გამოტოვებისასაც.
     cur = db.execute(select(QcItem.field_responded_at, QcItem.id).where(QcItem.id == after_id)).first()         if after_id else None
+    order = (QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
+    fwd = stmt
     if cur is not None:
         fra = QcItem.field_responded_at
-        stmt = stmt.where(or_(fra > cur[0], and_(fra == cur[0], QcItem.id > cur[1]), fra.is_(None))
-                          if cur[0] is not None else and_(fra.is_(None), QcItem.id > cur[1]))
-    return db.scalar(stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id).limit(1))
+        fwd = stmt.where(or_(fra > cur[0], and_(fra == cur[0], QcItem.id > cur[1]), fra.is_(None))
+                         if cur[0] is not None else and_(fra.is_(None), QcItem.id > cur[1]))
+    nid = db.scalar(fwd.order_by(*order).limit(1))
+    # wrap (2026-11-18, გადაწყვეტილების შემდეგ): რიგის ბოლოს — დასაწყისიდან, რომ ხელით შუიდან გახსნისას წინა
+    # დაუმუშავებელი არ გამოტოვდეს; დამუშავებული AWAITING_QC-ს ტოვებს, ამიტომ არც მეორდება. „გამოტოვება“ — wrap-ის გარეშე.
+    if nid is None and wrap and cur is not None:
+        nid = db.scalar(stmt.order_by(*order).limit(1))
+    return nid
 
 
 def returned_list_url(back):

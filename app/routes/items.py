@@ -284,7 +284,7 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
         # დაბრუნებულის გადამოწმება („შესწორდა“ / „არ შესწორდა“) წარმატებით → შემდეგი დაბრუნებული ოქმი („უკან მობრუნებული“-ს
         # რიგი და აქტიური ფილტრები); აღარ დარჩა → სიაში. შეცდომა ზემოთ ბრუნდება ოქმზე (2026-11-17)
         lst = returned_list_url(back)
-        nid = next_returned(db, ctx, item.id, lst)
+        nid = next_returned(db, ctx, item.id, lst, wrap=True)
         if nid:
             return redirect(f"/items/{nid}?back={quote(lst)}", ok=ok + " გაიხსნა შემდეგი ოქმი.")
         return redirect(lst, ok=ok + " დაბრუნებული ოქმი აღარ დარჩა.")

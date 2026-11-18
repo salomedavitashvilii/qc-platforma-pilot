@@ -76,3 +76,21 @@ def test_next_respects_active_list_filters(db, people):
     path, q = _target(r)
     assert path == f"/items/{s.id}" and q["back"] == [lst]
     assert quote(lst, safe="") in r.headers["location"] or "kind%3Dsporadic" in r.headers["location"]
+
+
+def test_opened_mid_queue_wraps_to_earlier_unprocessed_never_repeats(db, people):
+    """2026-11-18: შუიდან ხელით გახსნილი → შემდეგი წინ; ბოლოს — დასაწყისიდან დარჩენილი დაუმუშავებელი (არ გამოტოვდება);
+    დამუშავებული აღარ ბრუნდება; ყველა დამუშავდა → სიაში. „გამოტოვება“ — წინ, wrap-ის გარეშე (ციკლი არ იქმნება)."""
+    a = _returned(db, people, 1, "6990101", "w1")
+    b = _returned(db, people, 2, "6990102", "w2")
+    c_ = _returned(db, people, 3, "6990103", "w3")
+    cl = login(people["op"], D.QC_OPERATOR)
+    skip = cl.get(f"/qc/returned/next?after={c_.id}", follow_redirects=False)            # გამოტოვება ბოლოდან
+    assert not skip.headers["location"].startswith(f"/items/{a.id}")
+    assert _target(_act(cl, b, "qc_confirm"))[0] == f"/items/{c_.id}"                     # შუიდან → წინ
+    assert _target(_act(cl, db.get(QcItem, c_.id), "qc_confirm"))[0] == f"/items/{a.id}"  # ბოლო → წინა დაუმუშავებელი
+    db.expire_all()
+    path, q = _target(_act(cl, db.get(QcItem, a.id), "qc_confirm"))
+    assert path == "/qc" and "აღარ დარჩა" in q["ok"][0]
+    db.expire_all()
+    assert {db.get(QcItem, x.id).state for x in (a, b, c_)} == {D.CLOSED}
