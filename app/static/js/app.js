@@ -579,8 +579,19 @@ document.addEventListener('click', function (e) {
   });
   // „წაშლა“ (.arch-act): გახსნისას ფოკუსი მიზეზის ველზე; „გაუქმება“ / Escape — დახურვა, ფოკუსი ღილაკზე
   document.querySelectorAll('.arch-act').forEach(function (d) {
-    var s = d.querySelector('summary'), t = d.querySelector('textarea'), c = d.querySelector('[data-arch-cancel]');
-    d.addEventListener('toggle', function () { if (d.open && t) t.focus(); });
+    var s = d.querySelector('summary'), t = d.querySelector('textarea'), c = d.querySelector('[data-arch-cancel]'), p = d.querySelector('.arch-pop');
+    // popover ღილაკზეა მიბმული; ღილაკი ეკრანის რომელ ნაწილშიც არ უნდა იყოს, popover ეკრანში რჩება (16px დაშორება)
+    function place() {
+      if (!p) return;
+      p.style.transform = '';
+      if (!d.open) return;
+      var r = p.getBoundingClientRect(), vw = document.documentElement.clientWidth, m = 16, dx = 0;
+      if (r.right > vw - m) dx = vw - m - r.right;
+      if (r.left + dx < m) dx = m - r.left;
+      if (dx) p.style.transform = 'translateX(' + Math.round(dx) + 'px)';
+    }
+    window.addEventListener('resize', place);
+    d.addEventListener('toggle', function () { place(); if (d.open && t) t.focus(); });
     if (c) c.addEventListener('click', function () { d.open = false; if (s) s.focus(); });
     d.addEventListener('keydown', function (e) { if (e.key === 'Escape' && d.open) { e.preventDefault(); d.open = false; if (s) s.focus(); } });
   });
