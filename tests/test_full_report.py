@@ -77,7 +77,7 @@ def test_three_sheets_columns_totals_and_percentages(db, people):
     # op2: 2 (11.11) + 1 (კვირა 08.11 — სვეტში არა) = 3; აქტიური დღეები 2 → 1.5
     assert op[7] == 8 and abs(op[6] - 7 / 6) < 1e-9 and op2[7] == 3 and op2[6] == 1.5    # ზუსტი, დამრგვალების გარეშე
     assert wb[SR.FULL_SHEETS[0]].cell(2, 7).number_format == "0"                          # ჩვენება — Excel-ის წესით
-    assert op[8] == SR.NO_SOURCE                                                # ფორმულა დაუდგენელია — არ იგონება
+    assert op[8] == 0                                                           # „ხარვეზი %“: შეცდომა არ არის → 0%
     assert by[SR.UNASSIGNED][4] == 1
 
     head3, rows3 = _table(wb[SR.FULL_SHEETS[2]])                                # 3. QC შედეგების შეჯამება

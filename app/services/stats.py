@@ -83,7 +83,8 @@ def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> di
 def parse_filters(q) -> dict:
     g = lambda k: (q.get(k) or "").strip()
     f = {k: g(k) for k in ("date_from", "date_to", "kind", "operator", "manager", "surveyor",
-                           "zone", "verdict", "code", "cad", "protocol", "group", "severity", "source", "state")}
+                           "zone", "verdict", "code", "cad", "protocol", "group", "severity", "source", "state",
+                           "qc_error")}
     ops = q.getlist("operator") if hasattr(q, "getlist") else []
     # რამდენიმე ოპერატორი (operator=1&operator=2, 2026-11-17); ერთი — როგორც ადრე (`operator`)
     f["operators"] = [int(x) for x in dict.fromkeys(ops) if str(x).strip().isdigit()] if len(ops) > 1 else []
@@ -91,7 +92,28 @@ def parse_filters(q) -> dict:
         f["state"] = ""
     if f["source"] not in SOURCES:
         f["source"] = SOURCE_NEW
+    if f["qc_error"] not in ("yes", "no"):              # დადასტურებული QC შეცდომა (qc_error_clause); სხვა → ფილტრის გარეშე
+        f["qc_error"] = ""
     return f
+
+
+def qc_error_clause(db):
+    """დადასტურებული QC ოპერატორის შეცდომა ოქმზე (2026-11-18, სალომე) — მხოლოდ პლატფორმის მონაცემით, ერთხელ ოქმზე:
+      • QC მენეჯერმა ველი გაამართლა: qc_items.qc_error (qcm_field_right — ყველა კოდი უარყოფილი);
+      • ნაწილობრივი: QC მენეჯერმა ზოგი კოდი უარყო (code_decisions.partial_error_items);
+      • QC მენეჯერის შეფასება (qc_reviews, source = manual): „არასწორი ხარვეზი“ — ნებისმიერ ოქმზე;
+        „გამორჩენილი ხარვეზი“ — ოქმზე, რომლის პირველი სტატუსი (original_verdict) დადებითი იყო.
+    ძველი Excel-ის TYPE-დან შემოტანილი შეფასება (source = legacy) არ ითვლება. დავის მოლოდინი / „ხარვეზი რჩება“ /
+    „ორივე მართალია“ — არა (qc_error იწერება მხოლოდ საბოლოო „ველი მართალია“-ზე)."""
+    from sqlalchemy import String, cast, or_
+    rv = aliased(QcReview)                     # alias — გარე მოთხოვნაში qc_reviews შეიძლება უკვე join-ით იყოს
+    marks = cast(rv.marks, String)
+
+    def review(mark):
+        return exists().where(rv.item_id == QcItem.id, rv.source == "manual", marks.like(f'%"{mark}"%'))
+    partial = CD.partial_error_items(db) if db is not None else set()
+    return or_(QcItem.qc_error.is_(True), QcItem.id.in_(partial or [-1]), review(D.MARK_WRONG),
+               and_(review(D.MARK_MISSED), QcItem.original_verdict == D.POSITIVE))
 
 
 # წყარო (სალომე, 2026-11-16): ნაგულისხმევი — „ახალი“ (პლატფორმაში); „ისტორიული“ (`is_legacy` — ძველი ცხრილი /
@@ -159,6 +181,9 @@ def conditions(ctx, f, checked_only=True, db=None):
         if f.get("severity"):
             sub = sub.where(DefectCode.severity == f["severity"])
         c.append(QcItem.id.in_(sub))
+    if f.get("qc_error") in ("yes", "no"):                 # „QC შეცდომა: კი / არა“ (რეპორტის ფილტრი; /stats ამას არ აგზავნის)
+        err = qc_error_clause(db)
+        c.append(err if f["qc_error"] == "yes" else ~err)
     return and_(*c)
 
 

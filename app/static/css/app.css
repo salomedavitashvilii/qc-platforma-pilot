@@ -374,6 +374,12 @@ p:last-child { margin-bottom: 0; }
 .rn-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; color: var(--text);
   max-height: 7.75em; overflow-y: auto; scrollbar-width: thin; }
 .rn-empty { margin: 0; }
+/* რეპორტის „ფილტრები“ (/stats) — arch-act / arch-pop-ის იგივე ჩამოსაშლელი */
+.rep-filters .rf-pop { width: min(560px, calc(100vw - 32px)); }
+.rf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0; }
+.rf-grid .rf-wide { grid-column: 1 / -1; }
+.rf-grid select, .rf-grid input { width: 100%; }
+@media (max-width: 560px) { .rf-grid { grid-template-columns: 1fr; } }
 /* QC მენეჯრის კომენტარების ისტორია (არ დათანხმებული) — ფილტრი radio-თი, JS-ის გარეშე */
 .qcm-hist .qh-r { position: absolute; opacity: 0; pointer-events: none; }
 .qcm-hist .qh-seg { margin: 0 0 10px; }

@@ -243,22 +243,56 @@ def _statuses(db, ids, lo, hi):
     return {op: {wk: D.REPORT_ADJ_KINDS[k] for wk, k in m.items()} for op, m in out.items()}
 
 
+def error_rates(db, ctx, f, start, hi) -> dict:
+    """„ხარვეზი %“ (2026-11-18): {ოპერატორი: (შეცდომა, შემოწმებული)} — შემოწმებული ოქმები [start, hi] (checked_at, იგივე
+    ფილტრები და არქივის წესი, რაც რეპორტში); შეცდომა = stats.qc_error_clause (ერთხელ ოქმზე). ოპერატორი — ვინც ოქმი
+    გაგზავნა (პირველი `sent` მოვლენა QC ოპერატორის როლით; გადანაწილება მას არ ცვლის); ისტორიულზე — operator_id."""
+    from sqlalchemy import case
+    from ..models import QcEvent
+    cond = S.conditions(ctx, {**f, "date_from": start.isoformat(), "date_to": hi.isoformat()}, db=db)
+    err = case((S.qc_error_clause(db), 1), else_=0)
+    rows = db.execute(select(QcItem.id, QcItem.operator_id, err).where(cond)).all()
+    sender = {}
+    for iid, actor in db.execute(select(QcEvent.item_id, QcEvent.actor_id)
+                                 .where(QcEvent.action == "sent", QcEvent.actor_role == D.QC_OPERATOR)
+                                 .order_by(QcEvent.id.desc())):
+        sender[iid] = actor                                  # desc → ბოლოს რჩება პირველი გაგზავნა
+    out = defaultdict(lambda: [0, 0])
+    for iid, op, e in rows:
+        d = out[sender.get(iid, op)]
+        d[0] += e
+        d[1] += 1
+    return {k: tuple(v) for k, v in out.items()}
+
+
 def full_report(db, ctx, f, source=None) -> dict:
     """სამივე ფურცლის მონაცემი: daily (ფურცელი 1), weekly (2), decisions (3) — build()-ით, ერთი და იგივე ფილტრებით.
-    source — მხოლოდ თუ პირდაპირ მითითებულია (გადამოწმებისთვის); ნაგულისხმევად „ყველა“ (ახალი + ისტორიული)."""
+    source — მხოლოდ თუ პირდაპირ მითითებულია; ნაგულისხმევად „ყველა“ (ახალი + ისტორიული). ფილტრები (stats.conditions:
+    ოპერატორ(ებ)ი, ვერდიქტი, სახეობა, მენეჯერი, ზონა, QC შეცდომა…) — სამივე ფურცელზე და „ხარვეზი %“-ზე ერთნაირად.
+    date_to — რეპორტის კვირა; date_from — „სულ“-ის და საშუალოს დასაწყისი (ნაგულისხმევი: სულ — მთელი დრო,
+    საშუალო — D.REPORT_SINCE)."""
     f = {**f, "source": source if source in S.SOURCES else S.SOURCE_ALL}
     lo, hi, since = full_period(f)
+    start = S._day(f.get("date_from"))
+    start = min(start, lo) if start else None
+    since = start or since
+    tot_from = start or ALL_TIME
     base = {**f, "date_to": hi.isoformat(), "since": since.isoformat()}
     daily = build(db, ctx, {**base, "date_from": lo.isoformat()}, "daily")              # საშუალო — since-იდან
-    whole = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": ALL_TIME.isoformat()}, "daily")
+    whole = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": tot_from.isoformat()}, "daily")
     tot = {r["operator_id"]: r["total"] for r in whole["rows"]}
     known = {r["operator_id"] for r in daily["rows"]}
     for r in whole["rows"]:                       # ვინც მხოლოდ since-მდე მუშაობდა — სტრიქონი მაინც (ჯამი სრულია)
         if r["operator_id"] not in known:
             daily["rows"].append({**r, "active_day_avg": 0, "active_day_avg_exact": 0})
+    show_err = scope_errors(ctx)
+    rates = error_rates(db, ctx, f, tot_from, hi) if show_err else {}
     for r in daily["rows"]:
         r["total_all"] = tot.get(r["operator_id"], 0)
-    decisions = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": ALL_TIME.isoformat()}, "decisions")
+        e, n = rates.get(r["operator_id"], (0, 0))
+        r["errors"], r["error_base"] = e, n
+        r["error_rate"] = (e / n) if (show_err and n) else None
+    decisions = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": tot_from.isoformat()}, "decisions")
     w_lo = lo - dt.timedelta(days=7 * (D.REPORT_WEEKS_DEFAULT - 1))
     weekly = build(db, ctx, {**base, "date_from": w_lo.isoformat(), "since": w_lo.isoformat(), "weekdays_only": True},
                    "weekly")
@@ -266,8 +300,19 @@ def full_report(db, ctx, f, source=None) -> dict:
     for c in weekly["columns"]:                           # კვირა = ორშ–პარ (ნიმუში: 19.10–23.10)
         m = dt.date.fromisoformat(c["key"])
         c["label"] = f"{m:%d.%m}–{m + dt.timedelta(days=4):%d.%m}"
+    applied = {k: v for k, v in f.items() if v and k in FILTER_LABELS}
     return {"daily": daily, "weekly": weekly, "decisions": decisions, "date_from": lo.isoformat(),
-            "date_to": hi.isoformat(), "since": since.isoformat(), "source": f["source"]}
+            "date_to": hi.isoformat(), "since": since.isoformat(), "source": f["source"],
+            "total_from": start.isoformat() if start else None, "show_errors": show_err, "filters": applied}
+
+
+FILTER_LABELS = {"operator": "QC ოპერატორი", "operators": "QC ოპერატორები", "verdict": "ვერდიქტი", "kind": "სახეობა",
+                 "manager": "საველე მენეჯერი", "zone": "ზონა", "qc_error": "QC შეცდომა", "date_from": "დან"}
+
+
+def scope_errors(ctx) -> bool:
+    from .. import scope
+    return scope.can_see_qc_error_stats(ctx)
 
 
 def full_workbook(rep):
@@ -313,9 +358,12 @@ def full_workbook(rep):
     ws.append(["სპეციალისტი"] + [d["columns"][i]["label"] for i in idx]
               + [f"{since.day} {MONTHS_FROM[since.month - 1]}", "სულ შემოწმებული ოქმი", "ხარვეზი %"])
     for k, r in enumerate(d["rows"]):
-        ws.append([r["label"]] + [r["values"][i] for i in idx] + [r["active_day_avg_exact"], r["total_all"], NO_SOURCE])
+        er = r.get("error_rate")
+        ws.append([r["label"]] + [r["values"][i] for i in idx]
+                  + [r["active_day_avg_exact"], r["total_all"], er if er is not None else "—"])
         row = ws.max_row
         ws.cell(row, n + 2).number_format = "0"
+        ws.cell(row, n + 4).number_format = "0.0%"
         ws.cell(row, n + 2).fill = GREY
         ws.cell(row, n + 3).fill = ws.cell(row, n + 4).fill = ORANGE
         if k % 2:
@@ -328,9 +376,14 @@ def full_workbook(rep):
     ws.append([])
     for t in (d["definitions"],
               f"„{ws.cell(1, n + 2).value}“ = აქტიური დღის საშუალო {rep['since']}-იდან; „სულ შემოწმებული ოქმი“ — "
-              f"მთელი დრო, {rep['date_to']}-მდე. წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
-              "„ხარვეზი %“ — ნიმუშის ფორმულა პლატფორმის მონაცემებით ჯერ არ არის დადასტურებული; სხვა მეტრიკით არ "
-              "ჩანაცვლებულა."):
+              f"{(rep['total_from'] + '-იდან ') if rep.get('total_from') else 'მთელი დრო, '}{rep['date_to']}-მდე. "
+              f"წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
+              "„ხარვეზი %“ = დადასტურებული QC შეცდომის ოქმები ÷ ოპერატორის შემოწმებული ოქმები (იგივე პერიოდი და ფილტრები). "
+              "შეცდომა: QC მენეჯერმა ველი გაამართლა (სრულად ან ნაწილობრივ, კოდებით); QC მენეჯრის შეფასება „არასწორი "
+              "ხარვეზი“; „გამორჩენილი ხარვეზი“ დადებით ოქმზე. ძველი Excel-ის TYPE არ ითვლება. ოპერატორი — ვინც ოქმი "
+              "გაგზავნა." if rep.get("show_errors") else "„ხარვეზი %“ — თქვენს როლს არ უჩანს.",
+              "ფილტრები: " + (", ".join(f"{FILTER_LABELS[k]}: {v}" for k, v in rep.get("filters", {}).items())
+                              or "— (სტანდარტული რეპორტი)")):
         ws.append([t])
 
     # ── 2. პერიოდული შედეგები ──

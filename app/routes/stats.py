@@ -164,7 +164,7 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db))
     if not SR.allowed(ctx):
         raise HTTPException(403, "რეპორტზე წვდომა თქვენს როლს არ აქვს.")
     q = request.query_params
-    f = S.parse_filters({k: q.get(k) for k in ("date_to",)})
+    f = S.parse_filters(q)                      # „ფილტრები“ (2026-11-18): იგივე ფილტრები და უფლებები, რაც /stats-ში
     f["since"] = (q.get("since") or "").strip()
     rep = SR.full_report(db, ctx, f, source=(q.get("source") or "").strip() or None)
     buf = io.BytesIO()
