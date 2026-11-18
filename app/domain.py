@@ -268,14 +268,16 @@ ADJ_VACATION = "vacation"
 ADJ_SICK = "sick_leave"
 ADJ_DUTY = "duty"
 ADJ_DAY_OFF = "day_off"
+ADJ_TECHNICAL = "technical"  # ტექნიკური თანამშრომელი — მხოლოდ რეპორტისთვის, როლს / უფლებას არ ცვლის (2026-11-18)
 REPORT_ADJ_KINDS = {
     ADJ_COUNT: "შესწორება",
     ADJ_VACATION: "შვებულება",
     ADJ_SICK: "ბიულეტინი",
     ADJ_DUTY: "სამსახურეობრივი დავალება",
     ADJ_DAY_OFF: "დეიოფი",
+    ADJ_TECHNICAL: "ტექნიკური",
 }
-ADJ_STATUS_KINDS = (ADJ_VACATION, ADJ_SICK, ADJ_DUTY, ADJ_DAY_OFF)   # რიგი = უპირატესობა, თუ კვირაში რამდენიმეა
+ADJ_STATUS_KINDS = (ADJ_VACATION, ADJ_SICK, ADJ_DUTY, ADJ_DAY_OFF, ADJ_TECHNICAL)   # რიგი = უპირატესობა, თუ კვირაში რამდენიმეა
 
 # ── Distributor-ის Excel-ის იმპორტი (T-035) ──────────────────────────
 # Pilot-ის მონაწილეები: Setting[PILOT_IMPORT_SETTING] = {"operators": [user_id…], "managers": [user_id…]}

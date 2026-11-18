@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}რეპორტის სტატუსები{% endblock %}
+{% block content %}
+{# context (routes/report_adjustments.page): operators [(id, full_name, active)], kinds [(key, label)], groups (services.groups) #}
+<div class="page-head">
+  <div>
+    <div class="small head-links"><a href="/stats">← სტატისტიკა</a></div>
+    <h1>რეპორტის სტატუსები</h1>
+    <div class="sub">შვებულება, ბიულეტინი, ტექნიკური და სხვ. — მხოლოდ „რეპორტის“ მე-2 ფურცლისთვის (კვირაში შემოწმება თუ არ არის). როლს, უფლებას და სტატისტიკის დათვლას არ ცვლის.</div>
+  </div>
+</div>
+{% if not ctx.viewer %}
+<div class="card">
+  <div class="card-head"><h2>ახალი სტატუსი</h2></div>
+  <div class="card-body">
+    <form method="post" action="/stats/adjustments" class="adj-form">
+      <div class="field"><label class="label" for="adj-op">QC ოპერატორი</label>
+        <select id="adj-op" name="operator_id" required><option value="">— აირჩიეთ —</option>
+          {% for i, name, active in operators %}<option value="{{ i }}">{{ name }}{% if not active %} (არააქტიური){% endif %}</option>{% endfor %}</select></div>
+      <div class="field"><label class="label" for="adj-kind">სტატუსი</label>
+        <select id="adj-kind" name="kind" required>{% for k, lbl in kinds %}<option value="{{ k }}">{{ lbl }}</option>{% endfor %}</select></div>
+      <div class="field"><label class="label" for="adj-from">დან</label><input id="adj-from" type="date" name="date_from" required value="{{ today }}"></div>
+      <div class="field"><label class="label" for="adj-to">მდე</label><input id="adj-to" type="date" name="date_to" required value="{{ today }}"></div>
+      <div class="field"><label class="label" for="adj-note">შენიშვნა <span class="muted small">(სურვილისამებრ)</span></label><input id="adj-note" type="text" name="note" maxlength="300"></div>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">შენახვა</button></div>
+      <p class="hint">იწერება მხოლოდ სამუშაო დღეები (ორშ–პარ). დღე, რომელზეც ოპერატორს სტატუსი უკვე აქვს, გამოტოვდება — დუბლიკატი არ იქმნება.</p>
+    </form>
+  </div>
+</div>
+{% endif %}
+<div class="card">
+  <div class="card-head"><h2>სია</h2><span class="muted small">{{ groups|length }} ჩანაწერი</span></div>
+  <div class="card-body flush table-wrap">
+    {% if groups %}
+    <table class="data cards">
+      <thead><tr><th>ოპერატორი</th><th>სტატუსი</th><th>პერიოდი</th><th>დღე</th><th>შენიშვნა</th><th>შეიტანა</th><th></th></tr></thead>
+      <tbody>
+      {% for g in groups %}
+      <tr{% if not g.active %} class="muted"{% endif %}>
+        <td data-label="ოპერატორი">{{ g.operator }}</td>
+        <td data-label="სტატუსი">{{ g.label }}</td>
+        <td data-label="პერიოდი" class="nowrap">{{ g['from'].strftime('%d.%m.%Y') }}{% if g.to != g['from'] %} – {{ g.to.strftime('%d.%m.%Y') }}{% endif %}</td>
+        <td data-label="დღე">{{ g.days }}</td>
+        <td data-label="შენიშვნა">{{ g.note or '' }}</td>
+        <td data-label="შეიტანა" class="small">{{ g.created_by }} · {{ g.created_at|dt }}</td>
+        <td>{% if g.active %}{% if not ctx.viewer %}<form method="post" action="/stats/adjustments/{{ g.id }}/revoke"><button class="btn btn-ghost btn-sm" type="submit" data-confirm="გაუქმდეს „{{ g.label }}“ — {{ g.operator }}?">გაუქმება</button></form>{% endif %}{% else %}<span class="small">გაუქმდა · {{ g.revoked_by }} · {{ g.revoked_at|dt }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="empty">ჩანაწერი არ არის.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

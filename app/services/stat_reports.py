@@ -97,7 +97,8 @@ def build(db, ctx, f, kind) -> dict:
             if v == D.CLARIFICATION and not tot.get(v):
                 continue
             rows.append({"key": v, "label": label, "values": per[v], "total": tot.get(v, 0),
-                         "pct": round(100.0 * tot.get(v, 0) / checked, 2) if checked else None})
+                         "pct": round(100.0 * tot.get(v, 0) / checked, 2) if checked else None,
+                         "share": tot.get(v, 0) / checked if checked else None})      # ზუსტი — Excel-ისთვის
         day_tot = [sum(per[v][i] for v, _ in VERDICT_ROWS) for i in range(len(cols))]
         rows.append({"key": "checked", "label": "სულ შემოწმდა", "values": day_tot, "total": checked, "pct": None})
         out.update(rows=rows, totals={"checked": checked},
@@ -128,9 +129,12 @@ def build(db, ctx, f, kind) -> dict:
         rows.append({"operator_id": i, "label": ops[i].full_name if i in ops else UNASSIGNED, "values": per[i],
                      "total": n, "negative": neg.get(i, 0), "active_days": len(active.get(i, ())),
                      "active_day_avg": round(n / len(active[i]), 1) if active.get(i) else 0,
+                     "active_day_avg_exact": n / len(active[i]) if active.get(i) else 0,     # დამრგვალების გარეშე
                      "negative_pct": round(100.0 * neg.get(i, 0) / n, 1) if n else None,
                      "week_avg": [round(v / len(col_days[i][k]), 1) if col_days[i].get(k) else 0
-                                  for k, v in enumerate(per[i])]})
+                                  for k, v in enumerate(per[i])],
+                     "week_avg_exact": [v / len(col_days[i][k]) if col_days[i].get(k) else 0
+                                        for k, v in enumerate(per[i])]})
     col_tot = [sum(r["values"][k] for r in rows) for k in range(len(cols))]
     out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows)},
                leave="მონაცემი არ არის",
@@ -251,7 +255,7 @@ def full_report(db, ctx, f, source=None) -> dict:
     known = {r["operator_id"] for r in daily["rows"]}
     for r in whole["rows"]:                       # ვინც მხოლოდ since-მდე მუშაობდა — სტრიქონი მაინც (ჯამი სრულია)
         if r["operator_id"] not in known:
-            daily["rows"].append({**r, "active_day_avg": 0})
+            daily["rows"].append({**r, "active_day_avg": 0, "active_day_avg_exact": 0})
     for r in daily["rows"]:
         r["total_all"] = tot.get(r["operator_id"], 0)
     decisions = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": ALL_TIME.isoformat()}, "decisions")
@@ -309,7 +313,7 @@ def full_workbook(rep):
     ws.append(["სპეციალისტი"] + [d["columns"][i]["label"] for i in idx]
               + [f"{since.day} {MONTHS_FROM[since.month - 1]}", "სულ შემოწმებული ოქმი", "ხარვეზი %"])
     for k, r in enumerate(d["rows"]):
-        ws.append([r["label"]] + [r["values"][i] for i in idx] + [r["active_day_avg"], r["total_all"], NO_SOURCE])
+        ws.append([r["label"]] + [r["values"][i] for i in idx] + [r["active_day_avg_exact"], r["total_all"], NO_SOURCE])
         row = ws.max_row
         ws.cell(row, n + 2).number_format = "0"
         ws.cell(row, n + 2).fill = GREY
@@ -335,8 +339,10 @@ def full_workbook(rep):
     w2.append(["სპეციალისტი"] + [c["label"] for c in w["columns"]])
     for k, r in enumerate(w["rows"]):
         st = w["statuses"].get(r["operator_id"], {})
-        w2.append([r["label"]] + [st[c["key"]] if (not r["values"][j] and c["key"] in st) else round(r["week_avg"][j])
+        w2.append([r["label"]] + [st[c["key"]] if (not r["values"][j] and c["key"] in st) else r["week_avg_exact"][j]
                                   for j, c in enumerate(w["columns"])])
+        for j in range(len(w["columns"])):              # ზუსტი მნიშვნელობა; ჩვენება — Excel-ის დამრგვალებით
+            w2.cell(w2.max_row, j + 2).number_format = "0"
         if k % 2:
             w2.cell(w2.max_row, 1).fill = GREY
     style(w2, len(w["columns"]) + 1, width=14)
@@ -353,7 +359,7 @@ def full_workbook(rep):
     w3.append([""] + [c3["columns"][i]["label"] for i in idx3] + ["სულ შემოწმებული ოქმი", "პროც. მაჩვ."])
     for r in c3["rows"]:
         w3.append([r["label"]] + [r["values"][i] for i in idx3]
-                  + [r["total"], (r["pct"] / 100) if r["pct"] is not None else None])
+                  + [r["total"], r.get("share")])
         row = w3.max_row
         for col in range(1, m + 2):
             w3.cell(row, col).fill = ROW.get(r["key"], HEAD)

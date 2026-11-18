@@ -75,7 +75,8 @@ def test_three_sheets_columns_totals_and_percentages(db, people):
     assert op[1:6] == [2, 1, 0, 0, 1] and op2[1:6] == [0, 0, 2, 0, 0]
     # საშუალო (1 ივლისიდან) op: 7 ÷ 6 აქტიური დღე (09, 10, 13.11 + 3 სექტემბრის) = 1.2; „სულ“ — მთელი დრო: 7 + ივნისი = 8
     # op2: 2 (11.11) + 1 (კვირა 08.11 — სვეტში არა) = 3; აქტიური დღეები 2 → 1.5
-    assert op[7] == 8 and op[6] == 1.2 and op2[7] == 3 and op2[6] == 1.5
+    assert op[7] == 8 and abs(op[6] - 7 / 6) < 1e-9 and op2[7] == 3 and op2[6] == 1.5    # ზუსტი, დამრგვალების გარეშე
+    assert wb[SR.FULL_SHEETS[0]].cell(2, 7).number_format == "0"                          # ჩვენება — Excel-ის წესით
     assert op[8] == SR.NO_SOURCE                                                # ფორმულა დაუდგენელია — არ იგონება
     assert by[SR.UNASSIGNED][4] == 1
 
@@ -100,7 +101,8 @@ def test_weekly_periods_mon_fri_and_vacation_only_from_adjustments(db, people):
     assert head == ["სპეციალისტი", "19.10–23.10", "26.10–30.10", "02.11–06.11", "09.11–13.11"]
     by = {r[0]: r for r in rows}
     assert by[people["op2"].full_name][1:] == [0, "შვებულება", 0, 2]           # შვებულება — ჩანაწერიდან; 0 ≠ შვებულება
-    assert by[people["op"].full_name][4] == 1                                   # 5 შემოწმება ÷ 4 აქტიური დღე = 1.25 → 1
+    assert abs(by[people["op"].full_name][4] - 4 / 3) < 1e-9                    # 4 შემოწმება ÷ 3 აქტიური დღე — ზუსტი
+    assert ws.cell(2, 2).number_format == "0"
     assert "ტექნიკური" not in {v for r in rows for v in r}                     # წყარო არ არის — არ იგონება
 
 

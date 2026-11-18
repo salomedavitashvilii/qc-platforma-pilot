@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""
+რეპორტის სტატუსები (2026-11-18): „შვებულება“, „ბიულეტინი“, „სამსახურეობრივი დავალება“, „დეიოფი“, „ტექნიკური“ —
+ოპერატორზე, თარიღების დიაპაზონით (report_adjustments, ახალი ცხრილი / migration არ სჭირდება). მხოლოდ რეპორტისთვის:
+როლი, უფლება და სტატისტიკის დათვლა არ იცვლება.
+
+  • უფლება: QC მენეჯერი და ადმინი („მომხმარებლის ხედში“ ჩაწერა ცენტრალურად იბლოკება — main.csrf_guard).
+  • დიაპაზონი → თითო ჩანაწერი ყოველ სამუშაო დღეზე (ორშ–პარ; ≤ MAX_DAYS დღე). ერთი შენახვის ჩანაწერები ერთი ჯგუფია
+    (ოპერატორი + სახე + created_at + ავტორი) — სიაში ერთ სტრიქონად ჩანს და ერთად უქმდება.
+  • გადაფარვა: დღე, რომელზეც ოპერატორს უკვე აქვს აქტიური სტატუსი (ნებისმიერი სახის), გამოტოვდება — დუბლიკატი არ
+    იქმნება; რამდენი გამოტოვდა — შეტყობინებაში და audit-ში.
+  • გაუქმება: ჩანაწერი არ იშლება — revoked_by / revoked_at; audit_log ორივე მოქმედებაზე.
+  • „შესწორება“ (ADJ_COUNT, რაოდენობის +/−) ფორმაში არ არის: რეპორტი იყენებს /stats-ის დათვლას და მას არ ცვლის.
+"""
+import datetime as dt
+
+from sqlalchemy import func, select
+
+from .. import domain as D
+from ..models import AuditLog, ReportAdjustment, User, UserRole
+
+KINDS = D.ADJ_STATUS_KINDS
+MANAGERS = (D.QC_MANAGER, D.ADMIN)
+MAX_DAYS = 366
+NOTE_MAX = 300
+
+
+class AdjustmentError(Exception):
+    """მომხმარებლისთვის გასაგები შეცდომა."""
+
+
+def operators(db):
+    """ოპერატორები ფორმისთვის: QC ოპერატორის როლით (აქტიურიც და არააქტიურიც — ძველი პერიოდისთვის)."""
+    return db.execute(select(User.id, User.full_name, User.active).join(UserRole)
+                      .where(UserRole.role == D.QC_OPERATOR).order_by(User.active.desc(), User.full_name)).all()
+
+
+def _workdays(d1, d2):
+    d, out = d1, []
+    while d <= d2:
+        if d.weekday() < 5:
+            out.append(d)
+        d += dt.timedelta(days=1)
+    return out
+
+
+def add(db, user, role, operator_id, kind, d1, d2, note=None):
+    """→ (შექმნილი, გამოტოვებული). ერთ ტრანზაქციაში (route — commit / rollback)."""
+    if role not in MANAGERS:
+        raise AdjustmentError("სტატუსის შეტანა შეუძლია QC მენეჯერს და ადმინს.")
+    if kind not in KINDS:
+        raise AdjustmentError("აირჩიეთ სტატუსი.")
+    if not isinstance(d1, dt.date) or not isinstance(d2, dt.date):
+        raise AdjustmentError("მიუთითეთ თარიღები.")
+    if d2 < d1:
+        raise AdjustmentError("„მდე“ თარიღი „დან“-ზე ადრეა.")
+    if (d2 - d1).days >= MAX_DAYS:
+        raise AdjustmentError(f"დიაპაზონი {MAX_DAYS} დღეზე მეტია.")
+    if operator_id not in {o.id for o in operators(db)}:
+        raise AdjustmentError("აირჩიეთ QC ოპერატორი.")
+    days = _workdays(d1, d2)
+    if not days:
+        raise AdjustmentError("დიაპაზონში სამუშაო დღე (ორშ–პარ) არ არის.")
+    taken = set(db.scalars(select(ReportAdjustment.day).where(
+        ReportAdjustment.operator_id == operator_id, ReportAdjustment.revoked_at.is_(None),
+        ReportAdjustment.kind.in_(KINDS), ReportAdjustment.day >= d1, ReportAdjustment.day <= d2)))
+    new = [d for d in days if d not in taken]
+    if not new:
+        raise AdjustmentError("ამ დღეებზე ოპერატორს სტატუსი უკვე აქვს — ახალი ჩანაწერი არ შეიქმნა.")
+    now = dt.datetime.now().replace(microsecond=0)
+    note = (note or "").strip()[:NOTE_MAX] or None
+    for d in new:
+        db.add(ReportAdjustment(operator_id=operator_id, day=d, kind=kind, delta=0, note=note,
+                                created_by_id=user.id, created_at=now))
+    db.add(AuditLog(actor_id=user.id, action="report_adjustment_added", entity="user", entity_id=operator_id,
+                    detail={"kind": kind, "from": d1.isoformat(), "to": d2.isoformat(), "created": len(new),
+                            "skipped": len(days) - len(new), "note": note}))
+    db.flush()
+    return len(new), len(days) - len(new)
+
+
+def revoke(db, user, role, anchor_id):
+    """ჯგუფის (ერთი შენახვის) გაუქმება — წაშლის გარეშე. → გაუქმებული ჩანაწერების რაოდენობა."""
+    if role not in MANAGERS:
+        raise AdjustmentError("გაუქმება შეუძლია QC მენეჯერს და ადმინს.")
+    a = db.get(ReportAdjustment, anchor_id)
+    if a is None or a.revoked_at is not None or a.kind not in KINDS:
+        raise AdjustmentError("ჩანაწერი ვერ მოიძებნა ან უკვე გაუქმებულია.")
+    now = dt.datetime.now().replace(microsecond=0)
+    rows = db.scalars(select(ReportAdjustment).where(
+        ReportAdjustment.operator_id == a.operator_id, ReportAdjustment.kind == a.kind,
+        ReportAdjustment.created_at == a.created_at, ReportAdjustment.created_by_id.is_(a.created_by_id)
+        if a.created_by_id is None else ReportAdjustment.created_by_id == a.created_by_id,
+        ReportAdjustment.revoked_at.is_(None))).all()
+    for r in rows:
+        r.revoked_by_id, r.revoked_at = user.id, now
+    db.add(AuditLog(actor_id=user.id, action="report_adjustment_revoked", entity="user", entity_id=a.operator_id,
+                    detail={"kind": a.kind, "from": min(r.day for r in rows).isoformat(),
+                            "to": max(r.day for r in rows).isoformat(), "count": len(rows)}))
+    db.flush()
+    return len(rows)
+
+
+def groups(db, limit=200):
+    """სიისთვის: ჯგუფი = ერთი შენახვა. აქტიური ჯერ, მერე გაუქმებული; ახალი — თავში."""
+    q = (select(ReportAdjustment.operator_id, ReportAdjustment.kind, ReportAdjustment.created_at,
+                ReportAdjustment.created_by_id, ReportAdjustment.revoked_at.is_(None).label("active"),
+                func.min(ReportAdjustment.id), func.min(ReportAdjustment.day), func.max(ReportAdjustment.day),
+                func.count(ReportAdjustment.id), func.max(ReportAdjustment.note), func.max(ReportAdjustment.revoked_at),
+                func.max(ReportAdjustment.revoked_by_id))
+         .where(ReportAdjustment.kind.in_(KINDS))
+         .group_by(ReportAdjustment.operator_id, ReportAdjustment.kind, ReportAdjustment.created_at,
+                   ReportAdjustment.created_by_id, ReportAdjustment.revoked_at.is_(None))
+         .order_by(ReportAdjustment.revoked_at.is_(None).desc(), ReportAdjustment.created_at.desc()).limit(limit))
+    rows = db.execute(q).all()
+    ids = {r[0] for r in rows} | {r[3] for r in rows if r[3]} | {r[11] for r in rows if r[11]}
+    names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids or {-1}))).all())
+    return [{"id": r[5], "operator": names.get(r[0], "—"), "kind": r[1], "label": D.REPORT_ADJ_KINDS.get(r[1], r[1]),
+             "from": r[6], "to": r[7], "days": r[8], "note": r[9], "created_at": r[2],
+             "created_by": names.get(r[3], "—"), "active": bool(r[4]), "revoked_at": r[10],
+             "revoked_by": names.get(r[11], "—") if r[11] else None} for r in rows]
