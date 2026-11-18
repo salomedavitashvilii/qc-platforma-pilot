@@ -140,6 +140,9 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         # QC მენეჯერი, „არ დათანხმებული“ ოქმი: საკუთარი კომენტარების ისტორია (რუკის ნაცვლად) — ჩატვირთული მოვლენებიდან
         qcm_history=qc_notes.qcm_history(events, ctx.user.id) if ctx.role == D.QC_MANAGER and (
             item.dispute_count or item.state == D.AWAITING_QCM) else None,
+        # იმავე პირობით — ბოლო 5 საკუთარი კომენტარი ყველა ოქმიდან (ოპერატორის „ბოლო შენიშვნების“ პრინციპით, 2026-11-18)
+        qcm_recent=qc_notes.qcm_recent_notes(db, ctx) if ctx.role == D.QC_MANAGER and (
+            item.dispute_count or item.state == D.AWAITING_QCM) else None,
         show_false_fix=scope.can_see_false_fix(ctx),
         show_qc_error=scope.can_see_restricted_stats(ctx), back=back,
         # „განმეორებითი ხარვეზი“ — UI-დან ამოღებულია (2026-11-18); services/repeat_codes უცვლელია, აქ აღარ ითვლება

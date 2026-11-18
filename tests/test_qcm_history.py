@@ -111,3 +111,27 @@ def test_only_current_qc_manager_author_filter_before_limit(db, people):
     assert [x["text"] for x in theirs] == [f"სხვისი {k}" for k in range(7, 0, -1)]   # 7 უახლესი, მხოლოდ საკუთარი
     assert all("ავტორის გარეშე" != x["text"] for x in mine + theirs)
     assert qc_notes.qcm_history([], None) == []
+
+
+def test_qcm_recent_five_across_items_like_operator(db, people):
+    """2026-11-18: QC მენეჯერს „არ დათანხმებულ“ ოქმზე — ბოლო 5 საკუთარი კომენტარი ყველა ოქმიდან (ოპერატორის
+    „ბოლო შენიშვნების“ პრინციპი): უახლესი თავში, ერთნაირი ტექსტი ერთხელ, მხოლოდ ადრესატიანი მოვლენები, სხვისი — არა."""
+    iid = disputed(db, people)
+    other = make_item(db, people, protocol="7800177").id
+    q, op = people["qcm"], people["op"]
+    ev(db, other, q, D.QC_MANAGER, "qcm_stand", "ძველი", 0)
+    for k in range(5):
+        ev(db, other, q, D.QC_MANAGER, "qcm_field_right" if k % 2 else "qc_reviewed", f"სხვა ოქმზე {k}", 10 + k)
+    ev(db, iid, q, D.QC_MANAGER, "qcm_stand", "სხვა ოქმზე 4", 30)                  # დუბლიკატი ტექსტი — ერთხელ
+    ev(db, iid, q, D.QC_MANAGER, "comment", "საერთო", 31)                          # ადრესატის გარეშე — არა
+    ev(db, iid, op, D.QC_OPERATOR, "qc_reviewed", "ოპერატორისა", 32)                # სხვისი (როლით) — არა
+    db.commit()
+    r = page(people, iid)
+    rec = r.context["qcm_recent"]
+    assert [x["text"] for x in rec] == ["სხვა ოქმზე 4", "სხვა ოქმზე 3", "სხვა ოქმზე 2", "სხვა ოქმზე 1", "სხვა ოქმზე 0"]
+    assert rec[0]["cat"] == "surveyor" and rec[1]["cat"] == "surveyor" and rec[2]["cat"] == "operator"
+    assert 'id="qcm-recent-h"' in r.text and 'data-copy="სხვა ოქმზე 4"' in r.text
+    assert r.context["qcm_history"] is not None                                      # არსებული ბარათი — უცვლელი
+    for who, role in (("admin", D.ADMIN), ("op", D.QC_OPERATOR)):
+        assert page(people, iid, who, role).context.get("qcm_recent") is None, who
+    assert page(people, other).context.get("qcm_recent") is None                      # დავის გარეშე ოქმზე — არა

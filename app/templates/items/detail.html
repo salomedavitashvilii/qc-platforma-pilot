@@ -581,6 +581,28 @@
       </ul>
     </div>
   </section>
+  {% if qcm_recent is not none %}
+  {# QC მენეჯერი: საკუთარი ბოლო 5 კომენტარი ყველა ოქმიდან — ოპერატორის „ბოლო შენიშვნების“ პრინციპით, სწრაფი კოპირებისთვის #}
+  <section class="card recent-notes" aria-labelledby="qcm-recent-h">
+    <div class="card-head"><h2 id="qcm-recent-h">ბოლო შენიშვნები</h2><span class="muted small">{{ qcm_recent|length }}</span></div>
+    <div class="card-body">
+      {% if qcm_recent %}
+      <ul class="rn-list">
+        {% for n in qcm_recent %}
+        <li class="rn-item">
+          <div class="rn-head"><span class="tag qh-tag">{{ n.cat_label }}</span>
+            <button type="button" class="copy-btn" data-copy="{{ n.text }}" data-copy-ok="დაკოპირდა" aria-label="კოპირება" title="კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>
+          </div>
+          <div class="rn-text">{{ n.text }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small rn-empty">შენიშვნები ჯერ არ არის</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
   {% elif recent_notes is not none %}
   {# QC ოპერატორი: საკუთარი ბოლო 5 შენიშვნა ყველა თარიღიდან (უარყოფითი / რეკომენდაცია) — მხოლოდ ტექსტი და სტატუსი, სწრაფი კოპირებისთვის #}
   <section class="card recent-notes" aria-labelledby="recent-notes-h">
