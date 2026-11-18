@@ -2043,6 +2043,10 @@ code.cd { font-family: var(--mono, "JetBrains Mono", Consolas, monospace); font-
 #qcm-decision, #qc-review { scroll-margin-top: 80px; }
 .qcm-warn { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn-ink); }
 .qcm-warn[hidden] { display: none; }
+/* განმეორებითი რეკომენდაცია (კოდების ველში, გაგზავნამდე) — გაფრთხილება, არა ნაცრისფერი მინიშნება */
+.rec-repeat-warn { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn-ink);
+  border: 1px solid color-mix(in srgb, var(--warn-ink) 22%, transparent); font-weight: 600; line-height: 1.5; }
+.rec-repeat-warn[hidden] { display: none; }
 .tag.qcm-uni { font-size: 11px; vertical-align: 2px; margin-right: 4px; }
 
 /* ოქმის ამზომველები — დამატება + „ყველა ამზომველის ჩვენება“ (ერთ ხაზზე, ვიწროზე — ქვეშ) */
