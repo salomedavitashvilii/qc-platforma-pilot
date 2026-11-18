@@ -97,6 +97,15 @@ def parse_filters(q) -> dict:
     return f
 
 
+def sender_operator():
+    """ოქმის თავდაპირველი QC ოპერატორი: პირველი `sent` მოვლენის ავტორი QC ოპერატორის როლით; მის გარეშე (ისტორიული) —
+    operator_id. გადანაწილება მას არ ცვლის (რეპორტის ოპერატორის ფილტრი / სტრიქონები, 2026-11-18)."""
+    first = (select(QcEvent.actor_id).where(QcEvent.item_id == QcItem.id, QcEvent.action == "sent",
+                                             QcEvent.actor_role == D.QC_OPERATOR)
+             .order_by(QcEvent.id).limit(1).correlate(QcItem).scalar_subquery())
+    return func.coalesce(first, QcItem.operator_id)
+
+
 def qc_error_clause(db):
     """დადასტურებული QC ოპერატორის შეცდომა ოქმზე (2026-11-18, სალომე) — მხოლოდ პლატფორმის მონაცემით, ერთხელ ოქმზე:
       • QC მენეჯერმა ველი გაამართლა: qc_items.qc_error (qcm_field_right — ყველა კოდი უარყოფილი);
@@ -150,10 +159,11 @@ def conditions(ctx, f, checked_only=True, db=None):
         c.append(QcItem.is_legacy.is_(True))
     elif f.get("source") == SOURCE_NEW:
         c.append(QcItem.is_legacy.is_not(True))
+    op_col = sender_operator() if f.get("operator_by") == "sender" else QcItem.operator_id
     if f.get("operators") and scope.can_see_operator_stats(ctx):
-        c.append(QcItem.operator_id.in_(f["operators"]))
+        c.append(op_col.in_(f["operators"]))
     elif f.get("operator", "").isdigit() and scope.can_see_operator_stats(ctx):
-        c.append(QcItem.operator_id == int(f["operator"]))
+        c.append(op_col == int(f["operator"]))
     if f.get("manager", "").isdigit():
         mid = int(f["manager"])
         c.append(scope.items_of("field_manager_id", D.P_MANAGER, mid))

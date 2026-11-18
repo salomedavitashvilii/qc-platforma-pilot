@@ -42,7 +42,9 @@ def _period(f, kind):
     hi = min(S._day(f.get("date_to")) or today, today)
     lo = S._day(f.get("date_from")) or hi - dt.timedelta(days=4 if kind != "weekly" else 27)
     lo = min(lo, hi)
-    since = min(S._day(f.get("since")) or lo, lo)
+    since = S._day(f.get("since")) or lo
+    if not f.get("since_exact"):                  # ზუსტი „დან“ (ერთიანი რეპორტი) — ორშაბათამდე / lo-მდე არ ფართოვდება
+        since = min(since, lo)
     return lo, hi, since
 
 
@@ -110,7 +112,8 @@ def build(db, ctx, f, kind) -> dict:
     per = defaultdict(lambda: [0] * len(cols))
     total, neg, active = defaultdict(int), defaultdict(int), defaultdict(set)
     col_days = defaultdict(lambda: defaultdict(set))           # ოპერატორი → სვეტი → აქტიური დღეები (კვირეულისთვის)
-    for op, ts, is_neg in db.execute(select(QcItem.operator_id, QcItem.checked_at, QcItem.verdict == D.NEGATIVE)
+    op_col = S.sender_operator() if f.get("operator_by") == "sender" else QcItem.operator_id
+    for op, ts, is_neg in db.execute(select(op_col, QcItem.checked_at, QcItem.verdict == D.NEGATIVE)
                                      .where(dated)):
         d = S.tbilisi_date(ts)
         total[op] += 1
@@ -249,19 +252,13 @@ def error_rates(db, ctx, f, start, hi) -> dict:
     გაგზავნა (პირველი `sent` მოვლენა QC ოპერატორის როლით; გადანაწილება მას არ ცვლის). ისტორიული ოქმი არ შედის —
     ფურცლების დანარჩენ ჯამებში რჩება."""
     from sqlalchemy import case
-    from ..models import QcEvent
     cond = S.conditions(ctx, {**f, "date_from": start.isoformat(), "date_to": hi.isoformat()}, db=db)
     err = case((S.qc_error_clause(db), 1), else_=0)
     # ისტორიული (Excel) ოქმი — არც მრიცხველში, არც მნიშვნელში (სალომე, 2026-11-18): მისი შეცდომები სრულად არ აღდგება
-    rows = db.execute(select(QcItem.id, QcItem.operator_id, err).where(cond, QcItem.is_legacy.is_not(True))).all()
-    sender = {}
-    for iid, actor in db.execute(select(QcEvent.item_id, QcEvent.actor_id)
-                                 .where(QcEvent.action == "sent", QcEvent.actor_role == D.QC_OPERATOR)
-                                 .order_by(QcEvent.id.desc())):
-        sender[iid] = actor                                  # desc → ბოლოს რჩება პირველი გაგზავნა
+    rows = db.execute(select(S.sender_operator(), err).where(cond, QcItem.is_legacy.is_not(True))).all()
     out = defaultdict(lambda: [0, 0])
-    for iid, op, e in rows:
-        d = out[sender.get(iid, op)]
+    for op, e in rows:
+        d = out[op]
         d[0] += e
         d[1] += 1
     return {k: tuple(v) for k, v in out.items()}
@@ -274,12 +271,13 @@ def full_report(db, ctx, f, source=None) -> dict:
     date_to — რეპორტის კვირა; date_from — „სულ“-ის და საშუალოს დასაწყისი (ნაგულისხმევი: სულ — მთელი დრო,
     საშუალო — D.REPORT_SINCE)."""
     f = {**f, "source": source if source in S.SOURCES else S.SOURCE_ALL}
+    if f.get("operator") or f.get("operators"):       # ოპერატორის ფილტრი — თავდაპირველი გამგზავნით, ყველა ფურცელზე
+        f["operator_by"] = "sender"
     lo, hi, since = full_period(f)
-    start = S._day(f.get("date_from"))
-    start = min(start, lo) if start else None
+    start = S._day(f.get("date_from"))                # ზუსტად — ორშაბათამდე არ ფართოვდება (2026-11-18)
     since = start or since
     tot_from = start or ALL_TIME
-    base = {**f, "date_to": hi.isoformat(), "since": since.isoformat()}
+    base = {**f, "date_to": hi.isoformat(), "since": since.isoformat(), "since_exact": bool(start)}
     daily = build(db, ctx, {**base, "date_from": lo.isoformat()}, "daily")              # საშუალო — since-იდან
     whole = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": tot_from.isoformat()}, "daily")
     tot = {r["operator_id"]: r["total"] for r in whole["rows"]}
@@ -296,8 +294,8 @@ def full_report(db, ctx, f, source=None) -> dict:
         r["error_rate"] = (e / n) if (show_err and n) else None
     decisions = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": tot_from.isoformat()}, "decisions")
     w_lo = lo - dt.timedelta(days=7 * (D.REPORT_WEEKS_DEFAULT - 1))
-    weekly = build(db, ctx, {**base, "date_from": w_lo.isoformat(), "since": w_lo.isoformat(), "weekdays_only": True},
-                   "weekly")
+    weekly = build(db, ctx, {**base, "date_from": w_lo.isoformat(), "since": max(w_lo, start or w_lo).isoformat(),
+                             "weekdays_only": True}, "weekly")
     weekly["statuses"] = _statuses(db, [r["operator_id"] for r in weekly["rows"]], w_lo, hi)
     for c in weekly["columns"]:                           # კვირა = ორშ–პარ (ნიმუში: 19.10–23.10)
         m = dt.date.fromisoformat(c["key"])

@@ -153,3 +153,51 @@ def test_legacy_protocols_cannot_dilute_error_rate(db, people):
     db.commit()
     after = rate_row(q, people["op"].full_name)
     assert after[7] == 43 and after[8] == 0.5                                     # ჯამი გაიზარდა, % — უცვლელი
+
+
+# ── Codex blockers (2026-11-18) ──
+def test_head_of_service_gets_qc_error_stats_in_api(db, people):
+    setup_errors(db, people)
+    j = login(people["head"], D.HEAD_OF_SERVICE).get("/api/stats?source=all").json()
+    assert "qc_errors" in j.get("restricted", {}) and "operators" in j                 # უფროსი — გაფართოებული წვდომა
+    for who, role in (("mgr", D.FIELD_MANAGER), ("sv", D.SURVEYOR)):
+        j2 = login(people[who], role).get("/api/stats?source=all").json()
+        assert "qc_errors" not in (j2.get("restricted") or {}) and "operators" not in j2, who
+    jo = login(people["op"], D.QC_OPERATOR).get("/api/stats?source=all").json()
+    assert "restricted" not in jo                                                     # ოპერატორი — უცვლელი
+
+
+def test_operator_filter_uses_original_sender_on_all_sheets(db, people):
+    it = item(db, people, 800, D.POSITIVE, qc_error=True)                            # op-მა გაგზავნა
+    it.operator_id = people["op2"].id                                                 # მერე op2-ზე გადანაწილდა
+    item(db, people, 801, D.NEGATIVE, op="op2")                                       # op2-ის საკუთარი
+    db.commit()
+    q = login(people["qcm"], D.QC_MANAGER)
+    wb = load_workbook(io.BytesIO(q.get(URL + f"&operator={people['op'].id}").content))
+    s1 = {r[0]: r for r in _table(wb[SR.FULL_SHEETS[0]])[1]}
+    row = s1[people["op"].full_name]
+    assert row[2] == 1 and row[7] == 1 and row[8] == 1.0                              # 10.11 სვეტი, სულ, ხარვეზი %
+    assert people["op2"].full_name not in s1
+    s3 = {r[0]: r for r in _table(wb[SR.FULL_SHEETS[2]])[1]}
+    assert s3["სულ შემოწმდა"][6] == 1
+    s2 = {r[0]: r for r in _table(wb[SR.FULL_SHEETS[1]])[1]}
+    assert s2[people["op"].full_name][4] == 1.0                                       # მე-2 ფურცელიც — გამგზავნით
+    wb2 = load_workbook(io.BytesIO(q.get(URL + f"&operator={people['op2'].id}").content))
+    r2 = {r[0]: r for r in _table(wb2[SR.FULL_SHEETS[0]])[1]}[people["op2"].full_name]
+    assert r2[7] == 1 and r2[8] == 0                                                  # გადანაწილებული op2-ს არ ეწერება
+
+
+def test_explicit_date_from_is_exact_not_monday(db, people):
+    mon = item(db, people, 900, D.POSITIVE, qc_error=True)                            # ორშაბათი 09.11
+    mon.checked_at = dt.datetime(2026, 11, 9, 9, 0)
+    wed = item(db, people, 901, D.NEGATIVE)                                           # ოთხშაბათი 11.11
+    wed.checked_at = dt.datetime(2026, 11, 11, 9, 0)
+    db.commit()
+    q = login(people["qcm"], D.QC_MANAGER)
+    full = rate_row(q, people["op"].full_name)
+    assert full[7] == 2 and full[8] == 0.5
+    r = rate_row(q, people["op"].full_name, URL + "&date_from=2026-11-11")             # ოთხშაბათიდან — ზუსტად
+    assert r[7] == 1 and r[8] == 0 and r[1] == 0 and r[3] == 1                        # ორშაბათი აღარ ითვლება
+    s3 = {x[0]: x for x in _table(load_workbook(io.BytesIO(
+        q.get(URL + "&date_from=2026-11-11").content))[SR.FULL_SHEETS[2]])[1]}
+    assert s3["სულ შემოწმდა"][6] == 1

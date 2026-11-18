@@ -28,8 +28,8 @@ router = APIRouter()
 SECTIONS = {
     # კოორდინატორი — ოპერატორების ცხრილი და შეზღუდული სტატისტიკა (2026-11-11, სალომე; ადრე T-015 — არა)
     D.COORDINATOR: ["kpi", "trend", "operators", "managers", "surveyors", "codes", "zones", "restricted"],
-    # სამსახურის უფროსი — ხარვეზების სტატისტიკა, „კონტროლის სტატისტიკის" (ოპერატორების) გარეშე
-    D.HEAD_OF_SERVICE: ["kpi", "trend", "managers", "surveyors", "codes", "zones"],
+    # სამსახურის უფროსი — ოპერატორების ცხრილი და შეზღუდული სტატისტიკა (2026-11-18, სალომე — გაფართოებული წვდომა)
+    D.HEAD_OF_SERVICE: ["kpi", "trend", "operators", "managers", "surveyors", "codes", "zones", "restricted"],
     D.ADMIN: ["kpi", "trend", "operators", "managers", "surveyors", "codes", "zones", "restricted"],
     D.QC_MANAGER: ["kpi", "trend", "operators", "managers", "codes", "zones", "restricted"],
     D.QC_OPERATOR: ["kpi", "trend", "operators", "codes", "zones"],
