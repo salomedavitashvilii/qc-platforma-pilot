@@ -141,7 +141,9 @@ def build(db, ctx, f, kind) -> dict:
                                         for k, v in enumerate(per[i])]})
     col_tot = [sum(r["values"][k] for r in rows) for k in range(len(cols))]
     if kind == "daily":                                       # დაბრუნებული პასუხების დამუშავება (2026-11-18)
-        _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since)
+        out["recheck_extra"] = _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since,
+                                             allowed={only} if only is not None else
+                                             (set(f["operators"]) if f.get("operators") else None))
     out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows)},
                leave="მონაცემი არ არის",
                definitions="შემოწმებული = სტატუსი მიენიჭა (checked_at), თბილისის დროით — /stats-ის იგივე ჭრილი. "
@@ -154,11 +156,14 @@ def build(db, ctx, f, kind) -> dict:
 RECHECK_LABEL = "დაბრუნებული პასუხების დამუშავება"
 
 
-def _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since):
+def _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since, allowed=None):
     """Report A: QC ოპერატორის მიერ დამუშავებული დაბრუნებული (ველის) პასუხები — იგივე წესი, რაც ოპერატორების
     სტატისტიკის `rechecked`-ში (operator_stats): მოვლენა qc_confirmed / qc_returned / clarification_resolved,
     actor_role = QC ოპერატორი, **ვინც შეასრულა**, მოვლენის რეალური დროით (თბილისი); ერთი მოვლენა = ერთი დამუშავება.
-    ოქმის ფილტრები — /stats-ის იგივე (თარიღის გარეშე); სვეტები — იგივე დღეები; სულ — since-იდან. მხოლოდ კითხვა."""
+    ოქმის ფილტრები — /stats-ის იგივე (თარიღის გარეშე); სვეტები — იგივე დღეები; სულ — since-იდან. მხოლოდ კითხვა.
+    დამმუშავებელს ძირითად ცხრილში სტრიქონი თუ არ აქვს (მაგ. არააქტიური ოპერატორი, პერიოდში შემოწმებული ოქმის გარეშე),
+    მისი დამუშავება არ იკარგება: ბრუნდება ცალკე სიით (`recheck_extra`) — მხოლოდ ამ ბლოკისთვის, ძირითადი ცხრილი უცვლელია.
+    `allowed` — ოპერატორის ფილტრი (ერთი / რამდენიმე); None — ყველა."""
     from ..models import QcEvent
     nodate = S.conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db)
     t1, t2 = S._date(since.isoformat()), S._date(hi.isoformat(), True)
@@ -168,14 +173,26 @@ def _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since):
     q = (select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id)
          .where(nodate, QcEvent.action.in_(S.RECHECK_ACTIONS), QcEvent.actor_role == D.QC_OPERATOR,
                 QcEvent.at >= t1, QcEvent.at <= t2))
+    extra = {}
     for actor, ts in db.execute(q):
         r = by_op.get(actor)
         if r is None:
-            continue                                            # ოპერატორი სიაში არ არის (ფილტრი) — არ ითვლება
+            if actor is None or (allowed is not None and actor not in allowed):
+                continue                                        # ოპერატორის ფილტრის გარეთ — არ ითვლება
+            r = extra.get(actor)
+            if r is None:                                       # სტრიქონი ძირითად ცხრილში არ აქვს — მხოლოდ ამ ბლოკში
+                r = extra[actor] = {"operator_id": actor, "rechecked": [0] * len(cols), "rechecked_total": 0,
+                                    "recheck_only": True}
         d = S.tbilisi_date(ts)
         r["rechecked_total"] += 1
         if lo <= d <= hi and col_of(d) in pos and not (f.get("weekdays_only") and d.weekday() >= 5):
             r["rechecked"][pos[col_of(d)]] += 1
+    if not extra:
+        return []
+    names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(extra))).all())
+    for i, r in extra.items():
+        r["label"] = names.get(i) or UNASSIGNED
+    return sorted(extra.values(), key=lambda r: r["label"])
 
 
 def workbook(data):
@@ -205,14 +222,15 @@ def workbook(data):
             ws.cell(ws.max_row, len(labels) + 4).number_format = "0.0%"
         ws.append(["სულ"] + data["totals"]["columns"] + [None, data["totals"]["total"]])
     recheck_head = None
-    if data["kind"] == "daily" and any("rechecked" in r for r in data["rows"]):
+    rrows = data["rows"] + data.get("recheck_extra", [])   # + დამმუშავებლები ძირითადი ცხრილის სტრიქონის გარეშე
+    if data["kind"] == "daily" and any("rechecked" in r for r in rrows):
         ws.append([])                                       # ცალკე ბლოკი — ძირითადი ცხრილი უცვლელია
         ws.append([RECHECK_LABEL] + labels + [None, f"სულ ({since}-იდან)"])
         recheck_head = ws.max_row
-        for r in data["rows"]:
+        for r in rrows:
             ws.append([r["label"]] + r["rechecked"] + [None, r["rechecked_total"]])
-        ws.append(["სულ"] + [sum(r["rechecked"][k] for r in data["rows"]) for k in range(len(labels))]
-                  + [None, sum(r["rechecked_total"] for r in data["rows"])])
+        ws.append(["სულ"] + [sum(r["rechecked"][k] for r in rrows) for k in range(len(labels))]
+                  + [None, sum(r["rechecked_total"] for r in rrows)])
     for c in ws[1]:
         c.font, c.fill = Font(bold=True), head_fill
         c.alignment = Alignment(wrap_text=True, horizontal="center", vertical="center")
