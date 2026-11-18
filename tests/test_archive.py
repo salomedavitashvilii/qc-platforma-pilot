@@ -56,9 +56,13 @@ def test_request_reject_approve_and_audit(db, people, on):
     assert j["pending"] == 1 and j["requests"][0]["reason"] == "ორმაგი ჩანაწერი"
     assert qcm.get("/api/qc/delete-requests/count").json() == {"pending": 1}
     rid = j["requests"][0]["id"]
-    assert "err" in _q(_post(qcm, f"/qc/delete-requests/{rid}/reject", reason=""))[1]
-    assert "ok" in _q(_post(qcm, f"/qc/delete-requests/{rid}/reject", reason="ოქმი სწორია"))[1]
+    # 2026-11-18 (სალომე): განხილვის მიზეზი არასავალდებულოა — ცარიელითაც სრულდება; ავტორი / დრო ინახება
+    assert "ok" in _q(_post(qcm, f"/qc/delete-requests/{rid}/reject", reason=""))[1]
+    assert "err" in _q(_post(qcm, f"/qc/delete-requests/{rid}/reject", reason="ორჯერ"))[1]   # ერთხელ
     db.expire_all()
+    rq = db.get(ItemDeleteRequest, rid)
+    assert rq.status == "rejected" and rq.decision_reason is None and rq.decided_by_id == people["qcm"].id \
+        and rq.decided_at is not None and rq.requested_by_id == people["op"].id
     assert db.get(QcItem, it.id).state == D.PENDING                     # უარყოფა ოქმს არ ცვლის
     _post(op, f"/items/{it.id}/delete-request", reason="ხელახლა")
     rid2 = qcm.get("/api/qc/delete-requests").json()["requests"][0]["id"]
@@ -175,3 +179,21 @@ def test_migration_ddl_allows_archived_and_creates_tables():
     assert "CREATE TABLE IF NOT EXISTS item_delete_requests" in sql and "CREATE TABLE IF NOT EXISTS item_archive" in sql
     assert "uq_delete_request_pending" in sql and "WHERE status = 'pending'" in sql
     assert "'archived'" in sql and "ADD CONSTRAINT ck_item_state" in sql and "DELETE FROM" not in sql
+
+
+def test_approve_without_reason_archives_and_keeps_history(db, people, on):
+    """2026-11-18: დამტკიცება მიზეზის გარეშე — არქივის ჩანაწერს მოთხოვნის მიზეზი; გადაწყვეტილების მიზეზი ცარიელი;
+    ავტორი, გადაწყვეტილება, დრო — ისტორიაში. პირდაპირი არქივი — მიზეზი ისევ სავალდებულოა."""
+    it = make_item(db, people, "8000009", "c9")
+    op, qcm = login(people["op"], D.QC_OPERATOR), login(people["qcm"], D.QC_MANAGER)
+    _post(op, f"/items/{it.id}/delete-request", reason="დუბლიკატი")
+    rid = qcm.get("/api/qc/delete-requests").json()["requests"][0]["id"]
+    assert "ok" in _q(_post(qcm, f"/qc/delete-requests/{rid}/approve", reason="   "))[1]
+    db.expire_all()
+    rq, arch = db.get(ItemDeleteRequest, rid), db.get(ItemArchive, it.id)
+    assert rq.status == "approved" and rq.decision_reason is None and rq.decided_by_id == people["qcm"].id
+    assert arch.reason == "დუბლიკატი" and arch.request_id == rid and db.get(QcItem, it.id).state == D.ARCHIVED
+    ev = db.scalars(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "archived")).one()
+    assert ev.actor_id == people["qcm"].id and ev.at is not None
+    it2 = make_item(db, people, "8000010", "c10")
+    assert "err" in _q(_post(qcm, f"/items/{it2.id}/archive", reason=""))[1]                 # პირდაპირი — სავალდებულო

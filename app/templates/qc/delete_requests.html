@@ -28,7 +28,7 @@
     {% if r.status == 'pending' %}
     <form class="dr-decide" method="post">
       <label class="sr" for="dr-{{ r.id }}">გადაწყვეტილების მიზეზი</label>
-      <input id="dr-{{ r.id }}" type="text" name="reason" required maxlength="1000" placeholder="გადაწყვეტილების მიზეზი (სავალდებულო)">
+      <input id="dr-{{ r.id }}" type="text" name="reason" maxlength="1000" placeholder="გადაწყვეტილების მიზეზი (არასავალდებულო)">
       <button class="btn btn-danger btn-sm" type="submit" formaction="/qc/delete-requests/{{ r.id }}/approve" data-confirm="დამტკიცდეს? ოქმი {{ r.protocol }} არქივში გადავა და სიებიდან გაქრება.">დამტკიცება — არქივი</button>
       <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/delete-requests/{{ r.id }}/reject" data-confirm="უარყოფილი იყოს მოთხოვნა ოქმზე {{ r.protocol }}?">უარყოფა</button>
     </form>

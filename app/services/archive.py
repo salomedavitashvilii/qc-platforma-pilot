@@ -66,6 +66,12 @@ def _reason(text):
     return r[:REASON_MAX]
 
 
+def _optional(text):
+    """წაშლის მოთხოვნის დამტკიცება / უარყოფა (2026-11-18): მიზეზი არასავალდებულოა; შეყვანილი — ინახება."""
+    r = (text or "").strip()
+    return r[:REASON_MAX] or None
+
+
 def _log(db, item, user, role, action, frm, to, reason, data):
     db.add(QcEvent(item_id=item.id, at=dt.datetime.now(), actor_id=user.id, actor_role=role, action=action,
                    from_state=frm, to_state=to, comment=reason, data=data))
@@ -108,7 +114,7 @@ def reject(db, req_id, user, role, reason) -> ItemDeleteRequest:
     """უარყოფა — ოქმი არ იცვლება."""
     if not enabled() or role not in MANAGERS:
         raise ArchiveError("მოთხოვნის განხილვა მხოლოდ QC მენეჯერსა და ადმინს შეუძლია.")
-    reason = _reason(reason)
+    reason = _optional(reason)                     # 2026-11-18: განხილვის მიზეზი არასავალდებულოა
     req = _decide(db, req_id, user, "rejected", reason)
     item = db.get(QcItem, req.item_id)
     _log(db, item, user, role, "delete_rejected", item.state, item.state, reason, {"request_id": req.id})
@@ -148,9 +154,10 @@ def approve(db, req_id, user, role, reason) -> ItemDeleteRequest:
     """დამტკიცება — მოთხოვნა + არქივირება ერთ ტრანზაქციაში; ოქმი აღარ არის გასავლელი → შეცდომა (route-ის rollback)."""
     if not enabled() or role not in MANAGERS:
         raise ArchiveError("მოთხოვნის განხილვა მხოლოდ QC მენეჯერსა და ადმინს შეუძლია.")
-    reason = _reason(reason)
+    reason = _optional(reason)                     # 2026-11-18: განხილვის მიზეზი არასავალდებულოა
     req = _decide(db, req_id, user, "approved", reason)
-    _archive(db, db.get(QcItem, req.item_id), user, role, reason, req)
+    # არქივის ჩანაწერს მიზეზი სჭირდება (ItemArchive.reason NOT NULL): განხილვის მიზეზი, მის გარეშე — მოთხოვნის მიზეზი
+    _archive(db, db.get(QcItem, req.item_id), user, role, reason or req.reason, req)
     return req
 
 
