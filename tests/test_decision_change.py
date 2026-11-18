@@ -334,15 +334,50 @@ def test_item_head_link_to_decision_card(db, people):
 
 
 def test_card_never_empty_legacy_and_others_decision(db, people):
-    """ისტორიული (Excel-იდან გადმოტანილი) ოქმი QC-ის დადასტურებით — ბარათში ახსნა, ფორმის გარეშე (წესი უცვლელია)."""
+    """ისტორიული ოქმი, გადაწყვეტილება პლატფორმაში (2026-11-18) — შეცვლა დაშვებულია; იმპორტირებული — არა, ახსნით."""
     it = confirmed(db, people)
     it.is_legacy = True
     db.commit()
     op = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}")
-    assert 'id="decision-change"' in op.text and "ისტორიული ოქმი" in op.text
-    assert f'action="/items/{it.id}/decision-change"' not in op.text and op.context["decision_change"]["can_request"] is False
-    it.is_legacy = False
+    assert op.context["decision_change"]["can_request"] is True and f'action="/items/{it.id}/decision-change"' in op.text
+    ev, _ = C.last_decision(db, it.id)
+    ev.approx = True                                          # იმპორტირებული (გამოყვანილი) გადაწყვეტილება
+    db.commit()
+    op = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}")
+    assert op.context["decision_change"]["can_request"] is False and "იმპორტირებულია" in op.text
+    with pytest.raises(C.DecisionChangeError, match="იმპორტირებულია"):
+        C.request(db, db.get(QcItem, it.id), people["op"], D.QC_OPERATOR, "x")
+    db.rollback()
+    ev, _ = C.last_decision(db, it.id)
+    ev.approx = False
     db.commit()
     qcm = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}")
     assert "ბოლო გადაწყვეტილება ოპერატორისაა" in qcm.text
-    assert login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").context["decision_change"]["note"] is None
+
+
+def test_legacy_item_full_flow_and_view_as(db, people, monkeypatch):
+    """ისტორიულ ოქმზე: ოპერატორის მოთხოვნა → QC მენეჯერის დამტკიცება; არქივი — QC მენეჯერი / ადმინი პირდაპირ,
+    ოპერატორი — მოთხოვნით; View As — ღილაკები დამალულია და POST 403."""
+    it = confirmed(db, people)
+    it.is_legacy = True
+    db.commit()
+    post(login(people["op"], D.QC_OPERATOR), f"/items/{it.id}/decision-change", reason="ისტორიულზე — გამოგონილი")
+    rid = C.pending(db, it.id).id
+    assert "ok=" in post(login(people["qcm"], D.QC_MANAGER), f"/qc/decision-changes/{rid}/approve").headers["location"]
+    db.expire_all()
+    assert db.get(QcItem, it.id).state == D.AWAITING_FIELD
+    monkeypatch.setattr(config, "ARCHIVE_ENABLED", True)
+    p = make_item(db, people, protocol="7999001")
+    p.is_legacy = True
+    db.commit()
+    assert 'arch-btn">წაშლა<' in login(people["op"], D.QC_OPERATOR).get(f"/items/{p.id}").text
+    for who, role in (("qcm", D.QC_MANAGER), ("admin", D.ADMIN)):
+        assert 'arch-btn">წაშლა (არქივი)<' in login(people[who], role).get(f"/items/{p.id}").text, who
+    a = login(people["admin"], D.ADMIN)
+    a.post("/view-as/start", data={"user_id": str(people["qcm"].id), "role": D.QC_MANAGER}, headers=SAME,
+           follow_redirects=False)
+    assert "arch-btn" not in a.get(f"/items/{p.id}").text
+    assert post(a, f"/items/{p.id}/archive", reason="View As").status_code == 403
+    assert "ok=" in post(login(people["qcm"], D.QC_MANAGER), f"/items/{p.id}/archive", reason="ისტორიული — პირდაპირ")        .headers["location"]
+    db.expire_all()
+    assert db.get(QcItem, p.id).state == D.ARCHIVED

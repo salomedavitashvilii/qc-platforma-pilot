@@ -64,7 +64,7 @@
   </details>
   {% endif %}
   <div class="counters">
-    {% if archive and (archive.can_request or archive.can_archive) %}
+    {% if archive and (archive.can_request or archive.can_archive) and not ctx.viewer %}
     <details class="arch-act">
       <summary class="btn btn-ghost btn-sm arch-btn">{{ 'წაშლა (არქივი)' if archive.can_archive else 'წაშლა' }}</summary>
       <form class="arch-pop" method="post" action="/items/{{ item.id }}/{{ 'archive' if archive.can_archive else 'delete-request' }}">

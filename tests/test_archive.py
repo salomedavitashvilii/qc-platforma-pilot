@@ -88,14 +88,15 @@ def test_direct_archive_rules_and_blocked_cases(db, people, on):
     assert _post(login(people["op"], D.QC_OPERATOR), f"/items/{p.id}/archive", reason="x").status_code == 403
     for who, role in (("qcm", D.QC_MANAGER), ("admin", D.ADMIN)):
         c = login(people[who], role)
-        for bad in (sent, leg):                                         # გაგზავნილი / ისტორიული — არა
-            assert "err" in _q(_post(c, f"/items/{bad.id}/archive", reason="x"))[1]
+        assert "err" in _q(_post(c, f"/items/{sent.id}/archive", reason="x"))[1]   # გაგზავნილი — არა
+    # 2026-11-18 (სალომე): ისტორიული გასავლელი ოქმიც არქივირდება (ადრე — აკრძალული იყო)
+    assert "ok" in _q(_post(login(people["qcm"], D.QC_MANAGER), f"/items/{leg.id}/archive", reason="ისტორიული"))[1]
     c = login(people["admin"], D.ADMIN)
     assert "err" in _q(_post(c, f"/items/{p.id}/archive", reason=""))[1]
     assert "ok" in _q(_post(c, f"/items/{p.id}/archive", reason="ტესტის ჩანაწერი"))[1]
     assert "err" in _q(_post(c, f"/items/{p.id}/archive", reason="ორჯერ"))[1]               # უკვე არქივშია
     db.expire_all()
-    assert db.get(QcItem, sent.id).state == D.AWAITING_FIELD and db.get(QcItem, leg.id).state == D.PENDING
+    assert db.get(QcItem, sent.id).state == D.AWAITING_FIELD and db.get(QcItem, leg.id).state == D.ARCHIVED
     assert db.get(ItemArchive, p.id).request_id is None
 
 

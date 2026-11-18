@@ -77,6 +77,8 @@ def blocked_reason(db, item, ev, decision) -> str | None:
         return "ოქმი არქივირებულია."
     if ev is None or decision not in (CONFIRM, RETURN):
         return "ოქმზე QC-ის გადაწყვეტილება („დადასტურება“ / „დაბრუნება“) არ არის."
+    if ev.actor_id is None or ev.approx:                 # იმპორტირებული (ისტორიული) გადაწყვეტილება — არ იცვლება
+        return "გადაწყვეტილება იმპორტირებულია (ძველი ცხრილიდან) — არ იცვლება."
     later = _later(db, item.id, ev.id)
     if decision == CONFIRM:
         if item.state != D.CLOSED or item.close_reason not in CONFIRM_REASONS or \
@@ -132,14 +134,14 @@ def _prev_field_state(db, item, ret_ev):
 
 
 def can_request(db, item, user, role) -> bool:
-    if not enabled() or role != D.QC_OPERATOR or item.operator_id != user.id or item.is_legacy:
+    if not enabled() or role != D.QC_OPERATOR or item.operator_id != user.id:
         return False
     ev, dec = last_decision(db, item.id)
     return blocked_reason(db, item, ev, dec) is None and pending(db, item.id) is None
 
 
 def can_change_directly(db, item, user, role) -> bool:
-    if not enabled() or role not in MANAGERS or item.is_legacy:
+    if not enabled() or role not in MANAGERS:
         return False
     ev, dec = last_decision(db, item.id)
     return ev is not None and ev.actor_id == user.id and blocked_reason(db, item, ev, dec) is None \
@@ -153,8 +155,6 @@ def request(db, item, user, role, reason, manager_required=False) -> DecisionCha
     reason = _reason(reason, "მიუთითეთ, რატომ უნდა შეიცვალოს გადაწყვეტილება.")
     if role != D.QC_OPERATOR or item.operator_id != user.id:
         raise DecisionChangeError("გადაწყვეტილების შეცვლა შეუძლია მხოლოდ ოქმის QC ოპერატორს.")
-    if item.is_legacy:
-        raise DecisionChangeError("ისტორიულ ოქმზე გადაწყვეტილება არ იცვლება.")
     ev, dec = last_decision(db, item.id)
     why = blocked_reason(db, item, ev, dec)
     if why:
@@ -351,8 +351,6 @@ def _note(db, ctx, item, ev, req):
     """რატომ არ არის მოქმედება (ბარათი ცარიელი არ რჩება). უფლებებს არ ცვლის — მხოლოდ ახსნა."""
     if ev is None or req is not None:
         return None
-    if item.is_legacy:
-        return "ისტორიული ოქმი (გადმოტანილია ძველი ცხრილიდან) — აქ გადაწყვეტილების შეცვლა დაშვებული არ არის."
     if ctx.role == D.QC_OPERATOR and item.operator_id != ctx.user.id:
         return "გადაწყვეტილების შეცვლის მოთხოვნა შეუძლია ოქმის QC ოპერატორს."
     if ctx.role in MANAGERS and ev.actor_id != ctx.user.id:

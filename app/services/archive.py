@@ -34,8 +34,8 @@ def enabled() -> bool:
 
 
 def archivable(item) -> bool:
-    """გასავლელი (შენახულის ჩათვლით), არა ისტორიული."""
-    return item.state == D.PENDING and not item.is_legacy
+    """გასავლელი (შენახულის ჩათვლით). ისტორიული (is_legacy) ოქმიც — სალომე, 2026-11-18."""
+    return item.state == D.PENDING
 
 
 def can_request(item, user, role) -> bool:
@@ -113,7 +113,7 @@ def reject(db, req_id, user, role, reason) -> ItemDeleteRequest:
 
 def _archive(db, item, user, role, reason, req=None):
     n = db.execute(update(QcItem)
-                   .where(QcItem.id == item.id, QcItem.state == D.PENDING, QcItem.is_legacy.is_not(True))
+                   .where(QcItem.id == item.id, QcItem.state == D.PENDING)
                    .values(state=D.ARCHIVED, version=QcItem.version + 1, updated_at=dt.datetime.now())).rowcount
     if n != 1:
         raise ArchiveError("ოქმი უკვე აღარ არის გასავლელი — არქივირება შეუძლებელია.")
