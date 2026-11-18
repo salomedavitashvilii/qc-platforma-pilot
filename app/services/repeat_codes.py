@@ -48,3 +48,43 @@ def warnings(db, item) -> list[dict]:
         h["name"] = names.get(h["code"], "")
         h["on_this_item"] = h["code"] in mine
     return sorted(out, key=lambda h: (not h["on_this_item"], -h["count"], h["code"]))
+
+
+# ── განმეორებითი რეკომენდაცია (2026-11-18, სალომე) ──────────────────────────────────────────────────────────
+# ამზომველი + კონკრეტული კოდი: სხვა, უკვე გაგზავნილ (first_sent_at) ოქმებზე **რეკომენდაციის** ვერდიქტით იგივე
+# დადასტურებული კოდი (QC მენეჯერის უარყოფილი — არა) ≥ REC_THRESHOLD → რეკომენდაციის ნაცვლად უარყოფითი ხარვეზი უნდა
+# გაფორმდეს. სხვა ამზომველი / სხვა კოდი / უარყოფითი ვერდიქტი — არ ითვლება. ამზომველი — item_people (kind=surveyor,
+# user_id); ვინც მომხმარებლად ვერ დადგინდა (user_id = NULL), არ ითვლება. მხოლოდ კითხვა.
+REC_THRESHOLD = 3
+
+
+def recommendation_repeats(db, item, codes=None) -> list[dict]:
+    """[{"surveyor_id", "code", "count"}] — მხოლოდ count ≥ REC_THRESHOLD; codes — ნაგულისხმევად ოქმის კოდები."""
+    surveyors = sorted({p.user_id for p in item.people if p.kind == D.P_SURVEYOR and p.user_id})
+    codes = sorted(set(codes if codes is not None else (c.code for c in item.codes)))
+    if not surveyors or not codes:
+        return []
+    ip = select(ItemPerson.item_id, ItemPerson.user_id).where(ItemPerson.kind == D.P_SURVEYOR,
+                                                               ItemPerson.user_id.in_(surveyors)).subquery()
+    rows = db.execute(select(ip.c.user_id, QcItemCode.code, QcItem.id)
+                      .select_from(ip).join(QcItem, QcItem.id == ip.c.item_id)
+                      .join(QcItemCode, QcItemCode.item_id == QcItem.id)
+                      .where(QcItem.id != item.id, QcItem.first_sent_at.is_not(None),
+                             QcItem.verdict == D.RECOMMENDATION, QcItemCode.code.in_(codes),
+                             CD.confirmed_codes(db)).distinct()).all()
+    count = {}
+    for uid, code, _ in rows:
+        count[(uid, code)] = count.get((uid, code), 0) + 1
+    return [{"surveyor_id": u, "code": c, "count": n} for (u, c), n in sorted(count.items()) if n >= REC_THRESHOLD]
+
+
+def recommendation_warning(db, item) -> str:
+    """შენახვის / გაგზავნის შეტყობინების დანამატი (QC ოპერატორი, ვერდიქტი „რეკომენდაცია“); სხვა შემთხვევაში — ""."""
+    if item.verdict != D.RECOMMENDATION:
+        return ""
+    hits = recommendation_repeats(db, item)
+    if not hits:
+        return ""
+    parts = ", ".join(f"{h['code']} — {h['count']}" for h in hits)
+    return (f" ⚠ ამ ამზომველს იმავე კოდზე უკვე {REC_THRESHOLD}+ რეკომენდაცია აქვს ({parts}): "
+            "რეკომენდაციის ნაცვლად უნდა გაფორმდეს უარყოფითი ხარვეზი.")

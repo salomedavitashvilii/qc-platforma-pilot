@@ -277,6 +277,10 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     elif wanted:                                # დასაშვები ადრესატი არ არის — მოქმედება მაინც სრულდება (T-030)
         notice = " ✉ წერილი არ შეიქმნა — ოქმს საველე მენეჯერი არ ჰყავს."
     ok =MESSAGES.get(act, "შესრულდა.") + notice
+    if act in ("save_review", "send") and ctx.role == D.QC_OPERATOR:      # განმეორებითი რეკომენდაცია (2026-11-18)
+        from ..services import repeat_codes
+        db.refresh(item)
+        ok += repeat_codes.recommendation_warning(db, item)
     if act in ("send", "save_review") and data.get("go_next") and ctx.role == D.QC_OPERATOR:
         k = section_kind(db, back, item.id)            # იგივე განყოფილება (სისტემური / სპორადული), 2026-11-17
         nid = next_pending(db, ctx, item.id, k)
