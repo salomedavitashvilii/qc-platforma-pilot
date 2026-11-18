@@ -17,6 +17,7 @@ from ..db import get_db
 from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
+from ..services import repeat_codes
 from ..services import anon, decision_change, legacy_privacy, notify, qc_notes
 from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
@@ -138,6 +139,9 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         once=secrets.token_urlsafe(24),       # კომენტარის ფორმის ერთჯერადი token (T-019)
         zone_name=zone_names().get(item.zone or "", ""),
         recent_notes=qc_notes.recent_notes(db, ctx) if ctx.role == D.QC_OPERATOR else None,
+        # განმეორებითი რეკომენდაცია (2026-11-18): {კოდი: რაოდენობა ≥ 3} — ფორმაში, კოდის არჩევისას (გაგზავნამდე)
+        rec_repeat=repeat_codes.recommendation_repeat_map(db, item)
+        if ctx.role == D.QC_OPERATOR and ('save_review' in acts or 'send' in acts or 'edit' in acts) else {},
         # QC მენეჯერი, „არ დათანხმებული“ ოქმი: საკუთარი კომენტარები ყველა ოქმიდან (რუკის ნაცვლად; ბოლო 5 თითო ფილტრზე)
         qcm_history=qc_notes.qcm_recent(db, ctx) if qcm_card else None,
         qcm_counts=qc_notes.qcm_counts(db, ctx) if qcm_card else None,

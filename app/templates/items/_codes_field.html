@@ -5,7 +5,9 @@
         <div class="form-row qr-codes">
           <span class="label">ხარვეზის კოდები <span class="muted small">— ავტომატურად კომენტარიდან; შეგიძლიათ შეცვალოთ</span></span>
           <div class="qc-codes">
-          <div class="codebox" id="codebox" data-initial="{{ c_init }}" data-manual="{{ '1' if c_src in ('manual', 'legacy') and (frc is not none or item.codes) else '' }}" data-source="{{ c_src }}"></div>
+          <div class="codebox" id="codebox" data-initial="{{ c_init }}" data-manual="{{ '1' if c_src in ('manual', 'legacy') and (frc is not none or item.codes) else '' }}" data-source="{{ c_src }}" data-rec-repeat='{{ (rec_repeat|default({}))|tojson }}'></div>
+          {#- განმეორებითი რეკომენდაცია (2026-11-18): app.js აჩვენებს, როცა ვერდიქტი „რეკომენდაციაა“ და არჩეულ კოდზე ამ ამზომველს უკვე 3+ გაგზავნილი რეკომენდაცია აქვს -#}
+          <p class="hint rec-repeat-warn" id="rec-repeat-warn" role="status" aria-live="polite" hidden></p>
           <input type="hidden" name="codes" id="codes-input" value="{{ c_init if c_src == 'manual' else '' }}">
           <div class="codes-tools">
             <select id="code-add" aria-label="კოდის დამატება">

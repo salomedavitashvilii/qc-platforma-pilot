@@ -109,6 +109,7 @@
       if (verdict() === 'positive') {
         box.innerHTML = '<span class="suggest">დადებით ვერდიქტზე კოდი არ ენიჭება.</span>';
         input.value = ''; src.value = 'auto';
+        recRepeat();
         return;
       }
       if (!codes.length) {
@@ -130,6 +131,18 @@
       if (codes.length) box.appendChild(tag);
       input.value = codes.join(',');
       src.value = manual ? (touched ? 'manual' : (box.dataset.source || 'manual')) : 'auto';
+      recRepeat();
+    }
+    // განმეორებითი რეკომენდაცია: იგივე ამზომველი + იგივე კოდი, უკვე 3+ გაგზავნილი რეკომენდაცია → გაფრთხილება გაგზავნამდე
+    let rep = {};
+    try { rep = JSON.parse(box.dataset.recRepeat || '{}') || {}; } catch (e) { rep = {}; }
+    const warn = document.getElementById('rec-repeat-warn');
+    function recRepeat() {
+      if (!warn) return;
+      const hit = verdict() === 'recommendation' ? codes.filter(function (c) { return rep[c] >= 3; }) : [];
+      warn.hidden = !hit.length;
+      warn.textContent = hit.length ? '⚠ ამ ამზომველს ' + hit.map(function (c) { return c + ' — ' + rep[c]; }).join(', ') +
+        ' რეკომენდაცია უკვე აქვს: რეკომენდაციის ნაცვლად უნდა გაფორმდეს უარყოფითი ხარვეზი.' : '';
     }
     function auto() {
       if (typeof window.classify !== 'function') return;

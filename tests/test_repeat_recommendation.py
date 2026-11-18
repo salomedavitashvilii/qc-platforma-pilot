@@ -64,3 +64,19 @@ def test_only_on_recommendation_verdict_and_no_global_banner(db, people):
     assert "უარყოფითი ხარვეზი" not in save(db, people, cur, verdict=D.NEGATIVE)     # უარყოფითის შენახვისას — არა
     page = login(people["op"], D.QC_OPERATOR).get(f"/items/{cur.id}").text
     assert "უარყოფითი ხარვეზი" not in page                                           # გვერდზე ბანერი არ ჩნდება
+
+
+def test_form_gets_code_map_before_sending_only_for_operator(db, people):
+    """გაგზავნამდე: ფორმას გადაეცემა {კოდი: რაოდენობა ≥ 3} (მხოლოდ ამ ოქმის ამზომველი); app.js კოდის არჩევისას აჩვენებს."""
+    import json
+    import re
+    setup(db)
+    for n in range(3):
+        prior(db, people, n)
+    prior(db, people, 7, code="GEO-02")                                # 1 — ზღვარს ქვემოთ
+    cur = make_item(db, people, "6610096", "r96", surveyors=("sv",))
+    r = login(people["op"], D.QC_OPERATOR).get(f"/items/{cur.id}")
+    assert r.context["rec_repeat"] == {"GEO-01": 3}
+    m = re.search(r"data-rec-repeat='([^']*)'", r.text)
+    assert m and json.loads(m.group(1)) == {"GEO-01": 3} and 'id="rec-repeat-warn"' in r.text
+    assert login(people["qcm"], D.QC_MANAGER).get(f"/items/{cur.id}").context["rec_repeat"] == {}

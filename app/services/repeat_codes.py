@@ -58,11 +58,12 @@ def warnings(db, item) -> list[dict]:
 REC_THRESHOLD = 3
 
 
-def recommendation_repeats(db, item, codes=None) -> list[dict]:
-    """[{"surveyor_id", "code", "count"}] — მხოლოდ count ≥ REC_THRESHOLD; codes — ნაგულისხმევად ოქმის კოდები."""
+def recommendation_repeats(db, item, codes=None, any_code=False) -> list[dict]:
+    """[{"surveyor_id", "code", "count"}] — მხოლოდ count ≥ REC_THRESHOLD; codes — ნაგულისხმევად ოქმის კოდები;
+    any_code=True — ყველა კოდი (ფორმისთვის: კოდი ჯერ არჩეული არ არის)."""
     surveyors = sorted({p.user_id for p in item.people if p.kind == D.P_SURVEYOR and p.user_id})
     codes = sorted(set(codes if codes is not None else (c.code for c in item.codes)))
-    if not surveyors or not codes:
+    if not surveyors or (not codes and not any_code):
         return []
     ip = select(ItemPerson.item_id, ItemPerson.user_id).where(ItemPerson.kind == D.P_SURVEYOR,
                                                                ItemPerson.user_id.in_(surveyors)).subquery()
@@ -70,7 +71,8 @@ def recommendation_repeats(db, item, codes=None) -> list[dict]:
                       .select_from(ip).join(QcItem, QcItem.id == ip.c.item_id)
                       .join(QcItemCode, QcItemCode.item_id == QcItem.id)
                       .where(QcItem.id != item.id, QcItem.first_sent_at.is_not(None),
-                             QcItem.verdict == D.RECOMMENDATION, QcItemCode.code.in_(codes),
+                             QcItem.verdict == D.RECOMMENDATION,
+                             QcItemCode.code.in_(codes) if not any_code else QcItemCode.code.is_not(None),
                              CD.confirmed_codes(db)).distinct()).all()
     count = {}
     for uid, code, _ in rows:
@@ -88,3 +90,12 @@ def recommendation_warning(db, item) -> str:
     parts = ", ".join(f"{h['code']} — {h['count']}" for h in hits)
     return (f" ⚠ ამ ამზომველს იმავე კოდზე უკვე {REC_THRESHOLD}+ რეკომენდაცია აქვს ({parts}): "
             "რეკომენდაციის ნაცვლად უნდა გაფორმდეს უარყოფითი ხარვეზი.")
+
+
+def recommendation_repeat_map(db, item) -> dict:
+    """ფორმისთვის (გაგზავნამდე): {კოდი: რაოდენობა} — ოქმის ამზომველ(ებ)იდან მაქსიმუმი, მხოლოდ ≥ REC_THRESHOLD.
+    კოდის არჩევისას (ვერდიქტი „რეკომენდაცია“) app.js გაფრთხილებას აჩვენებს; ბაზაში არაფერი იწერება."""
+    out = {}
+    for h in recommendation_repeats(db, item, any_code=True):
+        out[h["code"]] = max(out.get(h["code"], 0), h["count"])
+    return out
