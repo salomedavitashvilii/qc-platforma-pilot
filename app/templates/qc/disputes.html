@@ -10,7 +10,10 @@
     <div class="sub">ველი არ ეთანხმება კონტროლის გადაწყვეტილებას და საველე მენეჯერმა „არ ვეთანხმები“ დაადასტურა. ოქმზე გადაწყვიტეთ კოდების მიხედვით (თითო კოდზე: ხარვეზი დადასტურდა / არ დადასტურდა) ან ერთიანად: ხარვეზი რჩება, ველი მართალია ან ორივე მართალია.</div>
     {% endif %}
   </div>
-  <span class="chip c-blue">{{ total|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else "გადასაწყვეტი" }}</span>
+  <div class="head-actions">
+    {% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost btn-sm" href="/qc/my-comments">ჩემი კომენტარები →</a>{% endif %}
+    <span class="chip c-blue">{{ total|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else "გადასაწყვეტი" }}</span>
+  </div>
 </div>
 <div class="wtabs">
   <a class="wtab {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}active{% endif %}" href="/qc/disagreements?kind=all">ყველა <span class="cnt">{{ ((by_kind.get(D.SYSTEMATIC) or 0) + (by_kind.get(D.SPORADIC) or 0))|num }}</span></a>

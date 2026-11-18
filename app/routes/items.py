@@ -124,6 +124,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
                and not is_primary_manager(item, ctx.user))
     active = "disputes" if back.startswith("/qc/disagreements") else \
         "requests" if back.startswith(("/qc/requests", "/qc/delete-requests", "/qc/decision-changes")) else view
+    qcm_card = ctx.role == D.QC_MANAGER and bool(item.dispute_count or item.state == D.AWAITING_QCM)
     return render(request, ctx, "items/detail.html", active=active, view=view,
         item=legacy_privacy.item_for(ctx.role, db, item), events=events, atts=atts, acts=acts, emails=emails,
         responses=allowed_responses(db, item.verdict) if item.verdict else [],
@@ -137,9 +138,9 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         once=secrets.token_urlsafe(24),       # კომენტარის ფორმის ერთჯერადი token (T-019)
         zone_name=zone_names().get(item.zone or "", ""),
         recent_notes=qc_notes.recent_notes(db, ctx) if ctx.role == D.QC_OPERATOR else None,
-        # QC მენეჯერი, „არ დათანხმებული“ ოქმი: საკუთარი კომენტარების ისტორია (რუკის ნაცვლად) — ჩატვირთული მოვლენებიდან
-        qcm_history=qc_notes.qcm_history(events, ctx.user.id) if ctx.role == D.QC_MANAGER and (
-            item.dispute_count or item.state == D.AWAITING_QCM) else None,
+        # QC მენეჯერი, „არ დათანხმებული“ ოქმი: საკუთარი კომენტარები ყველა ოქმიდან (რუკის ნაცვლად; ბოლო 5 თითო ფილტრზე)
+        qcm_history=qc_notes.qcm_recent(db, ctx) if qcm_card else None,
+        qcm_counts=qc_notes.qcm_counts(db, ctx) if qcm_card else None,
         show_false_fix=scope.can_see_false_fix(ctx),
         show_qc_error=scope.can_see_restricted_stats(ctx), back=back,
         # „განმეორებითი ხარვეზი“ — UI-დან ამოღებულია (2026-11-18); services/repeat_codes უცვლელია, აქ აღარ ითვლება

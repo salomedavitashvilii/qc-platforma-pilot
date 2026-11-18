@@ -367,6 +367,20 @@ document.addEventListener('click', function (e) {
   ta.scrollIntoView({ block: 'center' });
 });
 
+// „ჩემი კომენტარები“ (/qc/my-comments): გრძელი ტექსტი 4 ხაზზე იკვეცება; „სრულად ნახვა“ ჩანს მხოლოდ მაშინ, როცა ტექსტი მართლა შეკვეცილია
+(function () {
+  document.querySelectorAll('[data-mc-more]').forEach(function (b) {
+    const t = document.getElementById(b.getAttribute('aria-controls'));
+    if (!t) return;
+    b.hidden = t.scrollHeight <= t.clientHeight + 2;
+    b.addEventListener('click', function () {
+      const open = t.classList.toggle('open');
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+      b.textContent = open ? 'შეკვეცა' : 'სრულად ნახვა';
+    });
+  });
+})();
+
 // კოპირების ღილაკი (data-copy) — ზუსტად ატრიბუტის მნიშვნელობა, ჰარეების გარეშე
 (function () {
   function fallback(text) {

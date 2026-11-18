@@ -557,28 +557,36 @@
 
 <div class="ws-side">
   {% if qcm_history is not none %}
-  {#- QC მენეჯერი, „არ დათანხმებული“: ბოლო 7 კომენტარი ამ ოქმზე (ადრესატი — მოვლენის სახეობით); ფილტრი — CSS (radio),
-      იგივე 7 ჩანაწერი, დამატებითი მოთხოვნის გარეშე -#}
-  {%- set n_sv = qcm_history|selectattr('cat', 'equalto', 'surveyor')|list|length %}
-  {%- set n_op = qcm_history|selectattr('cat', 'equalto', 'operator')|list|length %}
+  {#- QC მენეჯერი, „არ დათანხმებული“: საკუთარი კომენტარები ყველა ოქმიდან (services/qc_notes.qcm_recent) — ბოლო 5 თითო
+      ფილტრზე; ადრესატი — მოვლენის სახეობით. ფილტრი — CSS (radio), დამატებითი მოთხოვნის გარეშე: „ყველა“ = .qh-in-all.
+      ჩასმა — მხოლოდ ამ ოქმის შესაბამის ფორმაში (ამზომველისთვის → განმარტება, ოპერატორისთვის → შეფასების შენიშვნა). -#}
+  {%- set qn = qcm_counts or {'all': 0, 'surveyor': 0, 'operator': 0} %}
+  {%- set ins_sv = 'qcm_stand' in acts %}{% set ins_op = 'review' in acts %}
   <section class="card recent-notes qcm-hist" aria-labelledby="qcm-hist-h">
-    <div class="card-head"><h2 id="qcm-hist-h">ჩემი კომენტარები</h2><span class="muted small">{{ qcm_history|length }}</span></div>
+    <div class="card-head"><h2 id="qcm-hist-h">ჩემი კომენტარები</h2><span class="qh-count" title="სულ თქვენი კომენტარი ყველა ოქმზე">{{ qn.all|num }}</span></div>
     <div class="card-body">
+      <p class="qh-lead muted small">ბოლო 5 · ყველა ოქმიდან</p>
       <input class="qh-r" type="radio" name="qh" id="qh-all" checked><input class="qh-r" type="radio" name="qh" id="qh-sv"><input class="qh-r" type="radio" name="qh" id="qh-op">
       <div class="kind-chips qh-seg" role="group" aria-label="ადრესატი">
-        <label class="kchip" for="qh-all">ყველა</label><label class="kchip" for="qh-sv">ამზომველისთვის</label><label class="kchip" for="qh-op">QC ოპერატორისთვის</label>
+        <label class="kchip" for="qh-all"><span class="qh-n">{{ qn.all|num }}</span>ყველა</label><label class="kchip" for="qh-sv"><span class="qh-n">{{ qn.surveyor|num }}</span>ამზომველისთვის</label><label class="kchip" for="qh-op"><span class="qh-n">{{ qn.operator|num }}</span>QC ოპერატორისთვის</label>
       </div>
-      <ul class="rn-list">
+      <ul class="rn-list qh-list">
         {% for n in qcm_history %}
-        <li class="rn-item qh-{{ n.cat }}">
-          <div class="rn-head"><span class="tag qh-tag">{{ n.cat_label }}</span><span class="muted small qh-at">{{ n.at|dt }}</span></div>
+        <li class="rn-item qh-item qh-{{ n.cat }}{% if n.in_all %} qh-in-all{% endif %}">
+          <div class="qh-top"><span class="tag qh-tag">{{ n.cat_label }}</span><time class="qh-at" datetime="{{ n.at.isoformat() if n.at else '' }}">{{ n.at|dt }}</time></div>
+          <div class="qh-proto">{% if n.item_id == item.id %}<span class="qh-here">ეს ოქმი</span>{% else %}<a class="mono" href="/items/{{ n.item_id }}?back={{ back|urlencode }}">ოქმი {{ n.protocol }}</a>{% endif %}<span class="qh-act">· {{ n.action_label }}</span>
+            <span class="qh-tools">
+              {% if (n.cat == 'surveyor' and ins_sv) or (n.cat == 'operator' and ins_op) %}<button type="button" class="copy-btn rn-insert" data-insert="{{ n.text }}" data-insert-into="{{ '#c-qcm-codes, #c-qcm' if n.cat == 'surveyor' else '#c-rv' }}" aria-label="ფორმაში ჩასმა" title="ფორმაში ჩასმა">{{ icon('arrow-down-to-line', 15) }}</button>{% endif %}
+              <button type="button" class="copy-btn" data-copy="{{ n.text }}" data-copy-ok="დაკოპირდა" aria-label="კოპირება" title="კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>
+            </span></div>
           <div class="rn-text">{{ n.text }}</div>
         </li>
         {% endfor %}
-        <li class="qh-empty qh-empty-all"{% if qcm_history %} hidden{% endif %}><p class="muted small rn-empty">კომენტარი ჯერ არ არის</p></li>
-        {% if not n_sv %}<li class="qh-empty qh-empty-sv"><p class="muted small rn-empty">ამზომველისთვის კომენტარი არ არის</p></li>{% endif %}
-        {% if not n_op %}<li class="qh-empty qh-empty-op"><p class="muted small rn-empty">QC ოპერატორისთვის კომენტარი არ არის</p></li>{% endif %}
+        {% if not qn.all %}<li class="qh-empty qh-empty-all"><p class="rn-empty"><b>კომენტარი ჯერ არ გაქვთ</b><span class="muted small">აქ გამოჩნდება თქვენი განმარტებები ამზომველისთვის და შენიშვნები QC ოპერატორისთვის.</span></p></li>{% endif %}
+        {% if not qn.surveyor %}<li class="qh-empty qh-empty-sv"><p class="rn-empty muted small">ამზომველისთვის კომენტარი ჯერ არ გაქვთ</p></li>{% endif %}
+        {% if not qn.operator %}<li class="qh-empty qh-empty-op"><p class="rn-empty muted small">QC ოპერატორისთვის კომენტარი ჯერ არ გაქვთ</p></li>{% endif %}
       </ul>
+      {% if qn.all %}<a class="qh-all-link" href="/qc/my-comments">სრული ისტორია ({{ qn.all|num }}) →</a>{% endif %}
     </div>
   </section>
   {% elif recent_notes is not none %}
