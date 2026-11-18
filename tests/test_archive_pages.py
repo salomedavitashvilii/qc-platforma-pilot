@@ -60,7 +60,7 @@ def test_requests_page_filters_counter_real_rows_and_redirects(db, people, ctxs,
                  follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/qc/delete-requests?ok=")
     r = qcm.post(f"/qc/delete-requests/{rc.id}/reject", headers=ORIGIN, data={"reason": ""}, follow_redirects=False)
-    assert r.headers["location"].startswith("/qc/delete-requests?err=")         # მიზეზის გარეშე — შეცდომა, იგივე გვერდი
+    assert r.headers["location"].startswith("/qc/delete-requests?ok=")          # მიზეზი არასავალდებულოა (1248228) — იგივე გვერდი
     qcm.get("/qc/archive")
     assert ctxs["template"] == "qc/archive.html"
     arc = ctxs["archive"]
