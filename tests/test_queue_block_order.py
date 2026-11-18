@@ -1,0 +1,108 @@
+# -*- coding: utf-8 -*-
+"""QC ოპერატორის „გასავლელის“ რიგი ბლოკებით (2026-11-18): ბლოკი გვერდიგვერდ, ნაკვეთი რიცხვით ↑, ბლოკების რიგი
+სტაბილური hash-ით (არა assigned_at / არა სრული კოდი), სისტემური — ჯერ, სპორადული — მერე, ძველი შიდა წესით; „შემდეგი ოქმი“ — იგივე რიგი;
+გვერდებად დაყოფა — იგივე რიგი; QC მენეჯერის რიგი — უცვლელი. მხოლოდ გამოგონილი მონაცემი."""
+import datetime as dt
+import hashlib
+import re
+
+from app import domain as D
+from app.routes.qc import next_pending, operator_queue_ids
+from app.security import Ctx
+from app.workflow import apply
+from conftest import make_item
+from sqlalchemy import select
+from app.models import QcItem
+from test_preqc_access import login
+
+BLOCKS = ("202.51.12.40.010", "202.51.12.41.020", "202.51.12.42.030", "202.51.12.43.040")
+
+
+def build(db, people):
+    """4 ბლოკი × 3 ნაკვეთი (10, 2, 1 — რიცხვითი რიგის შესამოწმებლად); assigned_at — ბლოკებს შორის არეული, რომ ძველ
+    რიგში ბლოკები დაშლილიყო; + 2 სპორადული."""
+    items, k = [], 0
+    for parcel in ("010", "002", "001"):
+        for b in BLOCKS:
+            it = make_item(db, people, protocol=f"65{k:05d}", cad=f"{b}.{parcel}")
+            it.kind = D.SYSTEMATIC
+            it.assigned_at = dt.datetime(2026, 11, 18, 9, 0) + dt.timedelta(minutes=k)
+            it.block_key = "WRONG" if k == 0 else b                     # ბაზის block_key-ს არ ეყრდნობა
+            items.append(it)
+            k += 1
+    spor = []
+    for n, minute in ((0, 30), (1, 5)):
+        it = make_item(db, people, protocol=f"66{n:05d}", cad=f"202.51.12.50.050.{n + 1:03d}")
+        it.kind = D.SPORADIC
+        it.assigned_at = dt.datetime(2026, 11, 18, 8, minute)
+        spor.append(it)
+    db.commit()
+    return items, spor
+
+
+def todo_ids(client, **params):
+    q = "&".join(f"{k}={v}" for k, v in params.items())
+    html = client.get(f"/qc?tab=todo&{q}").text
+    return [int(x) for x in dict.fromkeys(re.findall(r'/items/(\d+)\?', html))]
+
+
+def expected(db, items, spor):
+    sp = sorted(spor, key=lambda i: (i.assigned_at, i.id))             # სპორადული — ძველი შიდა წესი
+    order = sorted(BLOCKS, key=lambda b: hashlib.sha1(b.encode()).hexdigest())
+    sy = [i for b in order for i in sorted((x for x in items if x.cadcode.startswith(b + ".")),
+                                           key=lambda x: int(x.cadcode.rsplit(".", 1)[1]))]
+    return [i.id for i in sy + sp]                                     # სისტემური — ჯერ (2026-11-18)
+
+
+def test_blocks_contiguous_parcels_numeric_hash_order(db, people):
+    items, spor = build(db, people)
+    ctx = Ctx(people["op"], D.QC_OPERATOR)
+    ids = operator_queue_ids(db, select(QcItem).where(QcItem.operator_id == people["op"].id))
+    assert ids == expected(db, items, spor)
+    byid = {i.id: i for i in items}
+    seq = [byid[i].cadcode.rsplit(".", 1)[0] for i in ids if i in byid]
+    assert all(seq.count(b) == 3 for b in BLOCKS)
+    assert len([n for n in range(1, len(seq)) if seq[n] != seq[n - 1]]) == len(BLOCKS) - 1   # ბლოკი არ იშლება
+    assert next_pending(db, ctx) == ids[0]
+
+
+def test_list_is_stable_and_pagination_keeps_order(db, people):
+    items, spor = build(db, people)
+    want = expected(db, items, spor)
+    with login(people["op"], D.QC_OPERATOR) as client:
+        assert todo_ids(client, per=30) == want and todo_ids(client, per=30) == want   # განახლებისას — იგივე
+        pages = []
+        for page in (1, 2):                                              # 14 ოქმი, 10-10 — გვერდებად იგივე რიგი
+            pages += todo_ids(client, page=page)
+        assert pages == want
+        assert todo_ids(client, per=30, kind=D.SYSTEMATIC) == [i for i in want if i not in {s.id for s in spor}]
+
+
+def test_next_follows_the_list_order(db, people):
+    items, spor = build(db, people)
+    want = expected(db, items, spor)
+    ctx = Ctx(people["op"], D.QC_OPERATOR)
+    got, cur = [], None
+    for _ in want:                                                     # შენახვა → შემდეგი, ბოლომდე
+        nid = next_pending(db, ctx, cur)
+        got.append(nid)
+        it = db.get(QcItem, nid)
+        apply(db, it, people["op"], D.QC_OPERATOR, "save_review",
+              {"version": it.version, "verdict": D.NEGATIVE, "qc_comment": "დრაფტი"})
+        db.commit()
+        cur = nid
+    assert got == want and next_pending(db, ctx, cur) is None
+    sys_want = [i for i in want if i not in {s.id for s in spor}]
+    assert sys_want[0] in got                                           # სისტემური განყოფილებაც იგივე რიგით
+
+
+def test_next_in_systematic_section_and_qcm_order_unchanged(db, people):
+    items, spor = build(db, people)
+    want = expected(db, items, spor)
+    sys_want = [i for i in want if i not in {s.id for s in spor}]
+    ctx = Ctx(people["op"], D.QC_OPERATOR)
+    assert next_pending(db, ctx, None, D.SYSTEMATIC) == sys_want[0]
+    assert next_pending(db, ctx, sys_want[0], D.SYSTEMATIC) == sys_want[1]
+    old = sorted(items + spor, key=lambda i: (i.assigned_at, i.block_key, i.cadcode, i.id))
+    assert next_pending(db, Ctx(people["qcm"], D.QC_MANAGER)) == old[0].id         # QC მენეჯერი — ძველი რიგი
+    assert all(i.state == D.PENDING and i.operator_id == people["op"].id for i in items)  # მონაცემი უცვლელი
