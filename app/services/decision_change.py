@@ -344,7 +344,20 @@ def detail_context(db, ctx, item):
             "can_request": can_request(db, item, ctx.user, ctx.role),
             "can_change": can_change_directly(db, item, ctx.user, ctx.role),
             "can_decide": ctx.role in MANAGERS and req is not None,
-            "pending": req, "history": history}
+            "pending": req, "history": history, "note": _note(db, ctx, item, ev, req)}
+
+
+def _note(db, ctx, item, ev, req):
+    """რატომ არ არის მოქმედება (ბარათი ცარიელი არ რჩება). უფლებებს არ ცვლის — მხოლოდ ახსნა."""
+    if ev is None or req is not None:
+        return None
+    if item.is_legacy:
+        return "ისტორიული ოქმი (გადმოტანილია ძველი ცხრილიდან) — აქ გადაწყვეტილების შეცვლა დაშვებული არ არის."
+    if ctx.role == D.QC_OPERATOR and item.operator_id != ctx.user.id:
+        return "გადაწყვეტილების შეცვლის მოთხოვნა შეუძლია ოქმის QC ოპერატორს."
+    if ctx.role in MANAGERS and ev.actor_id != ctx.user.id:
+        return "ბოლო გადაწყვეტილება ოპერატორისაა — იცვლება მისი მოთხოვნით (განხილვა: „გადაწყვეტილების შეცვლა“)."
+    return None
 
 
 def changed_by_operator(db, item_cond=None, date_from=None, date_to=None) -> dict:

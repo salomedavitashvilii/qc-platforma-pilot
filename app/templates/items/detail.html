@@ -17,7 +17,7 @@
 {#- ხელახალი ჩვენება POST-ის მისამართზეა (/items/N/action) — JS ოქმის ჩვეულებრივ მისამართს აბრუნებს, რომ F5-მა ფორმა თავიდან არ გაგზავნოს -#}
 <div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
   <div>
-    <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}</div>
+    <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}{% if decision_change and not ctx.viewer and (decision_change.can_request or decision_change.can_change or decision_change.can_decide) %} · <a class="dc-jump" href="#decision-change">{{ 'გადაწყვეტილების შეცვლის მოთხოვნა განსახილველია ↓' if decision_change.can_decide else 'გადაწყვეტილების შეცვლა ↓' }}</a>{% endif %}</div>
     <h1 class="mono">ოქმი {{ item.protocol_number }}{% set redi = redi_url(item.protocol_number) %}{% if redi %} <a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener noreferrer" title="ოქმი REDI-ში — ახალ ჩანართში">REDI ↗</a><button type="button" class="copy-btn redi-copy" data-copy="{{ redi }}" data-copy-ok="REDI ბმული დაკოპირდა — ჩასვით REDI-ის ჩანართში" aria-label="REDI ბმულის კოპირება" title="REDI ბმულის კოპირება (თუ REDI ავტორიზაციას ითხოვს — ჩასვით უკვე გახსნილ REDI-ის ჩანართში)"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}</h1>
     <div class="ws-cad" title="საკადასტრო კოდი" style="margin-top:8px">{% for part in (item.cadcode or '').split('.') %}<span>{{ part }}</span>{% endfor %}</div>
     <div class="sub" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
@@ -377,6 +377,8 @@
           {% if not dc.can_change %}<p class="hint">განხილვამდე ძველი გადაწყვეტილება ძალაშია.</p>{% endif %}
         </form>
       </details>
+    {% elif dc.note %}
+      <p class="dc-blocked">{{ dc.note }}</p>
     {% endif %}
     {% set past = dc.history|rejectattr('status', 'equalto', 'pending')|list %}
     {% if past %}

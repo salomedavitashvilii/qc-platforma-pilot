@@ -323,3 +323,26 @@ def test_requests_page_off_without_flag(db, people, monkeypatch):
     qcm = login(people["qcm"], D.QC_MANAGER)
     assert qcm.get("/qc/decision-changes").status_code == 404
     assert 'href="/qc/decision-changes"' not in qcm.get("/").text
+
+
+def test_item_head_link_to_decision_card(db, people):
+    it = confirmed(db, people)
+    html = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text
+    assert 'class="dc-jump" href="#decision-change"' in html and 'id="decision-change"' in html
+    assert 'class="dc-jump"' not in login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text   # სხვისი გადაწყვეტილება
+    assert "მოთხოვნა იქმნება ოქმის გვერდიდან" in login(people["qcm"], D.QC_MANAGER).get("/qc/decision-changes").text
+
+
+def test_card_never_empty_legacy_and_others_decision(db, people):
+    """ისტორიული (Excel-იდან გადმოტანილი) ოქმი QC-ის დადასტურებით — ბარათში ახსნა, ფორმის გარეშე (წესი უცვლელია)."""
+    it = confirmed(db, people)
+    it.is_legacy = True
+    db.commit()
+    op = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}")
+    assert 'id="decision-change"' in op.text and "ისტორიული ოქმი" in op.text
+    assert f'action="/items/{it.id}/decision-change"' not in op.text and op.context["decision_change"]["can_request"] is False
+    it.is_legacy = False
+    db.commit()
+    qcm = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}")
+    assert "ბოლო გადაწყვეტილება ოპერატორისაა" in qcm.text
+    assert login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").context["decision_change"]["note"] is None
