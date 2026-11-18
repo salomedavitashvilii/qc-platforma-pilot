@@ -40,7 +40,7 @@ def _data(db, people):
     n += 1
     _checked(db, people, n, WEEK[1], D.NEGATIVE, op="op", state=D.ARCHIVED)      # არქივი — არ ითვლება
     n += 1
-    _checked(db, people, n, dt.date(2026, 6, 20), D.POSITIVE, op="op")           # 1 ივლისამდე — „სულ“-ში არა
+    _checked(db, people, n, dt.date(2026, 6, 20), D.POSITIVE, op="op")           # 1 ივლისამდე: „სულ“-ში კი, საშუალოში არა
     n += 1
     _checked(db, people, n, dt.date(2026, 11, 14), D.POSITIVE, op="op")          # date_to-ს შემდეგ — არსად
     n += 1
@@ -73,9 +73,9 @@ def test_three_sheets_columns_totals_and_percentages(db, people):
     by = {r[0]: r for r in rows}
     op, op2 = by[people["op"].full_name], by[people["op2"].full_name]
     assert op[1:6] == [2, 1, 0, 0, 1] and op2[1:6] == [0, 0, 2, 0, 0]
-    # op: 4 (ეს კვირა) + 3 ისტორიული = 7; აქტიური დღეები 6 (09, 10, 13.11 + 3 სექტემბრის) → 7/6 = 1.2
+    # საშუალო (1 ივლისიდან) op: 7 ÷ 6 აქტიური დღე (09, 10, 13.11 + 3 სექტემბრის) = 1.2; „სულ“ — მთელი დრო: 7 + ივნისი = 8
     # op2: 2 (11.11) + 1 (კვირა 08.11 — სვეტში არა) = 3; აქტიური დღეები 2 → 1.5
-    assert op[7] == 7 and op[6] == 1.2 and op2[7] == 3 and op2[6] == 1.5
+    assert op[7] == 8 and op[6] == 1.2 and op2[7] == 3 and op2[6] == 1.5
     assert op[8] == SR.NO_SOURCE                                                # ფორმულა დაუდგენელია — არ იგონება
     assert by[SR.UNASSIGNED][4] == 1
 
@@ -110,7 +110,7 @@ def test_source_filter_archive_and_permissions(db, people):
     all_ = {r[0]: r for r in _table(_wb(qcm)[SR.FULL_SHEETS[2]])[1]}
     new = {r[0]: r for r in _table(_wb(qcm, URL + "&source=new")[SR.FULL_SHEETS[2]])[1]}
     assert all_["სულ შემოწმდა"][6] - new["სულ შემოწმდა"][6] == 4                # 4 ისტორიული
-    assert all_["სულ შემოწმდა"][6] == 11                                         # 6 + 4 + 08.11; არქივი / ივნისი / 14.11 — არა
+    assert all_["სულ შემოწმდა"][6] == 12                                         # 6 + 4 + 08.11 + ივნისი; არქივი / 14.11 — არა
     assert db.query(QcItem).filter(QcItem.state == D.ARCHIVED).count() == 1
     for who, role in (("admin", D.ADMIN), ("coord", D.COORDINATOR), ("head", D.HEAD_OF_SERVICE)):
         assert login(people[who], role).get(URL).status_code == 200, who

@@ -200,6 +200,7 @@ def workbook(data):
 # ══════════════════════════════════════════════════════════════════════
 FULL_SHEETS = ("სპეციალისტების სტატისტიკა", "პერიოდული შედეგები", "QC შედეგების შეჯამება")
 NO_SOURCE = "წყარო არ არის"
+ALL_TIME = dt.date(2000, 1, 1)                    # „სულ“ — მთელი დრო (სალომე, 2026-11-18); საშუალო — REPORT_SINCE-იდან
 MONTHS_FROM = ("იანვრიდან", "თებერვლიდან", "მარტიდან", "აპრილიდან", "მაისიდან", "ივნისიდან", "ივლისიდან",
                "აგვისტოდან", "სექტემბრიდან", "ოქტომბრიდან", "ნოემბრიდან", "დეკემბრიდან")
 
@@ -244,8 +245,16 @@ def full_report(db, ctx, f, source=None) -> dict:
     f = {**f, "source": source if source in S.SOURCES else S.SOURCE_ALL}
     lo, hi, since = full_period(f)
     base = {**f, "date_to": hi.isoformat(), "since": since.isoformat()}
-    daily = build(db, ctx, {**base, "date_from": lo.isoformat()}, "daily")
-    decisions = build(db, ctx, {**base, "date_from": lo.isoformat()}, "decisions")
+    daily = build(db, ctx, {**base, "date_from": lo.isoformat()}, "daily")              # საშუალო — since-იდან
+    whole = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": ALL_TIME.isoformat()}, "daily")
+    tot = {r["operator_id"]: r["total"] for r in whole["rows"]}
+    known = {r["operator_id"] for r in daily["rows"]}
+    for r in whole["rows"]:                       # ვინც მხოლოდ since-მდე მუშაობდა — სტრიქონი მაინც (ჯამი სრულია)
+        if r["operator_id"] not in known:
+            daily["rows"].append({**r, "active_day_avg": 0})
+    for r in daily["rows"]:
+        r["total_all"] = tot.get(r["operator_id"], 0)
+    decisions = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": ALL_TIME.isoformat()}, "decisions")
     w_lo = lo - dt.timedelta(days=7 * (D.REPORT_WEEKS_DEFAULT - 1))
     weekly = build(db, ctx, {**base, "date_from": w_lo.isoformat(), "since": w_lo.isoformat(), "weekdays_only": True},
                    "weekly")
@@ -300,7 +309,7 @@ def full_workbook(rep):
     ws.append(["სპეციალისტი"] + [d["columns"][i]["label"] for i in idx]
               + [f"{since.day} {MONTHS_FROM[since.month - 1]}", "სულ შემოწმებული ოქმი", "ხარვეზი %"])
     for k, r in enumerate(d["rows"]):
-        ws.append([r["label"]] + [r["values"][i] for i in idx] + [r["active_day_avg"], r["total"], NO_SOURCE])
+        ws.append([r["label"]] + [r["values"][i] for i in idx] + [r["active_day_avg"], r["total_all"], NO_SOURCE])
         row = ws.max_row
         ws.cell(row, n + 2).number_format = "0"
         ws.cell(row, n + 2).fill = GREY
@@ -315,7 +324,7 @@ def full_workbook(rep):
     ws.append([])
     for t in (d["definitions"],
               f"„{ws.cell(1, n + 2).value}“ = აქტიური დღის საშუალო {rep['since']}-იდან; „სულ შემოწმებული ოქმი“ — "
-              f"{rep['since']}-იდან {rep['date_to']}-მდე. წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
+              f"მთელი დრო, {rep['date_to']}-მდე. წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
               "„ხარვეზი %“ — ნიმუშის ფორმულა პლატფორმის მონაცემებით ჯერ არ არის დადასტურებული; სხვა მეტრიკით არ "
               "ჩანაცვლებულა."):
         ws.append([t])
@@ -358,5 +367,6 @@ def full_workbook(rep):
     for r in range(2, w3.max_row + 1):
         w3.cell(r, 1).font = Font(bold=True)
     w3.append([])
-    w3.append([c3["definitions"] + f" წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება."])
+    w3.append([f"სტატუსი მიენიჭა (checked_at), თბილისის დროით. დღეები — მიმდინარე კვირა (ორშ–პარ); „სულ“ და % — მთელი "
+               f"დრო, {rep['date_to']}-მდე. წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება."])
     return wb
