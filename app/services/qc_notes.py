@@ -82,29 +82,3 @@ def qcm_history(events, user_id, limit=QCM_HISTORY_LIMIT) -> list[dict]:
                         "_k": (e.at, e.id)})
     out.sort(key=lambda x: x["_k"], reverse=True)
     return [{k: v for k, v in x.items() if k != "_k"} for x in out[:limit]]
-
-
-def qcm_recent_notes(db, ctx, limit=LIMIT) -> list[dict]:
-    """QC მენეჯერი, „არ დათანხმებული“ ოქმი (2026-11-18): იგივე პრინციპი, რაც ოპერატორის `recent_notes` — საკუთარი ბოლო
-    `limit` (5) კომენტარი **ყველა ოქმიდან**, უახლესი თავში, ერთნაირი ტექსტი ერთხელ, სწრაფი კოპირებისთვის. წყარო —
-    qcm_history-ის იგივე მოვლენები (ადრესატი — მხოლოდ action-ით). 🔐 მხოლოდ შესული QC მენეჯრის ჩანაწერები (actor_id),
-    scope.item_filter-ით; გვერდზე — მხოლოდ ტექსტი და ადრესატი. ბაზაში არაფერი იწერება."""
-    if ctx.role != D.QC_MANAGER or ctx.user is None:
-        return []
-    q = (select(QcEvent.comment, QcEvent.action)
-         .join(QcItem, QcItem.id == QcEvent.item_id)
-         .where(QcEvent.action.in_(QCM_TO_SURVEYOR + QCM_TO_OPERATOR), QcEvent.actor_id == ctx.user.id,
-                QcEvent.actor_role.in_((D.QC_MANAGER, D.ADMIN)), QcEvent.comment.is_not(None), scope.item_filter(ctx))
-         .order_by(QcEvent.at.desc(), QcEvent.id.desc()))
-    out, seen = [], set()
-    with db.execute(q.execution_options(yield_per=64)) as rows:
-        for text, action in rows:
-            text = (text or "").strip()
-            if not text or text in seen:
-                continue
-            seen.add(text)
-            cat = "surveyor" if action in QCM_TO_SURVEYOR else "operator"
-            out.append({"text": text, "cat": cat, "cat_label": QCM_CATS[cat]})
-            if len(out) >= limit:
-                break
-    return out
