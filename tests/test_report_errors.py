@@ -201,3 +201,29 @@ def test_explicit_date_from_is_exact_not_monday(db, people):
     s3 = {x[0]: x for x in _table(load_workbook(io.BytesIO(
         q.get(URL + "&date_from=2026-11-11").content))[SR.FULL_SHEETS[2]])[1]}
     assert s3["სულ შემოწმდა"][6] == 1
+
+
+def test_multiple_operators_on_all_sheets_with_matching_totals(db, people):
+    """რამდენიმე ოპერატორი (operator=A&operator=B): სამივე ფურცელზე ორივე, ჯამები ემთხვევა; გადანაწილებული ოქმი —
+    თავდაპირველ გამგზავნთან; არჩეული არ — არ შედის."""
+    from tests.conftest import make_user
+    third = make_user(db, "მესამე ოპერატორი (გამოგონილი)", D.QC_OPERATOR)
+    item(db, people, 950, D.POSITIVE, qc_error=True)                                  # op
+    moved = item(db, people, 951, D.NEGATIVE)                                         # op → გადანაწილდა third-ზე
+    moved.operator_id = third.id
+    item(db, people, 952, D.NEGATIVE, op="op2")                                       # op2
+    db.commit()
+    db.add(QcItem(protocol_number="8399999", cadcode="e.x", kind=D.SYSTEMATIC, operator_id=third.id,
+                  state=D.CLOSED, verdict=D.POSITIVE, checked_at=dt.datetime.combine(DAY, dt.time(9, 0))))
+    db.commit()                                                                       # third-ის საკუთარი — არა
+    q = login(people["qcm"], D.QC_MANAGER)
+    wb = load_workbook(io.BytesIO(q.get(URL + f"&operator={people['op'].id}&operator={people['op2'].id}").content))
+    s1 = {r[0]: r for r in _table(wb[SR.FULL_SHEETS[0]])[1]}
+    assert set(s1) == {people["op"].full_name, people["op2"].full_name}
+    assert s1[people["op"].full_name][7] == 2 and s1[people["op2"].full_name][7] == 1
+    assert s1[people["op"].full_name][8] == 0.5
+    s2 = {r[0]: r for r in _table(wb[SR.FULL_SHEETS[1]])[1]}
+    assert set(s2) == set(s1) and s2[people["op"].full_name][4] == 2 and s2[people["op2"].full_name][4] == 1
+    s3 = {r[0]: r for r in _table(wb[SR.FULL_SHEETS[2]])[1]}
+    assert s3["სულ შემოწმდა"][6] == 3 == sum(r[7] for r in s1.values())
+    assert s3["სულ შემოწმდა"][2] == sum(r[2] for r in s1.values()) == 3              # დღე 10.11 — იგივე

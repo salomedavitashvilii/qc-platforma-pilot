@@ -122,7 +122,8 @@ def build(db, ctx, f, kind) -> dict:
         if lo <= d <= hi and col_of(d) in pos and not (f.get("weekdays_only") and d.weekday() >= 5):
             per[op][pos[col_of(d)]] += 1                      # weekdays_only — ერთიანი რეპორტის კვირა (ორშ–პარ)
             col_days[op][pos[col_of(d)]].add(d)
-    only = int(f["operator"]) if str(f.get("operator") or "").isdigit() else None
+    # ერთი ოპერატორი — მხოლოდ თუ სიაში (operators) რამდენიმე არ არის არჩეული; რამდენიმეზე `operator` = ბოლო მნიშვნელობაა
+    only = int(f["operator"]) if str(f.get("operator") or "").isdigit() and not f.get("operators") else None
     ids, ops = _operators(db, set(total), only)
     if f.get("operators"):
         ids = [i for i in ids if i in set(f["operators"])]
