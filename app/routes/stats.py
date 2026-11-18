@@ -91,7 +91,8 @@ def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db)):
                   codes=codes, groups=groups, surveyors=surveyors,
                   restricted=scope.can_see_qc_error_stats(ctx),
                   false_fix=scope.can_see_false_fix_stats(ctx), today=dt.date.today(),
-                  cache_scope=cache_scope(request, ctx))      # Session Cache-ის ნიშანი (security.cache_scope)
+                  cache_scope=cache_scope(request, ctx),      # Session Cache-ის ნიშანი (security.cache_scope)
+                  report_allowed=SR.allowed(ctx))             # „რეპორტი“ — ერთიანი XLSX (full_report_xlsx)
 
 
 @router.get("/stats/tabler-preview")
@@ -150,6 +151,26 @@ def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(ge
     SR.workbook(data).save(buf)
     buf.seek(0)
     name = f"{kind}_{data['date_from']}_{data['date_to']}.xlsx"
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                      "Cache-Control": "no-store"})
+
+
+@router.get("/stats/full-report.xlsx")
+def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db)):
+    """ერთიანი რეპორტი (2026-11-18): ერთი XLSX, სამი ფურცელი — services/stat_reports.full_report. ნაგულისხმევი:
+    მიმდინარე კვირა (ორშ–პარ), ბოლო 4 კვირა, „სულ“ 1 ივლისიდან, წყარო — ყველა. გადამოწმებისთვის: date_to, since,
+    source (new | legacy | all). უფლება — იგივე, რაც A/B/C რეპორტებზე (QC მენეჯერი, ადმინი, კოორდინატორი, უფროსი)."""
+    if not SR.allowed(ctx):
+        raise HTTPException(403, "რეპორტზე წვდომა თქვენს როლს არ აქვს.")
+    q = request.query_params
+    f = S.parse_filters({k: q.get(k) for k in ("date_to",)})
+    f["since"] = (q.get("since") or "").strip()
+    rep = SR.full_report(db, ctx, f, source=(q.get("source") or "").strip() or None)
+    buf = io.BytesIO()
+    SR.full_workbook(rep).save(buf)
+    buf.seek(0)
+    name = f"QC-report_{rep['date_from']}_{rep['date_to']}.xlsx"
     return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                              headers={"Content-Disposition": f'attachment; filename="{name}"',
                                       "Cache-Control": "no-store"})

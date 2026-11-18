@@ -115,8 +115,8 @@ def build(db, ctx, f, kind) -> dict:
         total[op] += 1
         neg[op] += 1 if is_neg else 0
         active[op].add(d)
-        if lo <= d <= hi and col_of(d) in pos:
-            per[op][pos[col_of(d)]] += 1
+        if lo <= d <= hi and col_of(d) in pos and not (f.get("weekdays_only") and d.weekday() >= 5):
+            per[op][pos[col_of(d)]] += 1                      # weekdays_only — ერთიანი რეპორტის კვირა (ორშ–პარ)
             col_days[op][pos[col_of(d)]].add(d)
     only = int(f["operator"]) if str(f.get("operator") or "").isdigit() else None
     ids, ops = _operators(db, set(total), only)
@@ -189,4 +189,174 @@ def workbook(data):
     ws.append([])
     ws.append([data["definitions"]])
     ws.append([f"წყარო: {data['source']}; ფილტრები: {data['filters'] or '—'}"])
+    return wb
+
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  ერთიანი რეპორტი (2026-11-18): ერთი XLSX, სამი ფურცელი — ნიმუშების მიხედვით. რიცხვები — build()-იდან (იგივე
+#  წყარო და წესი, რაც A/B/C-ში და /stats-ში): შემოწმებული = checked_at, თბილისის დროით; არქივი არ ითვლება.
+#  ნაგულისხმევი: წყარო — ყველა (ახალი + ისტორიული), სვეტები — მხოლოდ ორშ–პარ, „სულ“ / საშუალო — D.REPORT_SINCE-იდან.
+# ══════════════════════════════════════════════════════════════════════
+FULL_SHEETS = ("სპეციალისტების სტატისტიკა", "პერიოდული შედეგები", "QC შედეგების შეჯამება")
+NO_SOURCE = "წყარო არ არის"
+MONTHS_FROM = ("იანვრიდან", "თებერვლიდან", "მარტიდან", "აპრილიდან", "მაისიდან", "ივნისიდან", "ივლისიდან",
+               "აგვისტოდან", "სექტემბრიდან", "ოქტომბრიდან", "ნოემბრიდან", "დეკემბრიდან")
+
+
+def _weekday_idx(cols):
+    return [n for n, c in enumerate(cols) if dt.date.fromisoformat(c["key"]).weekday() < 5]
+
+
+def full_period(f):
+    """(lo, hi, since): hi — date_to ან დღეს (შაბათ-კვირას — წინა პარასკევი); lo — hi-ის კვირის ორშაბათი;
+    since — `since` ან D.REPORT_SINCE (1 ივლისი)."""
+    today = dt.datetime.now(S.TBILISI).date()
+    hi = min(S._day(f.get("date_to")) or today, today)
+    while hi.weekday() >= 5:
+        hi -= dt.timedelta(days=1)
+    lo = hi - dt.timedelta(days=hi.weekday())
+    since = min(S._day(f.get("since")) or D.REPORT_SINCE, lo)
+    return lo, hi, since
+
+
+def _statuses(db, ids, lo, hi):
+    """ოპერატორი → კვირის ორშაბათი → სტატუსის წარწერა (ReportAdjustment: შვებულება / ბიულეტინი / …, გაუქმებულის
+    გარდა; რამდენიმე — D.ADJ_STATUS_KINDS-ის რიგით). ცხრილი ცარიელია → {}."""
+    from ..models import ReportAdjustment
+    out = defaultdict(dict)
+    rank = {k: n for n, k in enumerate(D.ADJ_STATUS_KINDS)}
+    rows = db.execute(select(ReportAdjustment.operator_id, ReportAdjustment.day, ReportAdjustment.kind)
+                      .where(ReportAdjustment.revoked_at.is_(None), ReportAdjustment.kind.in_(D.ADJ_STATUS_KINDS),
+                             ReportAdjustment.day >= lo, ReportAdjustment.day <= hi,
+                             ReportAdjustment.operator_id.in_([i for i in ids if i is not None] or [-1])))
+    for op, day, kind in rows:
+        wk = (day - dt.timedelta(days=day.weekday())).isoformat()
+        cur = out[op].get(wk)
+        if cur is None or rank[kind] < rank[cur]:
+            out[op][wk] = kind
+    return {op: {wk: D.REPORT_ADJ_KINDS[k] for wk, k in m.items()} for op, m in out.items()}
+
+
+def full_report(db, ctx, f, source=None) -> dict:
+    """სამივე ფურცლის მონაცემი: daily (ფურცელი 1), weekly (2), decisions (3) — build()-ით, ერთი და იგივე ფილტრებით.
+    source — მხოლოდ თუ პირდაპირ მითითებულია (გადამოწმებისთვის); ნაგულისხმევად „ყველა“ (ახალი + ისტორიული)."""
+    f = {**f, "source": source if source in S.SOURCES else S.SOURCE_ALL}
+    lo, hi, since = full_period(f)
+    base = {**f, "date_to": hi.isoformat(), "since": since.isoformat()}
+    daily = build(db, ctx, {**base, "date_from": lo.isoformat()}, "daily")
+    decisions = build(db, ctx, {**base, "date_from": lo.isoformat()}, "decisions")
+    w_lo = lo - dt.timedelta(days=7 * (D.REPORT_WEEKS_DEFAULT - 1))
+    weekly = build(db, ctx, {**base, "date_from": w_lo.isoformat(), "since": w_lo.isoformat(), "weekdays_only": True},
+                   "weekly")
+    weekly["statuses"] = _statuses(db, [r["operator_id"] for r in weekly["rows"]], w_lo, hi)
+    for c in weekly["columns"]:                           # კვირა = ორშ–პარ (ნიმუში: 19.10–23.10)
+        m = dt.date.fromisoformat(c["key"])
+        c["label"] = f"{m:%d.%m}–{m + dt.timedelta(days=4):%d.%m}"
+    return {"daily": daily, "weekly": weekly, "decisions": decisions, "date_from": lo.isoformat(),
+            "date_to": hi.isoformat(), "since": since.isoformat(), "source": f["source"]}
+
+
+def full_workbook(rep):
+    """ერთიანი რეპორტი → openpyxl Workbook (სამი ფურცელი, ნიმუშების განლაგებით და ფორმატით)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter as L
+    thin = Side(style="thin", color="808080")
+    box = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    def fill(c):
+        return PatternFill("solid", fgColor=c)
+    HEAD, GREY, ORANGE, BLUE = fill("CFE2F3"), fill("D9D9D9"), fill("F8CBAD"), fill("BDD7EE")
+    ROW = {D.NEGATIVE: fill("E6B8B7"), D.POSITIVE: fill("D8E4BC"), D.RECOMMENDATION: fill("FFF2CC"),
+           D.CLARIFICATION: fill("E4DFEC"), "checked": fill("DDEBF7")}
+    SUM = {D.NEGATIVE: fill("DA9694"), D.POSITIVE: fill("C4D79B"), D.RECOMMENDATION: fill("FFD966"),
+           D.CLARIFICATION: fill("CCC0DA"), "checked": BLUE}
+    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    since = dt.date.fromisoformat(rep["since"])
+
+    def style(ws, ncols, first_width=26, width=13, rows=None):
+        last = rows or ws.max_row
+        for row in ws.iter_rows(min_row=1, max_row=last, max_col=ncols):
+            for c in row:
+                c.border, c.alignment = box, center
+        for c in ws[1][:ncols]:
+            c.font = Font(bold=True)
+            if c.fill.fgColor.rgb in (None, "00000000"):
+                c.fill = HEAD
+        ws.column_dimensions["A"].width = first_width
+        for k in range(2, ncols + 1):
+            ws.column_dimensions[L(k)].width = width
+        ws.row_dimensions[1].height = 42
+        ws.freeze_panes = "B2"
+
+    wb = Workbook()
+    # ── 1. სპეციალისტების სტატისტიკა ──
+    d = rep["daily"]
+    idx = _weekday_idx(d["columns"])
+    n = len(idx)
+    ws = wb.active
+    ws.title = FULL_SHEETS[0]
+    ws.append(["სპეციალისტი"] + [d["columns"][i]["label"] for i in idx]
+              + [f"{since.day} {MONTHS_FROM[since.month - 1]}", "სულ შემოწმებული ოქმი", "ხარვეზი %"])
+    for k, r in enumerate(d["rows"]):
+        ws.append([r["label"]] + [r["values"][i] for i in idx] + [r["active_day_avg"], r["total"], NO_SOURCE])
+        row = ws.max_row
+        ws.cell(row, n + 2).number_format = "0"
+        ws.cell(row, n + 2).fill = GREY
+        ws.cell(row, n + 3).fill = ws.cell(row, n + 4).fill = ORANGE
+        if k % 2:
+            ws.cell(row, 1).fill = GREY
+    rows1 = ws.max_row
+    ws.cell(1, n + 2).fill = GREY
+    ws.cell(1, n + 3).fill = ws.cell(1, n + 4).fill = ORANGE
+    style(ws, n + 4, rows=rows1)
+    ws.column_dimensions[L(n + 3)].width = 16
+    ws.append([])
+    for t in (d["definitions"],
+              f"„{ws.cell(1, n + 2).value}“ = აქტიური დღის საშუალო {rep['since']}-იდან; „სულ შემოწმებული ოქმი“ — "
+              f"{rep['since']}-იდან {rep['date_to']}-მდე. წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
+              "„ხარვეზი %“ — ნიმუშის ფორმულა პლატფორმის მონაცემებით ჯერ არ არის დადასტურებული; სხვა მეტრიკით არ "
+              "ჩანაცვლებულა."):
+        ws.append([t])
+
+    # ── 2. პერიოდული შედეგები ──
+    w = rep["weekly"]
+    w2 = wb.create_sheet(FULL_SHEETS[1])
+    w2.append(["სპეციალისტი"] + [c["label"] for c in w["columns"]])
+    for k, r in enumerate(w["rows"]):
+        st = w["statuses"].get(r["operator_id"], {})
+        w2.append([r["label"]] + [st[c["key"]] if (not r["values"][j] and c["key"] in st) else round(r["week_avg"][j])
+                                  for j, c in enumerate(w["columns"])])
+        if k % 2:
+            w2.cell(w2.max_row, 1).fill = GREY
+    style(w2, len(w["columns"]) + 1, width=14)
+    w2.append([])
+    w2.append(["მნიშვნელობა = კვირის შემოწმებული ÷ ამ კვირის აქტიური დღეები (დღე, როცა ≥1 ოქმი შემოწმდა). "
+               "სტატუსი (შვებულება / ბიულეტინი / …) — ხელით შესწორებებიდან (report_adjustments), თუ კვირაში "
+               "შემოწმება არ არის. „ტექნიკური“ — წყარო პლატფორმაში არ არის."])
+
+    # ── 3. QC შედეგების შეჯამება ──
+    c3 = rep["decisions"]
+    idx3 = _weekday_idx(c3["columns"])
+    m = len(idx3)
+    w3 = wb.create_sheet(FULL_SHEETS[2])
+    w3.append([""] + [c3["columns"][i]["label"] for i in idx3] + ["სულ შემოწმებული ოქმი", "პროც. მაჩვ."])
+    for r in c3["rows"]:
+        w3.append([r["label"]] + [r["values"][i] for i in idx3]
+                  + [r["total"], (r["pct"] / 100) if r["pct"] is not None else None])
+        row = w3.max_row
+        for col in range(1, m + 2):
+            w3.cell(row, col).fill = ROW.get(r["key"], HEAD)
+        w3.cell(row, m + 2).fill = w3.cell(row, m + 3).fill = SUM.get(r["key"], BLUE)
+        w3.cell(row, m + 2).font = Font(size=13)
+        w3.cell(row, m + 3).font = Font(size=13)
+        w3.cell(row, m + 3).number_format = "0.00%"
+        w3.cell(row, 1).font = Font(bold=True)
+    style(w3, m + 3, first_width=22)
+    w3.column_dimensions[L(m + 2)].width = 16
+    for r in range(2, w3.max_row + 1):
+        w3.cell(r, 1).font = Font(bold=True)
+    w3.append([])
+    w3.append([c3["definitions"] + f" წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება."])
     return wb

@@ -323,7 +323,6 @@
     if (fresh) SC.dropData();
     const p = params();
     history.replaceState(null, '', `?${p}`);
-    document.getElementById('xlsx').href = `/stats/export.xlsx?${p}`;
     scope();
     const root = document.getElementById('stats-root');
     root.style.opacity = last ? '0.55' : '1';                  // წინა გამოსახულება რჩება — ხტომის გარეშე
@@ -692,9 +691,6 @@
     sec.querySelectorAll('[data-rep]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.rep === repType ? 'true' : 'false'));
     const title = { daily: 'ყოველდღიური პროდუქტიულობა', weekly: 'კვირეული პროდუქტიულობა', decisions: 'გადაწყვეტილებების განაწილება' }[repType];
     document.getElementById('rep-title').textContent = title;
-    const x = document.getElementById('rep-xlsx');                 // Excel — მხოლოდ თუ Backend-მა რეპორტის ექსპორტი გამოაცხადა
-    const exp = d.report_exports && d.report_exports[repType];
-    x.hidden = !exp; if (exp) x.href = exp;
     const box = document.getElementById('rep-table');
     if (repType === 'decisions') {
       if (!days.length) { box.innerHTML = '<p class="empty">არჩეულ ჭრილში შემოწმებული ოქმი არ არის.</p>'; return; }
