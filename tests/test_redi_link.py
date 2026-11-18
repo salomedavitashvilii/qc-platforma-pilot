@@ -29,3 +29,15 @@ def test_detail_page_links_to_redi_in_new_tab(db, people, monkeypatch):
         assert f'href="{BASE.replace("&", "&amp;")}6123456" target="_blank" rel="noopener noreferrer"' in html, who
     monkeypatch.setattr(config, "REDI_ITEM_URL", "")
     assert "redi-link" not in login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text
+
+
+def test_copy_fallback_has_exact_url(db, people, monkeypatch):
+    """სათადარიგო: „REDI ბმულის კოპირება“ — ზუსტად იგივე URL, რაც ბმულში (data-copy), cookie / ტოკენის გარეშე."""
+    monkeypatch.setattr(config, "REDI_ITEM_URL", BASE)
+    it = make_item(db, people, protocol="6184831")
+    html = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text
+    url = f'{BASE.replace("&", "&amp;")}6184831'
+    assert f'href="{url}" target="_blank"' in html and f'data-copy="{url}"' in html
+    assert 'aria-label="REDI ბმულის კოპირება"' in html
+    monkeypatch.setattr(config, "REDI_ITEM_URL", "")
+    assert "redi-copy" not in login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text

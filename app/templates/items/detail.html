@@ -18,7 +18,7 @@
 <div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
   <div>
     <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}</div>
-    <h1 class="mono">ოქმი {{ item.protocol_number }}{% set redi = redi_url(item.protocol_number) %}{% if redi %} <a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener noreferrer" title="ოქმი REDI-ში — ახალ ჩანართში">REDI ↗</a>{% endif %}</h1>
+    <h1 class="mono">ოქმი {{ item.protocol_number }}{% set redi = redi_url(item.protocol_number) %}{% if redi %} <a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener noreferrer" title="ოქმი REDI-ში — ახალ ჩანართში">REDI ↗</a><button type="button" class="copy-btn redi-copy" data-copy="{{ redi }}" data-copy-ok="REDI ბმული დაკოპირდა — ჩასვით REDI-ის ჩანართში" aria-label="REDI ბმულის კოპირება" title="REDI ბმულის კოპირება (თუ REDI ავტორიზაციას ითხოვს — ჩასვით უკვე გახსნილ REDI-ის ჩანართში)"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}</h1>
     <div class="ws-cad" title="საკადასტრო კოდი" style="margin-top:8px">{% for part in (item.cadcode or '').split('.') %}<span>{{ part }}</span>{% endfor %}</div>
     <div class="sub" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
       {{ state_chip(item.state, view, item.close_reason, item.is_draft) }}
