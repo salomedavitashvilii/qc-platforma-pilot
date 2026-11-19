@@ -215,8 +215,11 @@ def _st_corrected(db, it, p):
 
 
 def _st_returned_mgr(db, it, p):
+    """ძველი RETURNED_TO_MANAGER (2026-11-19-მდე შექმნილი / ისტორიული) — manager_respond თავსებადობისთვის რჩება."""
     _st_corrected(db, it, p)
     _go(db, it, p, "op", D.QC_OPERATOR, "qc_return", comment="ისევ", manager_required="on")
+    it.state = D.RETURNED_TO_MANAGER
+    db.commit()
 
 
 def _st_request(db, it, p):

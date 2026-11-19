@@ -224,7 +224,7 @@ def test_qcm_direct_change_own_decision_only(db, people):
     r = post(c, f"/items/{own.id}/decision-change/direct", reason="ხარვეზი რჩება", manager_required="on")
     assert "ok=" in r.headers["location"]
     db.expire_all()
-    assert db.get(QcItem, own.id).state == D.RETURNED_TO_MANAGER
+    assert db.get(QcItem, own.id).state == D.AWAITING_FIELD and db.get(QcItem, own.id).manager_required   # 2026-11-19
     req = db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == own.id))
     assert req.direct and req.status == "approved" and req.requested_by_id == req.decided_by_id == people["qcm"].id
     # 2026-11-18 (სალომე): ოპერატორის გადაწყვეტილებაც — პირდაპირ, მოთხოვნის გარეშე; მიზეზი სავალდებულოა

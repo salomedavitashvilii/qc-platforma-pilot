@@ -205,6 +205,8 @@ EVENT_LABELS = {
     "manager_approved": "მენეჯერმა დაადასტურა „არ ვეთანხმები“",
     "manager_rejected": "მენეჯერმა ამზომველს დაუბრუნა",
     "manager_responded": "მენეჯერის პასუხი",
+    "state_migrated": "ტექნიკური გადაყვანა — ველზე, მენეჯრის დადასტურებით",
+    "state_migration_reverted": "ტექნიკური გადაყვანის გაუქმება",
     "qcm_stand": "QC მენეჯერი: ხარვეზი რჩება",
     "qcm_field_right": "QC მენეჯერი: ველი მართალია",
     "qcm_both_right": "QC მენეჯერი: ორივე მართალია",
