@@ -822,6 +822,8 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .verdict-opt input:checked + label { box-shadow: inset 0 0 0 2px currentColor, 0 8px 20px -10px currentColor; background: color-mix(in srgb, currentColor 7%, var(--card)); }
 .verdict-opt input:checked + label::before { background: currentColor; box-shadow: inset 0 0 0 2px currentColor, 0 0 0 4px color-mix(in srgb, currentColor 18%, transparent); }
 .verdict-opt input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.verdict-opt input:disabled + label { opacity: .5; cursor: not-allowed; border-style: dashed; }
+.verdict-opt input:disabled + label:hover { transform: none; box-shadow: inset 0 0 0 1px var(--border-strong); }
 .verdict-opt.positive label { color: var(--pos-ink); } .verdict-opt.negative label { color: var(--neg-ink); }
 .verdict-opt.recommendation label { color: var(--rec-ink); } .verdict-opt.clarification label { color: var(--cla); }
 .codebox { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 40px; padding: 7px 9px;
@@ -1091,6 +1093,17 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .decision h3 { margin: 0; font-size: 14.5px; }
 .decision p { margin: 0; }
 .decision .btn { align-self: flex-start; margin-top: auto; }
+/* QC მენეჯერის ერთიანი ფორმა (form[data-qcm-one]): არჩევადი ბარათები, შეცდომა ჯგუფზე, ერთი „გაგზავნა“ ბოლოში */
+.qcm-fs { border: 0; padding: 0; margin: 0; min-width: 0; }
+.decision.pick { cursor: pointer; }
+.decision.pick h3 { display: flex; align-items: center; gap: 8px; }
+.decision.pick input { width: 16px; height: 16px; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
+.decision.pick:has(input:checked) { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
+.decision.pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.req-group[aria-invalid="true"] .decision-grid, .req-group[aria-invalid="true"] .marks { border-radius: 13px; box-shadow: 0 0 0 2px var(--crit-ink); }
+.qcm-one .field-err { margin-top: 8px; }
+.qcm-submit { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 20px; }
+.qcm-submit .hint { margin: 0; }
 .check.must { font-weight: 600; color: var(--text); }
 .flags { display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 12px; }
 

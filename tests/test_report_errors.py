@@ -79,7 +79,7 @@ def test_error_rate_definition_and_no_double_count(db, people):
     errors = 5                                                                    # A, wrong, B, A+B, ნაწილობრივი
     row = rate_row(login(people["qcm"], D.QC_MANAGER), people["op"].full_name)
     assert row[7] == total                                                        # „სულ“ — ისტორიულის ჩათვლით
-    assert abs(row[8] - errors / (total - 2)) < 1e-9                              # „ხარვეზი %“ — ისტორიულის გარეშე
+    assert abs(row[8] - errors / total) < 1e-9          # 2026-11-19: ისტორიულიც მნიშვნელშია (მათი 2 — შეცდომა არაა)
     ws = load_workbook(io.BytesIO(login(people["qcm"], D.QC_MANAGER).get(URL).content))[SR.FULL_SHEETS[0]]
     assert ws.cell(2, 9).number_format == "0.0%"
 
@@ -137,9 +137,9 @@ def test_head_of_service_sees_operator_data_field_roles_do_not(db, people):
 
 
 
-def test_legacy_protocols_cannot_dilute_error_rate(db, people):
-    """ისტორიული ოქმები (თუნდაც „არ ვეთანხმები“ + „დადებითი“) „ხარვეზი %“-ს არ ცვლის — არც მრიცხველში, არც მნიშვნელში;
-    „სულ შემოწმებული“ მათ ითვლის."""
+def test_legacy_disagree_positive_counts_once_other_legacy_in_denominator(db, people):
+    """2026-11-19 (სალომე): ისტორიული ოქმი „არ ვეთანხმები“ + „დადებითი“ — შეცდომა (ერთხელ); სხვა ისტორიული —
+    მხოლოდ მნიშვნელში; ძველი Excel-ის TYPE შეფასება — არა."""
     item(db, people, 501, D.POSITIVE, qc_error=True)                              # 1 შეცდომა / 2 ახალი
     item(db, people, 502, D.NEGATIVE)
     db.commit()
@@ -152,7 +152,7 @@ def test_legacy_protocols_cannot_dilute_error_rate(db, people):
     review(db, leg, D.MARK_WRONG, source="legacy_xlsx")
     db.commit()
     after = rate_row(q, people["op"].full_name)
-    assert after[7] == 43 and after[8] == 0.5                                     # ჯამი გაიზარდა, % — უცვლელი
+    assert after[7] == 43 and abs(after[8] - 2 / 43) < 1e-9                       # 1 ახალი + 1 ისტორიული შეცდომა
 
 
 # ── Codex blockers (2026-11-18) ──
@@ -227,3 +227,17 @@ def test_multiple_operators_on_all_sheets_with_matching_totals(db, people):
     s3 = {r[0]: r for r in _table(wb[SR.FULL_SHEETS[2]])[1]}
     assert s3["სულ შემოწმდა"][6] == 3 == sum(r[7] for r in s1.values())
     assert s3["სულ შემოწმდა"][2] == sum(r[2] for r in s1.values()) == 3              # დღე 10.11 — იგივე
+
+
+
+def test_stats_api_error_rate_same_rule_no_double_count(db, people):
+    """/api/stats (შეზღუდული ბლოკი): error_items / error_rate — იგივე წესი, ერთხელ ოქმზე; პენდინგი მოთხოვნა — არა."""
+    item(db, people, 801, D.POSITIVE, qc_error=True)                              # ახალი — დადასტურებული
+    leg = item(db, people, 802, D.POSITIVE, legacy=True, field_response=D.R_DISAGREE, dispute_count=1)
+    leg.qc_error = True                                                           # ორივე წესი ერთ ოქმზე → ერთხელ
+    item(db, people, 803, D.NEGATIVE)
+    item(db, people, 804, D.NEGATIVE, legacy=True, field_response=D.R_DISAGREE)    # „არ ვეთანხმები“, უარყოფითი — არა
+    db.commit()
+    j = login(people["head"], D.HEAD_OF_SERVICE).get("/api/stats?source=all").json()
+    row = next(r for r in j["restricted"]["qc_errors"] if r["name"] == people["op"].full_name)
+    assert row["error_items"] == 2 and row["checked"] == 4 and row["error_rate"] == 50.0

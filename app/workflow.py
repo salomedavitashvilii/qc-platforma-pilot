@@ -192,7 +192,7 @@ def available_actions(db, item, user, role) -> list[str]:
                     acts.append("qc_close_no_fix")
     if qcm:
         if s == D.AWAITING_QCM:
-            acts += ["qcm_stand", "qcm_field_right", "qcm_both_right"]
+            acts += ["qcm_stand", "qcm_field_right", "qcm_both_right", "qcm_submit"]
         if pending_request(db, item) is not None:
             acts += ["approve_verdict_change", "reject_verdict_change"]
         if s != D.CLOSED:
@@ -318,6 +318,34 @@ def confirm_close_reason(item):
     if item.verdict == D.NEGATIVE and item.field_response != D.R_ACKNOWLEDGE:
         return D.CR_CORRECTED
     return D.CR_ACKNOWLEDGED
+
+
+QCM_DECISIONS = ("qcm_stand", "qcm_field_right", "qcm_both_right")
+
+
+def qcm_submit(db, item, user, role, form):
+    """QC მენეჯერის ერთიანი ფორმა „არ დათანხმებულზე“ (2026-11-19, სალომე): ერთი „გაგზავნა“ → ერთ ტრანზაქციაში
+    (route — ერთი commit / rollback): ① გადაწყვეტილება ამზომველისთვის (არსებული qcm_stand / qcm_field_right /
+    qcm_both_right + „განმარტება ამზომველისთვის“) და ② QC ოპერატორის შეფასება (არსებული review + „შენიშვნა QC
+    ოპერატორისთვის“). ჯერ ორივე ნაწილი მოწმდება — რომელიმე არასწორია → არაფერი ინახება. კოდების მიხედვით შეფასება
+    აქ აღარ არის (ძველი code_decisions ისტორიაში რჩება). აბრუნებს ① მოვლენას (შეტყობინება / შემდეგი ოქმი — route)."""
+    decision = form.get("decision")
+    if decision not in QCM_DECISIONS:
+        raise WorkflowError("აირჩიეთ გადაწყვეტილება ამზომველისთვის.")
+    raw = form.get("marks") or []
+    marks = [m for m in (raw if isinstance(raw, list) else [raw]) if m in D.REVIEW_MARKS]
+    if not marks:
+        raise WorkflowError("მონიშნეთ QC ოპერატორის შეფასება.")
+    if D.MARK_CORRECT in marks and len(marks) > 1:
+        raise WorkflowError("„სწორია“ სხვა შენიშვნასთან ერთად ვერ მოინიშნება.")
+    sv = (form.get("surveyor_comment") or "").strip()
+    if decision == "qcm_stand" and not sv:
+        raise WorkflowError("დეტალური ახსნა სავალდებულოა — რატომ არის ხარვეზი გასასწორებელი.")
+    ev = apply(db, item, user, role, decision, {
+        "version": form.get("version"), "comment": sv, "manager_required": form.get("manager_required"),
+        "confirm_positive": "on"})                    # დადებითი — რადიოს არჩევანი + გაგზავნის დადასტურება (UI)
+    apply(db, item, user, role, "review", {"marks": marks, "comment": (form.get("operator_comment") or "").strip()})
+    return ev
 
 
 def can_close_no_fix(item) -> bool:

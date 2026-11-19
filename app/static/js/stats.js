@@ -901,6 +901,8 @@
       const r = d.restricted;
       if (r.qc_errors) table('t-qcerr', [
         { key: 'name', label: 'ოპერატორი' },
+        { key: 'error_rate', label: 'შეცდომის %', num: true, fmt: (v) => (v == null ? '—' : v + '%') },
+        { key: 'error_items', label: 'შეცდომიანი ოქმი', num: true, fmt: n },
         { key: 'errors_total', label: 'შეცდომა სულ', num: true, fmt: n },
         { key: 'qc_errors', label: 'ველი მართალია', num: true, fmt: n },
         { key: 'qc_partial_errors', label: 'ნაწილობრივ (კოდით)', num: true, fmt: n },

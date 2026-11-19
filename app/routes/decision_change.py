@@ -11,13 +11,14 @@ QC გადაწყვეტილების შეცვლა — route-�
 ჩაწერის ყველა მოთხოვნა — same_origin; „მომხმარებლის ხედში“ ცენტრალურად იბლოკება (main.csrf_guard).
 """
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import object_session
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from .. import domain as D
 from .. import scope
 from ..db import get_db
-from ..models import DecisionChangeRequest, QcItem
+from ..models import DecisionChangeRequest, QcEvent, QcItem
 from ..security import require, safe_path, same_origin
 from ..services import decision_change as C
 from ..services import notify
@@ -42,10 +43,17 @@ def _item(db, ctx, item_id):
 
 def _notify(db, request, item, ev, user, to):
     """ველს: დადასტურება → დაბრუნება — „დაბრუნდა“; დაბრუნება → დადასტურება — „დაბრუნება გაუქმდა“. commit-ის შემდეგ."""
-    if ev is None:
+    if ev is None or to == C.NOFIX:                     # „გამოსწორების გარეშე“ — ველს მეილი არ ეგზავნება (ისტორიაში ჩანს)
         return None
     return notify.queue(db, item, ev, user, "qc_returned" if to == C.RETURN else "return_cancelled",
                         base_url=str(request.base_url))
+
+
+def _req_label(db, r, key):
+    """მოთხოვნის სიისთვის — წარწერა ოქმის ვერდიქტით და იმ ციკლის ველის პასუხით, რომელსაც მოთხოვნა ეხება."""
+    item = db.get(QcItem, r.item_id)
+    ev = db.get(QcEvent, r.decision_event_id) if r.decision_event_id else None
+    return C.label(item, key, C.cycle_response(db, item, ev, r.from_decision)) if item is not None else C.LABELS.get(key)
 
 
 def _finish(db, msg, url, ok):
@@ -67,7 +75,8 @@ async def request_change(item_id: int, request: Request, ctx=Depends(require(D.Q
     form = await request.form()
     it = _item(db, ctx, item_id)
     try:
-        C.request(db, it, ctx.user, ctx.role, form.get("reason"), C._flag(form.get("manager_required")))
+        C.request(db, it, ctx.user, ctx.role, form.get("reason"), C._flag(form.get("manager_required")),
+                  to=form.get("to"))
         return _finish(db, None, f"/items/{item_id}", "გადაწყვეტილების შეცვლის მოთხოვნა გაეგზავნა QC მენეჯერს. "
                                                        "განხილვამდე ძველი გადაწყვეტილება ძალაშია.")
     except C.DecisionChangeError as e:
@@ -82,9 +91,9 @@ async def change_direct(item_id: int, request: Request, ctx=Depends(require(*MAN
     it = _item(db, ctx, item_id)
     try:
         req, ev = C.change_directly(db, it, ctx.user, ctx.role, form.get("reason"),
-                                    C._flag(form.get("manager_required")))
+                                    C._flag(form.get("manager_required")), to=form.get("to"))
         msg = _notify(db, request, it, ev, ctx.user, req.to_decision)
-        return _finish(db, msg, f"/items/{item_id}", f"გადაწყვეტილება შეიცვალა: {C.LABELS[req.to_decision]}.")
+        return _finish(db, msg, f"/items/{item_id}", f"გადაწყვეტილება შეიცვალა: {C.label(it, req.to_decision)}.")
     except C.DecisionChangeError as e:
         return _fail(db, f"/items/{item_id}", e)
 
@@ -109,7 +118,8 @@ async def decide(rid: int, decision: str, request: Request, ctx=Depends(require(
             db.commit()
             return redirect(back, err=f"მოთხოვნა ბათილია: {req.decision_comment}")
         msg = _notify(db, request, db.get(QcItem, req.item_id), ev, ctx.user, req.to_decision)
-        return _finish(db, msg, back, f"დამტკიცდა — გადაწყვეტილება შეიცვალა: {C.LABELS[req.to_decision]}.")
+        return _finish(db, msg, back, "დამტკიცდა — გადაწყვეტილება შეიცვალა: "
+                       f"{C.label(db.get(QcItem, req.item_id), req.to_decision)}.")
     except C.DecisionChangeError as e:
         return _fail(db, back, e)
 
@@ -117,8 +127,8 @@ async def decide(rid: int, decision: str, request: Request, ctx=Depends(require(
 def request_json(r) -> dict:
     return {"id": r.id, "item_id": r.item_id, "protocol_number": r.item.protocol_number if r.item else None,
             "kind": r.item.kind if r.item else None,
-            "from": r.from_decision, "from_label": C.LABELS.get(r.from_decision),
-            "to": r.to_decision, "to_label": C.LABELS.get(r.to_decision),
+            "from": r.from_decision, "from_label": _req_label(object_session(r), r, r.from_decision),
+            "to": r.to_decision, "to_label": _req_label(object_session(r), r, r.to_decision),
             "reason": r.reason, "manager_required": bool((r.data or {}).get("manager_required")),
             "direct": bool(r.direct), "status": r.status,
             "requested_by": r.requested_by.full_name if r.requested_by else None, "requested_by_role": r.requested_by_role,
