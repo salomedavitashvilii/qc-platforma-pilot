@@ -47,3 +47,25 @@ def test_qc_roles_unchanged(db, people):
     for who, role in (("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER)):
         h = page(people, who, role, it)
         assert FIELD_FORM not in h and 'value="manager_approve"' not in h, who
+
+
+def _header_date(html):
+    import re
+    m = re.search(r'<h2>ველის პასუხი</h2>(.*?)</div>', html, re.S)
+    return "muted small" in m.group(1) if m else None
+
+
+def test_field_card_date_only_with_current_answer(db, people):
+    import datetime as dt
+    it = returned_mr(db, people, "7990305")                       # ახალი ციკლი: წინა პასუხის თარიღი რჩება, პასუხი — NULL
+    assert it.field_response is None and it.field_responded_at is not None
+    assert _header_date(page(people, "sv", D.SURVEYOR, it)) is False
+    _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_CORRECTED)
+    assert _header_date(page(people, "mgr", D.FIELD_MANAGER, it)) is True
+    # მიგრირებული ოქმის სიმულაცია (migrate_returned_to_manager: AWAITING_FIELD, field_response → NULL, თარიღი რჩება)
+    it2 = returned_mr(db, people, "7990306")
+    it2.field_responded_at = dt.datetime(2026, 9, 1, 10, 0)
+    db.commit()
+    h = page(people, "mgr", D.FIELD_MANAGER, it2)
+    assert _header_date(h) is False
+    assert "tl a-field_responded" in h                                                # ისტორიაში წინა პასუხი რჩება

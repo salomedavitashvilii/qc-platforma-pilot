@@ -248,7 +248,7 @@
   {# ── ველის პასუხი ─────────────────────────────────────────── #}
   {% if item.first_sent_at and item.verdict != D.POSITIVE or item.field_response or item.qcm_decision %}
   <div class="card">
-    <div class="card-head"><h2>ველის პასუხი</h2>{% if item.field_responded_at %}<span class="muted small">{{ item.field_responded_at|dt }}</span>{% endif %}</div>
+    <div class="card-head"><h2>ველის პასუხი</h2>{% if item.field_response and item.field_responded_at %}<span class="muted small">{{ item.field_responded_at|dt }}</span>{% endif %}</div>
     <div class="card-body">
       {% if item.field_response %}
         <p>{{ response(item.field_response, True) }}</p>
