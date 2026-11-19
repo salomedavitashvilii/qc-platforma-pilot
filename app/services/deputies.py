@@ -62,7 +62,13 @@ def acting(db, user, role, now=None):
     if a is None:
         return None
     p = db.get(User, a.principal_id)                      # მენეჯერი ჯერ კიდევ აქტიურია და ამ როლით?
-    return a if p is not None and p.active and role in p.role_set else None
+    if p is None or not p.active or role not in p.role_set:
+        return None
+    # Codex NO-GO (2026-11-19): საველე მონაცვლე — მხოლოდ სანამ მენეჯრის აქტიური ველის გუნდის წევრია; გუნდიდან გასვლა /
+    # გუნდის გამორთვა უფლებას მაშინვე წყვეტს (ყოველ მოთხოვნაზე, გახსნილ სესიაშიც)
+    if role == D.FIELD_MANAGER and a.deputy_id not in team_surveyor_ids(db, a.principal_id):
+        return None
+    return a
 
 
 def offered_roles(db, user, now=None) -> list:
@@ -108,6 +114,10 @@ def create(db, actor, actor_role, kind, principal_id, deputy_id, starts, ends, d
         raise DeputyError("დასრულების დრო უკვე გასულია.")
     if ends - starts > dt.timedelta(days=MAX_DAYS):
         raise DeputyError(f"მონაცვლეობის მაქსიმალური ხანგრძლივობა {MAX_DAYS} დღეა.")
+    # Codex NO-GO (2026-11-19): პარალელური დანიშვნა — ორივე მონაწილის მწკრივი იკეტება (SELECT … FOR UPDATE, id-ის
+    # რიგით — deadlock-ის გარეშე) ტრანზაქციის ბოლომდე. გადაფარვის ყველა წესი ეხება ამ ორიდან ერთს (მენეჯერი / მონაცვლე /
+    # ჯაჭვი), ამიტომ მეორე ტრანზაქცია ელოდება პირველის commit-ს და შემდეგ მის ჩანაწერს ხედავს (READ COMMITTED).
+    _lock_people(db, principal_id, deputy_id)
     principal, deputy = db.get(User, principal_id), db.get(User, deputy_id)
     _check_people(db, kind, principal, deputy)
     # ჯაჭვი / ორაზროვნება — ამ პერიოდში
@@ -132,6 +142,12 @@ def create(db, actor, actor_role, kind, principal_id, deputy_id, starts, ends, d
                             "starts_at": starts.isoformat(), "ends_at": ends.isoformat(), "by_role": actor_role,
                             "replaced": [c.id for c in clash]}))
     return a
+
+
+def _lock_people(db, *ids):
+    ids = sorted({int(i) for i in ids if i is not None})
+    if ids:
+        db.execute(select(User.id).where(User.id.in_(ids)).order_by(User.id).with_for_update()).all()
 
 
 def _revoke(db, a, actor, actor_role, why):

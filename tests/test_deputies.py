@@ -161,3 +161,32 @@ def test_team_rule_30_days_and_deputy_cannot_manage(db, people):
     assert r.status_code == 303 and "err=" not in r.headers["location"]
     q = login(people["qcm"], D.QC_MANAGER)                                   # ძირითადი მენეჯერი — უფლებები რჩება
     assert q.get("/deputies").status_code == 200
+
+
+# ── Codex NO-GO (2026-11-19) ──
+def test_team_exit_cuts_field_deputy_at_once(db, people):
+    assign(db, people, D.FIELD_MANAGER, "mgr", "sv2")
+    assert DP.acting(db, people["sv2"], D.FIELD_MANAGER) is not None
+    t = db.scalar(select(Team).where(Team.manager_id == people["mgr"].id))
+    db.query(TeamMember).filter(TeamMember.team_id == t.id, TeamMember.user_id == people["sv2"].id).delete()
+    db.commit()
+    assert DP.acting(db, people["sv2"], D.FIELD_MANAGER) is None                  # იმავე სესიაში — მაშინვე
+    c = login(people["sv2"], D.SURVEYOR)
+    assert as_role(c, D.FIELD_MANAGER).status_code in (303, 403) and c.get("/api/me").json()["role"] != D.FIELD_MANAGER
+
+
+def test_create_locks_both_people_rows_for_concurrent_assignments(db, people, monkeypatch):
+    from sqlalchemy.dialects import postgresql
+    seen = []
+    real = db.execute
+
+    def spy(stmt, *a, **kw):
+        try:
+            seen.append(str(stmt.compile(dialect=postgresql.dialect())))
+        except Exception:
+            pass
+        return real(stmt, *a, **kw)
+    monkeypatch.setattr(db, "execute", spy)
+    assign(db, people, D.FIELD_MANAGER, "mgr", "sv2")
+    locks = [q for q in seen if "FOR UPDATE" in q and "FROM users" in q]
+    assert locks, seen                                                            # ორივე მონაწილე — FOR UPDATE
