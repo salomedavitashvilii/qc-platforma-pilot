@@ -470,32 +470,47 @@
        შეფასება — ერთი, მთელ ოქმზე; ერთი „გაგზავნა“ (workflow.qcm_submit — ერთი ტრანზაქცია, მერე შემდეგი ოქმი).
        კოდების მიხედვით შეფასება აღარ არის (ძველი code_decisions — ისტორიაში). ტექსტები — არსებული. ── #}
   {% if 'qcm_submit' in acts %}
-  <form method="post" action="/items/{{ item.id }}/action" class="qcm-one" id="qcm-decision">
+  {#- UI (2026-11-19): შემოწმება ბრაუზერში (data-qcm-one, app.js) — იგივე წესები და ტექსტები, რაც workflow.qcm_submit-ში;
+      JS-ის გარეშე სერვერი ამოწმებს. დადებითზე — გაგზავნის დადასტურება (qcm_submit ამას UI-ს ანდობს). -#}
+  <form method="post" action="/items/{{ item.id }}/action" class="qcm-one" id="qcm-decision" data-qcm-one data-correct="{{ D.MARK_CORRECT }}" data-once novalidate>
     <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
     <div class="card card-blue qcm-part">
       <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">1</span>არ დათანხმებული — გადაწყვეტილება ამზომველისთვის</h2></div>
       <div class="card-body">
         {% if item.qc_comment %}<div class="label">ოპერატორის შენიშვნა</div><div class="quote">{{ item.qc_comment|qc_text }}</div>{% endif %}
-        <div class="decision-grid">
-          <label class="decision"><h3><input type="radio" name="decision" value="qcm_stand" required> ხარვეზი რჩება</h3><p class="small muted">ოქმი ველზე ბრუნდება.</p></label>
-          <label class="decision"><h3><input type="radio" name="decision" value="qcm_field_right" required> ველი მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება.</p></label>
-          <label class="decision"><h3><input type="radio" name="decision" value="qcm_both_right" required> ორივე მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p></label>
-        </div>
-        {% include "items/_return_flags.html" %}
-        <div class="form-row"><label class="label" for="c-qcm">განმარტება ამზომველისთვის</label><textarea id="c-qcm" name="surveyor_comment" rows="3" aria-describedby="h-qcm"></textarea>
-          <p class="hint" id="h-qcm">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. „ხარვეზი რჩება“-ზე სავალდებულოა.</p></div>
+        <fieldset class="qcm-fs req-group" data-req="decision" aria-describedby="qcm-err-decision">
+          <legend class="sr">გადაწყვეტილება ამზომველისთვის</legend>
+          <div class="decision-grid">
+            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_stand" required> ხარვეზი რჩება</h3><p class="small muted">ოქმი ველზე ბრუნდება.</p></label>
+            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_field_right" required> ველი მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება — ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ.</p></label>
+            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_both_right" required> ორივე მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p></label>
+          </div>
+          <p class="field-err" id="qcm-err-decision" hidden>აირჩიეთ გადაწყვეტილება ამზომველისთვის.</p>
+        </fieldset>
+        <div data-stand-only>{% include "items/_return_flags.html" %}</div>
+        <div class="form-row"><label class="label" for="c-qcm">განმარტება ამზომველისთვის</label><textarea id="c-qcm" name="surveyor_comment" rows="3" aria-describedby="h-qcm qcm-err-sv"></textarea>
+          <p class="hint" id="h-qcm">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. „ხარვეზი რჩება“-ზე სავალდებულოა.</p>
+          <p class="field-err" id="qcm-err-sv" hidden>დეტალური ახსნა სავალდებულოა — რატომ არის ხარვეზი გასასწორებელი.</p></div>
       </div>
     </div>
     <div class="card qcm-part" id="qc-review">
       <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">2</span>QC ოპერატორის შეფასება</h2></div>
       <div class="card-body">
-        <div class="marks">
-          {% for m in D.REVIEW_MARKS %}<label class="check mark-opt mark-{{ m }}"><input type="checkbox" name="marks" value="{{ m }}"> {{ MARK_LABELS[m] }}</label>{% endfor %}
-        </div>
+        {% if item.qc_error %}<p class="qcm-warn small" role="note">ეს ოქმი უკვე ითვლება ოპერატორის შეცდომად („ველი მართალია“). „არასწორი ხარვეზის“ დამატებით მონიშვნა შეცდომას ორჯერ დათვლის.</p>{% endif %}
+        <fieldset class="qcm-fs req-group" data-req="marks" aria-describedby="qcm-err-marks">
+          <legend class="sr">QC ოპერატორის შეფასება</legend>
+          <div class="marks">
+            {% for m in D.REVIEW_MARKS %}<label class="check mark-opt mark-{{ m }}"><input type="checkbox" name="marks" value="{{ m }}"> {{ MARK_LABELS[m] }}</label>{% endfor %}
+          </div>
+          <p class="field-err" id="qcm-err-marks" hidden>მონიშნეთ QC ოპერატორის შეფასება.</p>
+        </fieldset>
         <div class="form-row"><label class="label" for="c-rv">შენიშვნა ოპერატორისთვის</label><input id="c-rv" type="text" name="operator_comment" aria-describedby="h-rv">
           <p class="hint" id="h-rv">ჩანს ოპერატორს მის ბარათზე; სტატისტიკაში — QC მენეჯერსა და ადმინს. ამზომველს არ უჩანს.</p></div>
-        <div class="form-actions"><button class="btn btn-primary" name="action" value="qcm_submit" type="submit">გაგზავნა</button></div>
       </div>
+    </div>
+    <div class="qcm-submit">
+      <button class="btn btn-primary" name="action" value="qcm_submit" type="submit">გაგზავნა</button>
+      <span class="hint">იგზავნება ორივე ნაწილი ერთად — ① გადაწყვეტილება და ② შეფასება.</span>
     </div>
   </form>
   {% endif %}

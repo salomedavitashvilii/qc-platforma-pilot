@@ -815,3 +815,54 @@ document.addEventListener('click', function (e) {
     if (msg) msg.hidden = true;
   });
 })();
+
+/* QC მენეჯერის ერთიანი ფორმა (form[data-qcm-one], 2026-11-19): ბრაუზერში იგივე შემოწმება, რაც workflow.qcm_submit-ში
+   (იგივე ტექსტები; სერვერი მაინც ამოწმებს); „საჭიროა საველე მენეჯერის ჩართვა“ / მეილი — მხოლოდ „ხარვეზი რჩება“-ზე
+   (როგორც ადრე); დადებით გადაწყვეტილებაზე — გაგზავნის დადასტურება. ახალი წესი არ არის. */
+(function () {
+  'use strict';
+  const f = document.querySelector('form[data-qcm-one]');
+  if (!f) return;
+  const flags = f.querySelector('[data-stand-only]');
+  const sv = f.querySelector('#c-qcm');
+  const MSG_MARKS = 'მონიშნეთ QC ოპერატორის შეფასება.';
+  const MSG_CORRECT = '„სწორია“ სხვა შენიშვნასთან ერთად ვერ მოინიშნება.';
+  function dec() { const r = f.querySelector('input[name=decision]:checked'); return r ? r.value : ''; }
+  function err(id, on, group, text) {
+    const p = document.getElementById(id);
+    if (!p) return;
+    if (text) p.textContent = text;
+    p.hidden = !on;
+    if (group) group.setAttribute('aria-invalid', on ? 'true' : 'false');
+  }
+  function sync() {
+    if (!flags) return;
+    const stand = dec() === 'qcm_stand';
+    flags.hidden = !stand;
+    flags.querySelectorAll('input').forEach(function (i) { i.disabled = !stand; });
+  }
+  f.addEventListener('change', function (e) {
+    const t = e.target;
+    if (t.name === 'decision') { sync(); err('qcm-err-decision', false, f.querySelector('[data-req=decision]')); if (dec() !== 'qcm_stand') err('qcm-err-sv', false, sv); }
+    if (t.name === 'marks') err('qcm-err-marks', false, f.querySelector('[data-req=marks]'));
+  });
+  if (sv) sv.addEventListener('input', function () { if (sv.value.trim()) err('qcm-err-sv', false, sv); });
+  f.addEventListener('submit', function (e) {
+    const d = dec();
+    const marks = Array.from(f.querySelectorAll('input[name=marks]:checked')).map(function (i) { return i.value; });
+    const mMsg = !marks.length ? MSG_MARKS : (marks.indexOf(f.dataset.correct) >= 0 && marks.length > 1 ? MSG_CORRECT : '');
+    const svBad = d === 'qcm_stand' && sv && !sv.value.trim();
+    err('qcm-err-decision', !d, f.querySelector('[data-req=decision]'));
+    err('qcm-err-sv', svBad, sv);
+    err('qcm-err-marks', !!mMsg, f.querySelector('[data-req=marks]'), mMsg || MSG_MARKS);
+    const first = !d ? f.querySelector('input[name=decision]') : svBad ? sv : mMsg ? f.querySelector('input[name=marks]') : null;
+    if (first) {
+      e.preventDefault();
+      first.focus();
+      first.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (d !== 'qcm_stand' && !window.confirm('ოქმი დადებითად ინიშნება. გავაგზავნო გადაწყვეტილება და შეფასება?')) e.preventDefault();
+  });
+  sync();
+})();
