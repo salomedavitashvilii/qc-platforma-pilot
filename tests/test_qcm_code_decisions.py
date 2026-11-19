@@ -73,7 +73,8 @@ def test_mixed_decision_is_stored_per_code_and_shown(db, people):
     assert "ბოლო გადაწყვეტილება კოდების მიხედვით" in again                          # manager's assessment card
     with login(people["sv"], D.SURVEYOR) as c:
         sv = c.get(f"/items/{iid}").text
-    assert "ATR-04</span> — ხარვეზი დადასტურდა" in sv and "SLR-03</span> — ხარვეზი არ დადასტურდა" in sv
+    assert "ATR-04" not in sv and "SLR-03" not in sv                              # codes hidden from field roles (2026-11-19)
+    assert '<li class="d-stand">ხარვეზი დადასტურდა</li>' in sv and '<li class="d-field_right">ხარვეზი არ დადასტურდა</li>' in sv
     assert "QC ოპერატორი" not in sv and "ბოლო გადაწყვეტილება კოდების მიხედვით" not in sv
 
 
