@@ -42,7 +42,7 @@ def test_invalid_part_saves_nothing(db, people):
                      {"decision": "qcm_stand", "marks": ["correct"]},                          # „ხარვეზი რჩება“ ახსნის გარეშე
                      {"decision": "qcm_field_right", "marks": ["correct", "wrong_defect"]}):   # „სწორია“ + სხვა
             r = post(c, db, iid, action="qcm_submit", **form)
-            assert "err=" in r.headers["location"], form
+            assert r.status_code == 200 and r.context.get("err"), form           # იგივე გვერდი, ფორმა აღდგება
     assert (state(db, iid), events(db, iid)) == before
     assert db.scalars(select(QcReview).where(QcReview.item_id == iid)).all() == []
 
@@ -87,3 +87,17 @@ def test_each_recipient_sees_own_part_and_submit_asks_confirmation(db, people):
         with login(people[who], role) as c:
             h = c.get(f"/items/{iid}").text
             assert "ამზომველს-ტექსტი" in h and "ოპერატორს-ტექსტი" not in h, who
+
+
+def test_validation_error_restores_the_filled_form(db, people):
+    """სერვერული შეცდომა → იგივე გვერდი (200) და form_restore: გადაწყვეტილება, ორივე შენიშვნა, შეფასება, ნიშნები."""
+    iid = disputed(db, people, "7810007")
+    with login(people["qcm"], D.QC_MANAGER) as c:
+        r = post(c, db, iid, action="qcm_submit", decision="qcm_stand", surveyor_comment="",   # ახსნა აკლია
+                 marks=["wrong_defect", "missed_defect"], operator_comment="ოპერატორს", manager_required="on")
+    assert r.status_code == 200
+    fr = r.context["form_restore"]
+    assert r.context["form_restore_action"] == "qcm_submit" and r.context.get("err")
+    assert fr["decision"] == "qcm_stand" and fr["operator_comment"] == "ოპერატორს" and fr["surveyor_comment"] == ""
+    assert fr["marks"] == ["wrong_defect", "missed_defect"] and fr["manager_required"] == "on"
+    assert state(db, iid)[0] == D.AWAITING_QCM                                    # არაფერი შეინახა
