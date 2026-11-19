@@ -85,12 +85,14 @@ CR_CORRECTED = "corrected"        # უარყოფითი → გასწ
 CR_ACKNOWLEDGED = "acknowledged"  # რეკომენდაცია → გავითვალისწინებთ (M)
 CR_QC_ERROR = "qc_error"          # QC მენეჯერი: ველი მართალია → დადებითი + ოპერატორის შეცდომა
 CR_BOTH_RIGHT = "both_right"      # QC მენეჯერი: ორივე მართალია → დადებითი, არავის ხარვეზი
+CR_CLOSED_NO_FIX = "closed_no_fix"  # უარყოფითი + ველი „გავითვალისწინებთ“ → QC: დაიხურა გამოსწორების გარეშე (2026-11-19)
 CLOSE_REASON_LABELS = {
     CR_POSITIVE: "დადებითი",
     CR_CORRECTED: "გასწორდა",
     CR_ACKNOWLEDGED: "გათვალისწინებულია",
     CR_QC_ERROR: "ველი მართალია → დადებითი",
     CR_BOTH_RIGHT: "ორივე მართალია → დადებითი",
+    CR_CLOSED_NO_FIX: "დაიხურა გამოსწორების გარეშე",
 }
 
 # QC მენეჯერის გადაწყვეტილება არ დათანხმებულზე

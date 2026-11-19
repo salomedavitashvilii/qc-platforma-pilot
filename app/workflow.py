@@ -186,6 +186,8 @@ def available_actions(db, item, user, role) -> list[str]:
                 acts += ["resolve_clarification"] + (["clarify_again"] if CLARIFICATION_ENABLED else [])
             else:
                 acts += ["qc_confirm", "qc_return"]
+                if can_close_no_fix(item):                 # მესამე შედეგი (2026-11-19) — მხოლოდ „გავითვალისწინებთ“-ზე
+                    acts.append("qc_close_no_fix")
     if qcm:
         if s == D.AWAITING_QCM:
             acts += ["qcm_stand", "qcm_field_right", "qcm_both_right"]
@@ -314,6 +316,12 @@ def confirm_close_reason(item):
     if item.verdict == D.NEGATIVE and item.field_response != D.R_ACKNOWLEDGE:
         return D.CR_CORRECTED
     return D.CR_ACKNOWLEDGED
+
+
+def can_close_no_fix(item) -> bool:
+    """„დაიხურა გამოსწორების გარეშე“ (სალომე, 2026-11-19): მხოლოდ დაბრუნებულ პასუხზე (AWAITING_QC), როცა QC-ის
+    გადაწყვეტილება უარყოფითია და ველმა უპასუხა „გავითვალისწინებთ“ (გამოსწორება რეალურად შეუძლებელია)."""
+    return item.state == D.AWAITING_QC and item.verdict == D.NEGATIVE and item.field_response == D.R_ACKNOWLEDGE
 
 
 def _close(item, reason):
@@ -645,6 +653,20 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.confirmed_at = now
         _close(item, confirm_close_reason(item))
         ev_action, to = "qc_confirmed", item.state
+
+    elif action == "qc_close_no_fix":
+        # ოქმი იხურება როგორც საბოლოოდ განხილული: ვერდიქტი (უარყოფითი), ხარვეზის კოდები და ისტორია უცვლელია;
+        # „გასწორდა“ არ ითვლება (corrected_confirmed / CR_CORRECTED — არა). საფუძველი სავალდებულოა → მოვლენის comment.
+        if not can_close_no_fix(item):
+            raise WorkflowError("„დაიხურა გამოსწორების გარეშე“ მხოლოდ უარყოფითზე, ველის პასუხით „გავითვალისწინებთ“.")
+        if not comment:
+            raise WorkflowError("მიუთითეთ, რატომ იხურება გამოსწორების გარეშე.")
+        _close(item, D.CR_CLOSED_NO_FIX)
+        ev_action, to = "qc_closed_no_fix", item.state
+        data = {"verdict": item.verdict, "codes": item.code_list, "field_response": item.field_response}
+        from .models import AuditLog
+        db.add(AuditLog(actor_id=user.id, action="qc_closed_no_fix", entity="qc_item", entity_id=item.id,
+                        detail={"reason": comment, "role": role, **data}))
 
     elif action == "qc_return":
         if not comment:
