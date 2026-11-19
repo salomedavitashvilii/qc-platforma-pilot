@@ -161,3 +161,9 @@ def candidates(db, kind) -> list:
         return []
     return [u for u in db.scalars(select(User).where(User.active.is_(True)).order_by(User.full_name))
             if need in u.role_set and kind not in u.role_set]
+
+
+def candidates_principal(db, kind) -> list:
+    """ადმინის ფორმისთვის: აქტიური მენეჯერები ამ როლით."""
+    return [u for u in db.scalars(select(User).where(User.active.is_(True)).order_by(User.full_name))
+            if kind in u.role_set]

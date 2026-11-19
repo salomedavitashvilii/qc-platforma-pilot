@@ -180,9 +180,29 @@ def block_split(rows):
             "ops": sorted(ops.items())}
 
 
+def deputy_roles(ctx, request=None):
+    """როლის გადამრთველი: მენეჯერის როლები, რომლებიც მომხმარებელს ახლა მონაცვლეობით აქვს (საკუთარის გარეშე).
+    მოთხოვნის სესიით (request.state.db — pool-ის დაცვა: გვერდი ერთ კავშირს იკავებს); მის გარეშე — ცალკე, დახურვით."""
+    if ctx is None or ctx.viewer is not None:
+        return []
+    from .services import deputies
+    if not any(r in ctx.user.role_set for r in deputies.DEPUTY_ROLE.values()):
+        return []
+    db = getattr(getattr(request, "state", None), "db", None)
+    if db is not None:
+        return [r for r in deputies.offered_roles(db, ctx.user) if r not in ctx.user.role_set]
+    from .db import SessionLocal
+    db = SessionLocal()
+    try:
+        return [r for r in deputies.offered_roles(db, ctx.user) if r not in ctx.user.role_set]
+    finally:
+        db.close()
+
+
 env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, num=num, mask_pid=mask_pid, ago=ago,
                    tojson_attr=tojson_attr, linkify=linkify, qc_text=qc_text, block_split=block_split)
 env.globals.update(
+    deputy_roles=deputy_roles,
     D=D, API_DOCS=API_DOCS, VERSION=__version__, ASSET_V=_asset_version(),
     ROLE_LABELS=D.ROLE_LABELS, ROLE_SHORT=D.ROLE_SHORT,
     VERDICT_LABELS=D.VERDICT_LABELS, STATE_LABELS=D.STATE_LABELS,

@@ -30,6 +30,7 @@ from .routes import preqc_review
 from .routes import preqc_ingest
 from .routes import legacy_review
 from .routes import archive as archive_routes
+from .routes import deputies as deputies_routes
 from .routes import decision_change as decision_change_routes
 from .routes import report_adjustments as report_adjustments_routes
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
@@ -52,7 +53,8 @@ verify_database()                       # PostgreSQL: მხოლოდ QCP_DAT
 # წაშლის მოთხოვნების / არქივის ცხრილები — მხოლოდ კონტროლირებადი migration-ით (scripts/migrate_archive.py)
 from .services.archive import TABLES as _ARCHIVE_TABLES  # noqa: E402
 from .services.decision_change import TABLES as _DECISION_TABLES  # noqa: E402  (scripts/migrate_decision_change.py)
-_MIGRATION_ONLY = _ARCHIVE_TABLES + _DECISION_TABLES
+from .services.deputies import TABLES as _DEPUTY_TABLES  # noqa: E402  (scripts/migrate_deputies.py)
+_MIGRATION_ONLY = _ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES
 Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name not in _MIGRATION_ONLY])
 
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
@@ -63,6 +65,7 @@ app.include_router(feedback.router)
 app.include_router(preqc_review.router)
 app.include_router(legacy_review.router)
 app.include_router(archive_routes.router)
+app.include_router(deputies_routes.router)
 app.include_router(decision_change_routes.router)
 app.include_router(report_adjustments_routes.router)
 
