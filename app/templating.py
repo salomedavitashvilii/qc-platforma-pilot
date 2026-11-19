@@ -113,6 +113,40 @@ def linkify(text):
     return Markup("").join(out)
 
 
+_QUOTE_PREFIX = "> "                                          # ციტატა = ხაზი „> “-ით (უბრალო ტექსტი, მიგრაციის გარეშე)
+
+
+def _is_quote(line):
+    return line.startswith(_QUOTE_PREFIX) or line == ">"
+
+
+def qc_text(text):
+    """QC კომენტარი: linkify + „> “-ით დაწყებული ხაზები → ციტატის ბლოკი (span.cq). ტექსტი ყოველთვის escape-დება;
+    შენახული მნიშვნელობა არ იცვლება — მხოლოდ ჩვენება. ციტატის გარეშე = ზუსტად linkify."""
+    if not text:
+        return ""
+    lines = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if not any(_is_quote(x) for x in lines):
+        return linkify(text)
+    groups = []                                              # [(is_quote, [lines])]
+    for x in lines:
+        q = _is_quote(x)
+        if groups and groups[-1][0] == q:
+            groups[-1][1].append(x)
+        else:
+            groups.append((q, [x]))
+    out = []
+    for q, ls in groups:
+        if q:
+            body = "\n".join(x[len(_QUOTE_PREFIX):] if x != ">" else "" for x in ls)
+            out.append(Markup('<span class="cq">') + linkify(body) + Markup("</span>"))
+        else:
+            body = "\n".join(ls).strip("\n")                 # ბლოკის გარშემო ცარიელი ხაზი — CSS-ის დაშორებაა
+            if body:
+                out.append(linkify(body))
+    return Markup("").join(out)
+
+
 def has_route(request, name):
     """Is a route with this endpoint name registered? (a nav tab appears only once its Backend route exists)."""
     from starlette.routing import NoMatchFound
@@ -147,7 +181,7 @@ def block_split(rows):
 
 
 env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, num=num, mask_pid=mask_pid, ago=ago,
-                   tojson_attr=tojson_attr, linkify=linkify, block_split=block_split)
+                   tojson_attr=tojson_attr, linkify=linkify, qc_text=qc_text, block_split=block_split)
 env.globals.update(
     D=D, API_DOCS=API_DOCS, VERSION=__version__, ASSET_V=_asset_version(),
     ROLE_LABELS=D.ROLE_LABELS, ROLE_SHORT=D.ROLE_SHORT,

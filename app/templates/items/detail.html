@@ -78,7 +78,7 @@
 {%- set st_idx = {D.PENDING: 0, D.AWAITING_FIELD: 1, D.AWAITING_MANAGER: 2, D.AWAITING_QCM: 2, D.RETURNED_TO_MANAGER: 2, D.AWAITING_QC: 3, D.CLOSED: 4}.get(item.state, 0) -%}
 {#- ველს QC-ის როლი არსად უჩანს — მხოლოდ „ხარისხის კონტროლი“ (T-031) -#}
 {%- set field_view = ctx.role in D.FIELD_ROLES -%}
-{%- set wf_steps = [('QC შეფასება', 'ვერდიქტი და კოდები'), ('ველზე', 'ამზომველის პასუხი'), ('განხილვა', 'მენეჯერი / ' ~ (D.QC_ANON_LABEL if field_view else 'QC მენეჯერი')), ('გადამოწმება', 'QC ამოწმებს პასუხს'), ('დახურული', CLOSE_REASON_LABELS[item.close_reason] if item.close_reason else 'დასრულება')] -%}
+{%- set wf_steps = [('QC შეფასება', 'ვერდიქტი' if field_side else 'ვერდიქტი და კოდები'), ('ველზე', 'ამზომველის პასუხი'), ('განხილვა', 'მენეჯერი / ' ~ (D.QC_ANON_LABEL if field_view else 'QC მენეჯერი')), ('გადამოწმება', 'QC ამოწმებს პასუხს'), ('დახურული', CLOSE_REASON_LABELS[item.close_reason] if item.close_reason else 'დასრულება')] -%}
 {#- რომელი ნაბიჯი შედგა სინამდვილეში — ისტორიიდან. არასავალდებულო ნაბიჯი, რომელიც არ შედგა,
     „გამოტოვებულია“ და არა „შესრულებული“ (მაგ. „განხილვა“ დავის გარეშე, „ველზე“ დადებით ვერდიქტზე). -#}
 {%- set ev_actions = events|map(attribute='action')|list -%}
@@ -157,7 +157,7 @@
         </div>
         <div class="form-row qr-comment">
           <label class="label" for="qc_comment">QC კომენტარი <span class="muted small" id="cmt-hint">(უარყოფით / რეკომენდაციაზე{% if CLARIFICATION_ENABLED %} / დაზუსტებაზე{% endif %} სავალდებულო)</span></label>
-          <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" placeholder="რა არის ხარვეზი, სად, რა უნდა გასწორდეს…">{{ fr_send.qc_comment if fr_send is not none and fr_send.qc_comment is not none else (item.qc_comment or '') }}</textarea>
+          <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" data-quote placeholder="რა არის ხარვეზი, სად, რა უნდა გასწორდეს…">{{ fr_send.qc_comment if fr_send is not none and fr_send.qc_comment is not none else (item.qc_comment or '') }}</textarea>
         </div>
         {% include "items/_codes_field.html" %}
         {% include "items/_surveyors_field.html" %}
@@ -174,9 +174,10 @@
     {% else %}
       <dl class="kv">
         <dt>ვერდიქტი</dt><dd>{{ verdict(item.verdict) }}{% if item.original_verdict and item.original_verdict != item.verdict %} <span class="muted small">(თავდაპირველად: {{ VERDICT_LABELS[item.original_verdict] }})</span>{% endif %}</dd>
-        <dt>კოდები</dt><dd>{% if item.codes %}<div class="defects">{% for c in item.codes %}{% set dc = catalog_map.get(c.code) %}{{ defect_card(c.code, dc.name if dc else '', SEVERITY_LABELS.get(dc.severity, '') if dc else '', dc.severity if dc else '') }}{% endfor %}</div>{% else %}—{% endif %}</dd>
+        {% if not field_side %}{#- ამზომველი / საველე მენეჯერი (View As-შიც) კოდებს არ ხედავს — მონაცემი უცვლელია -#}
+        <dt>კოდები</dt><dd>{% if item.codes %}<div class="defects">{% for c in item.codes %}{% set dc = catalog_map.get(c.code) %}{{ defect_card(c.code, dc.name if dc else '', SEVERITY_LABELS.get(dc.severity, '') if dc else '', dc.severity if dc else '') }}{% endfor %}</div>{% else %}—{% endif %}</dd>{% endif %}
       </dl>
-      {% if item.qc_comment %}<div class="quote" style="margin-top:10px">{{ item.qc_comment|linkify }}</div>{% endif %}
+      {% if item.qc_comment %}<div class="quote" style="margin-top:10px">{{ item.qc_comment|qc_text }}</div>{% endif %}
 
       {% if 'edit' in acts %}
       <details class="edit-box">
@@ -184,7 +185,7 @@
         <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data" id="review-form">
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
           <div class="form-row"><label class="label" for="qc_comment">QC კომენტარი</label>
-            <textarea id="qc_comment" name="qc_comment" data-classify="#codebox">{{ item.qc_comment or '' }}</textarea></div>
+            <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" data-quote>{{ item.qc_comment or '' }}</textarea></div>
           {% include "items/_codes_field.html" %}
           {% include "items/_surveyors_field.html" %}
           {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-e">ფოტო / ფაილი</label><input id="files-e" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
@@ -390,7 +391,7 @@
         <div class="verdicts" style="grid-template-columns:repeat(3,1fr);margin:8px 0">
           {% for v in D.FINAL_VERDICTS %}<div class="verdict-opt {{ v }}"><input type="radio" id="rv-{{ v }}" name="new_verdict" value="{{ v }}" required><label for="rv-{{ v }}">{{ VERDICT_LABELS[v] }}</label></div>{% endfor %}
         </div>
-        <div class="form-row"><label class="label" for="c-rc">QC კომენტარი <span class="muted small">(უარყოფითსა და რეკომენდაციაზე სავალდებულო; კოდები ავტომატურად მიენიჭება)</span></label><textarea id="c-rc" name="qc_comment">{{ item.qc_comment or '' }}</textarea></div>
+        <div class="form-row"><label class="label" for="c-rc">QC კომენტარი <span class="muted small">(უარყოფითსა და რეკომენდაციაზე სავალდებულო; კოდები ავტომატურად მიენიჭება)</span></label><textarea id="c-rc" name="qc_comment" data-quote>{{ item.qc_comment or '' }}</textarea></div>
         <div class="form-actions">
           <button class="btn btn-primary" name="action" value="resolve_clarification" type="submit">სტატუსის მინიჭება</button>
         </div>
@@ -412,7 +413,7 @@
     <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">1</span>არ დათანხმებული — გადაწყვეტილება ამზომველისთვის</h2></div>
     <div class="card-body">
       <p class="qcm-lead small muted">ინახება ცალკე ღილაკით.{% if 'review' in acts %} ოპერატორის შეფასება — <a href="#qc-review">ქვემოთ, ნაწილი 2</a>.{% endif %}</p>
-      {% if item.qc_comment %}<div class="label">ოპერატორის შენიშვნა</div><div class="quote">{{ item.qc_comment }}</div>{% endif %}
+      {% if item.qc_comment %}<div class="label">ოპერატორის შენიშვნა</div><div class="quote">{{ item.qc_comment|qc_text }}</div>{% endif %}
       {% if item.codes %}
       <form method="post" action="/items/{{ item.id }}/action" class="qcm-codes" aria-labelledby="qcm-codes-h">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
@@ -638,7 +639,7 @@
           {% set who = actor_name(e.actor, e.actor_role) if e.actor else 'სისტემა' %}
           <div class="who">{{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} · {{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}{% endif %}
             {% if e.from_state and e.to_state and e.from_state != e.to_state %} · <span class="muted">{{ STATE_LABELS[e.from_state] }} → {{ STATE_LABELS[e.to_state] }}</span>{% endif %}</div>
-          {% if e.comment %}<div class="text quote" style="font-size:13px">{{ e.comment|linkify }}</div>{% endif %}
+          {% if e.comment %}<div class="text quote" style="font-size:13px">{{ e.comment|qc_text }}</div>{% endif %}
           {% if e.action == 'legacy_import' and e.data and e.data.snapshot %}
             {% set s = e.data.snapshot %}
             <dl class="kv small" style="margin-top:6px;grid-template-columns:120px 1fr">

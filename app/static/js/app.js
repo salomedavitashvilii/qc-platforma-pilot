@@ -380,6 +380,66 @@ document.addEventListener('click', function (e) {
   ta.scrollIntoView({ block: 'center' });
 });
 
+// „ციტატა“ (textarea[data-quote]): მონიშნული ხაზები „> “-ით იწყება (უბრალო ტექსტი — შენახვა/ისტორია უცვლელია);
+// ხელახლა დაჭერა ციტატას ხსნის. ქვემოთ — გადახედვა, როგორ გამოჩნდება შენახვის შემდეგ (textContent, HTML არა).
+(function () {
+  const P = '> ';
+  const isQ = function (l) { return l.indexOf(P) === 0 || l === '>'; };
+  function preview(ta, box) {
+    const lines = ta.value.replace(/\r\n?/g, '\n').split('\n');
+    box.textContent = '';
+    if (!lines.some(isQ)) { box.hidden = true; return; }
+    const groups = [];                       // იგივე დაჯგუფება, რაც სერვერზე (templating.qc_text)
+    lines.forEach(function (l) {
+      const q = isQ(l);
+      const last = groups[groups.length - 1];
+      const txt = q ? (l === '>' ? '' : l.slice(P.length)) : l;
+      if (last && last.q === q) last.ls.push(txt); else groups.push({ q: q, ls: [txt] });
+    });
+    groups.forEach(function (g) {
+      const t = g.q ? g.ls.join('\n') : g.ls.join('\n').replace(/^\n+|\n+$/g, '');
+      if (!g.q && !t) return;
+      if (g.q) { const s = document.createElement('span'); s.className = 'cq'; s.textContent = t; box.appendChild(s); }
+      else box.appendChild(document.createTextNode(t));
+    });
+    box.hidden = false;
+  }
+  document.querySelectorAll('textarea[data-quote]').forEach(function (ta) {
+    const bar = document.createElement('div');
+    bar.className = 'cq-bar';
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn btn-sm btn-ghost cq-btn';
+    b.textContent = '❝ ციტატა';
+    b.setAttribute('aria-label', 'მონიშნული ტექსტის ციტატად გადაქცევა');
+    b.title = 'მონიშნეთ ტექსტი და დააჭირეთ — ხაზები „> “-ით დაიწყება';
+    const h = document.createElement('span');
+    h.className = 'hint'; h.textContent = 'მონიშნეთ ტექსტი → „ციტატა“. ხელახლა დაჭერა ციტატას მოხსნის.';
+    const pv = document.createElement('div');
+    pv.className = 'quote cq-preview'; pv.hidden = true; pv.setAttribute('aria-label', 'გადახედვა');
+    bar.appendChild(b); bar.appendChild(h);
+    ta.insertAdjacentElement('afterend', bar);
+    bar.insertAdjacentElement('afterend', pv);
+    b.addEventListener('mousedown', function (e) { e.preventDefault(); });   // მონიშვნა არ იკარგება
+    b.addEventListener('click', function () {
+      const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
+      const a = v.lastIndexOf('\n', s - 1) + 1;
+      let z = v.indexOf('\n', (e > s && v[e - 1] === '\n') ? e - 1 : e);
+      if (z < 0) z = v.length;
+      const ls = v.slice(a, z).split('\n');
+      const all = ls.filter(function (l) { return l.trim(); }).every(isQ) && ls.some(isQ);
+      const out = ls.map(function (l) {
+        if (all) return l === '>' ? '' : (isQ(l) ? l.slice(P.length) : l);
+        return l.trim() || ls.length === 1 ? P + l : l;
+      }).join('\n');
+      ta.focus();
+      ta.setRangeText(out, a, z, 'select');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    ta.addEventListener('input', function () { preview(ta, pv); });
+    preview(ta, pv);
+  });
+})();
+
 // „ჩემი კომენტარები“ (/qc/my-comments): გრძელი ტექსტი 4 ხაზზე იკვეცება; „სრულად ნახვა“ ჩანს მხოლოდ მაშინ, როცა ტექსტი მართლა შეკვეცილია
 (function () {
   document.querySelectorAll('[data-mc-more]').forEach(function (b) {
