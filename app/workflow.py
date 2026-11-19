@@ -125,7 +125,8 @@ def is_item_surveyor(item, user):
 
 def is_primary_manager(item, user):
     """მოქმედებს მხოლოდ პასუხისმგებელი (ოქმის შემდგენის) მენეჯერი."""
-    return item.field_manager_id == user.id
+    from .scope import manager_id
+    return item.field_manager_id == manager_id(user)          # მონაცვლე — ჩანაცვლებული მენეჯრის სახელით
 
 
 def is_field_manager(user) -> bool:
@@ -138,7 +139,8 @@ def is_field_manager(user) -> bool:
 
 def is_item_manager(item, user):
     """მიკუთვნებული მენეჯერი (CC) — ხედავს, მაგრამ მოქმედება პასუხისმგებელისაა."""
-    return is_primary_manager(item, user) or any(p.user_id == user.id for p in item.managers)
+    from .scope import manager_id
+    return is_primary_manager(item, user) or any(p.user_id == manager_id(user) for p in item.managers)
 
 
 def pending_request(db, item):
