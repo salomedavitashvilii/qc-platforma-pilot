@@ -2386,5 +2386,7 @@ table.rep td.r-sum { background: var(--sunk); }
 .dp-kind { margin-left: 8px; }
 .dp-left { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
 .dp-past { border-top: 1px solid var(--hairline); }
+/* მობილური ბარათი (table.data.cards, ≤1100px): პერიოდი იკეცება — თითო თარიღი ერთ ხაზზე, არ იჭრება */
+@media (max-width: 1100px) { table.data.cards td.dp-per { white-space: normal; } .dp-per-v { min-width: 0; } .dp-per-v .mono { white-space: nowrap; } }
 .dp-past > summary { cursor: pointer; padding: 12px 16px; color: var(--text-2); font-weight: 600; min-height: 44px; }
 .dp-form .dp-hint { grid-column: 1 / -1; margin: 0; }

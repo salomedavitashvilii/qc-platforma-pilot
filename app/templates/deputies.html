@@ -71,7 +71,7 @@
           <td data-label="ტიპი"><span class="tag">{{ kind_labels.get(r.kind, r.kind) }}</span></td>
           <td data-label="ვის ანაცვლებს">{{ r.principal.full_name }}</td>
           <td data-label="მონაცვლე">{{ r.deputy.full_name }}</td>
-          <td data-label="პერიოდი" class="nowrap"><span class="mono">{{ r.starts_at|dt }}</span> — <span class="mono">{{ r.ends_at|dt }}</span></td>
+          <td data-label="პერიოდი" class="nowrap dp-per"><span class="dp-per-v"><span class="mono">{{ r.starts_at|dt }}</span> — <span class="mono">{{ r.ends_at|dt }}</span></span></td>
           <td data-label="სტატუსი">{% if active_now %}<span class="chip c-green">მოქმედი</span><span class="dp-left">დარჩა {{ ((r.ends_at - now).total_seconds() // 86400)|int }} დღე</span>{% else %}<span class="chip c-blue">მომავალი</span><span class="dp-left">იწყება {{ r.starts_at|dt }}</span>{% endif %}</td>
           <td>{% if not read_only %}<form method="post" action="/deputies/{{ r.id }}/revoke"><button class="btn btn-ghost btn-sm" type="submit" data-confirm="გაუქმდეს მონაცვლეობა: {{ r.deputy.full_name }} → {{ r.principal.full_name }}?">გაუქმება</button></form>{% endif %}</td>
         </tr>
@@ -90,7 +90,7 @@
             <td data-label="ტიპი"><span class="tag">{{ kind_labels.get(r.kind, r.kind) }}</span></td>
             <td data-label="ვის ანაცვლებს">{{ r.principal.full_name }}</td>
             <td data-label="მონაცვლე">{{ r.deputy.full_name }}</td>
-            <td data-label="პერიოდი" class="nowrap"><span class="mono">{{ r.starts_at|dt }}</span> — <span class="mono">{{ r.ends_at|dt }}</span></td>
+            <td data-label="პერიოდი" class="nowrap dp-per"><span class="dp-per-v"><span class="mono">{{ r.starts_at|dt }}</span> — <span class="mono">{{ r.ends_at|dt }}</span></span></td>
             <td data-label="სტატუსი"><span class="chip c-gray">{% if r.revoked_at %}გაუქმდა{% else %}დასრულდა{% endif %}</span>{% if r.revoked_at %}<span class="dp-left">{{ r.revoked_at|dt }}</span>{% endif %}</td>
           </tr>
         {% endfor %}
