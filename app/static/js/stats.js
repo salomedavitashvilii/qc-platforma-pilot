@@ -366,6 +366,8 @@
         tile('უარყოფითი გადაწყვეტილებების %', pct(k.defect_rate), `${fmt(k.negative)} ოქმი`, 'accent-neg', 'hero'),
         tile('კრიტიკული ხარვეზი', pct(k.critical_rate), '', 'accent-neg', ''),
         tile('გასწორდა', pct(k.corrected_rate), '', 'accent-pos', ''),
+        // ცალკე მაჩვენებელი (closed_no_fix): უარყოფითი + ველი „გავითვალისწინებთ“ → QC-მ დახურა; „გასწორდა“-ში არ შედის
+        tile('დაიხურა გამოსწორების გარეშე', fmt(k.closed_no_fix || 0), 'უარყოფითი · ველი „გავითვალისწინებთ“', 'accent-warn', '', 'k-span2'),
       ], 'kpi-quality'),
       group('process', 'პროცესი', [
         // სტატუსის წარწერა — D.labels(role)-იდან (#kpis data-qcm-state): ველს „… ხარისხის კონტროლთან“ (T-031)
@@ -855,6 +857,7 @@
       { key: 'recheck_confirmed', label: 'მ.შ. დადასტურდა', num: true, fmt: n },
       { key: 'recheck_returned', label: 'მ.შ. ხელახლა დაბრუნდა', num: true, fmt: n },
       { key: 'recheck_clarified', label: 'მ.შ. დაზუსტება გადაწყდა', num: true, fmt: n },
+      { key: 'recheck_closed_no_fix', label: 'მ.შ. დაიხურა გამოსწორების გარეშე', num: true, fmt: n },
       { key: 'checked', label: 'შემოწმებული (სტატუსით)', num: true, fmt: n },
       { key: 'positive', label: 'დადებითი', num: true, fmt: n },
       { key: 'negative', label: 'უარყოფითი', num: true, fmt: n },

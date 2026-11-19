@@ -642,6 +642,7 @@ b.v-positive, b.v-negative { font-weight: 650; }
 .kpi-group > h2 { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; color: var(--brass-ink); margin: 2px 4px 10px; display: flex; align-items: center; gap: 8px; }
 .kpi-group > h2::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
 .kpi-group .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 10px; }
+.kpi-group .kpi.k-span2 { grid-column: span 2; }
 .kpi-group .kpi.hero { grid-column: span 2; padding: 18px 20px 18px 22px; }
 .kpi-group .kpi.hero .v { font-size: 44px; font-weight: 600; letter-spacing: -.035em; }
 

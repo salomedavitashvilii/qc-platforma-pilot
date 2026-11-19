@@ -13,6 +13,15 @@
 
   // ── დადასტურება საშიშ მოქმედებაზე ─────────────────────────────
   document.addEventListener('click', function (e) {
+    // data-require="<ველი>": ცარიელ ველზე — შეცდომა ველთან, დადასტურება არ ჩანს (სერვერი მაინც ამოწმებს)
+    const r = e.target.closest('[data-require]');
+    if (r) {
+      const f = document.querySelector(r.dataset.require), err = document.querySelector(r.dataset.requireErr || '');
+      const empty = !!f && !f.value.trim();
+      if (err) err.hidden = !empty;
+      if (f) f.setAttribute('aria-invalid', empty ? 'true' : 'false');
+      if (empty) { e.preventDefault(); f.focus(); return; }
+    }
     const b = e.target.closest('[data-confirm]');
     if (b && !window.confirm(b.dataset.confirm)) { e.preventDefault(); }
   });

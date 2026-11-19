@@ -210,6 +210,7 @@ EVENT_LABELS = {
     "qcm_both_right": "QC მენეჯერი: ორივე მართალია",
     "qc_confirmed": "QC-მ დაადასტურა",
     "qc_returned": "QC-მ დააბრუნა — არ არის გასწორებული",
+    "qc_closed_no_fix": "QC: დაიხურა გამოსწორების გარეშე",
     "clarification_resolved": "დაზუსტდა — მიენიჭა სტატუსი",
     "clarify_again": "დამატებითი კითხვა",
     "qc_reviewed": "QC მენეჯერის შეფასება",

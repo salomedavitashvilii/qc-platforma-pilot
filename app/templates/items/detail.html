@@ -305,12 +305,16 @@
     <div class="card-body">
       <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-        <div class="form-row"><label class="label" for="c-q">კომენტარი <span class="muted small">(დაბრუნებისას სავალდებულო — რა დარჩა გასასწორებელი)</span></label><textarea id="c-q" name="comment"></textarea></div>
+        {%- set no_fix = 'qc_close_no_fix' in acts %}
+        <div class="form-row"><label class="label" for="c-q">კომენტარი <span class="muted small">(დაბრუნებისას სავალდებულო — რა დარჩა გასასწორებელი{% if no_fix %}; „დაიხურა გამოსწორების გარეშე“-ზე — სავალდებულო საფუძველი{% endif %})</span></label><textarea id="c-q" name="comment"{% if no_fix %} aria-describedby="h-no-fix c-q-err"{% endif %}></textarea>
+          {% if no_fix %}<p class="hint" id="h-no-fix">ველმა უპასუხა „გავითვალისწინებთ“. „დაიხურა გამოსწორების გარეშე“ ოქმს ხურავს: ვერდიქტი (უარყოფითი), კოდები და ისტორია რჩება; „გასწორდა“-ში არ ითვლება. საფუძველი — ზემოთ, კომენტარში.</p>
+          <p class="field-err" id="c-q-err" hidden>მიუთითეთ საფუძველი — რატომ იხურება გამოსწორების გარეშე.</p>{% endif %}</div>
         {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-q">ფოტო / ფაილი</label><input id="files-q" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
         {% include "items/_return_flags.html" %}
         <div class="form-actions">
           <button class="btn btn-success" name="action" value="qc_confirm" type="submit">✓ {{ 'გასწორდა' if item.verdict == D.NEGATIVE and item.field_response != D.R_ACKNOWLEDGE else 'გათვალისწინებულია' }} — დადასტურება (M)</button>
           <button class="btn btn-danger" name="action" value="qc_return" type="submit">✗ არ არის გასწორებული — დაბრუნება</button>
+          {% if no_fix %}<button class="btn btn-secondary" name="action" value="qc_close_no_fix" type="submit" data-require="#c-q" data-require-err="#c-q-err" data-confirm="ოქმი დაიხუროს გამოსწორების გარეშე? ვერდიქტი და კოდები უცვლელი რჩება; „გასწორდა“-ში არ ჩაითვლება.">დაიხურა გამოსწორების გარეშე</button>{% endif %}
         </div>
       </form>
     </div>
