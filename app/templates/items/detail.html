@@ -406,7 +406,33 @@
       </div>
     {% elif dc.blocked and not change_card %}
       <p class="dc-blocked">გადაწყვეტილება აღარ იცვლება: {{ dc.blocked }}</p>
-    {% elif (dc.can_change or (dc.can_request and not change_card)) and not ctx.viewer %}
+    {% elif dc.can_change and not ctx.viewer %}
+      {#- QC მენეჯერი / ადმინი — პირდაპირ შეცვლა იგივე სამი არჩევანით, რაც QC ოპერატორის მოთხოვნაში (dc.targets; Backend:
+          change_directly(to=…) — იგივე შემოწმებები; უფლება — can_change_directly, UI ახალს არ ხსნის) -#}
+      {%- set DCD_STYLE = {'confirm': 'positive', 'return': 'negative', 'close_no_fix': 'recommendation'} -%}
+      <details class="edit-box dc-form cr-form">
+        <summary>{{ dc.decision_label }} → სხვა გადაწყვეტილება</summary>
+        <form method="post" action="/items/{{ item.id }}/decision-change/direct">
+          <div class="verdicts" style="margin:8px 0">
+            {% for t in dc.targets %}
+            <div class="verdict-opt {{ DCD_STYLE[t.key] }}"><input type="radio" id="dc-dt-{{ t.key }}" name="to" value="{{ t.key }}" required{% if not t.ok %} disabled aria-describedby="dc-dt-why-{{ t.key }}"{% endif %}><label for="dc-dt-{{ t.key }}"{% if not t.ok %} title="{{ t.why }}"{% endif %}>{{ t.label }}</label></div>
+            {% endfor %}
+          </div>
+          {% for t in dc.targets if not t.ok %}<p class="hint" id="dc-dt-why-{{ t.key }}">„{{ t.label }}“ — {{ t.why }}</p>{% endfor %}
+          <label class="label" for="dc-reason">მიზეზი <span class="muted small">(სავალდებულო)</span></label>
+          <textarea id="dc-reason" name="reason" required maxlength="1000" rows="3" placeholder="რატომ უნდა შეიცვალოს გადაწყვეტილება…"></textarea>
+          {% if dc.targets|selectattr('key', 'equalto', 'return')|selectattr('ok')|list %}
+          <p class="hint">„დაბრუნებაზე“ მიზეზი ველს ჩაუვა, როგორც დაბრუნების შენიშვნა.</p>
+          <label class="check"><input type="checkbox" name="manager_required" value="on"> „დაბრუნებაზე“ — საჭიროა საველე მენეჯერის ჩართვა</label>
+          {% endif %}
+          {% if dc.decision == 'return' %}<p class="hint">დაბრუნება გაუქმდება; ველი ნახავს ნეიტრალურ შეტყობინებას. მიზეზი შიდა ჩანაწერია.</p>{% endif %}
+          <p class="hint">იცვლება პირდაპირ — QC მენეჯერის დადასტურების გარეშე; ისტორიაში ჩაიწერება თქვენი სახელით.</p>
+          <div class="form-actions">
+            <button class="btn btn-warning btn-sm" type="submit" data-confirm="შეიცვალოს გადაწყვეტილება პირდაპირ?">შეცვლა</button>
+          </div>
+        </form>
+      </details>
+    {% elif dc.can_request and not change_card and not ctx.viewer %}
       <details class="edit-box dc-form">
         <summary>{{ 'გადაწყვეტილების შეცვლა' if dc.can_change else 'გადაწყვეტილების შეცვლის მოთხოვნა — QC მენეჯერის დადასტურებით' }}</summary>
         <form method="post" action="/items/{{ item.id }}/decision-change{{ '/direct' if dc.can_change else '' }}">
