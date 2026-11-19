@@ -166,7 +166,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
 # გაგზავნა სტატუსის გარეშე (2026-11-17): ამ მოქმედებების შეცდომაზე (WorkflowError) გადამისამართება აღარ ხდება — ოქმის
 # გვერდი იმავე მისამართზე ხელახლა იხატება (200) შეცდომით და შევსებული ველებით (form_restore), რომ დაწერილი კომენტარი
 # და უკვე არჩეული სტატუსები არ დაიკარგოს. ბაზაში არაფერი იწერება (rollback). ატვირთული ფაილი ვერ აღდგება — თავიდან.
-RESTORE_ACTIONS = ("send", "qcm_codes")
+RESTORE_ACTIONS = ("send", "qcm_codes", "qcm_submit")   # qcm_submit — QC მენეჯრის ერთიანი ფორმა (2026-11-19)
 RESTORE_SKIP = ("version", "once", "action", "files", "back", "go_next")
 
 
