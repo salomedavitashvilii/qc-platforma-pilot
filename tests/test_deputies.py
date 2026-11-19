@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from app import domain as D
-from app.models import AuditLog, ManagerDeputy, QcEvent
+from app.models import AuditLog, ManagerDeputy, QcEvent, Team, TeamMember
 from app.services import deputies as DP
 from app.workflow import apply
 from tests.conftest import make_item
@@ -16,6 +16,18 @@ from tests.test_workflow_2026_11 import ORIGIN, login
 
 NOW = dt.datetime.now()
 H = dt.timedelta(hours=1)
+
+
+@pytest.fixture(autouse=True)
+def teams(db, people):
+    """საველე გუნდები: mgr — sv, sv2, other; mgr2 — sv (მონაცვლე მხოლოდ საკუთარი გუნდიდან, 2026-11-19)."""
+    for mgr, members in (("mgr", ("sv", "sv2", "other")), ("mgr2", ("sv",))):
+        t = Team(name=f"გუნდი {mgr}", manager_id=people[mgr].id, kind="field", active=True)
+        db.add(t)
+        db.flush()
+        for m in members:
+            db.add(TeamMember(team_id=t.id, user_id=people[m].id))
+    db.commit()
 
 
 def assign(db, people, kind, principal, deputy, start=None, end=None, by="admin", role=D.ADMIN, **kw):
@@ -121,3 +133,31 @@ def test_no_chain_no_double_no_escalation_and_view_as_read_only(db, people):
                data={"deputy_id": str(people["other"].id), "starts_at": NOW.isoformat(),
                      "ends_at": (NOW + H).isoformat()})
     assert r.status_code == 403                                             # View As — ჩაწერა დაბლოკილი
+
+
+
+def test_team_rule_30_days_and_deputy_cannot_manage(db, people):
+    """2026-11-19: საველე მენეჯრის მონაცვლე — მხოლოდ მისი გუნდიდან; მაქს. 30 დღე; მონაცვლე ვერ მართავს მონაცვლეობას
+    (სერვერზე), ჩვეულებრივი მენეჯერული მოქმედება — კი; თვითდამტკიცება დასაშვებია (აკრძალვა არ არის)."""
+    with pytest.raises(DP.DeputyError, match="გუნდის"):                    # sv2 — mgr2-ის გუნდში არაა
+        assign(db, people, D.FIELD_MANAGER, "mgr2", "sv2")
+    assert [u.id for u in DP.candidates(db, D.FIELD_MANAGER, people["mgr2"].id)] == [people["sv"].id]
+    with pytest.raises(DP.DeputyError, match="30"):
+        assign(db, people, D.FIELD_MANAGER, "mgr", "sv", start=NOW, end=NOW + dt.timedelta(days=30, minutes=1))
+    a = assign(db, people, D.FIELD_MANAGER, "mgr", "sv", start=NOW - H, end=NOW + dt.timedelta(days=29))
+    assign(db, people, D.QC_MANAGER, "qcm", "op2")                          # QC — ნებისმიერი QC ოპერატორი
+    c = login(people["sv"], D.SURVEYOR)
+    as_role(c, D.FIELD_MANAGER)
+    r = c.post(f"/deputies/{a.id}/revoke", headers=ORIGIN, follow_redirects=False)
+    assert "err=" in r.headers["location"]                                   # გაუქმება — არა
+    db.expire_all()
+    assert db.get(ManagerDeputy, a.id).revoked_at is None
+    with pytest.raises(DP.DeputyError):                                      # სერვისის დონეზეც
+        DP.revoke(db, people["sv"], D.FIELD_MANAGER, a.id, deputy_for=people["mgr"])
+    db.rollback()
+    it = sent_negative(db, people, "7990150")                               # მენეჯერული მოქმედება — კი
+    r = c.post(f"/items/{it.id}/action", headers=ORIGIN, follow_redirects=False,
+               data={"action": "field_respond", "version": it.version, "response": D.R_CORRECTED})
+    assert r.status_code == 303 and "err=" not in r.headers["location"]
+    q = login(people["qcm"], D.QC_MANAGER)                                   # ძირითადი მენეჯერი — უფლებები რჩება
+    assert q.get("/deputies").status_code == 200

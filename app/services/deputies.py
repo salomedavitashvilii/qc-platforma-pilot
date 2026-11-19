@@ -19,11 +19,12 @@ import datetime as dt
 from sqlalchemy import and_, or_, select
 
 from .. import domain as D
-from ..models import AuditLog, ManagerDeputy, User
+from ..models import AuditLog, ManagerDeputy, Team, TeamMember, User
 
 TABLES = ("manager_deputies",)
 DEPUTY_ROLE = {D.FIELD_MANAGER: D.SURVEYOR, D.QC_MANAGER: D.QC_OPERATOR}     # მენეჯერის როლი → მონაცვლის როლი
 KIND_LABELS = {D.FIELD_MANAGER: "საველე მენეჯერი", D.QC_MANAGER: "QC მენეჯერი"}
+MAX_DAYS = 30                                    # მაქსიმალური ხანგრძლივობა (სალომე, 2026-11-19)
 _PRESENT = {}
 
 
@@ -69,6 +70,12 @@ def offered_roles(db, user, now=None) -> list:
     return [r for r in DEPUTY_ROLE if acting(db, user, r, now) is not None]
 
 
+def team_surveyor_ids(db, manager_id) -> set:
+    """საველე მენეჯრის აქტიური (ველის) გუნდის წევრები — მონაცვლის დასაშვები წრე (სალომე, 2026-11-19)."""
+    return set(db.scalars(select(TeamMember.user_id).join(Team, Team.id == TeamMember.team_id)
+                          .where(Team.manager_id == manager_id, Team.kind == "field", Team.active.is_(True))))
+
+
 def _check_people(db, kind, principal, deputy):
     if kind not in DEPUTY_ROLE:
         raise DeputyError("უცნობი მონაცვლეობის ტიპი.")
@@ -81,6 +88,8 @@ def _check_people(db, kind, principal, deputy):
         raise DeputyError("საკუთარი თავის მონაცვლედ დანიშვნა შეუძლებელია.")
     if kind in deputy.role_set:
         raise DeputyError(f"მონაცვლეს უკვე აქვს {KIND_LABELS[kind]}ის როლი.")
+    if kind == D.FIELD_MANAGER and deputy.id not in team_surveyor_ids(db, principal.id):
+        raise DeputyError("საველე მენეჯრის მონაცვლე უნდა იყოს ამ მენეჯრის გუნდის ამზომველი.")
 
 
 def create(db, actor, actor_role, kind, principal_id, deputy_id, starts, ends, deputy_for=None, replace=False):
@@ -97,6 +106,8 @@ def create(db, actor, actor_role, kind, principal_id, deputy_id, starts, ends, d
         raise DeputyError("დასრულება დაწყებაზე გვიან უნდა იყოს.")
     if ends <= _now():
         raise DeputyError("დასრულების დრო უკვე გასულია.")
+    if ends - starts > dt.timedelta(days=MAX_DAYS):
+        raise DeputyError(f"მონაცვლეობის მაქსიმალური ხანგრძლივობა {MAX_DAYS} დღეა.")
     principal, deputy = db.get(User, principal_id), db.get(User, deputy_id)
     _check_people(db, kind, principal, deputy)
     # ჯაჭვი / ორაზროვნება — ამ პერიოდში
@@ -154,13 +165,20 @@ def listing(db, ctx) -> list:
     return db.scalars(q).all()
 
 
-def candidates(db, kind) -> list:
-    """არჩევის სია: აქტიური თანამშრომლები მონაცვლის როლით (მენეჯერის როლის გარეშე)."""
+def candidates(db, kind, principal_id=None) -> list:
+    """არჩევის სია: აქტიური თანამშრომლები მონაცვლის როლით (მენეჯერის როლის გარეშე). საველე მენეჯერისთვის — მხოლოდ
+    მისი გუნდის ამზომველები (principal_id); ადმინის ფორმაში (principal_id არ არის) — ყველა ველის გუნდის ამზომველი,
+    საბოლოო შემოწმება — create()-ში, არჩეული მენეჯრის გუნდით."""
     need = DEPUTY_ROLE.get(kind)
     if need is None:
         return []
+    team = None
+    if kind == D.FIELD_MANAGER:
+        team = team_surveyor_ids(db, principal_id) if principal_id else set(db.scalars(
+            select(TeamMember.user_id).join(Team, Team.id == TeamMember.team_id)
+            .where(Team.kind == "field", Team.active.is_(True))))
     return [u for u in db.scalars(select(User).where(User.active.is_(True)).order_by(User.full_name))
-            if need in u.role_set and kind not in u.role_set]
+            if need in u.role_set and kind not in u.role_set and (team is None or u.id in team)]
 
 
 def candidates_principal(db, kind) -> list:

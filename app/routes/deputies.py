@@ -35,7 +35,8 @@ def deputies_page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
     kinds = list(DP.DEPUTY_ROLE) if ctx.role == D.ADMIN else [ctx.role]
     managers = {k: [u for u in DP.candidates_principal(db, k)] for k in kinds} if ctx.role == D.ADMIN else {}
     return render(request, ctx, "deputies.html", active="deputies", rows=DP.listing(db, ctx), kinds=kinds,
-                  kind_labels=DP.KIND_LABELS, candidates={k: DP.candidates(db, k) for k in kinds}, managers=managers,
+                  kind_labels=DP.KIND_LABELS, managers=managers, max_days=DP.MAX_DAYS,
+                  candidates={k: DP.candidates(db, k, None if ctx.role == D.ADMIN else ctx.user.id) for k in kinds},
                   enabled=DP.present(db), read_only=bool(ctx.deputy_for or ctx.viewer), now=dt.datetime.now())
 
 
