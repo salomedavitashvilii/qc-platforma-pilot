@@ -19,6 +19,8 @@
 {#- გაგზავნა სტატუსის გარეშე (2026-11-17): სერვერი გვერდს ხელახლა ხატავს შეცდომით — ველები ივსება მხოლოდ შესაბამის ფორმაში -#}
 {%- set fr_send = form_restore if form_restore and form_restore_action == 'send' else none -%}
 {%- set fr_codes = form_restore if form_restore and form_restore_action == 'qcm_codes' else none -%}
+{#- QC მენეჯერის ერთიანი ფორმა: სერვერის შეცდომის შემდეგ ველები ივსება form_restore-იდან (routes/items.RESTORE_ACTIONS) -#}
+{%- set fr_one = form_restore if form_restore and form_restore_action == 'qcm_submit' else none -%}
 {%- set fr_missing = form_restore_missing if fr_codes and form_restore_missing else [] -%}
 {#- ხელახალი ჩვენება POST-ის მისამართზეა (/items/N/action) — JS ოქმის ჩვეულებრივ მისამართს აბრუნებს, რომ F5-მა ფორმა თავიდან არ გაგზავნოს -#}
 <div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
@@ -481,14 +483,14 @@
         <fieldset class="qcm-fs req-group" data-req="decision" aria-describedby="qcm-err-decision">
           <legend class="sr">გადაწყვეტილება ამზომველისთვის</legend>
           <div class="decision-grid">
-            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_stand" required> ხარვეზი რჩება</h3><p class="small muted">ოქმი ველზე ბრუნდება.</p></label>
-            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_field_right" required> ველი მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება — ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ.</p></label>
-            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_both_right" required> ორივე მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p></label>
+            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_stand" required{% if fr_one is not none and fr_one.decision == 'qcm_stand' %} checked{% endif %}> ხარვეზი რჩება</h3><p class="small muted">ოქმი ველზე ბრუნდება.</p></label>
+            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_field_right" required{% if fr_one is not none and fr_one.decision == 'qcm_field_right' %} checked{% endif %}> ველი მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება — ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ.</p></label>
+            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_both_right" required{% if fr_one is not none and fr_one.decision == 'qcm_both_right' %} checked{% endif %}> ორივე მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p></label>
           </div>
           <p class="field-err" id="qcm-err-decision" hidden>აირჩიეთ გადაწყვეტილება ამზომველისთვის.</p>
         </fieldset>
-        <div data-stand-only>{% include "items/_return_flags.html" %}</div>
-        <div class="form-row"><label class="label" for="c-qcm">განმარტება ამზომველისთვის</label><textarea id="c-qcm" name="surveyor_comment" rows="3" aria-describedby="h-qcm qcm-err-sv"></textarea>
+        <div data-stand-only>{% with rf = fr_one %}{% include "items/_return_flags.html" %}{% endwith %}</div>
+        <div class="form-row"><label class="label" for="c-qcm">განმარტება ამზომველისთვის</label><textarea id="c-qcm" name="surveyor_comment" rows="3" aria-describedby="h-qcm qcm-err-sv">{{ fr_one.surveyor_comment if fr_one is not none and fr_one.surveyor_comment else '' }}</textarea>
           <p class="hint" id="h-qcm">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. „ხარვეზი რჩება“-ზე სავალდებულოა.</p>
           <p class="field-err" id="qcm-err-sv" hidden>დეტალური ახსნა სავალდებულოა — რატომ არის ხარვეზი გასასწორებელი.</p></div>
       </div>
@@ -500,11 +502,11 @@
         <fieldset class="qcm-fs req-group" data-req="marks" aria-describedby="qcm-err-marks">
           <legend class="sr">QC ოპერატორის შეფასება</legend>
           <div class="marks">
-            {% for m in D.REVIEW_MARKS %}<label class="check mark-opt mark-{{ m }}"><input type="checkbox" name="marks" value="{{ m }}"> {{ MARK_LABELS[m] }}</label>{% endfor %}
+            {% for m in D.REVIEW_MARKS %}<label class="check mark-opt mark-{{ m }}"><input type="checkbox" name="marks" value="{{ m }}"{% if fr_one is not none and m in (fr_one.marks or []) %} checked{% endif %}> {{ MARK_LABELS[m] }}</label>{% endfor %}
           </div>
           <p class="field-err" id="qcm-err-marks" hidden>მონიშნეთ QC ოპერატორის შეფასება.</p>
         </fieldset>
-        <div class="form-row"><label class="label" for="c-rv">შენიშვნა ოპერატორისთვის</label><input id="c-rv" type="text" name="operator_comment" aria-describedby="h-rv">
+        <div class="form-row"><label class="label" for="c-rv">შენიშვნა ოპერატორისთვის</label><input id="c-rv" type="text" name="operator_comment" value="{{ fr_one.operator_comment if fr_one is not none and fr_one.operator_comment else '' }}" aria-describedby="h-rv">
           <p class="hint" id="h-rv">ჩანს ოპერატორს მის ბარათზე; სტატისტიკაში — QC მენეჯერსა და ადმინს. ამზომველს არ უჩანს.</p></div>
       </div>
     </div>
