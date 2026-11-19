@@ -180,6 +180,14 @@ def next_returned(db, ctx, after_id, list_url="/qc?tab=returned", wrap=False):
     return nid
 
 
+def next_dispute(db, ctx, after_id):
+    """QC მენეჯერის ერთიანი ფორმის შემდეგ — შემდეგი „არ დათანხმებული“ (AWAITING_QCM), /qc/disagreements-ის რიგით
+    (field_responded_at ↑ nulls last, id); დამუშავებული სიიდან გადის, ამიტომ არ მეორდება. ბაზაში არაფერი იწერება."""
+    return db.scalar(select(QcItem.id).where(scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM,
+                                             QcItem.id != after_id)
+                     .order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id).limit(1))
+
+
 def returned_list_url(back):
     """დაბრუნებულის სია (ფილტრებით) back-იდან; სხვა შემთხვევაში — ნაგულისხმევი."""
     return back if back and back.startswith("/qc?") and "tab=returned" in back else "/qc?tab=returned"

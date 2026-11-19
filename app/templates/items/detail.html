@@ -466,80 +466,50 @@
   </div>
   {% endif %}
 
-  {# ── QC მენეჯერის გადაწყვეტილება (ამზომველისთვის) — ოპერატორის შეფასებისგან დამოუკიდებელი მოქმედება ── #}
-  {% if 'qcm_stand' in acts %}
-  <div class="card card-blue qcm-part" id="qcm-decision">
-    <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">1</span>არ დათანხმებული — გადაწყვეტილება ამზომველისთვის</h2></div>
-    <div class="card-body">
-      <p class="qcm-lead small muted">ინახება ცალკე ღილაკით.{% if 'review' in acts %} ოპერატორის შეფასება — <a href="#qc-review">ქვემოთ, ნაწილი 2</a>.{% endif %}</p>
-      {% if item.qc_comment %}<div class="label">ოპერატორის შენიშვნა</div><div class="quote">{{ item.qc_comment|qc_text }}</div>{% endif %}
-      {% if item.codes %}
-      <form method="post" action="/items/{{ item.id }}/action" class="qcm-codes" aria-labelledby="qcm-codes-h">
-        <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-        <h3 id="qcm-codes-h">ხარვეზები კოდების მიხედვით</h3>
-        {% for c in item.codes|sort(attribute='code') %}{% set cm = catalog_map.get(c.code) %}
-        {%- set c_val = fr_codes['code__' ~ c.code] if fr_codes is not none else none %}
-        {%- set c_missing = c.code in fr_missing %}
-        <fieldset class="qcm-code req-group" data-req="code"{% if c_missing %} aria-invalid="true"{% endif %} aria-describedby="err-{{ c.code }}">
-          <legend><span class="code">{{ c.code }}</span>{% if cm %} {{ cm.name }}{% endif %}</legend>
-          <div class="qcm-choice">
-            <label class="check"><input type="radio" name="code__{{ c.code }}" value="stand" required{% if c_val == 'stand' %} checked{% endif %}{% if c_missing and c.code == fr_missing[0] %} data-restore-focus{% endif %}> ხარვეზი დადასტურდა</label>
-            <label class="check"><input type="radio" name="code__{{ c.code }}" value="field_right" required{% if c_val == 'field_right' %} checked{% endif %}> ხარვეზი არ დადასტურდა</label>
-          </div>
-          <p class="field-err" id="err-{{ c.code }}"{% if not c_missing %} hidden{% endif %}>აირჩიეთ სტატუსი</p>
-        </fieldset>
-        {% endfor %}
-        <div class="form-row"><label class="label" for="c-qcm-codes">განმარტება ამზომველისთვის</label><textarea id="c-qcm-codes" name="comment" rows="3" aria-describedby="h-qcm-codes">{{ fr_codes.comment if fr_codes is not none and fr_codes.comment else '' }}</textarea>
-          <p class="hint" id="h-qcm-codes">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. სავალდებულოა, თუ ერთი ხარვეზი მაინც დადასტურდა.</p></div>
-        {% with rf = fr_codes %}{% include "items/_return_flags.html" %}{% endwith %}
-        <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"{% if fr_codes is not none and fr_codes.confirm_field_right %} checked{% endif %}> <span>არცერთი ხარვეზი თუ არ დადასტურდა — ოქმი <b>დადებითად</b> ინიშნება (ამ შემთხვევაში სავალდებულო)</span></label>
-        <p class="qcm-warn small" data-all-rejected-warn role="note">ყველა კოდზე „არ დადასტურდა“ ოპერატორს ავტომატურად ეთვლება შეცდომად („ველი მართალია“). ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ — შეცდომა ორჯერ ჩაითვლება.</p>
-        <div class="form-actions"><button class="btn btn-primary" name="action" value="qcm_codes" type="submit">გადაწყვეტილების გაგზავნა</button></div>
-      </form>
-      {% endif %}
-      <details class="qcm-unified"{% if not item.codes %} open{% endif %}>
-        <summary>{{ 'ერთიანი გადაწყვეტილება — ყველა კოდზე ერთად' if item.codes else 'ერთიანი გადაწყვეტილება მთელ შენიშვნაზე (ოქმს კოდი არ აქვს)' }}</summary>
-        <form method="post" action="/items/{{ item.id }}/action">
-          <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-          {% if item.codes %}<p class="qcm-lead small muted">ერთი შედეგი ყველა კოდზე; კოდების მიხედვით შედეგი არ ინახება. თუ კოდებზე შედეგი განსხვავდება, გამოიყენეთ ზედა ფორმა.</p>{% endif %}
-          <div class="form-row"><label class="label" for="c-qcm">განმარტება ამზომველისთვის</label><textarea id="c-qcm" name="comment" rows="3" aria-describedby="h-qcm"></textarea>
-            <p class="hint" id="h-qcm">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. „ხარვეზი რჩება“-ზე სავალდებულოა.</p></div>
-          <div class="decision-grid">
-            <div class="decision">
-              <h3><span class="tag qcm-uni">ერთიანი</span> ხარვეზი რჩება</h3>
-              <p class="small muted">ოქმი ველზე ბრუნდება.</p>
-              {% include "items/_return_flags.html" %}
-              <button class="btn btn-primary" name="action" value="qcm_stand" type="submit">ახსნის გაგზავნა</button>
-            </div>
-            <div class="decision">
-              <h3><span class="tag qcm-uni">ერთიანი</span> ველი მართალია</h3>
-              <p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება — ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ.</p>
-              <label class="check must"><input type="checkbox" name="confirm_field_right" value="on"> <span>ოქმი <b>დადებითად</b> ინიშნება (სავალდებულო)</span></label>
-              <button class="btn btn-warning" name="action" value="qcm_field_right" type="submit">ველი მართალია</button>
-            </div>
-            <div class="decision">
-              <h3><span class="tag qcm-uni">ერთიანი</span> ორივე მართალია</h3>
-              <p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p>
-              <label class="check must"><input type="checkbox" name="confirm_both_right" value="on"> <span>ოქმი <b>დადებითად</b> ინიშნება (სავალდებულო)</span></label>
-              <button class="btn btn-secondary" name="action" value="qcm_both_right" type="submit">ორივე მართალია</button>
-            </div>
-          </div>
-        </form>
-      </details>
+  {# ── QC მენეჯერის ერთიანი ფორმა „არ დათანხმებულზე“ (2026-11-19): ① გადაწყვეტილება ამზომველისთვის, ② QC ოპერატორის
+       შეფასება — ერთი, მთელ ოქმზე; ერთი „გაგზავნა“ (workflow.qcm_submit — ერთი ტრანზაქცია, მერე შემდეგი ოქმი).
+       კოდების მიხედვით შეფასება აღარ არის (ძველი code_decisions — ისტორიაში). ტექსტები — არსებული. ── #}
+  {% if 'qcm_submit' in acts %}
+  <form method="post" action="/items/{{ item.id }}/action" class="qcm-one" id="qcm-decision">
+    <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+    <div class="card card-blue qcm-part">
+      <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">1</span>არ დათანხმებული — გადაწყვეტილება ამზომველისთვის</h2></div>
+      <div class="card-body">
+        {% if item.qc_comment %}<div class="label">ოპერატორის შენიშვნა</div><div class="quote">{{ item.qc_comment|qc_text }}</div>{% endif %}
+        <div class="decision-grid">
+          <label class="decision"><h3><input type="radio" name="decision" value="qcm_stand" required> ხარვეზი რჩება</h3><p class="small muted">ოქმი ველზე ბრუნდება.</p></label>
+          <label class="decision"><h3><input type="radio" name="decision" value="qcm_field_right" required> ველი მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება.</p></label>
+          <label class="decision"><h3><input type="radio" name="decision" value="qcm_both_right" required> ორივე მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p></label>
+        </div>
+        {% include "items/_return_flags.html" %}
+        <div class="form-row"><label class="label" for="c-qcm">განმარტება ამზომველისთვის</label><textarea id="c-qcm" name="surveyor_comment" rows="3" aria-describedby="h-qcm"></textarea>
+          <p class="hint" id="h-qcm">ჩანს ოქმის ბარათზე: ამზომველს, საველე მენეჯერს და QC ოპერატორს. „ხარვეზი რჩება“-ზე სავალდებულოა.</p></div>
+      </div>
     </div>
-  </div>
+    <div class="card qcm-part" id="qc-review">
+      <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">2</span>QC ოპერატორის შეფასება</h2></div>
+      <div class="card-body">
+        <div class="marks">
+          {% for m in D.REVIEW_MARKS %}<label class="check mark-opt mark-{{ m }}"><input type="checkbox" name="marks" value="{{ m }}"> {{ MARK_LABELS[m] }}</label>{% endfor %}
+        </div>
+        <div class="form-row"><label class="label" for="c-rv">შენიშვნა ოპერატორისთვის</label><input id="c-rv" type="text" name="operator_comment" aria-describedby="h-rv">
+          <p class="hint" id="h-rv">ჩანს ოპერატორს მის ბარათზე; სტატისტიკაში — QC მენეჯერსა და ადმინს. ამზომველს არ უჩანს.</p></div>
+        <div class="form-actions"><button class="btn btn-primary" name="action" value="qcm_submit" type="submit">გაგზავნა</button></div>
+      </div>
+    </div>
+  </form>
   {% endif %}
 
   {# ── QC ოპერატორის შეფასება (შეზღუდული) — გადაწყვეტილებისგან დამოუკიდებელი მოქმედება ── #}
-  {% if 'review' in acts or (review and ctx.role == D.QC_OPERATOR) %}
-  <div class="card qcm-part" id="qc-review">
+  {% if ('review' in acts and 'qcm_submit' not in acts) or (review and (ctx.role == D.QC_OPERATOR or 'qcm_submit' in acts)) %}
+  <div class="card qcm-part"{% if 'qcm_submit' not in acts %} id="qc-review"{% endif %}>
     <div class="card-head"><h2>{% if 'qcm_stand' in acts %}<span class="qcm-step" aria-hidden="true">2</span>{% endif %}QC ოპერატორის შეფასება</h2>{% if review %}<span class="muted small">{{ review.reviewer.full_name if review.reviewer else ('ძველი ცხრილი (TYPE)' if review.source == 'legacy' else '') }} · {{ review.at|date }}</span>{% endif %}</div>
     <div class="card-body">
       {% if review %}<p>{% for m in review.marks %}<span class="mark mark-{{ m }}">{{ MARK_LABELS[m] }}</span> {% endfor %}</p>{% if review.comment %}<div class="quote">{{ review.comment }}</div>{% endif %}{% endif %}
       {#- მიმდინარე შედეგი = ბოლო QC მენეჯერის გადაწყვეტილება; ერთიანზე კოდების ბლოკი არ ჩანს (წინა — მხოლოდ ისტორიაში) -#}
       {% set lastc = namespace(e=none) %}{% for e in events if e.action in ('qcm_stand', 'qcm_field_right', 'qcm_both_right') %}{% set lastc.e = e %}{% endfor %}
       {% if lastc.e and lastc.e.data and lastc.e.data.code_decisions %}<div class="qcm-codes-last"><div class="label">არ დათანხმებული — ბოლო გადაწყვეტილება კოდების მიხედვით</div>{{ code_decisions(lastc.e.data.code_decisions, false) }}<p class="small muted">{{ actor_name(lastc.e.actor, lastc.e.actor_role) if lastc.e.actor else '—' }} · {{ lastc.e.at|dt }}</p></div>{% endif %}
-      {% if 'review' in acts %}
+      {% if 'review' in acts and 'qcm_submit' not in acts %}
       <form method="post" action="/items/{{ item.id }}/action" class="qcm-review-form">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
         {% if 'qcm_stand' in acts %}<p class="qcm-lead small muted">ინახება ცალკე — „გადაწყვეტილების გაგზავნა“ შეფასებას არ ინახავს.</p>{% endif %}

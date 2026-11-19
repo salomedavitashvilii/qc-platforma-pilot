@@ -56,7 +56,8 @@ def test_mixed_decision_is_stored_per_code_and_shown(db, people):
     iid = disputed(db, people)
     with login(people["qcm"], D.QC_MANAGER) as c:
         page = c.get(f"/items/{iid}").text
-        assert 'name="code__SLR-03"' in page and 'name="code__ATR-04"' in page and 'value="qcm_codes"' in page
+        # 2026-11-19: ფორმაში კოდების მიხედვით აღარ არის (ერთიანი ფორმა); ბექენდი ძველ qcm_codes-ს ისევ იღებს
+        assert 'name="code__SLR-03"' not in page and 'value="qcm_submit"' in page
         r = post(c, db, iid, action="qcm_codes", **{"code__SLR-03": "field_right", "code__ATR-04": "stand"},
                  comment="SLR კავშირი მითითებულია; შენობის მდგომარეობა გასასწორებელია.")
         assert r.status_code == 303 and "ok=" in r.headers["location"]

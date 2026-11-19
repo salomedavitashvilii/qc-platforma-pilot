@@ -22,10 +22,10 @@ from ..services import anon, change_requests, decision_change, legacy_privacy, n
 from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
-                        keep_new_files, pending_request)
+                        keep_new_files, pending_request, qcm_submit)
 from .common import redirect, render
 from . import archive as archive_routes
-from .qc import next_pending, next_returned, returned_list_url, section_kind, todo_url
+from .qc import next_dispute, next_pending, next_returned, returned_list_url, section_kind, todo_url
 
 router = APIRouter()
 
@@ -209,6 +209,7 @@ MESSAGES = {
     "qc_confirm": "დადასტურებულია — შემთხვევა დაიხურა.",
     "qc_return": "დაბრუნებულია.", "resolve_clarification": "სტატუსი მიენიჭა.",
     "qc_close_no_fix": "დაიხურა გამოსწორების გარეშე.",
+    "qcm_submit": "გადაწყვეტილება და შეფასება გაიგზავნა.",
     "clarify_again": "კითხვა გაიგზავნა.", "reassign": "გადანაწილდა.",
     "assign_manager": "მენეჯერი მიეწერა.", "review": "შეფასება შენახულია.",
     "comment": "კომენტარი დაემატა.",
@@ -234,7 +235,13 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     back = safe_path(data.get("back"), f"/items/{item_id}")
     msg, wanted = None, False
     try:
-        ev = apply(db, item, ctx.user, ctx.role, act, data, files)
+        if act == "qcm_submit":                 # QC მენეჯერის ერთიანი ფორმა — ორივე ნაწილი ერთ ტრანზაქციაში
+            if files:
+                raise WorkflowError("ამ ფორმას ფაილი არ ერთვის.")
+            data["marks"] = form.getlist("marks")
+            ev = qcm_submit(db, item, ctx.user, ctx.role, data)
+        else:
+            ev = apply(db, item, ctx.user, ctx.role, act, data, files)
         if act == "qcm_codes":                  # კოდების მიხედვით → შედეგი ძველი მოქმედებაა (qcm_stand / qcm_field_right)
             act = ev.action
         if (str(data.get("notify")) == "on" and ctx.role in D.QC_ROLES
@@ -303,6 +310,11 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
         return redirect(lst, ok=ok + " დაბრუნებული ოქმი აღარ დარჩა.")
     if ctx.role in D.FIELD_ROLES and act in FIELD_MESSAGES:     # T-031: ველს QC-ის როლი არ უჩანს
         ok = FIELD_MESSAGES[act] + notice
+    if act == "qcm_submit" and ctx.role in D.QC_ROLES:             # შემდეგი „არ დათანხმებული“ (სიის რიგით)
+        nid = next_dispute(db, ctx, item.id)
+        if nid:
+            return redirect(f"/items/{nid}?back={quote('/qc/disagreements')}", ok=ok + " გაიხსნა შემდეგი ოქმი.")
+        return redirect("/qc/disagreements", ok=ok + " არ დათანხმებული ოქმი აღარ დარჩა.")
     if act in ("send", "qc_confirm", "qcm_field_right", "qcm_both_right", "qcm_stand") and data.get("back"):
         return redirect(back, ok=ok)
     return redirect(f"/items/{item_id}", ok=ok)
