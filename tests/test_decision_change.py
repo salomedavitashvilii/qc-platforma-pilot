@@ -334,7 +334,8 @@ def test_requests_page_off_without_flag(db, people, monkeypatch):
 def test_item_head_link_to_decision_card(db, people):
     it = confirmed(db, people)
     html = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text
-    assert 'class="dc-jump" href="#decision-change"' in html and 'id="decision-change"' in html
+    # 2026-11-19: ოპერატორის ბმული — ერთიან ბარათზე „გადაწყვეტილების შეცვლის მოთხოვნა“; გადაწყვეტილების ბარათი რჩება
+    assert 'class="dc-jump" href="#change-request"' in html and 'id="decision-change"' in html
     assert 'class="dc-jump"' in login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text   # 2026-11-18: სხვისიც იცვლება
     assert "მოთხოვნა იქმნება ოქმის გვერდიდან" in login(people["qcm"], D.QC_MANAGER).get("/qc/decision-changes").text
 

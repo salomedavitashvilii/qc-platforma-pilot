@@ -18,7 +18,7 @@ from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
 from ..services import repeat_codes
-from ..services import anon, decision_change, legacy_privacy, notify, qc_notes
+from ..services import anon, change_requests, decision_change, legacy_privacy, notify, qc_notes
 from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
@@ -126,6 +126,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
     active = "disputes" if back.startswith("/qc/disagreements") else \
         "requests" if back.startswith(("/qc/requests", "/qc/delete-requests", "/qc/decision-changes")) else view
     qcm_card = ctx.role == D.QC_MANAGER and bool(item.dispute_count or item.state == D.AWAITING_QCM)
+    dc_ctx = decision_change.detail_context(db, ctx, item)
     return render(request, ctx, "items/detail.html", active=active, view=view,
         item=legacy_privacy.item_for(ctx.role, db, item), events=events, atts=atts, acts=acts, emails=emails,
         responses=allowed_responses(db, item.verdict) if item.verdict else [],
@@ -151,7 +152,9 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         # სპორადული: ამზომველი იმპორტისას ვერ მოიძებნა — ფაილის სახელი (მხოლოდ QC მხარეს); ამზომველს ოპერატორი ირჩევს
         archive=archive_routes.detail_context(db, ctx, item),   # წაშლის მოთხოვნა / არქივი (QCP_ARCHIVE)
         # QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE; services/decision_change.detail_context — UI კონტრაქტი)
-        decision_change=decision_change.detail_context(db, ctx, item),
+        decision_change=dc_ctx,
+        # QC ოპერატორის ერთიანი ბარათი „გადაწყვეტილების შეცვლის მოთხოვნა“ (services/change_requests, 2026-11-19)
+        change_card=change_requests.operator_card(db, ctx, item, acts, dc_ctx),
         unresolved_surveyor=({"file_name": (item.sporadic_meta or {}).get("file_surveyor"),
                               "assigned": bool(item.surveyors)}
                              if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN)
