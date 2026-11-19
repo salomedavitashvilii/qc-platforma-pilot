@@ -469,7 +469,9 @@ class DecisionChangeRequest(Base):
 
     __table_args__ = (
         CheckConstraint("status IN ('pending', 'approved', 'rejected', 'void')", name="ck_decision_change_status"),
-        CheckConstraint("from_decision IN ('confirm', 'return') AND to_decision IN ('confirm', 'return') "
+        # close_no_fix — 2026-11-19 (scripts/migrate_decision_change_nofix.py)
+        CheckConstraint("from_decision IN ('confirm', 'return', 'close_no_fix') AND "
+                        "to_decision IN ('confirm', 'return', 'close_no_fix') "
                         "AND from_decision <> to_decision", name="ck_decision_change_values"),
         # ერთ ოქმზე ერთი ღია მოთხოვნა — ბაზის დონეზე
         Index("uq_decision_change_pending", "item_id", unique=True,

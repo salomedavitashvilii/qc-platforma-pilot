@@ -42,7 +42,7 @@ def _item(db, ctx, item_id):
 
 def _notify(db, request, item, ev, user, to):
     """ველს: დადასტურება → დაბრუნება — „დაბრუნდა“; დაბრუნება → დადასტურება — „დაბრუნება გაუქმდა“. commit-ის შემდეგ."""
-    if ev is None:
+    if ev is None or to == C.NOFIX:                     # „გამოსწორების გარეშე“ — ველს მეილი არ ეგზავნება (ისტორიაში ჩანს)
         return None
     return notify.queue(db, item, ev, user, "qc_returned" if to == C.RETURN else "return_cancelled",
                         base_url=str(request.base_url))
@@ -67,7 +67,8 @@ async def request_change(item_id: int, request: Request, ctx=Depends(require(D.Q
     form = await request.form()
     it = _item(db, ctx, item_id)
     try:
-        C.request(db, it, ctx.user, ctx.role, form.get("reason"), C._flag(form.get("manager_required")))
+        C.request(db, it, ctx.user, ctx.role, form.get("reason"), C._flag(form.get("manager_required")),
+                  to=form.get("to"))
         return _finish(db, None, f"/items/{item_id}", "გადაწყვეტილების შეცვლის მოთხოვნა გაეგზავნა QC მენეჯერს. "
                                                        "განხილვამდე ძველი გადაწყვეტილება ძალაშია.")
     except C.DecisionChangeError as e:
@@ -82,7 +83,7 @@ async def change_direct(item_id: int, request: Request, ctx=Depends(require(*MAN
     it = _item(db, ctx, item_id)
     try:
         req, ev = C.change_directly(db, it, ctx.user, ctx.role, form.get("reason"),
-                                    C._flag(form.get("manager_required")))
+                                    C._flag(form.get("manager_required")), to=form.get("to"))
         msg = _notify(db, request, it, ev, ctx.user, req.to_decision)
         return _finish(db, msg, f"/items/{item_id}", f"გადაწყვეტილება შეიცვალა: {C.LABELS[req.to_decision]}.")
     except C.DecisionChangeError as e:
