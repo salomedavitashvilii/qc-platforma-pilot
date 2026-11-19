@@ -19,31 +19,43 @@
 {% if ctx.deputy_for %}<div class="notice info">თქვენ ახლა ანაცვლებთ: <b>{{ ctx.deputy_for.full_name }}</b>. მონაცვლის რეჟიმში მონაცვლეობის დანიშვნა და გაუქმება არ შეიძლება.</div>{% endif %}
 
 {% if not read_only %}
-<div class="{{ 'grid-2' if kinds|length > 1 else '' }}">
-  {% for k in kinds %}
-  <section class="card" aria-labelledby="dp-h-{{ k }}">
-    <div class="card-head"><h2 id="dp-h-{{ k }}">ახალი მონაცვლე<span class="tag dp-kind">{{ kind_labels[k] }}</span></h2></div>
-    <div class="card-body">
-      <form method="post" action="/deputies" class="dp-form">
-        <input type="hidden" name="kind" value="{{ k }}">
+{#- ერთი ფორმა (2026-11-20): ადმინი ირჩევს ტიპს (pchip რადიო name="kind"), მენეჯერი — მხოლოდ საკუთარი ტიპი (ფარული kind).
+    თითო ტიპის „მენეჯერი + მონაცვლე“ — ცალკე fieldset; JS (app.js, form[data-dp-one]) რთავს მხოლოდ არჩეულს, დანარჩენი
+    disabled-ია და არ იგზავნება — POST /deputies იღებს იგივე ველებს, რაც ადრე (kind, principal_id, deputy_id, starts_at,
+    ends_at, replace). JS-ის გარეშე — პირველი ტიპი. -#}
+{%- set k0 = kinds[0] -%}
+<section class="card dp-card" aria-labelledby="dp-h">
+  <div class="card-head"><h2 id="dp-h">ახალი მონაცვლე{% if kinds|length == 1 %}<span class="tag dp-kind">{{ kind_labels[k0] }}</span>{% endif %}</h2></div>
+  <div class="card-body">
+    <form method="post" action="/deputies" class="dp-form{% if ctx.role != D.ADMIN %} dp-3{% endif %}" data-dp-one>
+      {% if kinds|length > 1 %}
+      <fieldset class="dp-type">
+        <legend class="label">მონაცვლეობის ტიპი</legend>
+        <div class="dp-type-opts">{% for k in kinds %}<label class="pchip"><input type="radio" name="kind" value="{{ k }}"{% if k == k0 %} checked{% endif %}> {{ kind_labels[k] }}</label>{% endfor %}</div>
+      </fieldset>
+      {% else %}<input type="hidden" name="kind" value="{{ k0 }}">{% endif %}
+      {% for k in kinds %}
+      <fieldset class="dp-kindset" data-kind="{{ k }}"{% if k != k0 %} hidden disabled{% endif %}>
+        <legend class="sr">{{ kind_labels[k] }}</legend>
         {% if ctx.role == D.ADMIN %}
-        <div class="field"><label class="label" for="dp-p-{{ k }}">ვის ანაცვლებს</label>
+        <div class="field"><label class="label" for="dp-p-{{ k }}">მენეჯერი — ვის ანაცვლებს</label>
           <select id="dp-p-{{ k }}" name="principal_id" required><option value="">— აირჩიეთ —</option>{% for u in managers[k] %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select></div>
         {% endif %}
         <div class="field"><label class="label" for="dp-d-{{ k }}">მონაცვლე</label>
           <select id="dp-d-{{ k }}" name="deputy_id" required{% if not candidates[k] %} disabled{% endif %}><option value="">— აირჩიეთ —</option>{% for u in candidates[k] %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select></div>
-        <div class="field"><label class="label" for="dp-s-{{ k }}">დაწყება</label><input id="dp-s-{{ k }}" type="datetime-local" name="starts_at" required></div>
-        <div class="field"><label class="label" for="dp-e-{{ k }}">დასრულება</label><input id="dp-e-{{ k }}" type="datetime-local" name="ends_at" required aria-describedby="dp-hint-{{ k }}"></div>
-        <div class="dp-foot">
-          <label class="check"><input type="checkbox" name="replace" value="on"> არსებული მონაცვლეობის შეცვლა (იმავე პერიოდში)</label>
-          <button class="btn {{ 'btn-primary' if kinds|length == 1 else 'btn-secondary' }}" type="submit"{% if not candidates[k] %} disabled{% endif %}>დანიშვნა</button>
-        </div>
-        <p class="hint dp-hint" id="dp-hint-{{ k }}">{% if not candidates[k] %}{{ 'გუნდში აქტიური ამზომველი არ არის.' if k == D.FIELD_MANAGER else 'აქტიური QC ოპერატორი არ არის.' }}{% else %}პერიოდი — მაქს. {{ max_days }} დღე. ვადის გასვლისას უფლება ავტომატურად წყდება.{% endif %}</p>
-      </form>
-    </div>
-  </section>
-  {% endfor %}
-</div>
+        {% if not candidates[k] %}<p class="hint dp-hint dp-none" data-none="1">{{ 'გუნდში აქტიური ამზომველი არ არის.' if k == D.FIELD_MANAGER else 'აქტიური QC ოპერატორი არ არის.' }}</p>{% endif %}
+      </fieldset>
+      {% endfor %}
+      <div class="field"><label class="label" for="dp-s">დაწყება</label><input id="dp-s" type="datetime-local" name="starts_at" required></div>
+      <div class="field"><label class="label" for="dp-e">დასრულება</label><input id="dp-e" type="datetime-local" name="ends_at" required aria-describedby="dp-hint"></div>
+      <div class="dp-foot">
+        <label class="check"><input type="checkbox" name="replace" value="on"> არსებული მონაცვლეობის შეცვლა (იმავე პერიოდში)</label>
+        <button class="btn btn-primary" type="submit" data-dp-submit{% if not candidates[k0] %} disabled{% endif %}>დანიშვნა</button>
+      </div>
+      <p class="hint dp-hint" id="dp-hint">პერიოდი — მაქს. {{ max_days }} დღე. ვადის გასვლისას უფლება ავტომატურად წყდება.</p>
+    </form>
+  </div>
+</section>
 {% endif %}
 
 <div class="card">

@@ -190,3 +190,16 @@ def test_create_locks_both_people_rows_for_concurrent_assignments(db, people, mo
     assign(db, people, D.FIELD_MANAGER, "mgr", "sv2")
     locks = [q for q in seen if "FOR UPDATE" in q and "FROM users" in q]
     assert locks, seen                                                            # ორივე მონაწილე — FOR UPDATE
+
+
+# ── UI: ერთი ფორმა (2026-11-20) — ველების კონტრაქტი უცვლელია ──
+def test_deputies_page_single_form(db, people):
+    import re
+    h = login(people["admin"], D.ADMIN).get("/deputies").text
+    assert h.count('action="/deputies" class="dp-form') == 1
+    assert re.findall(r'name="kind" value="(\w+)"', h) == [D.FIELD_MANAGER, D.QC_MANAGER]
+    assert h.count('class="dp-kindset"') == 2 and 'data-kind="qc_manager" hidden disabled' in h
+    assert h.count('name="starts_at"') == 1 and h.count('name="ends_at"') == 1 and 'name="replace"' in h
+    m = login(people["mgr"], D.FIELD_MANAGER).get("/deputies").text
+    assert '<input type="hidden" name="kind" value="field_manager">' in m and 'type="radio" name="kind"' not in m
+    assert 'name="principal_id"' not in m and "dp-form dp-3" in m

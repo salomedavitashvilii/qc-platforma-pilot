@@ -437,8 +437,8 @@ p:last-child { margin-bottom: 0; }
 .filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 16px; align-items: end; }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field > label, .label { font-size: 11.5px; font-weight: 650; letter-spacing: .04em; color: var(--muted); }
-input[type=text], input[type=email], input[type=number], input[type=date], input[type=search], input[type=password],
-select, textarea {
+input[type=text], input[type=email], input[type=number], input[type=date], input[type=datetime-local], input[type=search],
+input[type=password], select, textarea {
   font: inherit; font-size: 13.5px; color: var(--text); background-color: var(--card);
   border: 1px solid var(--border-strong); border-radius: 9px; padding: 7px 11px; width: 100%;
   min-height: 38px; transition: border-color var(--t-fast), box-shadow var(--t-fast), background var(--t-fast);
@@ -2370,8 +2370,18 @@ table.rep td.r-sum { background: var(--sunk); }
 }
 
 /* ── მონაცვლეობები (/deputies, 2026-11-19): კომპაქტური ფორმა — ველები ერთ რიგში, ვიწროზე ერთმანეთის ქვეშ ── */
-.dp-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 14px; align-items: end; }
-.dp-form input, .dp-form select { width: 100%; min-height: 44px; }
+.dp-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; align-items: end; }
+.dp-type { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.dp-type > legend { float: left; margin: 0; padding: 0; }
+.dp-type-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dp-type .pchip { min-height: 36px; padding: 6px 14px; }
+.dp-kindset { display: contents; }
+.dp-kindset[hidden] { display: none; }
+.dp-none { grid-column: 1 / -1; }
+.dp-form.dp-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 860px) { .dp-form, .dp-form.dp-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .dp-form, .dp-form.dp-3 { grid-template-columns: minmax(0, 1fr); } .dp-foot .btn { width: 100%; } }
+.dp-form input:not([type=radio]):not([type=checkbox]), .dp-form select { width: 100%; min-height: 44px; }
 .dp-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .dp-kind { margin-left: 8px; }
 .dp-left { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }

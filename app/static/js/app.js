@@ -870,3 +870,22 @@ document.addEventListener('click', function (e) {
   });
   sync();
 })();
+
+/* /deputies — ერთი ფორმა (form[data-dp-one]): ადმინის ტიპის არჩევა რთავს მხოლოდ შესაბამის „მენეჯერი + მონაცვლე“
+   fieldset-ს (დანარჩენი disabled — არ იგზავნება); „დანიშვნა“ გამორთულია, თუ ტიპს კანდიდატი არ ჰყავს. სერვერი ამოწმებს. */
+(function () {
+  'use strict';
+  const f = document.querySelector('form[data-dp-one]');
+  if (!f) return;
+  const sets = Array.from(f.querySelectorAll('fieldset.dp-kindset'));
+  const btn = f.querySelector('[data-dp-submit]');
+  function sync() {
+    const r = f.querySelector('input[name=kind]:checked') || f.querySelector('input[name=kind]');
+    const kind = r ? r.value : (sets[0] && sets[0].dataset.kind);
+    sets.forEach(function (s) { const on = s.dataset.kind === kind; s.hidden = !on; s.disabled = !on; });
+    const cur = sets.find(function (s) { return s.dataset.kind === kind; });
+    if (btn) btn.disabled = !!(cur && cur.querySelector('[data-none]'));
+  }
+  f.addEventListener('change', function (e) { if (e.target.name === 'kind') sync(); });
+  sync();
+})();
