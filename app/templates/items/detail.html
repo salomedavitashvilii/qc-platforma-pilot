@@ -84,7 +84,7 @@
 {%- set st_idx = {D.PENDING: 0, D.AWAITING_FIELD: 1, D.AWAITING_MANAGER: 2, D.AWAITING_QCM: 2, D.RETURNED_TO_MANAGER: 2, D.AWAITING_QC: 3, D.CLOSED: 4}.get(item.state, 0) -%}
 {#- ველს QC-ის როლი არსად უჩანს — მხოლოდ „ხარისხის კონტროლი“ (T-031) -#}
 {%- set field_view = ctx.role in D.FIELD_ROLES -%}
-{%- set wf_steps = [('QC შეფასება', 'ვერდიქტი' if field_side else 'ვერდიქტი და კოდები'), ('ველზე', 'ამზომველის პასუხი'), ('განხილვა', 'მენეჯერი / ' ~ (D.QC_ANON_LABEL if field_view else 'QC მენეჯერი')), ('გადამოწმება', 'QC ამოწმებს პასუხს'), ('დახურული', CLOSE_REASON_LABELS[item.close_reason] if item.close_reason else 'დასრულება')] -%}
+{%- set wf_steps = [('QC შეფასება', 'ვერდიქტი და კოდები'), ('ველზე', 'ამზომველის პასუხი'), ('განხილვა', 'მენეჯერი / ' ~ (D.QC_ANON_LABEL if field_view else 'QC მენეჯერი')), ('გადამოწმება', 'QC ამოწმებს პასუხს'), ('დახურული', CLOSE_REASON_LABELS[item.close_reason] if item.close_reason else 'დასრულება')] -%}
 {#- რომელი ნაბიჯი შედგა სინამდვილეში — ისტორიიდან. არასავალდებულო ნაბიჯი, რომელიც არ შედგა,
     „გამოტოვებულია“ და არა „შესრულებული“ (მაგ. „განხილვა“ დავის გარეშე, „ველზე“ დადებით ვერდიქტზე). -#}
 {%- set ev_actions = events|map(attribute='action')|list -%}
