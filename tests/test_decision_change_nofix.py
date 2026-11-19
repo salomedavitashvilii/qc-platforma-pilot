@@ -99,3 +99,53 @@ def test_from_closed_no_fix_back_to_confirm_and_qcm_direct(db, people):
     db.expire_all()
     it = db.get(QcItem, it.id)
     assert req.direct and it.close_reason == D.CR_ACKNOWLEDGED and it.corrected_confirmed
+
+
+# ── Codex blocker (2026-11-19): მიგრაციამდე — ორივე მიმართულება დაცულია ──
+def test_before_migration_both_directions_blocked_with_clear_reason(db, people, monkeypatch):
+    monkeypatch.setattr(C, "nofix_supported", lambda db: False)
+    a = ack_item(db, people, "7980011")
+    _do(db, a, people["op"], D.QC_OPERATOR, "qc_confirm")                  # → nofix — ვარიანტი გამორთული
+    assert keys(db, a, ok=False) == [C.NOFIX] and keys(db, a, ok=True) == [C.RETURN]
+    with pytest.raises(C.DecisionChangeError, match="ბაზის განახლება"):
+        C.request(db, a, people["op"], D.QC_OPERATOR, "x", to=C.NOFIX)
+    db.rollback()
+    b = ack_item(db, people, "7980012")
+    _do(db, b, people["op"], D.QC_OPERATOR, "qc_close_no_fix", comment="შეუძლებელია")   # nofix → confirm / return
+    ev, dec = C.last_decision(db, b.id)
+    assert dec == C.NOFIX and "ბაზის განახლება" in C.blocked_reason(db, b, ev, dec)
+    assert C.can_request(db, b, people["op"], D.QC_OPERATOR) is False
+    assert C.can_change_directly(db, b, people["qcm"], D.QC_MANAGER) is False
+    for to in (C.CONFIRM, C.RETURN):
+        with pytest.raises(C.DecisionChangeError, match="ბაზის განახლება"):
+            C.request(db, b, people["op"], D.QC_OPERATOR, "x", to=to)
+        db.rollback()
+        with pytest.raises(C.DecisionChangeError, match="ბაზის განახლება"):
+            C.change_directly(db, b, people["qcm"], D.QC_MANAGER, "x", to=to)
+        db.rollback()
+    op = login(people["op"], D.QC_OPERATOR)
+    r = post(op, f"/items/{b.id}/decision-change", to=C.CONFIRM, reason="x")
+    assert "err=" in r.headers["location"] and "უკვე" not in r.headers["location"]       # არა „უკვე არსებობს“
+    assert login(people["qcm"], D.QC_MANAGER).post(
+        f"/items/{b.id}/decision-change/direct", data={"to": C.RETURN, "reason": "x"},
+        headers={"origin": "http://testserver"}, follow_redirects=False).status_code == 303   # 500 არა
+    assert db.scalars(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == b.id)).all() == []
+
+
+def test_after_migration_nofix_to_return_by_operator_request(db, people):
+    it = ack_item(db, people, "7980013")
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_close_no_fix", comment="შეუძლებელია")
+    req = C.request(db, it, people["op"], D.QC_OPERATOR, "მაინც გასასწორებელია", to=C.RETURN)
+    db.commit()
+    C.approve(db, req.id, people["qcm"], D.QC_MANAGER)
+    db.commit()
+    assert snapshot(db, it)[0] == D.AWAITING_FIELD and (req.from_decision, req.to_decision) == (C.NOFIX, C.RETURN)
+
+
+def test_check_violation_maps_to_readiness_message():
+    class E(Exception):
+        orig = 'new row violates check constraint "ck_decision_change_values"'
+    assert "ბაზის განახლება" in str(C._insert_failed(E()))
+    class U(Exception):
+        orig = 'duplicate key value violates unique constraint "uq_decision_change_pending"'
+    assert "უკვე" in str(C._insert_failed(U()))

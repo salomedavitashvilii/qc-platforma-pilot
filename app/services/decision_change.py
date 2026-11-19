@@ -42,6 +42,14 @@ DECISIONS = (CONFIRM, RETURN, NOFIX)
 # მესამე ვარიანტი (2026-11-19): ბაზის CHECK (ck_decision_change_values) უნდა იცნობდეს close_no_fix-ს —
 # scripts/migrate_decision_change_nofix.py. მანამდე ვარიანტი არ ჩანს და არ მიიღება (deploy-ის რიგი არაფერს აფუჭებს).
 _NOFIX_DB = {}
+NOFIX_NOT_READY = "„დაიხურა გამოსწორების გარეშე“ ჯერ არ არის ჩართული (საჭიროა ბაზის განახლება)."
+
+
+def _insert_failed(e):
+    """IntegrityError → გასაგები შეცდომა: CHECK (მიგრაციამდე) ≠ „მოთხოვნა უკვე არსებობს“ (unique pending)."""
+    if "ck_decision_change_values" in str(getattr(e, "orig", e)):
+        return DecisionChangeError(NOFIX_NOT_READY)
+    return DecisionChangeError("ამ ოქმზე გადაწყვეტილების შეცვლის მოთხოვნა უკვე განხილვის მოლოდინშია.")
 CONFIRM_REASONS = (D.CR_CORRECTED, D.CR_ACKNOWLEDGED)
 RETURN_STATES = (D.AWAITING_FIELD, D.RETURNED_TO_MANAGER)
 # ველის მხარის ახალი პასუხი დაბრუნების შემდეგ — დაბრუნების გაუქმება აღარ შეიძლება
@@ -85,7 +93,7 @@ def _nofix_reason(db, item, ev, dec):
     """None — „დაიხურა გამოსწორების გარეშე“ შეიძლება; სხვაგვარად მიზეზი. პირობა = workflow.can_close_no_fix-ის
     (უარყოფითი + ველის „გავითვალისწინებთ“) — იმ ციკლისთვის, რომელსაც ეს გადაწყვეტილება ეხება."""
     if not nofix_supported(db):
-        return "ვარიანტი ჯერ არ არის ჩართული (საჭიროა ბაზის განახლება)."
+        return NOFIX_NOT_READY
     if item.verdict != D.NEGATIVE:
         return "მხოლოდ უარყოფით შეფასებაზე."
     if dec == CONFIRM:
@@ -138,6 +146,8 @@ def blocked_reason(db, item, ev, decision) -> str | None:
         return "ოქმი არქივირებულია."
     if ev is None or decision not in DECISIONS:
         return "ოქმზე QC-ის გადაწყვეტილება („დადასტურება“ / „დაბრუნება“) არ არის."
+    if decision == NOFIX and not nofix_supported(db):    # „გამოსწორების გარეშე“-დან — მიგრაციამდე (CHECK) არა
+        return NOFIX_NOT_READY
     if ev.actor_id is None or ev.approx:                 # იმპორტირებული (ისტორიული) გადაწყვეტილება — არ იცვლება
         return "გადაწყვეტილება იმპორტირებულია (ძველი ცხრილიდან) — არ იცვლება."
     later = _later(db, item.id, ev.id)
@@ -230,9 +240,9 @@ def request(db, item, user, role, reason, manager_required=False, to=None) -> De
     db.add(req)
     try:
         db.flush()                                      # ერთდროული მოთხოვნა → unique (item_id, status=pending)
-    except IntegrityError:
+    except IntegrityError as e:
         db.rollback()
-        raise DecisionChangeError("ამ ოქმზე გადაწყვეტილების შეცვლის მოთხოვნა უკვე განხილვის მოლოდინშია.") from None
+        raise _insert_failed(e) from None
     _log(db, item, user, role, "decision_change_requested", item.state, item.state, reason,
          {"request_id": req.id, "from": dec, "to": to, "decision_event_id": ev.id})
     return req
@@ -421,7 +431,11 @@ def change_directly(db, item, user, role, reason, manager_required=False, to=Non
                                 status="approved", decided_by_id=user.id, decided_by_role=role, decided_at=now,
                                 data={"manager_required": bool(manager_required)} if to == RETURN else {})
     db.add(req)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as e:
+        db.rollback()
+        raise _insert_failed(e) from None
     return req, _change(db, item, ev, dec, to, req, user, role, reason)
 
 
