@@ -79,8 +79,9 @@ QUEUE_ORDER = (QcItem.assigned_at.asc().nulls_last(), QcItem.block_key, QcItem.c
 # ── QC ოპერატორის „გასავლელის“ რიგი (2026-11-18, სალომე) ──────────────────────────────────────────────────────
 # • სისტემური — ჯერ; სპორადული — მათ შემდეგ, არსებული შიდა წესით (QUEUE_ORDER: assigned_at ↑ nulls last, block_key, cadcode, id);
 # • სისტემური — ბლოკებად: ბლოკი = საკადასტრო კოდი ბოლო სეგმენტის გარეშე (algo.block_key, სრული კოდიდან — ბაზის
-#   block_key-ზე არ ეყრდნობა); ბლოკის ყველა ოქმი გვერდიგვერდ; ბლოკების რიგი — ბლოკის კოდის SHA-1 (სტაბილური,
-#   დეტერმინისტული, სამენეჯეროები ირევა); ბლოკის შიგნით — ნაკვეთი (ბოლო სეგმენტი) რიცხვით ↑, მერე კოდი, id.
+#   block_key-ზე არ ეყრდნობა); ბლოკის ყველა ოქმი გვერდიგვერდ; ბლოკების რიგი — ჯერ ბლოკის ზომა ↓ (ოპერატორის ყველა
+#   გასავლელი სისტემური ოქმი ამ ბლოკში — ერთი მოთხოვნით, ფილტრისა და გვერდისგან დამოუკიდებლად, 2026-11-19),
+#   თანაბარზე — ბლოკის კოდის SHA-1 (სტაბილური, სამენეჯეროები ირევა); ბლოკის შიგნით — ნაკვეთი რიცხვით ↑, კოდი, id.
 # რიგი ერთი და იგივეა სიაში (ყველა გვერდზე და ფილტრით — ქვესიმრავლე იგივე ფარდობით რიგში) და „შემდეგ ოქმზე“.
 # ბაზაში არაფერი იწერება. ოპერატორის გასავლელი რამდენიმე ასეულია — ალაგება Python-შია (SQLite / PostgreSQL ერთნაირად).
 _FAR = __import__("datetime").datetime.max
@@ -93,25 +94,36 @@ def _parcel(cad):
     return (0, int(m.group()), last) if m else (1, 0, last)
 
 
-def operator_queue_key(item_id, kind, cadcode, assigned_at, block_key):
+def operator_queue_key(item_id, kind, cadcode, assigned_at, block_key, sizes=None):
     import hashlib
     from ..services.distribution.algo import block_key as block_of
     if kind == D.SYSTEMATIC:
         b = block_of(cadcode)
-        return (0, hashlib.sha1(b.encode("utf-8")).hexdigest(), b, _parcel(cadcode), cadcode or "", item_id)
+        return (0, -(sizes or {}).get(b, 0), hashlib.sha1(b.encode("utf-8")).hexdigest(), b, _parcel(cadcode),
+                cadcode or "", item_id)
     return (1, assigned_at is None, assigned_at or _FAR, block_key or "", cadcode or "", item_id)
 
 
-def operator_queue_ids(db, stmt):
+def block_sizes(db, ctx) -> dict:
+    """{ბლოკი: ოპერატორის გასავლელი სისტემური ოქმების რაოდენობა} — ერთი და იგივე სიისთვის, ყველა გვერდისთვის,
+    ფილტრისა და „შემდეგი ოქმისთვის“ (შენახულის ჩათვლით), რომ რიგი ყველგან ერთნაირი იყოს."""
+    from collections import Counter
+    from ..services.distribution.algo import block_key as block_of
+    return Counter(block_of(c) for c in db.scalars(select(QcItem.cadcode).where(
+        scope.item_filter(ctx), QcItem.state == D.PENDING, QcItem.kind == D.SYSTEMATIC)))
+
+
+def operator_queue_ids(db, stmt, ctx=None):
     """stmt-ის (WHERE — სიის / „შემდეგის“ ფილტრები) ყველა ოქმის id, ოპერატორის რიგით."""
     rows = db.execute(stmt.with_only_columns(QcItem.id, QcItem.kind, QcItem.cadcode, QcItem.assigned_at,
                                              QcItem.block_key).order_by(None)).all()
-    return [r[0] for r in sorted(rows, key=lambda r: operator_queue_key(*r))]
+    sizes = block_sizes(db, ctx) if ctx is not None else None
+    return [r[0] for r in sorted(rows, key=lambda r: operator_queue_key(*r, sizes=sizes))]
 
 
-def paginate_operator_queue(db, stmt, page, per_page):
+def paginate_operator_queue(db, stmt, page, per_page, ctx=None):
     """paginate_items-ის ტოლფასი (იგივე შედეგის ფორმა), ოპერატორის რიგით."""
-    ids = operator_queue_ids(db, stmt)
+    ids = operator_queue_ids(db, stmt, ctx)
     page = max(1, page)
     chunk = ids[(page - 1) * per_page: page * per_page]
     rows = []
@@ -206,7 +218,7 @@ def next_pending(db, ctx, after_id=None, kind=None):
     if after_id:
         stmt = stmt.where(QcItem.id != after_id)
     if ctx.role == D.QC_OPERATOR:                                 # იგივე რიგი, რაც „გასავლელის“ სიაში
-        ids = operator_queue_ids(db, stmt)
+        ids = operator_queue_ids(db, stmt, ctx)
         return ids[0] if ids else None
     return db.scalar(stmt.order_by(*QUEUE_ORDER).limit(1))
 
@@ -315,7 +327,8 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
         stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     else:
         stmt = stmt.order_by(QcItem.updated_at.desc(), QcItem.id.desc())
-    rows, total, page, pages = (paginate_operator_queue if operator_queue else paginate_items)(db, stmt, page, f.per)
+    rows, total, page, pages = (paginate_operator_queue(db, stmt, page, f.per, ctx) if operator_queue
+                                else paginate_items(db, stmt, page, f.per))
 
     kind_cond = QcItem.kind == p["kind"] if p.get("kind") in (D.SYSTEMATIC, D.SPORADIC) else true()
     vals = db.execute(select(*[func.sum(case((TABS[t][1](), 1), else_=0)) for t in TABS])
