@@ -2368,3 +2368,13 @@ table.rep td.r-sum { background: var(--sunk); }
   .qr-buttons { flex: 1 1 100%; flex-direction: column-reverse; align-items: stretch; }
   .qr-buttons .btn { width: 100%; justify-content: center; }
 }
+
+/* ── მონაცვლეობები (/deputies, 2026-11-19): კომპაქტური ფორმა — ველები ერთ რიგში, ვიწროზე ერთმანეთის ქვეშ ── */
+.dp-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 14px; align-items: end; }
+.dp-form input, .dp-form select { width: 100%; min-height: 44px; }
+.dp-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.dp-kind { margin-left: 8px; }
+.dp-left { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.dp-past { border-top: 1px solid var(--hairline); }
+.dp-past > summary { cursor: pointer; padding: 12px 16px; color: var(--text-2); font-weight: 600; min-height: 44px; }
+.dp-form .dp-hint { grid-column: 1 / -1; margin: 0; }

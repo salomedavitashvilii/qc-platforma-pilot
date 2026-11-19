@@ -242,6 +242,8 @@ def nav_items(role):
     if role in D.ROLES:
         items.append(("/notes", "შენიშვნები და იდეები", "notes"))
     items.append(("/stats", "სტატისტიკა", "stats"))
+    if role in (D.ADMIN, D.QC_MANAGER, D.FIELD_MANAGER):          # მონაცვლეობები (/deputies; უფლება — სერვერზე)
+        items.append(("/deputies", "მონაცვლეობები", "deputies"))
     if role == D.ADMIN:
         items.append(("/admin", "ადმინისტრირება", "admin"))
     items.append(("/help", "დახმარება", "help"))                  # ყველა როლს — შინაარსი აქტიური როლით
