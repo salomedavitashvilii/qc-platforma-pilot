@@ -31,6 +31,12 @@ def items_of(column, kind, user_id):
                                select(ip.item_id).where(ip.kind == kind, ip.user_id == user_id)))
 
 
+def manager_id(user):
+    """საველე მენეჯრის იდენტობა scope-სა და უფლებებში: მონაცვლე → ჩანაცვლებული მენეჯერი (security.current,
+    services/deputies); სხვა — საკუთარი id. ავტორი (actor_id) ყოველთვის რეალური მომხმარებელია."""
+    return getattr(user, "acting_for_id", None) or user.id
+
+
 def item_filter(ctx):
     """WHERE პირობა აქტიური როლისთვის (სტატისტიკისთვისაც)."""
     u, r = ctx.user, ctx.role
@@ -39,7 +45,7 @@ def item_filter(ctx):
     if r == D.QC_OPERATOR:
         return QcItem.operator_id == u.id
     if r == D.FIELD_MANAGER:
-        return items_of("field_manager_id", D.P_MANAGER, u.id)
+        return items_of("field_manager_id", D.P_MANAGER, manager_id(u))
     if r == D.SURVEYOR:
         return items_of("protocol_creator_id", D.P_SURVEYOR, u.id)
     return false()
@@ -94,7 +100,7 @@ def can_view(ctx, item) -> bool:
         if item.first_sent_at is None or item.close_reason == D.CR_POSITIVE:
             return False
         if r == D.FIELD_MANAGER:
-            return item.field_manager_id == u.id or any(p.user_id == u.id for p in item.managers)
+            return item.field_manager_id == manager_id(u) or any(p.user_id == manager_id(u) for p in item.managers)
         return item.protocol_creator_id == u.id or any(p.user_id == u.id for p in item.surveyors)
     return False
 

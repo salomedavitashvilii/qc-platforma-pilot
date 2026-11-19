@@ -38,7 +38,7 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
     if tab == "manager":
         stmt = stmt.where(QcItem.state.in_(MANAGER_STATES))
         if ctx.role == D.FIELD_MANAGER:                 # მოქმედება — მხოლოდ პასუხისმგებელს
-            stmt = stmt.where(QcItem.field_manager_id == ctx.user.id)
+            stmt = stmt.where(QcItem.field_manager_id == scope.manager_id(ctx.user))
     elif tab == "cc":                                   # სხვა გუნდის ოქმი, სადაც ჩემი ამზომველიცაა
         stmt = stmt.where(QcItem.field_manager_id != ctx.user.id)
     else:
@@ -57,7 +57,7 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
     rows = legacy_privacy.items_for(ctx.role, db, rows)    # 🔐 ისტორიული ოპერატორის სახელი ტექსტში — დაფარული
 
-    primary = QcItem.field_manager_id == ctx.user.id if ctx.role == D.FIELD_MANAGER else true()
+    primary = QcItem.field_manager_id == scope.manager_id(ctx.user) if ctx.role == D.FIELD_MANAGER else true()
     c = db.execute(select(
         func.sum(case(((QcItem.kind == D.SYSTEMATIC) & (QcItem.state == D.AWAITING_FIELD), 1), else_=0)),
         func.sum(case(((QcItem.kind == D.SPORADIC) & (QcItem.state == D.AWAITING_FIELD), 1), else_=0)),

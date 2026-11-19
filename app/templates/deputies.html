@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}მონაცვლე{% endblock %}
+{% block content %}
+{# context (routes/deputies.py): rows (ManagerDeputy), kinds, kind_labels, candidates {kind: [User]}, managers {kind: [User]}
+   (ადმინი), enabled, read_only (მონაცვლის რეჟიმი / View As), now. ვიზუალი — UI-ს დასახვეწია; ველების სახელები — კონტრაქტი. #}
+<div class="page-head">
+  <div>
+    <h1>{{ 'მონაცვლეობები' if ctx.role == D.ADMIN else 'ჩემი მონაცვლე' }}</h1>
+    <div class="sub">საველე მენეჯერის მონაცვლე — ამზომველი; QC მენეჯერის — QC ოპერატორი. მოქმედებს მხოლოდ მითითებულ პერიოდში; მონაცვლე საკუთარ როლს ინარჩუნებს, მენეჯერის როლს როლის გადამრთველში ირჩევს.</div>
+  </div>
+</div>
+{% if not enabled %}
+<div class="notice info">ფუნქცია ჯერ არ არის ჩართული (საჭიროა ბაზის განახლება).</div>
+{% else %}
+{% if ctx.deputy_for %}<div class="notice info">თქვენ ახლა ანაცვლებთ: <b>{{ ctx.deputy_for.full_name }}</b>. მონაცვლის რეჟიმში მონაცვლის დანიშვნა არ შეიძლება.</div>{% endif %}
+{% if not read_only %}
+<div class="card">
+  <div class="card-head"><h2>მონაცვლის დანიშვნა</h2></div>
+  <div class="card-body">
+  {% for k in kinds %}
+    <form method="post" action="/deputies" class="form-grid" style="margin-bottom:14px">
+      <input type="hidden" name="kind" value="{{ k }}">
+      <div class="label">{{ kind_labels[k] }}</div>
+      {% if ctx.role == D.ADMIN %}
+      <div class="form-row"><label class="label" for="dp-p-{{ k }}">ვის ანაცვლებს</label>
+        <select id="dp-p-{{ k }}" name="principal_id" required><option value="">—</option>{% for u in managers[k] %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select></div>
+      {% endif %}
+      <div class="form-row"><label class="label" for="dp-d-{{ k }}">მონაცვლე</label>
+        <select id="dp-d-{{ k }}" name="deputy_id" required><option value="">—</option>{% for u in candidates[k] %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label class="label" for="dp-s-{{ k }}">დაწყება</label><input id="dp-s-{{ k }}" type="datetime-local" name="starts_at" required></div>
+      <div class="form-row"><label class="label" for="dp-e-{{ k }}">დასრულება</label><input id="dp-e-{{ k }}" type="datetime-local" name="ends_at" required></div>
+      <label class="check"><input type="checkbox" name="replace" value="on"> არსებული მონაცვლეობის შეცვლა (იმავე პერიოდში)</label>
+      <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">დანიშვნა</button></div>
+    </form>
+  {% endfor %}
+  </div>
+</div>
+{% endif %}
+<div class="card">
+  <div class="card-head"><h2>მონაცვლეობები</h2></div>
+  <div class="card-body">
+  {% if rows %}
+    <table class="table">
+      <thead><tr><th>ტიპი</th><th>ვის ანაცვლებს</th><th>მონაცვლე</th><th>პერიოდი</th><th>სტატუსი</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        {% set live = not r.revoked_at and r.starts_at <= now < r.ends_at %}
+        {% set future = not r.revoked_at and r.starts_at > now %}
+        <tr>
+          <td>{{ kind_labels.get(r.kind, r.kind) }}</td>
+          <td>{{ r.principal.full_name }}</td>
+          <td>{{ r.deputy.full_name }}</td>
+          <td>{{ r.starts_at|dt }} — {{ r.ends_at|dt }}</td>
+          <td>{% if r.revoked_at %}გაუქმდა {{ r.revoked_at|dt }}{% elif live %}მოქმედი{% elif future %}მომავალი{% else %}დასრულდა{% endif %}</td>
+          <td>{% if (live or future) and not read_only %}<form method="post" action="/deputies/{{ r.id }}/revoke"><button class="btn btn-secondary btn-sm" type="submit" data-confirm="გაუქმდეს მონაცვლეობა?">გაუქმება</button></form>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">მონაცვლეობა ჯერ არ არის.</p>
+  {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -440,6 +440,32 @@ class ItemArchive(Base):
     request: Mapped[ItemDeleteRequest | None] = relationship()
 
 
+class ManagerDeputy(Base):
+    """მენეჯერის დროებითი მონაცვლე (2026-11-19) — scripts/migrate_deputies.py (main.create_all არ ქმნის).
+    kind: field_manager (მონაცვლე — ამზომველი) | qc_manager (მონაცვლე — QC ოპერატორი). მოქმედებს მხოლოდ
+    [starts_at, ends_at) პერიოდში და revoked_at-მდე; ყოველ მოთხოვნაზე მოწმდება (services/deputies). არ იშლება."""
+    __tablename__ = "manager_deputies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    principal_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)     # ვის ანაცვლებს
+    deputy_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)        # მონაცვლე
+    starts_at: Mapped[dt.datetime] = mapped_column(DateTime)
+    ends_at: Mapped[dt.datetime] = mapped_column(DateTime)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    revoked_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    principal: Mapped[User] = relationship(foreign_keys=[principal_id])
+    deputy: Mapped[User] = relationship(foreign_keys=[deputy_id])
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('field_manager', 'qc_manager')", name="ck_deputy_kind"),
+        CheckConstraint("ends_at > starts_at", name="ck_deputy_period"),
+        CheckConstraint("principal_id <> deputy_id", name="ck_deputy_not_self"),
+    )
+
+
 class DecisionChangeRequest(Base):
     """QC გადაწყვეტილების („გასწორდა — დადასტურება“ / „არ არის გასწორებული — დაბრუნება“) შეცვლა (2026-11-17, სალომე):
     QC ოპერატორის მოთხოვნა → QC მენეჯერის / ადმინის განხილვა, ან QC მენეჯრის პირდაპირი შეცვლა საკუთარ გადაწყვეტილებაზე

@@ -57,6 +57,9 @@
       {% for r in D.ROLES if r in ctx.user.role_set %}
       <option value="{{ r }}" {% if r == ctx.role %}selected{% endif %}>{{ ROLE_SHORT[r] }}</option>
       {% endfor %}
+      {% for r in deputy_roles(ctx, request) %}{# მონაცვლეობით — მხოლოდ მოქმედ პერიოდში (services/deputies) #}
+      <option value="{{ r }}" {% if r == ctx.role %}selected{% endif %}>{{ ROLE_SHORT[r] }} (მონაცვლე)</option>
+      {% endfor %}
     </select>
   </form>
   {% endif %}

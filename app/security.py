@@ -96,7 +96,8 @@ def switch_role(db, request: Request, role: str):
     sid = _signer.loads(raw)
     s = db.get(Session, sid)
     u = db.get(User, s.user_id)
-    if role not in u.role_set:
+    from .services import deputies
+    if role not in u.role_set and deputies.acting(db, u, role) is None:     # მონაცვლეობით — მხოლოდ მოქმედ პერიოდში
         raise HTTPException(403, "ეს როლი თქვენ არ გაქვთ.")
     s.active_role = role
     audit(db, u, "role_switch", "user", u.id, {"role": role}, request)
@@ -107,10 +108,11 @@ class Ctx:
     """მიმდინარე მომხმარებელი + აქტიური როლი (ყოველ მოთხოვნაზე ბაზიდან).
     `viewer` — ადმინი „მომხმარებლის ხედში“ (მხოლოდ ნახვა); მაშინ `user`/`role` ნახვადი მომხმარებლისაა."""
 
-    def __init__(self, user: User, role: str, viewer: User | None = None):
+    def __init__(self, user: User, role: str, viewer: User | None = None, deputy_for: User | None = None):
         self.user = user
         self.role = role
         self.viewer = viewer
+        self.deputy_for = deputy_for          # მონაცვლის რეჟიმი: ვის ანაცვლებს (services/deputies); user — რეალური
 
     @property
     def is_admin(self):
@@ -154,10 +156,34 @@ def real_current(request: Request) -> Ctx:
     return Ctx(u, role)
 
 
+def _deputy(s, u):
+    """მონაცვლის რეჟიმი (services/deputies): სესიის როლი მენეჯერისაა, მომხმარებელს ის საკუთარი არ აქვს, მაგრამ
+    ახლა მოქმედი მონაცვლეობა აქვს → (როლი, მენეჯერი). ყოველ მოთხოვნაზე ბაზიდან — ვადა / გაუქმება მაშინვე მოქმედებს."""
+    if s.active_role in u.role_set or s.active_role not in (D.FIELD_MANAGER, D.QC_MANAGER):
+        return None
+    from .services import deputies
+    db = SessionLocal()
+    try:
+        a = deputies.acting(db, u, s.active_role)
+        if a is None:
+            return None
+        p = db.get(User, a.principal_id)
+        _ = p.role_set
+        db.expunge_all()
+        return s.active_role, p
+    finally:
+        db.close()
+
+
 def current(request: Request) -> Ctx:
     s, u = read_session(request)
     if u is None:
         raise LoginRequired()
+    dep = _deputy(s, u)
+    if dep is not None:                       # მონაცვლე: რეალური მომხმარებელი რჩება (ავტორი), scope — მენეჯრის
+        if dep[0] == D.FIELD_MANAGER:
+            u.acting_for_id = dep[1].id       # scope.item_filter / workflow.is_primary_manager — მენეჯრის ოქმები
+        return Ctx(u, dep[0], deputy_for=dep[1])
     role = s.active_role if s.active_role in u.role_set else _default_role(u)
     target = _view_as_target(request, s, u, role)
     if target is not None:
