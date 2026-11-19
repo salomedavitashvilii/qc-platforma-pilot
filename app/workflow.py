@@ -669,6 +669,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.manager_required = _flag(form, "manager_required")
         item.field_response = None
         item.state = D.AWAITING_FIELD                          # manager_required → ველი პასუხობს, მენეჯერი ადასტურებს (2026-11-19)
+        item.manager_visa_comment = None                   # ახალი ციკლი — წინა დადასტურება მხოლოდ ისტორიაში
         ev_action, to = "qcm_stand", item.state
         data = {"manager_required": item.manager_required}
         if code_dec:
@@ -719,7 +720,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             raise WorkflowError("დაწერეთ, რა დარჩა გასასწორებელი.")
         # წინა მდგომარეობა — გადაწყვეტილების შეცვლისთვის (services/decision_change): გაუქმება ისტორიით, გამოგონების გარეშე
         prev = {"field_response": item.field_response, "returned_comment": item.returned_comment,
-                "manager_required": item.manager_required}
+                "manager_required": item.manager_required, "manager_visa_comment": item.manager_visa_comment}
         item.returned_comment = comment
         item.return_count += 1
         if item.field_response == D.R_CORRECTED:
@@ -727,6 +728,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.manager_required = _flag(form, "manager_required")
         item.field_response = None
         item.state = D.AWAITING_FIELD                          # manager_required → ველი პასუხობს, მენეჯერი ადასტურებს (2026-11-19)
+        item.manager_visa_comment = None                   # ახალი ციკლი — წინა დადასტურება მხოლოდ ისტორიაში
         ev_action, to = "qc_returned", item.state
         data = {"manager_required": item.manager_required, "prev": prev}
 

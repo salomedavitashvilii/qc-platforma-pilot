@@ -289,6 +289,10 @@ def import_control(db, raw_dir: Path = RAW_DIR / "control"):
                                      is_primary=True, source="legacy"))
 
         state, reason, verdict = derive_state(r)
+        # Manager Review Workflow (2026-11-19): „მენეჯერთან დაბრუნებული“ → ველზე, მენეჯრის დადასტურებით (ახალი ციკლი)
+        mgr_cycle = state == D.RETURNED_TO_MANAGER
+        if mgr_cycle:
+            state = D.AWAITING_FIELD
         states[state] += 1
         verdicts[verdict or "—"] += 1
         added = parse_dt(r.get("added"))
@@ -322,8 +326,8 @@ def import_control(db, raw_dir: Path = RAW_DIR / "control"):
             state=state, close_reason=reason,
             closed_at=(max(x for x in (added, ldate, stime) if x) if state == D.CLOSED and
                        any((added, ldate, stime)) else None),
-            field_response=resp, field_comment=r.get("kcomment") or None,
-            field_responded_at=ldate or (stime if resp else None),
+            field_response=None if mgr_cycle else resp, field_comment=r.get("kcomment") or None,
+            field_responded_at=None if mgr_cycle else (ldate or (stime if resp else None)),
             corrected_confirmed=fixed and verdict in (D.NEGATIVE, D.RECOMMENDATION),
             returned_comment=returned,
             return_count=1 if returned else 0,
@@ -332,7 +336,7 @@ def import_control(db, raw_dir: Path = RAW_DIR / "control"):
             qcm_explanation=returned if resp == D.R_DISAGREE else None,
             qcm_decision=D.QCM_STAND if resp == D.R_DISAGREE and answered else None,
             # ძველი დაბრუნებები მენეჯერთან იყო — პასუხობს მენეჯერი (პასუხი №15)
-            manager_required=state == D.RETURNED_TO_MANAGER,
+            manager_required=mgr_cycle,
             is_legacy=True, legacy_source=r["_tab"], legacy_row=r["_row"],
             legacy_extra=extra or None,
         )

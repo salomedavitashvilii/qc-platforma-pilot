@@ -67,7 +67,7 @@ STATES = (PENDING, AWAITING_FIELD, AWAITING_MANAGER, AWAITING_QCM, RETURNED_TO_M
 STATE_LABELS = {
     PENDING: "გასავლელი",
     AWAITING_FIELD: "ველზე — პასუხის მოლოდინში",
-    AWAITING_MANAGER: "„არ ვეთანხმები“ — მენეჯერის დადასტურება",
+    AWAITING_MANAGER: "მენეჯერის დადასტურება",                 # ყველა ტიპის პასუხზე (2026-11-19)
     AWAITING_QCM: "არ დათანხმებული — QC მენეჯერთან",
     RETURNED_TO_MANAGER: "დაბრუნებულია მენეჯერთან",
     AWAITING_QC: "პასუხი მოვიდა — გადასამოწმებელი",

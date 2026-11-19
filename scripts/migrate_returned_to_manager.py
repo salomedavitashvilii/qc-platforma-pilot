@@ -16,7 +16,8 @@ schema არ იცვლება. ნაგულისხმევად **d
     როგორც QC-ის დაბრუნებისას), ძველი პასუხი / კომენტარი / ავტორი / თარიღი — მოვლენაში state_migrated (სრულად).
   • --apply: იგივე კლასიფიკაცია ხელახლა, ჩაკეტვით (FOR UPDATE); უსაფრთხოთა რაოდენობა = --expect და SHA
     (id:version:updated_at) = --sha, სხვაგვარად STOP (dry-run-ის შემდეგ რამე შეიცვალა). ერთი ტრანზაქცია:
-    state → awaiting_field, manager_required → true, field_response → NULL, version +1, updated_at; თითო ოქმზე
+    state → awaiting_field, manager_required → true, field_response → NULL, manager_visa_comment → NULL,
+    version +1, updated_at; თითო ოქმზე
     მოვლენა state_migrated (data: tag + ყველა წინა მნიშვნელობა); ერთი audit_log. შეცდომა → ROLLBACK.
     შემდეგ — შემოწმება: შეცვლილ ოქმებზე სხვა ველი უცვლელია.
   • idempotent: WHERE state = 'returned_to_manager' — მეორე გაშვება 0-ს ცვლის.
@@ -40,7 +41,8 @@ sys.path.insert(1, os.path.dirname(HERE))
 SQLITE = os.environ.get("QCP_PERF_DB_URL", "").startswith("sqlite:///")
 STATE, TARGET = "returned_to_manager", "awaiting_field"
 COLS = ("id", "is_legacy", "manager_required", "field_response", "field_comment", "field_responder_id",
-        "field_responded_at", "field_manager_id", "protocol_creator_id", "version", "updated_at")
+        "field_responded_at", "field_manager_id", "protocol_creator_id", "version", "updated_at",
+        "manager_visa_comment")
 REASONS = {"mr_false": "manager_required = false", "no_manager": "პასუხისმგებელი საველე მენეჯერი არ ჰყავს",
            "manager_bad": "მენეჯერი არააქტიურია / როლი აღარ აქვს",
            "no_surveyor": "ამზომველი ანგარიშით არ არის მიბმული",
@@ -163,12 +165,14 @@ def apply(expect, sha):
         now = dt.datetime.now()
         for i in safe:
             cur.execute(f"UPDATE qc_items SET state = {ph}, manager_required = {ph}, field_response = NULL, "
-                        f"version = version + 1, updated_at = {ph} WHERE id = {ph} AND state = {ph} AND version = {ph}",
+                        f"manager_visa_comment = NULL, version = version + 1, updated_at = {ph} "
+                        f"WHERE id = {ph} AND state = {ph} AND version = {ph}",
                         [TARGET, True, now, i["id"], STATE, i["version"]])
             if cur.rowcount != 1:
                 raise RuntimeError(f"ოქმი {i['id']} შეიცვალა ჩაწერისას — ROLLBACK")
             prev = {k: _iso(i[k]) for k in ("manager_required", "field_response", "field_comment",
-                                            "field_responder_id", "field_responded_at", "version")}
+                                            "field_responder_id", "field_responded_at", "manager_visa_comment",
+                                            "version")}
             cur.execute(f"INSERT INTO qc_events (item_id, at, actor_id, actor_role, action, from_state, to_state, "
                         f"comment, data, approx) VALUES ({ph}, {ph}, NULL, {ph}, 'state_migrated', {ph}, {ph}, NULL, "
                         f"{ph if SQLITE else 'CAST(%s AS JSON)'}, {ph})",
@@ -181,14 +185,14 @@ def apply(expect, sha):
         # შემოწმება COMMIT-მდე: სხვა ველები უცვლელია
         q = ",".join([ph] * len(safe))
         cur.execute(f"SELECT id, state, manager_required, field_response, field_comment, field_responder_id, "
-                    f"field_manager_id, protocol_creator_id, version FROM qc_items WHERE id IN ({q})",
-                    [i["id"] for i in safe])
+                    f"field_manager_id, protocol_creator_id, version, manager_visa_comment FROM qc_items "
+                    f"WHERE id IN ({q})", [i["id"] for i in safe])
         after = {r[0]: r for r in cur.fetchall()}
         for i in safe:
             a = after[i["id"]]
-            if (a[1], bool(a[2]), a[3], a[4], a[5], a[6], a[7], a[8]) != (
+            if (a[1], bool(a[2]), a[3], a[4], a[5], a[6], a[7], a[8], a[9]) != (
                     TARGET, True, None, i["field_comment"], i["field_responder_id"], i["field_manager_id"],
-                    i["protocol_creator_id"], i["version"] + 1):
+                    i["protocol_creator_id"], i["version"] + 1, None):
                 raise RuntimeError(f"შემოწმება ვერ გაიარა ოქმზე {i['id']} — ROLLBACK")
         conn.commit()
         print(f"შესრულდა: {len(safe)} ოქმი → {TARGET}. TAG (rollback-ისთვის): {tag}")
@@ -217,9 +221,10 @@ def rollback(tag):
         now = dt.datetime.now()
         for iid, prev in mine:
             cur.execute(f"UPDATE qc_items SET state = {ph}, manager_required = {ph}, field_response = {ph}, "
-                        f"version = version + 1, updated_at = {ph} WHERE id = {ph} AND state = {ph} AND version = {ph}",
-                        [STATE, bool(prev["manager_required"]), prev["field_response"], now, iid, TARGET,
-                         prev["version"] + 1])
+                        f"manager_visa_comment = {ph}, version = version + 1, updated_at = {ph} "
+                        f"WHERE id = {ph} AND state = {ph} AND version = {ph}",
+                        [STATE, bool(prev["manager_required"]), prev["field_response"],
+                         prev.get("manager_visa_comment"), now, iid, TARGET, prev["version"] + 1])
             if cur.rowcount != 1:
                 skipped.append(iid)                     # მიგრაციის შემდეგ შეიცვალა — არ ვეხებით
                 continue
