@@ -822,6 +822,8 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .verdict-opt input:checked + label { box-shadow: inset 0 0 0 2px currentColor, 0 8px 20px -10px currentColor; background: color-mix(in srgb, currentColor 7%, var(--card)); }
 .verdict-opt input:checked + label::before { background: currentColor; box-shadow: inset 0 0 0 2px currentColor, 0 0 0 4px color-mix(in srgb, currentColor 18%, transparent); }
 .verdict-opt input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.verdict-opt input:disabled + label { opacity: .5; cursor: not-allowed; border-style: dashed; }
+.verdict-opt input:disabled + label:hover { transform: none; box-shadow: inset 0 0 0 1px var(--border-strong); }
 .verdict-opt.positive label { color: var(--pos-ink); } .verdict-opt.negative label { color: var(--neg-ink); }
 .verdict-opt.recommendation label { color: var(--rec-ink); } .verdict-opt.clarification label { color: var(--cla); }
 .codebox { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 40px; padding: 7px 9px;
