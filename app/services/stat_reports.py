@@ -313,9 +313,10 @@ def error_rates(db, ctx, f, start, hi) -> dict:
     ფურცლების დანარჩენ ჯამებში რჩება."""
     from sqlalchemy import case
     cond = S.conditions(ctx, {**f, "date_from": start.isoformat(), "date_to": hi.isoformat()}, db=db)
-    err = case((S.qc_error_clause(db), 1), else_=0)
-    # ისტორიული (Excel) ოქმი — არც მრიცხველში, არც მნიშვნელში (სალომე, 2026-11-18): მისი შეცდომები სრულად არ აღდგება
-    rows = db.execute(select(S.sender_operator(), err).where(cond, QcItem.is_legacy.is_not(True))).all()
+    # 2026-11-19 (სალომე): ისტორიულიც შედის — შეცდომა = stats.operator_error_clause (ისტორიული: „არ ვეთანხმები“ +
+    # „დადებითი“; ახალი: QC მენეჯერის დადასტურებული), ერთხელ ოქმზე; მნიშვნელი — ყველა შემოწმებული ოქმი
+    err = case((S.operator_error_clause(db), 1), else_=0)
+    rows = db.execute(select(S.sender_operator(), err).where(cond)).all()
     out = defaultdict(lambda: [0, 0])
     for op, e in rows:
         d = out[op]

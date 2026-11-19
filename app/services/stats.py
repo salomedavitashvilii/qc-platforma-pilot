@@ -127,6 +127,20 @@ def qc_error_clause(db):
                and_(review(D.MARK_MISSED), QcItem.original_verdict == D.POSITIVE))
 
 
+def legacy_error_clause():
+    """ისტორიული (ძველი ცხრილი / Excel) ოქმის QC ოპერატორის შეცდომა (სალომე, 2026-11-19): ველმა „არ ვეთანხმები“ და
+    საბოლოო სტატუსი „დადებითი“ — ერთად. ფურცლის სხვა სვეტები (TYPE და სხვ.) აქ არ ითვლება."""
+    return and_(QcItem.is_legacy.is_(True), QcItem.field_response == D.R_DISAGREE, QcItem.verdict == D.POSITIVE)
+
+
+def operator_error_clause(db):
+    """QC ოპერატორის შეცდომა ოქმზე — **ერთხელ ოქმზე** (OR, ორმაგი დათვლის გარეშე): ისტორიული წესი
+    (legacy_error_clause) ან QC მენეჯერის დადასტურებული შეცდომა (qc_error_clause). მოთხოვნილი, დაუმტკიცებელი
+    ცვლილება არ ითვლება. % = ეს ÷ შემოწმებული (checked_at) იმავე ოპერატორზე."""
+    from sqlalchemy import or_
+    return or_(legacy_error_clause(), qc_error_clause(db))
+
+
 # წყარო (სალომე, 2026-11-16): ნაგულისხმევი — „ახალი“ (პლატფორმაში); „ისტორიული“ (`is_legacy` — ძველი ცხრილი /
 # Excel); „ყველა“. ისტორიული მიმდინარე სამუშაოს სტატისტიკაში არ ერევა, სანამ მომხმარებელი თავად არ აირჩევს.
 SOURCE_NEW, SOURCE_LEGACY, SOURCE_ALL = "new", "legacy", "all"
@@ -194,7 +208,7 @@ def conditions(ctx, f, checked_only=True, db=None):
             sub = sub.where(DefectCode.severity == f["severity"])
         c.append(QcItem.id.in_(sub))
     if f.get("qc_error") in ("yes", "no"):                 # „QC შეცდომა: კი / არა“ (რეპორტის ფილტრი; /stats ამას არ აგზავნის)
-        err = qc_error_clause(db)
+        err = operator_error_clause(db)
         c.append(err if f["qc_error"] == "yes" else ~err)
     return and_(*c)
 
@@ -647,8 +661,15 @@ def restricted(db, ctx, f):
             for m in marks or []:
                 if m in d:
                     d[m] += 1
+        # შეცდომის % (2026-11-19): ოქმები operator_error_clause-ით (ერთხელ ოქმზე; ისტორიული + ახალი) ÷ შემოწმებული
+        for op_id, n in db.execute(select(QcItem.operator_id, func.count(QcItem.id))
+                                   .where(cond, operator_error_clause(db)).group_by(QcItem.operator_id)):
+            if op_id in per:
+                per[op_id]["error_items"] = n
         for d in per.values():
             d["errors_total"] = d["qc_errors"] + sum(d[m] for m in D.ERROR_MARKS)
+            d.setdefault("error_items", 0)
+            d["error_rate"] = round(100.0 * d["error_items"] / d["checked"], 1) if d["checked"] else None
         out["qc_errors"] = sorted(per.values(), key=lambda x: -x["errors_total"])
         out["review_sources"] = rev_src
     if scope.can_see_false_fix_stats(ctx):
