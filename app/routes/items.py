@@ -205,6 +205,7 @@ MESSAGES = {
     "qcm_both_right": "ორივე მართალია — ოქმი დადებითით დაიხურა.",
     "qc_confirm": "დადასტურებულია — შემთხვევა დაიხურა.",
     "qc_return": "დაბრუნებულია.", "resolve_clarification": "სტატუსი მიენიჭა.",
+    "qc_close_no_fix": "დაიხურა გამოსწორების გარეშე.",
     "clarify_again": "კითხვა გაიგზავნა.", "reassign": "გადანაწილდა.",
     "assign_manager": "მენეჯერი მიეწერა.", "review": "შეფასება შენახულია.",
     "comment": "კომენტარი დაემატა.",
@@ -289,7 +290,7 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
         if nid:
             return redirect(f"/items/{nid}?back={quote(todo_url(k), safe='')}&queue=1",
                             ok=ok + " გაიხსნა შემდეგი ოქმი.")
-    if act in ("qc_confirm", "qc_return") and ctx.role in D.QC_ROLES:
+    if act in ("qc_confirm", "qc_return", "qc_close_no_fix") and ctx.role in D.QC_ROLES:
         # დაბრუნებულის გადამოწმება („შესწორდა“ / „არ შესწორდა“) წარმატებით → შემდეგი დაბრუნებული ოქმი („უკან მობრუნებული“-ს
         # რიგი და აქტიური ფილტრები); აღარ დარჩა → სიაში. შეცდომა ზემოთ ბრუნდება ოქმზე (2026-11-17)
         lst = returned_list_url(back)

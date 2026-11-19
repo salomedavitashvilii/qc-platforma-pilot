@@ -44,7 +44,8 @@ FIELD_OPEN = (D.AWAITING_FIELD, D.AWAITING_MANAGER, D.RETURNED_TO_MANAGER, D.AWA
 # ველის პასუხის გადამოწმება — workflow-ის მოვლენები (ერთი მოვლენა = ერთი გადამოწმება)
 RECHECK_CONFIRM, RECHECK_RETURN = ("qc_confirmed",), ("qc_returned",)
 RECHECK_CLARIFY = ("clarification_resolved",)      # რეალური გადაწყვეტა; „დამატებითი კითხვა“ არ ითვლება
-RECHECK_ACTIONS = RECHECK_CONFIRM + RECHECK_RETURN + RECHECK_CLARIFY
+RECHECK_NO_FIX = ("qc_closed_no_fix",)           # დაიხურა გამოსწორების გარეშე (2026-11-19) — ცალკე, „გასწორდა“ არა
+RECHECK_ACTIONS = RECHECK_CONFIRM + RECHECK_RETURN + RECHECK_CLARIFY + RECHECK_NO_FIX
 
 
 def _recheck_q(*where):
@@ -64,11 +65,12 @@ def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> di
     q = _recheck_q(*where)
     if item_cond is not None:
         q = q.join(QcItem, QcItem.id == QcEvent.item_id).where(item_cond)
-    out = defaultdict(lambda: {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0})
+    out = defaultdict(lambda: {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0, "closed_no_fix": 0})
     for uid, action, n in db.execute(q):
         d = out[uid]
         d["rechecked"] += n
-        d["confirmed" if action in RECHECK_CONFIRM else "returned" if action in RECHECK_RETURN else "clarified"] += n
+        d["confirmed" if action in RECHECK_CONFIRM else "returned" if action in RECHECK_RETURN else
+          "closed_no_fix" if action in RECHECK_NO_FIX else "clarified"] += n
     # QC გადაწყვეტილების შეცვლა (services/decision_change): დადასტურება / დაბრუნება — მიმდინარე შედეგით; გადამოწმების
     # რაოდენობა უცვლელია (არ ორმაგდება); შეცვლები — ცალკე (`changed`). ფუნქცია გამორთულია → არაფერი იცვლება.
     from . import decision_change
@@ -232,6 +234,7 @@ def _agg_cols(db):
         s(QcItem.state == D.AWAITING_QCM).label("awaiting_qcm"),
         s(QcItem.close_reason == D.CR_CORRECTED).label("corrected"),
         s(QcItem.close_reason == D.CR_ACKNOWLEDGED).label("acknowledged"),
+        s(QcItem.close_reason == D.CR_CLOSED_NO_FIX).label("closed_no_fix"),
         s(QcItem.dispute_count > 0).label("disputed"),
         s(QcItem.kind == D.SPORADIC).label("sporadic"),
         s(QcItem.kind == D.SYSTEMATIC).label("systematic"),
@@ -387,7 +390,7 @@ def by_operator(db, ctx, f):
         db, conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db),
         _date(f["date_from"]) if f.get("date_from") else None,
         _date(f["date_to"], True) if f.get("date_to") else None)
-    zero = {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0}
+    zero = {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0, "closed_no_fix": 0}
     out = []
     for r in rows:
         d = _row_dict(r)
