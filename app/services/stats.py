@@ -78,6 +78,7 @@ def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> di
         d = out[uid]
         d["confirmed"] += adj["confirmed"]
         d["returned"] += adj["returned"]
+        d["closed_no_fix"] = d.get("closed_no_fix", 0) + adj.get("closed_no_fix", 0)
         d["changed"] = d.get("changed", 0) + adj["changed"]
     return dict(out)
 

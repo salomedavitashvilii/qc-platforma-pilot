@@ -352,17 +352,22 @@
 
       <div class="label" style="margin-top:14px">გადამოწმების გადაწყვეტილების შეცვლა</div>
       {% if cd.ok and not ctx.viewer %}
+      {%- set DCS_STYLE = {'confirm': 'positive', 'return': 'negative', 'close_no_fix': 'recommendation'} -%}
       <details class="edit-box cr-form">
-        <summary>{{ cd.label }} → {{ cd.target_label }}</summary>
+        <summary>{{ cd.label }} → სხვა გადაწყვეტილება</summary>
         <form method="post" action="/items/{{ item.id }}/decision-change">
+          <div class="verdicts" style="margin:8px 0">
+            {% for t in cd.targets %}
+            <div class="verdict-opt {{ DCS_STYLE[t.key] }}"><input type="radio" id="cr-dt-{{ t.key }}" name="to" value="{{ t.key }}" required{% if not t.ok %} disabled aria-describedby="cr-dt-why-{{ t.key }}"{% endif %}><label for="cr-dt-{{ t.key }}"{% if not t.ok %} title="{{ t.why }}"{% endif %}>{{ t.label }}</label></div>
+            {% endfor %}
+          </div>
+          {% for t in cd.targets if not t.ok %}<p class="hint" id="cr-dt-why-{{ t.key }}">„{{ t.label }}“ — {{ t.why }}</p>{% endfor %}
           <label class="label" for="cr-d-reason">მიზეზი <span class="muted small">(სავალდებულო)</span></label>
           <textarea id="cr-d-reason" name="reason" required maxlength="1000" rows="3" placeholder="რატომ უნდა შეიცვალოს გადაწყვეტილება…"></textarea>
-          {% if cd.target == 'return' %}
-          <p class="hint">მიზეზი ველს ჩაუვა, როგორც დაბრუნების შენიშვნა.</p>
-          <label class="check"><input type="checkbox" name="manager_required" value="on"> საჭიროა საველე მენეჯერის ჩართვა</label>
-          {% else %}
-          <p class="hint">დაბრუნება გაუქმდება; ველი ნახავს ნეიტრალურ შეტყობინებას. მიზეზი შიდა ჩანაწერია.</p>
+          {% if cd.targets|selectattr('key', 'equalto', 'return')|selectattr('ok')|list %}
+          <label class="check"><input type="checkbox" name="manager_required" value="on"> „დაბრუნებაზე“ — საჭიროა საველე მენეჯერის ჩართვა</label>
           {% endif %}
+          <p class="hint">მოთხოვნა ოქმს არ ცვლის — საბოლოო გადაწყვეტილებას QC მენეჯერი იღებს.</p>
           <div class="form-actions"><button class="btn btn-warning btn-sm" type="submit" data-confirm="გაეგზავნოს QC მენეჯერს გადაწყვეტილების შეცვლის მოთხოვნა?">მოთხოვნის გაგზავნა</button></div>
         </form>
       </details>
@@ -374,7 +379,7 @@
 
   {# ── QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE; context decision_change — services/decision_change.detail_context) ── #}
   {%- set dc = decision_change -%}
-  {%- set DCL = {'confirm': 'დადასტურება', 'return': 'დაბრუნება'} -%}
+  {%- set DCL = {'confirm': 'დადასტურება', 'return': 'დაბრუნება', 'close_no_fix': 'დაიხურა გამოსწორების გარეშე'} -%}
   {%- set DCS = {'pending': 'განხილვაშია', 'approved': 'დამტკიცდა', 'rejected': 'უარყოფილია', 'void': 'ბათილია'} -%}
   {% if dc and (dc.decision or dc.history) %}
   <div class="card dc-card" id="decision-change">
@@ -677,7 +682,7 @@
             {% if e.data and e.data.response %} — {{ RESPONSE_LABELS.get(e.data.response, e.data.response) }}{% endif %}
             {% if e.action in ('sent', 'clarification_resolved') and e.data and e.data.verdict %} — {{ VERDICT_LABELS[e.data.verdict] }}{% endif %}
             {% if e.action in ('verdict_changed', 'verdict_change_requested', 'verdict_change_approved', 'verdict_change_rejected') and e.data %} — {{ VERDICT_LABELS.get(e.data.before or e.data.get('from'), '—') }} → {{ VERDICT_LABELS.get(e.data.verdict or e.data.get('to'), '—') }}{% endif %}
-            {% if e.action in ('decision_changed', 'decision_change_requested', 'decision_change_rejected', 'decision_change_void') and e.data and e.data.get('to') %} — {{ {'confirm': 'დადასტურება', 'return': 'დაბრუნება'}.get(e.data.get('from'), '—') }} → {{ {'confirm': 'დადასტურება', 'return': 'დაბრუნება'}.get(e.data.get('to'), '—') }}{% endif %}
+            {% if e.action in ('decision_changed', 'decision_change_requested', 'decision_change_rejected', 'decision_change_void') and e.data and e.data.get('to') %} — {{ DCL.get(e.data.get('from'), '—') }} → {{ DCL.get(e.data.get('to'), '—') }}{% endif %}
             {% if e.action == 'qc_reviewed' and e.data %} — {% for m in e.data.marks or [] %}{{ MARK_LABELS.get(m, m) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
             {% if e.data and e.data.manager_required %} <span class="tag" title="პასუხობს მხოლოდ საველე მენეჯერი">მენეჯერის ჩართვით</span>{% endif %}
             {% if e.data and e.data.code_decisions %}{{ code_decisions(e.data.code_decisions, field_view, field_side) }}{% endif %}

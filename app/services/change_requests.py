@@ -60,5 +60,6 @@ def operator_card(db, ctx, item, acts, dc):
         return None
     dec = _decision_part(ctx, item, dc)
     if dc is not None:
-        dec.update(label=dc["decision_label"], target=dc["target"], target_label=dc["target_label"])
+        dec.update(label=dc["decision_label"], target=dc["target"], target_label=dc["target_label"],
+                   targets=dc.get("targets") or [], current=dc["decision"])
     return {"verdict": _verdict_part(db, ctx, item, acts), "decision": dec}
