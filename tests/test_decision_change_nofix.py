@@ -149,3 +149,26 @@ def test_check_violation_maps_to_readiness_message():
     class U(Exception):
         orig = 'duplicate key value violates unique constraint "uq_decision_change_pending"'
     assert "უკვე" in str(C._insert_failed(U()))
+
+
+# ── რეკომენდაცია / „გავითვალისწინებთ“: „დადასტურება“ = „გათვალისწინებულია“ (2026-11-19) ──
+def test_confirm_label_follows_real_verdict(db, people):
+    rec = make_item(db, people, protocol="7980021")
+    _do(db, rec, people["op"], D.QC_OPERATOR, "send", verdict=D.RECOMMENDATION, qc_comment="რჩევა — გამოგონილი")
+    _do(db, rec, people["sv"], D.SURVEYOR, "field_respond", response=D.R_ACKNOWLEDGE)
+    _do(db, rec, people["op"], D.QC_OPERATOR, "qc_return", comment="ისევ — გამოგონილი")
+    ctx_page = login(people["op"], D.QC_OPERATOR).get(f"/items/{rec.id}")
+    dc = ctx_page.context["decision_change"]
+    assert dc["decision_label"] == C.LABELS[C.RETURN] and dc["target_label"] == C.ACK_CONFIRM_LABEL
+    assert any(t["key"] == C.CONFIRM and t["label"] == C.ACK_CONFIRM_LABEL for t in dc["targets"])
+    assert C.ACK_CONFIRM_LABEL in ctx_page.text and "გასწორდა — დადასტურება" not in ctx_page.text
+    req = C.request(db, rec, people["op"], D.QC_OPERATOR, "მიღებულია", to=C.CONFIRM)
+    db.commit()
+    C.approve(db, req.id, people["qcm"], D.QC_MANAGER)
+    db.commit()
+    ev = db.scalars(select(QcEvent).where(QcEvent.item_id == rec.id, QcEvent.action == "decision_changed")).one()
+    assert ev.comment == C.ACK_CANCELLED_TEXT                                       # ველის შეტყობინება
+    assert db.get(QcItem, rec.id).close_reason == D.CR_ACKNOWLEDGED                 # ბიზნეს-ლოგიკა — უცვლელი
+    neg = confirmed(db, people, "7980022")                                           # უარყოფითი + „შესწორდა“
+    d2 = login(people["op"], D.QC_OPERATOR).get(f"/items/{neg.id}").context["decision_change"]
+    assert d2["decision_label"] == C.LABELS[C.CONFIRM]                               # „გასწორდა — დადასტურება“

@@ -54,6 +54,11 @@ CONFIRM_REASONS = (D.CR_CORRECTED, D.CR_ACKNOWLEDGED)
 RETURN_STATES = (D.AWAITING_FIELD, D.RETURNED_TO_MANAGER)
 # ველის მხარის ახალი პასუხი დაბრუნების შემდეგ — დაბრუნების გაუქმება აღარ შეიძლება
 CANCELLED_TEXT = "დაბრუნება გაუქმდა — ოქმი დადასტურებულია (გასწორებულად ჩაითვალა)."
+# რეკომენდაცია / ველის „გავითვალისწინებთ“ — „დადასტურება“ = „გათვალისწინებულია“ (2026-11-19; შენახული მნიშვნელობა
+# ისევ confirm, close_reason — workflow.confirm_close_reason-ის იგივე წესით)
+ACK_CONFIRM_LABEL = "გათვალისწინებულია — დადასტურება"
+ACK_CANCELLED_TEXT = "დაბრუნება გაუქმდა — ოქმი დადასტურებულია (გათვალისწინებულად ჩაითვალა)."
+_ITEM_RESP = object()
 FIELD_ACTIONS = ("field_responded", "manager_approved", "manager_rejected", "manager_responded")
 
 
@@ -106,6 +111,26 @@ def _nofix_reason(db, item, ev, dec):
     return None if resp == D.R_ACKNOWLEDGE else "მხოლოდ მაშინ, როცა ველმა უპასუხა „გავითვალისწინებთ“."
 
 
+def _acknowledged(item, resp) -> bool:
+    """„დადასტურება“ ამ ოქმზე = „გათვალისწინებულია“? (= workflow.confirm_close_reason → CR_ACKNOWLEDGED)"""
+    return not (item.verdict == D.NEGATIVE and resp != D.R_ACKNOWLEDGE)
+
+
+def label(item, key, resp=_ITEM_RESP) -> str:
+    """გადაწყვეტილების წარწერა ოქმის რეალური ვერდიქტით (და ციკლის ველის პასუხით); მხოლოდ ჩვენება."""
+    if key == CONFIRM and _acknowledged(item, item.field_response if resp is _ITEM_RESP else resp):
+        return ACK_CONFIRM_LABEL
+    return LABELS.get(key, key)
+
+
+def cycle_response(db, item, ev, dec):
+    """ველის პასუხი იმ ციკლში, რომელსაც გადაწყვეტილება ეხება: დაბრუნებისას — ისტორიიდან (item-ზე უკვე წაშლილია)."""
+    if dec == RETURN and ev is not None:
+        prev = _prev_field_state(db, item, ev)
+        return prev.get("field_response") if prev else None
+    return item.field_response
+
+
 def targets(db, item, ev, dec) -> list:
     """ახალი გადაწყვეტილების ვარიანტები (მიმდინარის გარდა): [{"key", "label", "ok", "why"}]."""
     out = []
@@ -113,7 +138,8 @@ def targets(db, item, ev, dec) -> list:
         if k == dec:
             continue
         why = _nofix_reason(db, item, ev, dec) if k == NOFIX else None
-        out.append({"key": k, "label": LABELS[k], "ok": why is None, "why": why})
+        out.append({"key": k, "label": label(item, k, cycle_response(db, item, ev, dec)), "ok": why is None,
+                    "why": why})
     return out
 
 
@@ -385,7 +411,8 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         item.close_reason = confirm_close_reason(item)
     data["before"], data["after"] = before, _counters(item)
     field_text = (req.reason if to_dec == RETURN else LABELS[NOFIX] + "." if to_dec == NOFIX
-                  else CANCELLED_TEXT if frm_dec == RETURN else LABELS[to_dec] + ".")
+                  else (ACK_CANCELLED_TEXT if _acknowledged(item, item.field_response) else CANCELLED_TEXT)
+                  if frm_dec == RETURN else label(item, to_dec) + ".")
     _log(db, item, user, role, "decision_changed", frm, item.state, field_text, data)
     db.add(AuditLog(actor_id=user.id, action="decision_change_applied", entity="qc_item", entity_id=item.id,
                     detail={"request_id": req.id, "reason": req.reason, "decision_comment": comment,
@@ -447,10 +474,12 @@ def detail_context(db, ctx, item):
     req = pending(db, item.id)
     history = db.scalars(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == item.id)
                          .order_by(DecisionChangeRequest.id)).all()
-    return {"decision": dec, "decision_label": LABELS.get(dec), "decision_event_id": ev.id if ev else None,
+    resp = cycle_response(db, item, ev, dec) if ev else None
+    return {"decision": dec, "decision_label": label(item, dec, resp) if dec else None,
+            "decision_event_id": ev.id if ev else None,
             "targets": targets(db, item, ev, dec) if dec else [],
             "target": (RETURN if dec == CONFIRM else CONFIRM) if dec else None,
-            "target_label": LABELS.get(RETURN if dec == CONFIRM else CONFIRM) if dec else None,
+            "target_label": label(item, RETURN if dec == CONFIRM else CONFIRM, resp) if dec else None,
             "blocked": blocked_reason(db, item, ev, dec) if ev else None,
             "can_request": can_request(db, item, ctx.user, ctx.role),
             "can_change": can_change_directly(db, item, ctx.user, ctx.role),
