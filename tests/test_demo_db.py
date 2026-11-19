@@ -59,7 +59,9 @@ def test_build_covers_every_state(built):
     out, _, _ = built
     db = out / "platform.db"
     states = dict(query(db, "SELECT state, COUNT(*) FROM qc_items GROUP BY state"))
-    assert all(states.get(s, 0) >= 3 for s in D.STATES), states
+    # RETURNED_TO_MANAGER — მხოლოდ ძველი ჩანაწერებისთვის (2026-11-19); ახალი workflow მას აღარ ქმნის
+    assert all(states.get(s, 0) >= 3 for s in D.STATES if s != D.RETURNED_TO_MANAGER), states
+    assert states.get(D.RETURNED_TO_MANAGER, 0) == 0 and states.get(D.AWAITING_MANAGER, 0) >= 3
     verdicts = {v for (v,) in query(db, "SELECT DISTINCT verdict FROM qc_items") if v}
     assert verdicts == set(D.VERDICTS)
     decisions = {v for (v,) in query(db, "SELECT DISTINCT qcm_decision FROM qc_items") if v}

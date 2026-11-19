@@ -374,6 +374,8 @@ def _undo_return(db, item, ev):
         item.returned_comment = prev["returned_comment"]
     if "manager_required" in prev:
         item.manager_required = bool(prev["manager_required"])
+    if "manager_visa_comment" in prev:                   # დაბრუნების გაუქმება — წინა დადასტურება ბრუნდება
+        item.manager_visa_comment = prev["manager_visa_comment"]
 
 
 def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
@@ -395,7 +397,7 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
     elif to_dec == RETURN:                              # დადასტურება / დახურვა → დაბრუნება (= qc_return)
         mr = bool((req.data or {}).get("manager_required"))
         data["prev"] = {"field_response": item.field_response, "returned_comment": item.returned_comment,
-                        "manager_required": item.manager_required}
+                        "manager_required": item.manager_required, "manager_visa_comment": item.manager_visa_comment}
         item.corrected_confirmed, item.confirmed_at = False, None
         item.close_reason, item.closed_at = None, None
         item.returned_comment = req.reason
@@ -405,6 +407,7 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         item.manager_required = mr
         item.field_response = None
         item.state = D.AWAITING_FIELD                        # manager_required — ველი პასუხობს, მენეჯერი ადასტურებს
+        item.manager_visa_comment = None                     # ახალი ციკლი — წინა დადასტურება prev-ში / ისტორიაში
         data["manager_required"] = mr
     else:                                               # დაბრუნება / დახურვა → დადასტურება
         if frm_dec == RETURN:

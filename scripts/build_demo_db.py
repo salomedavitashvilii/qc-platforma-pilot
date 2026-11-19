@@ -301,11 +301,14 @@ SCENARIOS = {
     "qcm_both_right": ((), lambda r: (_disputed(r, "recommendation"),
                                       r.do("qcm", "qcm_both_right", confirm_positive="on",
                                            comment="ორივე მხარე მართალია (დემო)"))),
+    # Manager Review Workflow (2026-11-19): manager_required → ველზე; მენეჯერი თავად პასუხობს (თვითდადასტურების გარეშე)
     "manager_disagrees_again": ((), lambda r: (_stand_with_manager(r), r.do(
-        "fm", "manager_respond", response="disagree",
+        "fm", "field_respond", response="disagree",
         comment="მენეჯერი ისევ არ ეთანხმება — ადგილზე გადამოწმდა (დემო)"))),
     "manager_corrected": ((), lambda r: (_stand_with_manager(r), r.do(
-        "fm", "manager_respond", response="corrected", comment=FIELD_TEXT["corrected"]))),
+        "fm", "field_respond", response="corrected", comment=FIELD_TEXT["corrected"]))),
+    # ამზომველმა უპასუხა (manager_required) → მენეჯრის დადასტურების მოლოდინში
+    "awaiting_manager_review": ((), lambda r: (_stand_with_manager(r), r.field("sv", "corrected"))),
     "false_fix_returned": ((), lambda r: (r.send("negative"), r.field("sv", "corrected"),
                                           r.do("op", "qc_return",
                                                comment="არ არის გასწორებული — ნახაზი იგივეა (დემო)"),
@@ -693,7 +696,9 @@ def _verify(db, M, D, name_key):
     roles = {r for (r,) in db.execute(select(M.UserRole.role).distinct())}
     emails = [e for (e,) in db.execute(select(M.User.email))]
     real = {name_key(n) for n in DEVELOPER_ADMINS} | {name_key(n) for n, _ in QC_MANAGERS}
-    problems = [f"მდგომარეობა {s}: {states.get(s, 0)} < 3" for s in D.STATES if states.get(s, 0) < 3]
+    # RETURNED_TO_MANAGER — მხოლოდ ძველი (2026-11-19-მდე) ჩანაწერებისთვის; ახალი workflow მას აღარ ქმნის
+    problems = [f"მდგომარეობა {s}: {states.get(s, 0)} < 3" for s in D.STATES
+                if s != D.RETURNED_TO_MANAGER and states.get(s, 0) < 3]
     problems += [f"ვერდიქტი აკლია: {v}" for v in D.VERDICTS if v not in verdicts]
     problems += [f"QC მენეჯერის გადაწყვეტილება აკლია: {v}"
                  for v in (D.QCM_STAND, D.QCM_FIELD_RIGHT, D.QCM_BOTH_RIGHT) if v not in decisions]

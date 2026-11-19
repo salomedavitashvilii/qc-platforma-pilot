@@ -83,7 +83,7 @@ def old_returned(db, people, proto, **kw):
 
 def test_migration_dry_run_apply_idempotent_rollback(db, people, mig, capsys, monkeypatch):
     monkeypatch.setattr(config, "DECISION_CHANGE_ENABLED", True)
-    ok = old_returned(db, people, "7990301")
+    ok = old_returned(db, people, "7990301", manager_visa_comment="ძველი ვიზა — წინა ციკლი")
     leg = make_item(db, people, protocol="7990302")                       # ისტორიული, ძველი პასუხით, ისტორიის გარეშე
     leg.is_legacy, leg.state, leg.manager_required, leg.verdict = True, D.RETURNED_TO_MANAGER, True, D.NEGATIVE
     leg.field_response, leg.field_comment = D.R_DISAGREE, "ფურცლის კომენტარი"
@@ -108,6 +108,10 @@ def test_migration_dry_run_apply_idempotent_rollback(db, people, mig, capsys, mo
     for x in (ok, leg):
         i = db.get(QcItem, x.id)
         assert i.state == D.AWAITING_FIELD and i.manager_required and i.field_response is None
+        assert i.manager_visa_comment is None                              # ძველი ვიზა — მიმდინარე აღარ
+    evo = db.scalars(select(QcEvent).where(QcEvent.item_id == ok.id, QcEvent.action == "state_migrated")).one()
+    do = evo.data if isinstance(evo.data, dict) else json.loads(evo.data)
+    assert do["prev"]["manager_visa_comment"] == "ძველი ვიზა — წინა ციკლი"       # ისტორიაში — სრულად
     lg = db.get(QcItem, leg.id)
     assert lg.field_comment == "ფურცლის კომენტარი"                          # კომენტარი — უცვლელი
     ev = db.scalars(select(QcEvent).where(QcEvent.item_id == leg.id, QcEvent.action == "state_migrated")).one()
@@ -124,3 +128,17 @@ def test_migration_dry_run_apply_idempotent_rollback(db, people, mig, capsys, mo
     db.expire_all()
     assert db.get(QcItem, ok.id).state == D.RETURNED_TO_MANAGER
     assert db.get(QcItem, leg.id).field_response == D.R_DISAGREE           # წინა მნიშვნელობა დაბრუნდა
+    assert db.get(QcItem, ok.id).manager_visa_comment == "ძველი ვიზა — წინა ციკლი"
+
+
+
+def test_label_and_old_visa_not_shown_as_current_in_new_cycle(db, people):
+    assert D.STATE_LABELS[D.AWAITING_MANAGER] == "მენეჯერის დადასტურება"
+    it = returned_mr(db, people, "7990206")
+    _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_CORRECTED)
+    _do(db, it, people["mgr"], D.FIELD_MANAGER, "manager_approve", comment="ვადასტურებ — პირველი ციკლი")
+    assert it.state == D.AWAITING_QC and it.manager_visa_comment == "ვადასტურებ — პირველი ციკლი"
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_return", comment="მეორე ციკლი", manager_required="on")
+    assert it.state == D.AWAITING_FIELD and it.manager_visa_comment is None          # ახალი ციკლი
+    ev = db.scalars(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "manager_approved")).one()
+    assert ev.comment == "ვადასტურებ — პირველი ციკლი"                              # ისტორია — უცვლელი
