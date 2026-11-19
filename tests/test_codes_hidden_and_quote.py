@@ -59,3 +59,23 @@ def test_plain_and_old_comments_unchanged():
     for s in ("ჩვეულებრივი კომენტარი\nმეორე ხაზი", ">5 სმ სხვაობა", "a > b", "", None):
         assert qc_text(s) == linkify(s)
     assert isinstance(qc_text("> x"), Markup)
+
+
+def test_history_code_decisions_hide_codes_for_field_roles(db, people):
+    from app.models import QcEvent
+    it = _sent_item(db, people)
+    db.add(QcEvent(item_id=it.id, actor_id=people["qcm"].id, actor_role=D.QC_MANAGER, action="qcm_stand",
+                   comment="განმარტება ამზომველს", data={"code_decisions": {"GEO-01": "stand", "DOC-03": "stand",
+                                                                            "ATR-03": "field_right"}}))
+    db.commit()
+    for who, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        h = login(people[who], role).get(f"/items/{it.id}").text
+        assert not any(c in h for c in ("GEO-01", "DOC-03", "ATR-03")), who
+        assert "ხარვეზი დადასტურდა <span class=\"muted\">(2)</span>" in h and "ხარვეზი არ დადასტურდა" in h, who
+        assert "განმარტება ამზომველს" in h, who                                  # შინაარსი / ისტორია რჩება
+    h = _view_as(people, "sv", D.SURVEYOR).get(f"/items/{it.id}").text
+    assert "DOC-03" not in h and "ATR-03" not in h
+    for who, role in (("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER), ("admin", D.ADMIN)):
+        h = login(people[who], role).get(f"/items/{it.id}").text
+        assert "DOC-03" in h and "ATR-03" in h and "QC ოპერატორი სწორია · ამზომველის ხარვეზი" in h, who
+    assert "ATR-03" in _view_as(people, "op", D.QC_OPERATOR).get(f"/items/{it.id}").text
