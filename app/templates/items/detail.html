@@ -471,7 +471,7 @@
        კოდების მიხედვით შეფასება აღარ არის (ძველი code_decisions — ისტორიაში). ტექსტები — არსებული. ── #}
   {% if 'qcm_submit' in acts %}
   {#- UI (2026-11-19): შემოწმება ბრაუზერში (data-qcm-one, app.js) — იგივე წესები და ტექსტები, რაც workflow.qcm_submit-ში;
-      JS-ის გარეშე სერვერი ამოწმებს. დადებითზე — გაგზავნის დადასტურება (qcm_submit ამას UI-ს ანდობს). -#}
+      JS-ის გარეშე სერვერი ამოწმებს. დადასტურება — ღილაკის data-confirm (Backend 08ceeae), შემოწმების შემდეგ. -#}
   <form method="post" action="/items/{{ item.id }}/action" class="qcm-one" id="qcm-decision" data-qcm-one data-correct="{{ D.MARK_CORRECT }}" data-once novalidate>
     <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
     <div class="card card-blue qcm-part">
@@ -509,7 +509,7 @@
       </div>
     </div>
     <div class="qcm-submit">
-      <button class="btn btn-primary" name="action" value="qcm_submit" type="submit">გაგზავნა</button>
+      <button class="btn btn-primary" name="action" value="qcm_submit" type="submit" data-confirm="გაიგზავნოს გადაწყვეტილება და შეფასება? „ველი მართალია“ და „ორივე მართალია“ ოქმს დახურავს.">გაგზავნა</button>
       <span class="hint">იგზავნება ორივე ნაწილი ერთად — ① გადაწყვეტილება და ② შეფასება.</span>
     </div>
   </form>

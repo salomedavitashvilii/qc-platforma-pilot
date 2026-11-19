@@ -818,7 +818,7 @@ document.addEventListener('click', function (e) {
 
 /* QC მენეჯერის ერთიანი ფორმა (form[data-qcm-one], 2026-11-19): ბრაუზერში იგივე შემოწმება, რაც workflow.qcm_submit-ში
    (იგივე ტექსტები; სერვერი მაინც ამოწმებს); „საჭიროა საველე მენეჯერის ჩართვა“ / მეილი — მხოლოდ „ხარვეზი რჩება“-ზე
-   (როგორც ადრე); დადებით გადაწყვეტილებაზე — გაგზავნის დადასტურება. ახალი წესი არ არის. */
+   (როგორც ადრე); დადასტურება — ღილაკის data-confirm, მხოლოდ სწორ ფორმაზე. ახალი წესი არ არის. */
 (function () {
   'use strict';
   const f = document.querySelector('form[data-qcm-one]');
@@ -847,7 +847,7 @@ document.addEventListener('click', function (e) {
     if (t.name === 'marks') err('qcm-err-marks', false, f.querySelector('[data-req=marks]'));
   });
   if (sv) sv.addEventListener('input', function () { if (sv.value.trim()) err('qcm-err-sv', false, sv); });
-  f.addEventListener('submit', function (e) {
+  function invalid() {
     const d = dec();
     const marks = Array.from(f.querySelectorAll('input[name=marks]:checked')).map(function (i) { return i.value; });
     const mMsg = !marks.length ? MSG_MARKS : (marks.indexOf(f.dataset.correct) >= 0 && marks.length > 1 ? MSG_CORRECT : '');
@@ -857,12 +857,16 @@ document.addEventListener('click', function (e) {
     err('qcm-err-marks', !!mMsg, f.querySelector('[data-req=marks]'), mMsg || MSG_MARKS);
     const first = !d ? f.querySelector('input[name=decision]') : svBad ? sv : mMsg ? f.querySelector('input[name=marks]') : null;
     if (first) {
-      e.preventDefault();
       first.focus();
       first.scrollIntoView({ block: 'center' });
-      return;
     }
-    if (d !== 'qcm_stand' && !window.confirm('ოქმი დადებითად ინიშნება. გავაგზავნო გადაწყვეტილება და შეფასება?')) e.preventDefault();
+    return !!first;
+  }
+  f.addEventListener('submit', function (e) { if (invalid()) e.preventDefault(); });
+  // „გაგზავნა“ (data-confirm — Backend): არასწორ ფორმაზე დადასტურების ფანჯარა არ ჩანს — ჯერ შეცდომები ველებთან
+  f.addEventListener('click', function (e) {
+    const btn = e.target.closest('button[type=submit]');
+    if (btn && invalid()) { e.preventDefault(); e.stopPropagation(); }
   });
   sync();
 })();
