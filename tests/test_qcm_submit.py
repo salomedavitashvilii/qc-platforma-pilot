@@ -72,3 +72,18 @@ def test_only_qc_manager_and_admin(db, people):
         r = post(c, db, iid, action="qcm_submit", decision="qcm_both_right", marks=["incomplete_info"],
                  notify="on")
     assert state(db, iid)[0] == D.CLOSED and state(db, iid)[4] is True
+
+
+def test_each_recipient_sees_own_part_and_submit_asks_confirmation(db, people):
+    iid = disputed(db, people, "7810006")
+    with login(people["qcm"], D.QC_MANAGER) as c:
+        assert 'value="qcm_submit" type="submit" data-confirm="' in c.get(f"/items/{iid}").text   # ერთი დადასტურება
+        post(c, db, iid, action="qcm_submit", decision="qcm_stand", surveyor_comment="ამზომველს-ტექსტი",
+             marks=["wrong_defect"], operator_comment="ოპერატორს-ტექსტი")
+    with login(people["op"], D.QC_OPERATOR) as c:                                  # ოპერატორი — ორივე
+        h = c.get(f"/items/{iid}").text
+        assert "ოპერატორს-ტექსტი" in h and D.MARK_LABELS[D.MARK_WRONG] in h and "ამზომველს-ტექსტი" in h
+    for who, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):               # ველი — მხოლოდ განმარტება
+        with login(people[who], role) as c:
+            h = c.get(f"/items/{iid}").text
+            assert "ამზომველს-ტექსტი" in h and "ოპერატორს-ტექსტი" not in h, who
