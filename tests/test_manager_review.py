@@ -154,3 +154,14 @@ def test_label_and_old_visa_not_shown_as_current_in_new_cycle(db, people):
     assert it.state == D.AWAITING_FIELD and it.manager_visa_comment is None          # ახალი ციკლი
     ev = db.scalars(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "manager_approved")).one()
     assert ev.comment == "ვადასტურებ — პირველი ციკლი"                              # ისტორია — უცვლელი
+
+
+def test_old_rtm_item_keeps_old_flow_until_migration(db, people):
+    """2026-11-20: ძველი RETURNED_TO_MANAGER (migration-მდე) — მენეჯერი პასუხობს ძველი წესით, არაფერი ზიანდება."""
+    it = returned_item(db, people, "7990299")
+    it.state, it.manager_required = D.RETURNED_TO_MANAGER, True
+    db.commit()
+    assert "manager_respond" in available_actions(db, it, people["mgr"], D.FIELD_MANAGER)
+    assert "field_respond" not in available_actions(db, it, people["sv"], D.SURVEYOR)
+    _do(db, it, people["mgr"], D.FIELD_MANAGER, "manager_respond", response=D.R_CORRECTED)
+    assert it.state == D.AWAITING_QC and it.operator_id == people["op"].id

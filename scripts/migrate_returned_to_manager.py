@@ -208,6 +208,9 @@ def rollback(tag):
     try:
         cur = conn.cursor()
         if not SQLITE:
+            cur.execute("SELECT current_database()")          # 🔐 2026-11-20: rollback-იც — მხოლოდ qcp_pilot
+            if cur.fetchone()[0] != "qcp_pilot":
+                raise SystemExit("STOP: ბაზა არ არის qcp_pilot")
             cur.execute("SET lock_timeout = '5s'")
         cur.execute(f"SELECT e.item_id, e.data FROM qc_events e WHERE e.action = 'state_migrated' ORDER BY e.id")
         mine = []
