@@ -66,7 +66,7 @@ def acts(db, item, user, role):
 def test_each_role_sees_its_queue_and_can_continue(db, env):
     it, sv, op, mgr, qcm = env["items"], env["sv"], env["op"], env["mgr"], env["qcm"]
     assert {k: v.state for k, v in it.items()} == {
-        "1": D.AWAITING_FIELD, "2": D.AWAITING_QC, "3": D.AWAITING_QCM, "4": D.RETURNED_TO_MANAGER,
+        "1": D.AWAITING_FIELD, "2": D.AWAITING_QC, "3": D.AWAITING_QCM, "4": D.AWAITING_FIELD,   # 4 — 2026-11-19
         "5": D.CLOSED, "6": D.CLOSED}
     assert all(v.operator_id == op.id for v in it.values())                     # ფურცლის ოპერატორთან დარჩა
     # ხედვა: ველი — გაგზავნილი, დადებითის გარდა; ოპერატორი — თავისი ყველა; QC მენეჯერი — ყველა
@@ -77,7 +77,9 @@ def test_each_role_sees_its_queue_and_can_continue(db, env):
     assert {"qc_confirm", "qc_return"} <= acts(db, it["2"], op, D.QC_OPERATOR)
     assert "field_respond" not in acts(db, it["2"], sv, D.SURVEYOR)
     assert {"qcm_stand", "qcm_field_right", "qcm_both_right"} <= acts(db, it["3"], qcm, D.QC_MANAGER)
-    assert "manager_respond" in acts(db, it["4"], mgr, D.FIELD_MANAGER)
+    # Manager Review Workflow (2026-11-19): ძველი „მენეჯერთან დაბრუნებული“ → ველზე, მენეჯრის დადასტურებით
+    assert it["4"].manager_required and it["4"].field_response is None
+    assert "field_respond" in acts(db, it["4"], sv, D.SURVEYOR) and "field_respond" not in acts(db, it["4"], mgr, D.FIELD_MANAGER)   # 2026-11-20: მენეჯერი ადასტურებს, არ პასუხობს
     for k in ("5", "6"):
         a = acts(db, it[k], op, D.QC_OPERATOR) | acts(db, it[k], sv, D.SURVEYOR) | acts(db, it[k], mgr, D.FIELD_MANAGER)
         assert not a & {"send", "qc_confirm", "qc_return", "field_respond", "manager_respond", "qcm_stand"}

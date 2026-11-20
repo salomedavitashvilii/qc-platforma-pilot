@@ -186,6 +186,11 @@ def _build(db, c, run_id, ppl, now, review_notes=None):
     r, o = c["current"], c["opts"]
     r = _effective(r, o)
     state, reason, verdict = L.derive_state(r)
+    # Manager Review Workflow (2026-11-19): ძველი „მენეჯერთან დაბრუნებული“ → ველზე, მენეჯრის დადასტურებით (ახალი ციკლი;
+    # ფურცლის პასუხი — legacy_extra-ის სრულ ორიგინალში რჩება, მიმდინარე პასუხად აღარ)
+    mgr_cycle = state == D.RETURNED_TO_MANAGER
+    if mgr_cycle:
+        state = D.AWAITING_FIELD
     added = L.parse_dt(r.get("added"))
     ldate = L.parse_dt(r.get("ldate")) if "წაიშალ" not in (r.get("ldate") or "") else None
     stime = L.parse_dt(r.get("stime"))
@@ -232,8 +237,8 @@ def _build(db, c, run_id, ppl, now, review_notes=None):
         state=state, close_reason=reason,
         closed_at=(max(x for x in (added, ldate, stime) if x) if state == D.CLOSED and any((added, ldate, stime))
                    else None),
-        field_response=resp, field_comment=(r.get("kcomment") or "").strip() or None,
-        field_responded_at=ldate or (stime if resp else None),
+        field_response=None if mgr_cycle else resp, field_comment=(r.get("kcomment") or "").strip() or None,
+        field_responded_at=None if mgr_cycle else (ldate or (stime if resp else None)),
         corrected_confirmed=fixed and verdict in (D.NEGATIVE, D.RECOMMENDATION),
         returned_comment=returned, return_count=1 if returned else 0,
         false_fix_count=1 if returned and resp == D.R_CORRECTED else 0,
@@ -241,7 +246,7 @@ def _build(db, c, run_id, ppl, now, review_notes=None):
         # არ დათანხმებული: QC-ის პასუხი (O) — QC მენეჯერის ახსნა; უკვე უპასუხა → „ხარვეზი რჩება“ (ძველი წესი)
         qcm_explanation=returned if resp == D.R_DISAGREE else None,
         qcm_decision=D.QCM_STAND if resp == D.R_DISAGREE and answered else None,
-        manager_required=state == D.RETURNED_TO_MANAGER,
+        manager_required=mgr_cycle,
         is_legacy=True, legacy_source=f"xlsx:{r['_sheet']}"[:120], legacy_row=r["_row"], legacy_extra=extra)
     people = []
     for pos, nm in enumerate(split_names(r.get("p1")) + split_names(r.get("p2"))):

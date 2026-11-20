@@ -249,7 +249,7 @@
   {# ── ველის პასუხი ─────────────────────────────────────────── #}
   {% if item.first_sent_at and item.verdict != D.POSITIVE or item.field_response or item.qcm_decision %}
   <div class="card">
-    <div class="card-head"><h2>ველის პასუხი</h2>{% if item.field_responded_at %}<span class="muted small">{{ item.field_responded_at|dt }}</span>{% endif %}</div>
+    <div class="card-head"><h2>ველის პასუხი</h2>{% if item.field_response and item.field_responded_at %}<span class="muted small">{{ item.field_responded_at|dt }}</span>{% endif %}</div>
     <div class="card-body">
       {% if item.field_response %}
         <p>{{ response(item.field_response, True) }}</p>
@@ -262,7 +262,17 @@
       {% if item.returned_comment %}<p class="small" style="margin-top:10px"><b>{% if item.verdict == D.CLARIFICATION %}დამატებითი კითხვა (QC){% else %}QC-ის შენიშვნა — რა დარჩა გასასწორებელი{% endif %}:</b></p><div class="quote ret">{{ item.returned_comment }}</div>{% endif %}
       {% if cc_only %}<div class="notice info" style="margin-top:10px">ეს ოქმი თქვენ CC-ში გიჩანთ (თქვენი ამზომველიც მონაწილეობდა). პასუხისმგებელია {{ item.field_manager.full_name if item.field_manager else 'შემდგენის მენეჯერი' }}.</div>{% endif %}
 
+      {#- Manager Review Workflow (2026-11-19, Backend b5be3a8): manager_required — ამზომველის პასუხს საველე მენეჯერი ადასტურებს;
+          მენეჯერს შეუძლია თავად უპასუხოს (მაშინ — პირდაპირ QC-ს, თვითდადასტურების გარეშე). ადმინი — როგორც ამზომველი. -#}
+      {%- set mr_self = item.manager_required and ctx.role == D.FIELD_MANAGER -%}
+      {%- set qc_to = 'ხარისხის კონტროლს' if field_view else 'QC-ს' -%}
+      {% if item.state == D.AWAITING_MANAGER and 'manager_approve' not in acts and field_side %}
+      <div class="notice info" style="margin-top:12px">პასუხი საველე მენეჯერთანაა დასადასტურებლად. მის შეცვლას ვერ შეძლებთ, სანამ მენეჯერი არ დაგიბრუნებთ.</div>
+      {% endif %}
       {% if 'field_respond' in acts %}
+      {% if item.manager_required %}
+      <div class="notice info mr-note" style="margin-top:12px">{% if mr_self %}ამ ოქმზე საჭიროა თქვენი ჩართვა: ამზომველი პასუხობს, თქვენ ადასტურებთ. შეგიძლიათ თავადაც უპასუხოთ ამზომველის ნაცვლად — მაშინ პასუხი პირდაპირ {{ qc_to }} გადაეგზავნება.{% else %}ამ ოქმზე საჭიროა საველე მენეჯერის ჩართვა: პასუხი ჯერ საველე მენეჯერს გადაეგზავნება დასადასტურებლად, შემდეგ — {{ qc_to }}.{% endif %}</div>
+      {% endif %}
       <form method="post" action="/items/{{ item.id }}/action" style="margin-top:12px">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="action" value="field_respond">
         <div class="respond-opts big">
@@ -270,18 +280,26 @@
         </div>
         <div class="form-row"><label class="label" for="c-f">კომენტარი {% if item.verdict == D.CLARIFICATION %}(პასუხი კითხვაზე — სავალდებულო){% else %}<span class="muted small">(„არ ვეთანხმები“-ზე სავალდებულო)</span>{% endif %}</label><textarea id="c-f" name="comment"></textarea></div>
         <button class="btn btn-primary" type="submit">პასუხის გაგზავნა</button>
-        <span class="hint">„არ ვეთანხმები“ {{ 'ხარისხის კონტროლთან' if field_view else 'კონტროლის მენეჯერთან' }} მხოლოდ საველე მენეჯერის დადასტურებით მიდის.</span>
+        {% if mr_self %}<span class="hint">თქვენი პასუხი დამატებით დადასტურებას არ საჭიროებს.</span>
+        {% elif item.manager_required %}<span class="hint">გაგზავნის შემდეგ პასუხს ვეღარ შეცვლით, სანამ მენეჯერი არ დაგიბრუნებთ.</span>
+        {% else %}<span class="hint">„არ ვეთანხმები“ {{ 'ხარისხის კონტროლთან' if field_view else 'კონტროლის მენეჯერთან' }} მხოლოდ საველე მენეჯერის დადასტურებით მიდის.</span>{% endif %}
       </form>
       {% endif %}
 
       {% if 'manager_approve' in acts %}
       <form method="post" action="/items/{{ item.id }}/action" style="margin-top:12px">
         <input type="hidden" name="version" value="{{ item.version }}">
+        {%- set mgr_disagree = item.field_response == D.R_DISAGREE -%}
+        {% if mgr_disagree %}
         <div class="notice info">ამზომველი არ ეთანხმება კონტროლის გადაწყვეტილებას. თუ „არ ვეთანხმები“ მართლა ასე უნდა გაიგზავნოს — დაადასტურეთ და ის {{ 'ხარისხის კონტროლს' if field_view else 'კონტროლის მენეჯერს' }} მიუვა.</div>
-        <div class="form-row"><label class="label" for="c-m">მენეჯერის კომენტარი</label><textarea id="c-m" name="comment" placeholder="დასაბუთება / შენიშვნა"></textarea></div>
+        {% else %}
+        <div class="notice info">ამზომველმა უპასუხა: <b>{{ RESPONSE_LABELS.get(item.field_response, item.field_response) }}</b>. დაადასტურეთ — პასუხი {{ qc_to }} გადაეგზავნება გადასამოწმებლად; ან დაუბრუნეთ ამზომველს დამატებითი შესწორებისთვის.</div>
+        {% endif %}
+        <div class="form-row"><label class="label" for="c-m">მენეჯერის კომენტარი <span class="muted small">(ამზომველთან დაბრუნებისას სავალდებულო)</span></label><textarea id="c-m" name="comment" placeholder="დასაბუთება / შენიშვნა" aria-describedby="c-m-err"></textarea>
+          <p class="field-err" id="c-m-err" hidden>მიუთითეთ, რატომ უბრუნებთ ამზომველს.</p></div>
         <div class="form-actions">
-          <button class="btn btn-primary" name="action" value="manager_approve" type="submit">✓ „არ ვეთანხმები“ — დადასტურება</button>
-          <button class="btn btn-secondary" name="action" value="manager_reject" type="submit">↩ ამზომველს დაბრუნება</button>
+          <button class="btn btn-primary" name="action" value="manager_approve" type="submit">✓ {{ '„არ ვეთანხმები“ — დადასტურება' if mgr_disagree else 'პასუხის დადასტურება' }}</button>
+          <button class="btn btn-secondary" name="action" value="manager_reject" type="submit" data-require="#c-m" data-require-err="#c-m-err">↩ ამზომველთან დაბრუნება</button>
         </div>
       </form>
       {% endif %}
@@ -762,7 +780,7 @@
             {% if e.action in ('verdict_changed', 'verdict_change_requested', 'verdict_change_approved', 'verdict_change_rejected') and e.data %} — {{ VERDICT_LABELS.get(e.data.before or e.data.get('from'), '—') }} → {{ VERDICT_LABELS.get(e.data.verdict or e.data.get('to'), '—') }}{% endif %}
             {% if e.action in ('decision_changed', 'decision_change_requested', 'decision_change_rejected', 'decision_change_void') and e.data and e.data.get('to') %} — {{ DCL.get(e.data.get('from'), '—') }} → {{ DCL.get(e.data.get('to'), '—') }}{% endif %}
             {% if e.action == 'qc_reviewed' and e.data %} — {% for m in e.data.marks or [] %}{{ MARK_LABELS.get(m, m) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
-            {% if e.data and e.data.manager_required %} <span class="tag" title="პასუხობს მხოლოდ საველე მენეჯერი">მენეჯერის ჩართვით</span>{% endif %}
+            {% if e.data and e.data.manager_required %} <span class="tag" title="ამზომველის პასუხს საველე მენეჯერი ადასტურებს">მენეჯერის ჩართვით</span>{% endif %}
             {% if e.data and e.data.code_decisions %}{{ code_decisions(e.data.code_decisions, field_view, field_side) }}{% endif %}
           </div>
           {% set who = actor_name(e.actor, e.actor_role) if e.actor else 'სისტემა' %}

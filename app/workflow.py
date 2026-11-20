@@ -209,7 +209,9 @@ def available_actions(db, item, user, role) -> list[str]:
             acts += (["assign_manager"] if locked else ["reassign", "assign_manager"])   # იმავე ოპერატორთან რჩება
         if item.checked_at is not None and not locked:
             acts.append("review")
-    if s == D.AWAITING_FIELD and _field_responder(item, user, role):
+    # საველე მენეჯრის ჩართულობით დაბრუნებაზე (manager_required) პასუხობს ამზომველი, მენეჯერი — მხოლოდ ადასტურებს / აბრუნებს
+    # (სალომე, 2026-11-20): მენეჯერი ამზომველის ნაცვლად ვერ უპასუხებს (საკუთარ დადასტურებას ვერ გამოტოვებს)
+    if s == D.AWAITING_FIELD and _field_responder(item, user, role) and             not (item.manager_required and role == D.FIELD_MANAGER):
         acts.append("field_respond")
     if _primary_manager_side(item, user, role):
         if s == D.AWAITING_MANAGER:
@@ -655,13 +657,31 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.field_comment = comment or None
         item.field_responded_at = now
         item.field_responder_id = user.id
-        item.state = D.AWAITING_MANAGER if resp == D.R_DISAGREE else D.AWAITING_QC
-        ev_action, to, data = "field_responded", item.state, {"response": resp}
+        ev_action, data = "field_responded", {"response": resp}
+        if item.manager_required and role == D.FIELD_MANAGER:
+            # მენეჯერი თავად პასუხობს ამზომველის ნაცვლად (2026-11-19) — თვითდადასტურების გარეშე, არსებული QC მარშრუტით
+            # (როგორც ძველი manager_respond); ავტორი — რეალური მომხმარებელი (field_responder_id / მოვლენა)
+            if resp == D.R_DISAGREE:
+                item.dispute_count += 1
+                item.state = D.AWAITING_QCM
+            else:
+                item.state = D.AWAITING_QC
+            ev_action = "manager_responded"
+        elif item.manager_required:
+            item.state = D.AWAITING_MANAGER                     # ნებისმიერი პასუხი → მენეჯრის დადასტურება
+        else:
+            item.state = D.AWAITING_MANAGER if resp == D.R_DISAGREE else D.AWAITING_QC      # უცვლელი
+        to = item.state
 
-    elif action == "manager_approve":                          # „არ ვეთანხმები" დადასტურდა
+    elif action == "manager_approve":                          # მენეჯრის დადასტურება (ამზომველის პასუხის შემდეგ)
+        if item.field_response is None:
+            raise WorkflowError("ამზომველის პასუხი ჯერ არ არის — დასადასტურებელი არაფერია.")
         item.manager_visa_comment = comment or None
-        item.dispute_count += 1
-        item.state = D.AWAITING_QCM
+        if item.field_response == D.R_DISAGREE:                 # „არ ვეთანხმები“ → QC მენეჯერი
+            item.dispute_count += 1
+            item.state = D.AWAITING_QCM
+        else:                                                   # სხვა პასუხი (manager_required) → QC
+            item.state = D.AWAITING_QC
         ev_action, to = "manager_approved", item.state
 
     elif action == "manager_reject":
@@ -695,7 +715,8 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.qcm_decision = D.QCM_STAND
         item.manager_required = _flag(form, "manager_required")
         item.field_response = None
-        item.state = D.RETURNED_TO_MANAGER if item.manager_required else D.AWAITING_FIELD
+        item.state = D.AWAITING_FIELD                          # manager_required → ველი პასუხობს, მენეჯერი ადასტურებს (2026-11-19)
+        item.manager_visa_comment = None                   # ახალი ციკლი — წინა დადასტურება მხოლოდ ისტორიაში
         ev_action, to = "qcm_stand", item.state
         data = {"manager_required": item.manager_required}
         if code_dec:
@@ -745,14 +766,15 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             raise WorkflowError("დაწერეთ, რა დარჩა გასასწორებელი.")
         # წინა მდგომარეობა — გადაწყვეტილების შეცვლისთვის (services/decision_change): გაუქმება ისტორიით, გამოგონების გარეშე
         prev = {"field_response": item.field_response, "returned_comment": item.returned_comment,
-                "manager_required": item.manager_required}
+                "manager_required": item.manager_required, "manager_visa_comment": item.manager_visa_comment}
         item.returned_comment = comment
         item.return_count += 1
         if item.field_response == D.R_CORRECTED:
             item.false_fix_count += 1                          # „შესწორდა" — მაგრამ არ გასწორდა
         item.manager_required = _flag(form, "manager_required")
         item.field_response = None
-        item.state = D.RETURNED_TO_MANAGER if item.manager_required else D.AWAITING_FIELD
+        item.state = D.AWAITING_FIELD                          # manager_required → ველი პასუხობს, მენეჯერი ადასტურებს (2026-11-19)
+        item.manager_visa_comment = None                   # ახალი ციკლი — წინა დადასტურება მხოლოდ ისტორიაში
         ev_action, to = "qc_returned", item.state
         data = {"manager_required": item.manager_required, "prev": prev}
 

@@ -76,11 +76,13 @@ def test_disagreement_needs_manager_then_qcm_stands(db, people, item):
     db.rollback()
     act(db, item, people["qcm"], D.QC_MANAGER, "qcm_stand", comment="ორთოფოტოზე ზედდება ჩანს — 12 მ²",
         manager_required="on")
-    assert item.state == D.RETURNED_TO_MANAGER and item.manager_required
-    # დაბრუნებულზე ამზომველი ვეღარ პასუხობს — მხოლოდ მენეჯერი
-    assert "field_respond" not in available_actions(db, item, people["sv"], D.SURVEYOR)
-    act(db, item, people["mgr"], D.FIELD_MANAGER, "manager_respond", response=D.R_DISAGREE,
-        comment="მაინც არ ვეთანხმებით")      # იშვიათად, მაგრამ დასაშვებია
+    # 2026-11-20: manager_required → ველზე (ამზომველი პასუხობს), მენეჯერი მხოლოდ ადასტურებს / აბრუნებს
+    assert item.state == D.AWAITING_FIELD and item.manager_required
+    assert "field_respond" in available_actions(db, item, people["sv"], D.SURVEYOR)
+    assert "field_respond" not in available_actions(db, item, people["mgr"], D.FIELD_MANAGER)
+    act(db, item, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="მაინც არ ვეთანხმებით")
+    assert item.state == D.AWAITING_MANAGER                              # QC-ში — მენეჯრის დადასტურებამდე არა
+    act(db, item, people["mgr"], D.FIELD_MANAGER, "manager_approve", comment="ვადასტურებ")
     assert item.state == D.AWAITING_QCM and item.dispute_count == 2
 
 

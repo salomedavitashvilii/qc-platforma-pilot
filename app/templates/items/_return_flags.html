@@ -1,4 +1,4 @@
         <div class="flags">
-          <label class="check" title="მონიშნულზე პასუხობს მხოლოდ საველე მენეჯერი; მოუნიშნავზე — ამზომველები, მენეჯერი კი CC-ში ხედავს"><input type="checkbox" name="manager_required" value="on"{% if rf is defined and rf and rf.manager_required %} checked{% endif %}> საჭიროა საველე მენეჯერის ჩართვა</label>
+          <label class="check" title="მონიშნულზე ამზომველი პასუხობს და პასუხს საველე მენეჯერი ადასტურებს (ან თავად პასუხობს); მოუნიშნავზე — ამზომველის პასუხი პირდაპირ QC-ს მიდის, მენეჯერი კი CC-ში ხედავს"><input type="checkbox" name="manager_required" value="on"{% if rf is defined and rf and rf.manager_required %} checked{% endif %}> საჭიროა საველე მენეჯერის ჩართვა</label>
           {% if item.field_manager_id %}<label class="check"><input type="checkbox" name="notify" value="on"{% if rf is defined and rf and rf.notify %} checked{% endif %}> ✉ მენეჯერს მეილით შეტყობინება</label>{% endif %}
         </div>

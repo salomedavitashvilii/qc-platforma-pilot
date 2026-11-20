@@ -179,7 +179,11 @@ def blocked_reason(db, item, ev, decision) -> str | None:
         return NOFIX_NOT_READY
     if ev.actor_id is None or ev.approx:                 # იმპორტირებული (ისტორიული) გადაწყვეტილება — არ იცვლება
         return "გადაწყვეტილება იმპორტირებულია (ძველი ცხრილიდან) — არ იცვლება."
-    later = _later(db, item.id, ev.id)
+    # ტექნიკური მიგრაცია (RETURNED_TO_MANAGER → AWAITING_FIELD, scripts/migrate_returned_to_manager.py) — ერთი
+    # „დაბრუნებული“ მდგომარეობიდან მეორეში; workflow-ის რეალური ცვლილება საკუთარ მოვლენას წერს, ამიტომ მხოლოდ ეს
+    # (ზუსტად ამ from / to-თი) არ ითვლება
+    later = [e for e in _later(db, item.id, ev.id)
+             if not (e.action == "state_migrated" and e.from_state in RETURN_STATES and e.to_state in RETURN_STATES)]
     if decision in (CONFIRM, NOFIX):
         reasons = CONFIRM_REASONS if decision == CONFIRM else (D.CR_CLOSED_NO_FIX,)
         if item.state != D.CLOSED or item.close_reason not in reasons or \
@@ -394,6 +398,8 @@ def _undo_return(db, item, ev):
         item.returned_comment = prev["returned_comment"]
     if "manager_required" in prev:
         item.manager_required = bool(prev["manager_required"])
+    if "manager_visa_comment" in prev:                   # დაბრუნების გაუქმება — წინა დადასტურება ბრუნდება
+        item.manager_visa_comment = prev["manager_visa_comment"]
 
 
 def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
@@ -416,7 +422,7 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         mr = bool((req.data or {}).get("manager_required"))
         sv = (req.data or {}).get("surveyor_note")
         data["prev"] = {"field_response": item.field_response, "returned_comment": item.returned_comment,
-                        "manager_required": item.manager_required}
+                        "manager_required": item.manager_required, "manager_visa_comment": item.manager_visa_comment}
         item.corrected_confirmed, item.confirmed_at = False, None
         item.close_reason, item.closed_at = None, None
         # ველს — მხოლოდ ამზომველის განმარტება; legacy (notes_v2-ის გარეშე) — ძველი წესით reason
@@ -426,7 +432,8 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
             item.false_fix_count += 1
         item.manager_required = mr
         item.field_response = None
-        item.state = D.RETURNED_TO_MANAGER if mr else D.AWAITING_FIELD
+        item.state = D.AWAITING_FIELD                        # manager_required — ველი პასუხობს, მენეჯერი ადასტურებს
+        item.manager_visa_comment = None                     # ახალი ციკლი — წინა დადასტურება prev-ში / ისტორიაში
         data["manager_required"] = mr
     else:                                               # დაბრუნება / დახურვა → დადასტურება
         if frm_dec == RETURN:
