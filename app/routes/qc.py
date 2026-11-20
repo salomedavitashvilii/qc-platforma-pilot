@@ -16,6 +16,7 @@ from .. import scope
 from ..db import get_db
 from ..models import ItemPerson, QcEvent, QcItem, VerdictRequest
 from ..security import require
+from ..services import operator_return as OR
 from ..services import qc_notes
 from ..services import stats as S
 from ..services.listfilter import ListFilter
@@ -377,6 +378,12 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
     if "kind" not in p and default_kind(ctx):
         p["kind"] = default_kind(ctx)
     base = select(QcItem).where(scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)
+    # ქვეჩანართი (2026-11-20): sub=returned — QC მენეჯერის მიერ ოპერატორთან დაბრუნებული (ოპერატორის აქტიური სამუშაო);
+    # ნაგულისხმევი — ყველა (როგორც დღემდე, მხოლოდ სანახავად). ერთი წესი: services/operator_return.returned_clause
+    sub = "returned" if p.get("sub") == "returned" else ""
+    returned_total = db.scalar(select(func.count()).select_from(base.where(OR.returned_clause()).subquery())) or 0
+    if sub:
+        base = base.where(OR.returned_clause())
     f = ListFilter(ctx, p)
     stmt = f.apply(base).options(selectinload(QcItem.codes), selectinload(QcItem.operator),
                                  selectinload(QcItem.field_manager),
@@ -387,9 +394,18 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
                                                                       QcItem.state == D.AWAITING_QCM)
                               .group_by(QcItem.kind)).all())
     flt = f.context(db, base)
+    returned_ids = set(db.scalars(select(QcItem.id).where(QcItem.id.in_([r.id for r in rows]),
+                                                          OR.returned_clause()))) if rows else set()
     return render(request, ctx, "qc/disputes.html", active="disputes", rows=rows, total=total,
                   page=page, pages=pages, p=p, operators=flt["operators"], by_kind=by_kind,
-                  flt=flt, qs=lambda **o: qs(p, **o))
+                  flt=flt, qs=lambda **o: qs(p, **o),
+                  sub=sub, returned_total=returned_total, returned_ids=returned_ids)
+
+
+@router.get("/api/qc/returned-to-operator/count")
+def returned_to_operator_count(ctx=Depends(require(D.QC_OPERATOR)), db=Depends(get_db)):
+    """QC ოპერატორის მენიუს badge: მისთვის დაბრუნებული, ჯერ დაუსრულებელი ოქმები (მიმდინარე მდგომარეობით)."""
+    return {"returned": OR.returned_count(db, ctx)}
 
 
 @router.get("/qc/my-comments")

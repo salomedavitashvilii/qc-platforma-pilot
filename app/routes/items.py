@@ -18,7 +18,7 @@ from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
 from ..services import repeat_codes
-from ..services import anon, change_requests, decision_change, legacy_privacy, notify, qc_notes
+from ..services import anon, change_requests, decision_change, legacy_privacy, notify, operator_return, qc_notes
 from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
@@ -132,7 +132,8 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         responses=allowed_responses(db, item.verdict) if item.verdict else [],
         manager_responses=allowed_responses(db, item.verdict) if item.verdict else [],
         responder=db.get(User, item.field_responder_id) if item.field_responder_id else None,
-        pending_req=pending_request(db, item), review=review, cc_only=cc_only,
+        # 🔐 2026-11-20: ღია მოთხოვნის ტექსტი (განმარტება QC მენეჯერისთვის) — მხოლოდ QC როლებს, ველს არა
+        pending_req=pending_request(db, item) if ctx.role in D.QC_ROLES else None, review=review, cc_only=cc_only,
         catalog=catalog, catalog_map={c.code: c for c in catalog}, surveyor_options=surveyor_options,
         operators=operators, manager_options=manager_options, queue=queue, next_id=next_id, skip_url=skip_url,
         show_operator=show_operator,
@@ -153,6 +154,8 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         archive=archive_routes.detail_context(db, ctx, item),   # წაშლის მოთხოვნა / არქივი (QCP_ARCHIVE)
         # QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE; services/decision_change.detail_context — UI კონტრაქტი)
         decision_change=dc_ctx,
+        # „არ დათანხმებული“ → QC ოპერატორთან დაბრუნება (services/operator_return.detail_context — UI კონტრაქტი)
+        operator_return=operator_return.detail_context(db, ctx, item),
         # QC ოპერატორის ერთიანი ბარათი „გადაწყვეტილების შეცვლის მოთხოვნა“ (services/change_requests, 2026-11-19)
         change_card=change_requests.operator_card(db, ctx, item, acts, dc_ctx),
         unresolved_surveyor=({"file_name": (item.sporadic_meta or {}).get("file_surveyor"),
