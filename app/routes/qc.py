@@ -76,50 +76,20 @@ def export_condition(states, t1, t2):
 # რიგი: განაწილების თანმიმდევრობით, ბლოკი ერთად (QC მენეჯერი / ადმინი; ოპერატორის სპორადული — იგივე წესით)
 QUEUE_ORDER = (QcItem.assigned_at.asc().nulls_last(), QcItem.block_key, QcItem.cadcode, QcItem.id)
 
-# ── QC ოპერატორის „გასავლელის“ რიგი (2026-11-18, სალომე) ──────────────────────────────────────────────────────
-# • სისტემური — ჯერ; სპორადული — მათ შემდეგ, არსებული შიდა წესით (QUEUE_ORDER: assigned_at ↑ nulls last, block_key, cadcode, id);
-# • სისტემური — ბლოკებად: ბლოკი = საკადასტრო კოდი ბოლო სეგმენტის გარეშე (algo.block_key, სრული კოდიდან — ბაზის
-#   block_key-ზე არ ეყრდნობა); ბლოკის ყველა ოქმი გვერდიგვერდ; ბლოკების რიგი — ჯერ ბლოკის ზომა ↓ (ოპერატორის ყველა
-#   გასავლელი სისტემური ოქმი ამ ბლოკში — ერთი მოთხოვნით, ფილტრისა და გვერდისგან დამოუკიდებლად, 2026-11-19),
-#   თანაბარზე — ბლოკის კოდის SHA-1 (სტაბილური, სამენეჯეროები ირევა); ბლოკის შიგნით — ნაკვეთი რიცხვით ↑, კოდი, id.
-# რიგი ერთი და იგივეა სიაში (ყველა გვერდზე და ფილტრით — ქვესიმრავლე იგივე ფარდობით რიგში) და „შემდეგ ოქმზე“.
-# ბაზაში არაფერი იწერება. ოპერატორის გასავლელი რამდენიმე ასეულია — ალაგება Python-შია (SQLite / PostgreSQL ერთნაირად).
-_FAR = __import__("datetime").datetime.max
-
-
-def _parcel(cad):
-    import re
-    last = (cad or "").strip().rsplit(".", 1)[-1]
-    m = re.match(r"\d+", last)
-    return (0, int(m.group()), last) if m else (1, 0, last)
-
-
-def operator_queue_key(item_id, kind, cadcode, assigned_at, block_key, sizes=None):
-    import hashlib
-    from ..services.distribution.algo import block_key as block_of
-    if kind == D.SYSTEMATIC:
-        b = block_of(cadcode)
-        return (0, -(sizes or {}).get(b, 0), hashlib.sha1(b.encode("utf-8")).hexdigest(), b, _parcel(cadcode),
-                cadcode or "", item_id)
-    return (1, assigned_at is None, assigned_at or _FAR, block_key or "", cadcode or "", item_id)
-
-
-def block_sizes(db, ctx) -> dict:
-    """{ბლოკი: ოპერატორის გასავლელი სისტემური ოქმების რაოდენობა} — ერთი და იგივე სიისთვის, ყველა გვერდისთვის,
-    ფილტრისა და „შემდეგი ოქმისთვის“ (შენახულის ჩათვლით), რომ რიგი ყველგან ერთნაირი იყოს."""
-    from collections import Counter
-    from ..services.distribution.algo import block_key as block_of
-    return Counter(block_of(c) for c in db.scalars(select(QcItem.cadcode).where(
-        scope.item_filter(ctx), QcItem.state == D.PENDING, QcItem.kind == D.SYSTEMATIC)))
+# ── QC ოპერატორის „გასავლელის“ რიგი (2026-11-20, სალომე) ──────────────────────────────────────────────────────
+# მთლიანი საკადასტრო კოდით ↑ — სეგმენტები რიცხვით (202.51.9… < 202.51.12…; services.sporadic.cad_key), შემდეგ id.
+# წინა ბლოკური რიგი (ბლოკის ზომა ↓ / SHA-1, სისტემური ჯერ; 2026-11-18/19) ჩანაცვლდა. რიგი ერთი და იგივეა სიაში (ყველა
+# გვერდზე და ფილტრით — ქვესიმრავლე იგივე ფარდობით რიგში) და „შემდეგ ოქმზე“. ბაზაში არაფერი იწერება; ალაგება Python-შია.
+def operator_queue_key(item_id, kind, cadcode, assigned_at, block_key):
+    from ..services.sporadic import cad_key
+    return (cad_key(cadcode), item_id)
 
 
 def operator_queue_ids(db, stmt, ctx=None):
     """stmt-ის (WHERE — სიის / „შემდეგის“ ფილტრები) ყველა ოქმის id, ოპერატორის რიგით."""
     rows = db.execute(stmt.with_only_columns(QcItem.id, QcItem.kind, QcItem.cadcode, QcItem.assigned_at,
                                              QcItem.block_key).order_by(None)).all()
-    sizes = block_sizes(db, ctx) if ctx is not None else None
-    return [r[0] for r in sorted(rows, key=lambda r: operator_queue_key(*r, sizes=sizes))]
-
+    return [r[0] for r in sorted(rows, key=lambda r: operator_queue_key(*r))]
 
 def paginate_operator_queue(db, stmt, page, per_page, ctx=None):
     """paginate_items-ის ტოლფასი (იგივე შედეგის ფორმა), ოპერატორის რიგით."""
