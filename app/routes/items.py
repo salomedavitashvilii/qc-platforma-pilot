@@ -267,7 +267,7 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
         db.refresh(item)
         if act == "field_respond" and item.field_response and item.field_responded_at:
             who = db.get(User, item.field_responder_id) if item.field_responder_id else None
-            name = anon.actor_name(ctx.role, who, None) if who else "სხვამ"
+            name = anon.actor_name(ctx.role, who, D.SURVEYOR) if who else "სხვამ"   # ველის პასუხი (🔐 P1)
             return redirect(f"/items/{item_id}", err=(
                 f"ამ ოქმზე პასუხი უკვე გაგზავნა {name}"
                 f" ({item.field_responded_at:%d.%m %H:%M}) — ერთ კოდზე ერთი პასუხი იგზავნება. "

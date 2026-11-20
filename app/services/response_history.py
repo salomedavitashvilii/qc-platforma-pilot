@@ -63,7 +63,9 @@ def history(db, ctx, item) -> list[dict]:
                 out.append({"kind": "response", "at": _when(prev.get("field_responded_at")),
                             "response": prev["field_response"],
                             "label": D.RESPONSE_LABELS.get(prev["field_response"], prev["field_response"]),
-                            "comment": prev.get("field_comment"), "author": name(prev.get("field_responder_id")),
+                            # ველის პასუხია — ავტორი ამზომველია, მისი დღევანდელი (QC/ადმინის) როლის მიუხედავად (🔐 P1)
+                            "comment": prev.get("field_comment"),
+                            "author": name(prev.get("field_responder_id"), D.SURVEYOR),
                             "source": "migration"})
     if item.is_legacy and item.returned_comment and not any(x["kind"] == "qc_return" and x["source"] == "event"
                                                             for x in out):

@@ -38,7 +38,24 @@ def operator_names(db, item=None) -> set[str]:
                            .where(UserRole.role == D.QC_OPERATOR)))
     if item is not None and item.is_legacy:
         names |= operator_names_extra(item)
-    return {n.strip() for n in names if n and n.strip()}
+    names = {n.strip() for n in names if n and n.strip()}
+    return names - own_surveyors(item, names) if item is not None else names
+
+
+def own_surveyors(item, names) -> set[str]:
+    """🔐 P1 (2026-11-20): ამ ოქმის ლეგიტიმური ამზომველი (ანგარიშით მიბმული), რომელიც დღეს QC-შიც მუშაობს, ველს
+    ამზომველად რჩება — მისი სახელი ტექსტში არ იფარება. გამონაკლისი: ის თავად არის ამ ოქმის QC ოპერატორი (operator_id,
+    ფურცელი / legacy_extra.operator_name) — მაშინ იფარება, როგორც დღემდე."""
+    extra = operator_names_extra(item) if item.is_legacy else set()
+    out = set()
+    for p in item.surveyors:
+        u = p.user if p.user_id else None
+        if u is None or p.user_id == item.operator_id:
+            continue
+        n = (u.full_name or "").strip()
+        if n and n in names and n not in extra:
+            out.add(n)
+    return out
 
 
 def masker(names):
@@ -88,7 +105,11 @@ def items_for(role, db, items):
     if not hides(role) or not any(i.is_legacy for i in items):
         return items
     base = operator_names(db)
-    return [FieldItem(i, masker(base | operator_names_extra(i))) if i.is_legacy else i for i in items]
+
+    def names(i):
+        n = base | operator_names_extra(i)
+        return n - own_surveyors(i, n)
+    return [FieldItem(i, masker(names(i))) if i.is_legacy else i for i in items]
 
 
 def operator_names_extra(item) -> set[str]:
