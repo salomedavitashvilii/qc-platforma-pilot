@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""2026-11-20: რიგი — მთლიანი საკადასტრო კოდით ↑ (სეგმენტები რიცხვით), ბლოკების / მიმართულების რიგის ნაცვლად.
+"""2026-11-20: რიგი — ჯერ ყველაზე დიდი ბლოკი (ზომა ↓, თანაბარზე ბლოკის კოდით ↑), ბლოკში მთლიანი კოდით ↑ (სეგმენტები
+რიცხვით); სისტემური და სპორადული ერთად.
 ძველი აღწერა: QC ოპერატორის „გასავლელის“ რიგი ბლოკებით (2026-11-18): ბლოკი გვერდიგვერდ, ნაკვეთი რიცხვით ↑, ბლოკების რიგი
 სტაბილური hash-ით (არა assigned_at / არა სრული კოდი), სისტემური — ჯერ, სპორადული — მერე, ძველი შიდა წესით; „შემდეგი ოქმი“ — იგივე რიგი;
 გვერდებად დაყოფა — იგივე რიგი; QC მენეჯერის რიგი — უცვლელი. მხოლოდ გამოგონილი მონაცემი."""
@@ -30,7 +31,7 @@ def build(db, people):
             it.block_key = "WRONG" if k == 0 else b                     # ბაზის block_key-ს არ ეყრდნობა
             items.append(it)
             k += 1
-    for n in (5, 1):                                                   # სეგმენტი 9 < 12 — რიცხვით, არა ტექსტით
+    for n in (5, 1, 7, 3):                                             # ყველაზე დიდი ბლოკი (4) — თავში; 9 < 12
         it = make_item(db, people, protocol=f"67{n:05d}", cad=f"202.51.9.40.010.{n:03d}")
         it.kind = D.SYSTEMATIC
         it.assigned_at = dt.datetime(2026, 11, 18, 10, n)
@@ -52,18 +53,24 @@ def todo_ids(client, **params):
 
 
 def expected(db, items, spor):
-    seg = lambda i: tuple(int(p) for p in i.cadcode.split("."))         # მთლიანი კოდი, სეგმენტები რიცხვით
-    return [i.id for i in sorted(items + spor, key=lambda i: (seg(i), i.id))]
+    seg = lambda c: tuple(int(p) for p in c.split("."))                 # სეგმენტები რიცხვით
+    blk = lambda i: i.cadcode.rsplit(".", 1)[0]
+    size = {}
+    for i in items + spor:
+        size[blk(i)] = size.get(blk(i), 0) + 1
+    return [i.id for i in sorted(items + spor, key=lambda i: (-size[blk(i)], seg(blk(i)), seg(i.cadcode), i.id))]
 
 
-def test_full_cadcode_numeric_asc(db, people):
+def test_biggest_block_first_then_full_cadcode_numeric_asc(db, people):
     items, spor = build(db, people)
     ctx = Ctx(people["op"], D.QC_OPERATOR)
     ids = operator_queue_ids(db, select(QcItem).where(QcItem.operator_id == people["op"].id))
     assert ids == expected(db, items, spor)
+    assert operator_queue_ids(db, select(QcItem).where(QcItem.operator_id == people["op"].id), ctx) == ids
     cads = {i.id: i.cadcode for i in items + spor}
-    assert cads[ids[0]] == "202.51.9.40.010.001" and cads[ids[1]] == "202.51.9.40.010.005"   # 9 < 12, 1 < 5
-    assert [cads[i] for i in ids[2:5]] == ["202.51.12.40.010.001", "202.51.12.40.010.002", "202.51.12.40.010.010"]
+    assert [cads[i] for i in ids[:4]] == [f"202.51.9.40.010.00{n}" for n in (1, 3, 5, 7)]  # 4-ნაკვეთიანი ბლოკი თავში
+    assert [cads[i] for i in ids[4:7]] == ["202.51.12.40.010.001", "202.51.12.40.010.002", "202.51.12.40.010.010"]
+    assert [cads[i] for i in ids[-2:]] == ["202.51.12.50.050.001", "202.51.12.50.050.002"]  # 2-იანი (სპორადული) ბოლოს
     assert next_pending(db, ctx) == ids[0]
 
 
@@ -73,7 +80,7 @@ def test_list_is_stable_and_pagination_keeps_order(db, people):
     with login(people["op"], D.QC_OPERATOR) as client:
         assert todo_ids(client, per=30) == want and todo_ids(client, per=30) == want   # განახლებისას — იგივე
         pages = []
-        for page in (1, 2):                                              # 16 ოქმი, 10-10 — გვერდებად იგივე რიგი
+        for page in (1, 2):                                              # 18 ოქმი, 10-10 — გვერდებად იგივე რიგი
             pages += todo_ids(client, page=page)
         assert pages == want
         assert todo_ids(client, per=30, kind=D.SYSTEMATIC) == [i for i in want if i not in {s.id for s in spor}]
