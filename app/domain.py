@@ -249,6 +249,8 @@ FIELD_EVENT_LABELS = {**EVENT_LABELS,
     "qcm_field_right": f"{QC_ANON_LABEL}: ველი მართალია",
     "qcm_both_right": f"{QC_ANON_LABEL}: ორივე მართალია",
     "qc_reviewed": f"{QC_ANON_LABEL}: შეფასება",
+    # 🔐 P1 (2026-11-21): ველს QC-ის შიდა როლი (ოპერატორი / მენეჯერი) არ უჩანს — მხოლოდ „ხარისხის კონტროლი“
+    "operator_returned_to_field": f"{QC_ANON_LABEL}: დაბრუნდა შენიშვნით",
 }
 FIELD_STATE_LABELS = {**STATE_LABELS, AWAITING_QCM: "არ დათანხმებული — ხარისხის კონტროლთან"}
 FIELD_QCM_DECISION_LABELS = {**QCM_DECISION_LABELS, QCM_FIELD_RIGHT: "ველი მართალია"}
