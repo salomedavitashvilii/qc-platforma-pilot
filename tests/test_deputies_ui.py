@@ -32,7 +32,8 @@ def test_page_sections_and_deputy_mode_hides_link(db, people):
     assert "ახალი მონაცვლე" in html and "მოქმედი და მომავალი" in html and 'class="chip c-green">მოქმედი' in html
     assert 'name="starts_at" required' in html and 'name="ends_at" required' in html and "მაქს. 30 დღე" in html
     a = login(people["admin"], D.ADMIN).get("/deputies").text
-    assert a.count('class="dp-form"') == 2 and "QC მენეჯერი" in a                       # ორივე ტიპი — გამიჯნული
+    # 2026-11-20: ერთი ფორმა, ადმინი ტიპს ირჩევს (fac0613) — ორივე ტიპი გამიჯნულია fieldset-ებით
+    assert a.count('class="dp-form"') == 1 and a.count('name="kind"') == 2 and a.count('class="dp-kindset"') == 2
     s = login(people["sv"], D.SURVEYOR)
     s.post("/role", data={"role": D.FIELD_MANAGER}, headers=ORIGIN)
     page = s.get("/").text

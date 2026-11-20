@@ -78,15 +78,16 @@ QUEUE_ORDER = (QcItem.assigned_at.asc().nulls_last(), QcItem.block_key, QcItem.c
 
 # ── QC ოპერატორის „გასავლელის“ რიგი (2026-11-20, სალომე) ──────────────────────────────────────────────────────
 # სისტემური და სპორადული — ერთად. ბლოკი = კოდი ბოლო სეგმენტის გარეშე (202.31.23.02.006.009 → 202.31.23.02.006;
-# algo.block_key). ჯერ ბლოკი, სადაც ოპერატორს ყველაზე მეტი გასავლელი ნაკვეთი აქვს (ზომა ↓ — მთელი გასავლელიდან,
-# ფილტრისა და გვერდისგან დამოუკიდებლად); თანაბარზე — ბლოკის კოდით ↑; ბლოკის შიგნით — მთლიანი კოდით ↑. კოდები —
-# სეგმენტებით, რიცხვით (services.sporadic.cad_key: 9 < 12); ბოლოს id. რიგი ერთი და იგივეა სიაში (ყველა გვერდზე და
-# ფილტრით — ქვესიმრავლე იგივე ფარდობით რიგში) და „შემდეგ ოქმზე“. ბაზაში არაფერი იწერება; ალაგება Python-შია.
-def operator_queue_key(item_id, kind, cadcode, assigned_at, block_key, sizes=None):
+# algo.block_key). ბლოკების რიგი **გაყინულია** (services/block_order — ცხრილი operator_block_order): ბლოკი რიგში
+# ერთხელ შედის — თავდაპირველად ზომით ↓ (თანაბარზე ბლოკის კოდით ↑), ახალი ბლოკები — ბოლოში; ოქმების გავლისას rank
+# აღარ იცვლება. ბლოკის შიგნით — მთლიანი კოდით ↑ (სეგმენტები რიცხვით, services.sporadic.cad_key: 9 < 12); ბოლოს id.
+# რიგი ერთი და იგივეა სიაში (ყველა გვერდზე და ფილტრით) და „შემდეგ ოქმზე“. ცხრილის გარეშე — ზომით ↓ ყოველ ჯერზე.
+def operator_queue_key(item_id, kind, cadcode, assigned_at, block_key, sizes=None, ranks=None):
     from ..services.distribution.algo import block_key as block_of
     from ..services.sporadic import cad_key
     b = block_of(cadcode)
-    return (-(sizes or {}).get(b, 0), cad_key(b), cad_key(cadcode), item_id)
+    r = (ranks or {}).get(b)
+    return (r is None, r or 0, -(sizes or {}).get(b, 0), cad_key(b), cad_key(cadcode), item_id)
 
 
 def block_sizes(db, ctx) -> dict:
@@ -104,7 +105,11 @@ def operator_queue_ids(db, stmt, ctx=None):
     rows = db.execute(stmt.with_only_columns(QcItem.id, QcItem.kind, QcItem.cadcode, QcItem.assigned_at,
                                              QcItem.block_key).order_by(None)).all()
     sizes = block_sizes(db, ctx) if ctx is not None else Counter(block_of(r[2]) for r in rows)
-    return [r[0] for r in sorted(rows, key=lambda r: operator_queue_key(*r, sizes=sizes))]
+    ranks = None
+    if ctx is not None and ctx.role == D.QC_OPERATOR and ctx.user is not None:      # გაყინული რიგი — თითო ოპერატორს
+        from ..services import block_order
+        ranks = block_order.ranks(db, ctx.user.id, sizes, write=getattr(ctx, "viewer", None) is None)
+    return [r[0] for r in sorted(rows, key=lambda r: operator_queue_key(*r, sizes=sizes, ranks=ranks))]
 
 def paginate_operator_queue(db, stmt, page, per_page, ctx=None):
     """paginate_items-ის ტოლფასი (იგივე შედეგის ფორმა), ოპერატორის რიგით."""

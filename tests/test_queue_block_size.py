@@ -3,7 +3,6 @@
 ითვლება (არა მიმდინარე გვერდზე / ფილტრზე); თანაბარზე — ძველი სტაბილური რიგი (SHA-1); ბლოკის შიგნით — ნაკვეთი ↑;
 გვერდები / ფილტრი / „შემდეგი ოქმი“ — ერთი რიგი; სპორადული — ბოლოს; QC მენეჯერი — უცვლელი. მხოლოდ გამოგონილი მონაცემი."""
 import datetime as dt
-import hashlib
 import re
 
 from app import domain as D
@@ -33,7 +32,7 @@ def build(db, people):
 
 def expected(items, sp):
     def key(b):
-        return (-SIZES[b], hashlib.sha1(b.encode()).hexdigest())
+        return (-SIZES[b], tuple(int(x) for x in b.split(".")))       # 2026-11-20: თანაბარზე — ბლოკის კოდით ↑
     order = sorted(SIZES, key=key)
     return [i.id for b in order for i in sorted((x for x in items if x.cadcode.startswith(b + ".")),
                                                 key=lambda x: int(x.cadcode.rsplit(".", 1)[1]))] + [sp.id]

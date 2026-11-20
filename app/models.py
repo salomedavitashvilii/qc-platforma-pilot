@@ -595,6 +595,21 @@ class ManagerOverride(Base):
     set_by: Mapped[User | None] = relationship(foreign_keys=[set_by_id])
 
 
+class OperatorBlockOrder(Base):
+    """QC ოპერატორის „გასავლელის“ ბლოკების გაყინული რიგი (2026-11-20) — services/block_order;
+    scripts/migrate_operator_block_order.py (main.create_all არ ქმნის). ბლოკი ერთხელ ემატება, rank აღარ იცვლება, არ იშლება."""
+    __tablename__ = "operator_block_order"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    operator_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    block_key: Mapped[str] = mapped_column(String(64))                   # საკადასტრო კოდი ბოლო სეგმენტის გარეშე
+    rank: Mapped[int] = mapped_column(Integer)                           # 1 — პირველი
+    initial_count: Mapped[int] = mapped_column(Integer, default=0)       # გასავლელი რაოდენობა დამატებისას (ცნობა)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (UniqueConstraint("operator_id", "block_key", name="uq_operator_block"),)
+
+
 class DistributionBacklog(Base):
     """შერჩეული, მაგრამ ოპერატორების რაოდენობაში ვერ ჩატეული — შემდეგ განაწილებაზე პირველი შედის."""
     __tablename__ = "distribution_backlog"

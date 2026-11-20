@@ -54,7 +54,8 @@ verify_database()                       # PostgreSQL: მხოლოდ QCP_DAT
 from .services.archive import TABLES as _ARCHIVE_TABLES  # noqa: E402
 from .services.decision_change import TABLES as _DECISION_TABLES  # noqa: E402  (scripts/migrate_decision_change.py)
 from .services.deputies import TABLES as _DEPUTY_TABLES  # noqa: E402  (scripts/migrate_deputies.py)
-_MIGRATION_ONLY = _ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES
+from .services.block_order import TABLES as _BLOCK_ORDER_TABLES  # noqa: E402  (scripts/migrate_operator_block_order.py)
+_MIGRATION_ONLY = _ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES + _BLOCK_ORDER_TABLES
 Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name not in _MIGRATION_ONLY])
 
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")

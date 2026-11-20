@@ -1,0 +1,99 @@
+# -*- coding: utf-8 -*-
+"""QC ოპერატორის „გასავლელის“ ბლოკების გაყინული რიგი (2026-11-20): თავდაპირველად ზომით ↓, შემდეგ აღარ იცვლება
+(გავლისას, დაცარიელებისას, განახლებისას, „restart“-ისას); ახალი ბლოკები — ბოლოში; თითო ოპერატორს — საკუთარი რიგი;
+ბლოკში — კოდით ↑; „შემდეგი ოქმი“ — იგივე რიგი; ცხრილის გარეშე — დღევანდელი რიგი. მხოლოდ გამოგონილი მონაცემი."""
+import re
+
+from sqlalchemy import select
+
+from app import domain as D
+from app.models import OperatorBlockOrder, QcItem
+from app.routes.qc import next_pending, operator_queue_ids
+from app.security import Ctx
+from app.services import block_order
+from tests.conftest import make_item
+from tests.test_preqc_access import login
+
+A, B, C = "202.51.12.40.010", "202.51.12.41.020", "202.51.12.42.030"
+_n = [0]
+
+
+def add(db, people, block, n, op="op", kind=D.SYSTEMATIC, start=1):
+    out = []
+    for p in range(start, start + n):
+        _n[0] += 1
+        it = make_item(db, people, protocol=f"68{_n[0]:05d}", cad=f"{block}.{p:03d}")
+        it.kind, it.operator_id = kind, people[op].id
+        out.append(it)
+    db.commit()
+    return out
+
+
+def blocks(db, people, op="op"):
+    ids = operator_queue_ids(db, select(QcItem).where(QcItem.operator_id == people[op].id,
+                                                      QcItem.state == D.PENDING), Ctx(people[op], D.QC_OPERATOR))
+    seq = [db.get(QcItem, i).cadcode.rsplit(".", 1)[0] for i in ids]
+    return list(dict.fromkeys(seq)), ids
+
+
+def work(db, items):
+    for it in items:
+        it.state = D.AWAITING_FIELD                                   # გავლილი — გასავლელიდან გავიდა
+    db.commit()
+
+
+def test_initial_by_size_then_frozen_while_working(db, people):
+    a, b = add(db, people, A, 5), add(db, people, B, 3)
+    add(db, people, C, 4, kind=D.SPORADIC)                           # სპორადული — იმავე რიგში
+    assert blocks(db, people)[0] == [A, C, B]
+    work(db, a[:4])                                                   # A-ში 1 დარჩა, B-ში 3, C-ში 4
+    order, ids = blocks(db, people)
+    assert order == [A, C, B]                                         # აღარ გადალაგდა
+    assert [db.get(QcItem, i).cadcode for i in ids[:1]] == [f"{A}.005"]
+    assert next_pending(db, Ctx(people["op"], D.QC_OPERATOR)) == ids[0]
+    rows = db.scalars(select(OperatorBlockOrder).order_by(OperatorBlockOrder.rank)).all()
+    assert [(r.block_key, r.rank, r.initial_count) for r in rows] == [(A, 1, 5), (C, 2, 4), (B, 3, 3)]
+
+
+def test_empty_block_keeps_rank_new_blocks_go_last(db, people):
+    a, b = add(db, people, A, 2), add(db, people, B, 3)
+    assert blocks(db, people)[0] == [B, A]
+    work(db, b)                                                       # B დროებით ცარიელია
+    assert blocks(db, people)[0] == [A]
+    add(db, people, C, 9)                                             # ახალი, დიდი ბლოკი — ბოლოში
+    add(db, people, B, 1, start=50)                                   # B ისევ შეივსო — ძველი ადგილი
+    assert blocks(db, people)[0] == [B, A, C]
+
+
+def test_each_operator_has_own_order_and_restart_keeps_it(db, people):
+    add(db, people, A, 4), add(db, people, B, 2)
+    add(db, people, A, 1, op="op2", start=20), add(db, people, B, 3, op="op2", start=20)
+    assert blocks(db, people)[0] == [A, B] and blocks(db, people, "op2")[0] == [B, A]
+    block_order._PRESENT.clear()                                      # „restart“: მეხსიერება ცარიელია, რიგი — ბაზაში
+    work(db, db.scalars(select(QcItem).where(QcItem.operator_id == people["op"].id,
+                                             QcItem.cadcode.startswith(A))).all()[:3])
+    assert blocks(db, people)[0] == [A, B]
+
+
+def test_list_pages_and_viewer_does_not_write(db, people):
+    add(db, people, A, 6), add(db, people, B, 8)
+    with login(people["op"], D.QC_OPERATOR) as c:
+        def todo(**p):
+            q = "&".join(f"{k}={v}" for k, v in p.items())
+            return [int(x) for x in dict.fromkeys(re.findall(r'/items/(\d+)\?', c.get(f"/qc?tab=todo&{q}").text))]
+        want = todo(per=30)
+        assert todo(page=1) + todo(page=2) == want and todo(per=30) == want
+    assert db.get(QcItem, want[0]).cadcode.startswith(B)
+    n = len(db.scalars(select(OperatorBlockOrder)).all())
+    add(db, people, C, 2)
+    v = Ctx(people["op"], D.QC_OPERATOR, viewer=people["admin"])    # მომხმარებლის ხედი — მხოლოდ ნახვა
+    operator_queue_ids(db, select(QcItem).where(QcItem.operator_id == people["op"].id, QcItem.state == D.PENDING), v)
+    assert len(db.scalars(select(OperatorBlockOrder)).all()) == n
+
+
+def test_without_table_today_order(db, people, monkeypatch):
+    a, b = add(db, people, A, 5), add(db, people, B, 3)
+    monkeypatch.setattr(block_order, "present", lambda db_: False)
+    work(db, a[:4])
+    assert blocks(db, people)[0] == [B, A]                           # ცხრილის გარეშე — ზომით ↓ ყოველ ჯერზე
+    assert not db.scalars(select(OperatorBlockOrder)).all()

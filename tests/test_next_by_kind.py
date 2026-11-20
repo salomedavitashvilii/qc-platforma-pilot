@@ -47,7 +47,12 @@ def test_pending_next_stays_in_the_same_kind(db, people):
     ctx = Ctx(people["op"], D.QC_OPERATOR)
     assert next_pending(db, ctx, s1.id, D.SYSTEMATIC) == s2.id
     assert next_pending(db, ctx, p1.id, D.SPORADIC) == p2.id
-    assert next_pending(db, ctx, s1.id) == s2.id                # kind-ის გარეშე — ოპერატორის რიგი: სისტემური ჯერ (2026-11-18)
+    # kind-ის გარეშე — ოპერატორის ერთიანი რიგი (2026-11-20: სისტემური და სპორადული ერთად, „გასავლელის“ სიის რიგით)
+    from sqlalchemy import select
+    from app.models import QcItem
+    from app.routes.qc import operator_queue_ids
+    q = operator_queue_ids(db, select(QcItem).where(QcItem.operator_id == people["op"].id, QcItem.id != s1.id), ctx)
+    assert next_pending(db, ctx, s1.id) == q[0]
 
 
 def test_send_go_next_systematic_section(db, people):
