@@ -325,7 +325,7 @@
   {% endif %}
 
   {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): services/operator_return.detail_context → operator_return (QC როლები).
-       ოპერატორი — დაბრუნების მიზეზი + „ხელახალი განხილვის დასრულება“ (operator_resubmit); გადაწყვეტილებას / კოდებს
+       ოპერატორი — დაბრუნების მიზეზი + „ამზომველთან დაბრუნება“ (operator_return_to_field, 2026-11-21); გადაწყვეტილებას / კოდებს
        ცვლის არსებულ „რედაქტირებაში“ (edit — მხოლოდ დაბრუნებულზე). QC მენეჯერი — ხედავს, რომ ოქმი ოპერატორთანაა. ── #}
   {%- set orr = operator_return if operator_return is defined else none -%}
   {% if orr and orr.returned %}
@@ -337,14 +337,16 @@
       <div class="label" style="margin-top:6px">დაბრუნების მიზეზი</div>
       <div class="quote qcm">{{ orr.return_comment or '—' }}</div>
       {% if orr.operator_problem %}<p class="dc-blocked" style="margin-top:10px">{{ orr.operator_problem }}</p>
-      {% elif ctx.role != D.QC_OPERATOR %}<p class="hint" style="margin-top:8px">გადაწყვეტილება დაბლოკილია, სანამ ოპერატორი ხელახალ განხილვას არ დაასრულებს.</p>{% endif %}
-      {% if 'operator_resubmit' in acts and not ctx.viewer %}
+      {% elif ctx.role != D.QC_OPERATOR %}<p class="hint" style="margin-top:8px">გადაწყვეტილება დაბლოკილია — ოპერატორი ოქმს ამზომველს შენიშვნით დაუბრუნებს (თქვენთან აღარ ბრუნდება).</p>{% endif %}
+      {% if 'operator_return_to_field' in acts and not ctx.viewer %}
       <form method="post" action="/items/{{ item.id }}/action" class="qret-form qret-resubmit" data-once>
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-        <p class="hint">საჭიროების შემთხვევაში ჯერ შეცვალეთ კომენტარი / კოდები „რედაქტირებაში“ და შეინახეთ. შემდეგ დაასრულეთ — ოქმი QC მენეჯერს დაუბრუნდება.</p>
-        <label class="label" for="qret-res">ხელახალი განხილვის შედეგი QC მენეჯერისთვის <span class="muted small">(სავალდებულო)</span></label>
-        <textarea id="qret-res" name="comment" required maxlength="2000" rows="3"></textarea>
-        <div class="form-actions"><button class="btn btn-primary" name="action" value="operator_resubmit" type="submit" data-confirm="დასრულდეს ხელახალი განხილვა? ოქმი QC მენეჯერს დაუბრუნდება.">ხელახალი განხილვის დასრულება</button></div>
+        <p class="hint">საჭიროების შემთხვევაში ჯერ შეცვალეთ კომენტარი / კოდები „რედაქტირებაში“ და შეინახეთ. შემდეგ დაუბრუნეთ ამზომველს — QC მენეჯერთან ხელახლა აღარ მიდის.</p>
+        <label class="label" for="qret-res">შენიშვნა ამზომველისთვის <span class="muted small">(სავალდებულო)</span></label>
+        <textarea id="qret-res" name="comment" required maxlength="2000" rows="3" aria-describedby="qret-res-h"></textarea>
+        <p class="hint" id="qret-res-h">ამზომველი დაინახავს მხოლოდ ამ შენიშვნას — QC მენეჯრის დაბრუნების მიზეზი შიდაა.</p>
+        {% if item.field_manager_id %}<label class="check small"><input type="checkbox" name="notify" value="on"> ✉ მენეჯერს მეილითაც</label>{% endif %}
+        <div class="form-actions"><button class="btn btn-primary" name="action" value="operator_return_to_field" type="submit" data-confirm="დაუბრუნდეს ოქმი ამზომველს ამ შენიშვნით?">ამზომველთან დაბრუნება</button></div>
       </form>
       {% elif ctx.role == D.QC_OPERATOR and ctx.viewer %}<p class="muted small">მომხმარებლის ხედში — მხოლოდ ნახვა.</p>{% endif %}
     </div>

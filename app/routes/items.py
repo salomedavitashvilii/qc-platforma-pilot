@@ -30,7 +30,8 @@ from .qc import next_dispute, next_pending, next_returned, returned_list_url, se
 router = APIRouter()
 
 _ZONES = {}
-NOTIFY_ACTIONS = ("qc_returned", "qcm_stand", "qcm_field_right", "qcm_both_right", "comment")
+NOTIFY_ACTIONS = ("qc_returned", "qcm_stand", "qcm_field_right", "qcm_both_right", "comment",
+                  "operator_returned_to_field")
 
 
 def zone_names():
@@ -207,6 +208,7 @@ MESSAGES = {
     "manager_approve": "„არ ვეთანხმები“ დადასტურდა — გადაეგზავნა QC მენეჯერს.",
     "manager_reject": "დაუბრუნდა ამზომველს.", "manager_respond": "პასუხი გაიგზავნა.",
     "qcm_stand": "ახსნა გაიგზავნა ველზე.",
+    "operator_return_to_field": "ოქმი დაუბრუნდა ამზომველს შენიშვნით.",
     "qcm_field_right": "ველი მართალია — ოქმი დადებითით დაიხურა, აღირიცხა ოპერატორის შეცდომა.",
     "qcm_both_right": "ორივე მართალია — ოქმი დადებითით დაიხურა.",
     "qc_confirm": "დადასტურებულია — შემთხვევა დაიხურა.",

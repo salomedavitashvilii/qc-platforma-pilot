@@ -116,8 +116,9 @@ def test_returned_item_locks_every_decision_path_until_resubmit(db, people):
     it = db.get(QcItem, iid)
     assert (it.verdict, it.operator_id, it.state) == (verdict, op, D.AWAITING_QCM)
     assert "change_verdict" not in available_actions(db, it, people["qcm"], D.QC_MANAGER)
-    _do(db, it, people["op"], D.QC_OPERATOR, "operator_resubmit", comment="გადავამოწმე")
+    _do(db, it, people["op"], D.QC_OPERATOR, "operator_return_to_field", comment="გადავამოწმე")   # 2026-11-21
     acts = available_actions(db, it, people["qcm"], D.QC_MANAGER)
-    assert {"change_verdict", "review", "qcm_submit", "reassign"} <= set(acts)             # წარდგენის შემდეგ — ისევ
+    assert it.state == D.AWAITING_FIELD and {"change_verdict", "review", "reassign"} <= set(acts)   # ლოკი მოიხსნა
+    assert "qcm_submit" not in acts                                                         # QC მენეჯერთან — აღარ
     log = [e.action for e in db.scalars(select(QcEvent).where(QcEvent.item_id == iid).order_by(QcEvent.id))]
-    assert log[-2:] == ["qcm_returned_to_operator", "operator_resubmitted"]                 # audit trail უცვლელი
+    assert log[-2:] == ["qcm_returned_to_operator", "operator_returned_to_field"]           # audit trail
