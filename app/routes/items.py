@@ -18,6 +18,7 @@ from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent,
                       User, UserRole)
 from ..security import current, safe_path, same_origin
 from ..services import repeat_codes
+from ..services import response_history
 from ..services import anon, change_requests, decision_change, legacy_privacy, notify, operator_return, qc_notes
 from ..services.listfilter import team_members
 from ..workflow import (ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
@@ -155,6 +156,8 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         archive=archive_routes.detail_context(db, ctx, item),   # წაშლის მოთხოვნა / არქივი (QCP_ARCHIVE)
         # QC გადაწყვეტილების შეცვლა (QCP_DECISION_CHANGE; services/decision_change.detail_context — UI კონტრაქტი)
         decision_change=dc_ctx,
+        # „წინა პასუხები / რეაგირების ისტორია“ (services/response_history, 2026-11-20) — მხოლოდ ჩვენება
+        response_history=response_history.history(db, ctx, item),
         # „არ დათანხმებული“ → QC ოპერატორთან დაბრუნება (services/operator_return.detail_context — UI კონტრაქტი)
         operator_return=operator_return.detail_context(db, ctx, item),
         # QC ოპერატორის ერთიანი ბარათი „გადაწყვეტილების შეცვლის მოთხოვნა“ (services/change_requests, 2026-11-19)
