@@ -17,7 +17,8 @@ from fastapi.responses import HTMLResponse
 from ..config import SMTP_HOST
 from ..models import (AuditLog, DefectCode, EmailMessage, ImportRun, PreqcApiToken, PreqcTokenOwner, Setting, Team,
                       TeamMember, User, UserRole)
-from ..security import (VIEW_AS_COOKIE, audit, real_current, require, same_origin, view_as_token)
+from ..security import (VIEW_AS_COOKIE, VIEW_AS_VIEWERS, audit, real_current, require, same_origin,
+                        view_as_token)
 from ..config import COOKIE_SECURE, SESSION_HOURS
 from ..services import preqc_identity
 from ..services.people import name_key
@@ -450,7 +451,8 @@ VIEW_AS_ROLES = (D.SURVEYOR, D.FIELD_MANAGER, D.QC_OPERATOR, D.QC_MANAGER, D.COO
 
 
 @router.get("/admin/view-as")
-def view_as_page(request: Request, q: str = "", role: str = "", manager: str = "", ctx=Depends(ADMIN),
+def view_as_page(request: Request, q: str = "", role: str = "", manager: str = "",
+                 ctx=Depends(require(*VIEW_AS_VIEWERS)),
                  db=Depends(get_db)):
     stmt = select(User).where(User.active.is_(True)).options(selectinload(User.roles)).order_by(User.full_name)
     q = q.strip()
@@ -487,15 +489,15 @@ def view_as_page(request: Request, q: str = "", role: str = "", manager: str = "
 def view_as_start(request: Request, user_id: int = Form(...), role: str = Form(...), db=Depends(get_db)):
     same_origin(request)
     real = real_current(request)
-    if real.role != D.ADMIN:
-        raise HTTPException(403, "მომხმარებლის ხედი მხოლოდ ადმინისტრატორს შეუძლია.")
+    if real.role not in VIEW_AS_VIEWERS:
+        raise HTTPException(403, "მომხმარებლის ხედი მხოლოდ ადმინისტრატორს და QC მენეჯერს შეუძლია.")
     target = db.get(User, user_id)
     if target is None or not target.active or role not in VIEW_AS_ROLES or role not in target.role_set:
         return redirect("/admin/view-as", err="მომხმარებელი ან როლი ვერ მოიძებნა.")
     audit(db, real.user, "view_as_start", "user", target.id, {"role": role}, request)
     db.commit()
     resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie(VIEW_AS_COOKIE, view_as_token(request, target.id, role), httponly=True, samesite="lax",
+    resp.set_cookie(VIEW_AS_COOKIE, view_as_token(request, target.id, role, real.role), httponly=True, samesite="lax",
                     secure=COOKIE_SECURE or request.url.scheme == "https", max_age=SESSION_HOURS * 3600)
     return resp
 
