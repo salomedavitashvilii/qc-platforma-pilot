@@ -5,13 +5,13 @@
 ველზე მხოლოდ უარყოფითი, რეკომენდაცია და დაზუსტება მოდის — დადებითი არა.
 """
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import case, func, select, true
+from sqlalchemy import and_, case, exists, func, select, true
 from sqlalchemy.orm import selectinload
 
 from .. import domain as D
 from .. import scope
 from ..db import get_db
-from ..models import ItemPerson, QcItem
+from ..models import ItemPerson, QcEvent, QcItem
 from ..security import require
 from ..services import legacy_privacy
 from ..services.listfilter import ListFilter
@@ -23,6 +23,26 @@ FIELD_ROLES = (D.SURVEYOR, D.FIELD_MANAGER, D.ADMIN)
 MANAGER_STATES = (D.AWAITING_MANAGER, D.RETURNED_TO_MANAGER)
 ORDER = case((QcItem.state == D.AWAITING_FIELD, 0), (QcItem.state == D.AWAITING_MANAGER, 1),
              (QcItem.state == D.RETURNED_TO_MANAGER, 1), (QcItem.state == D.CLOSED, 3), else_=2)
+
+# 2026-11-20 (სალომე): „დაბრუნების ტიპი“ — სისტემური / სპორადული ჩანართებზე, მხოლოდ კითხვა (უფლებები — იგივე `own`).
+MIGRATION_TAG = "51fb9f75f55d4ff9"                      # scripts/migrate_returned_to_manager.py — Production-ის გადაყვანა
+RTYPES = {"manager": "მენეჯერის ჩართულობით", "plain": "ჩვეულებრივი დაბრუნება", "migrated": "მიგრირებული ისტორიული"}
+
+
+def _tagged(action):
+    return exists().where(QcEvent.item_id == QcItem.id, QcEvent.action == action,
+                          QcEvent.data["tag"].as_string() == MIGRATION_TAG)
+
+
+def rtype_clause(rtype):
+    """None = ყველა. migrated — ზუსტად ამ tag-ით გადაყვანილი და უკან არ დაბრუნებული (state_migration_reverted)."""
+    if rtype == "manager":
+        return QcItem.manager_required.is_(True)
+    if rtype == "plain":
+        return QcItem.manager_required.is_not(True)
+    if rtype == "migrated":
+        return and_(_tagged("state_migrated"), ~_tagged("state_migration_reverted"))
+    return None
 
 
 @router.get("/field")
@@ -43,6 +63,9 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
         stmt = stmt.where(QcItem.field_manager_id != ctx.user.id)
     else:
         stmt = stmt.where(QcItem.kind == tab)
+        rc = rtype_clause(p.get("rtype"))
+        if rc is not None:
+            stmt = stmt.where(rc)
     f = ListFilter(ctx, p)
     stmt = f.apply(stmt)
     if p.get("state") in D.STATES:
@@ -74,5 +97,5 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
     surveyors = flt["surveyors"] if ctx.role in (D.FIELD_MANAGER, D.ADMIN) else []
     tpl = "field/_table.html" if request.headers.get("hx-request") else "field/list.html"
     return render(request, ctx, tpl, active="field", rows=rows, total=total, page=page,
-                  pages=pages, tab=tab, p=p, counts=counts, surveyors=surveyors, flt=flt,
+                  pages=pages, tab=tab, p=p, counts=counts, surveyors=surveyors, flt=flt, RTYPES=RTYPES,
                   qs=lambda **o: qs(p, **o))
