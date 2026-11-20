@@ -120,9 +120,10 @@
         <div class="rows">
           <div class="row"><span><span class="sw orange"></span> პასუხი სჭირდება</span><b>{{ (fs.get(D.AWAITING_FIELD, 0))|num }}</b></div>
           {% if r == D.FIELD_MANAGER %}
-          <div class="row"><span><span class="sw blue"></span> ჩემი დადასტურების მოლოდინში („არ ვეთანხმები“)</span><b>{{ (fs.get(D.AWAITING_MANAGER, 0))|num }}</b></div>
+          <div class="row"><span><span class="sw blue"></span> „არ ვეთანხმები“ — ჩემი დადასტურება</span><b>{{ data.sections.disagree|num }}</b></div>
+          <div class="row"><span><span class="sw blue"></span> დაბრუნებული — დასავიზებელი</span><b>{{ data.sections.visa|num }}</b></div>
           {% endif %}
-          <div class="row"><span><span class="sw blue"></span> მენეჯერთან დაბრუნებული</span><b>{{ (fs.get(D.RETURNED_TO_MANAGER, 0))|num }}</b></div>
+          {% if data.sections.legacy %}<div class="row"><span><span class="sw blue"></span> ძველი — მენეჯერთან დაბრუნებული</span><b>{{ data.sections.legacy|num }}</b></div>{% endif %}
           <div class="row"><span><span class="sw lightgreen"></span> QC-ის გადამოწმებაზე</span><b>{{ (fs.get(D.AWAITING_QC, 0) + fs.get(D.AWAITING_QCM, 0))|num }}</b></div>
         </div>
         <a class="btn btn-primary btn-sm" href="/field">ველის შემთხვევები →</a>
@@ -196,8 +197,9 @@
     {% elif r in (D.FIELD_MANAGER, D.SURVEYOR) %}
       {% set fs = data.field %}
       <a class="att att--crit" href="/field"><span class="att__v">{{ (fs.get(D.AWAITING_FIELD, 0))|num }}</span><span class="att__t">პასუხი სჭირდება</span><span class="att__h">ხარვეზი, რეკომენდაცია ან კითხვა</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      {% if r == D.FIELD_MANAGER %}<a class="att att--qcm" href="/field?tab=disagree"><span class="att__v">{{ (fs.get(D.AWAITING_MANAGER, 0))|num }}</span><span class="att__t">ჩემს დადასტურებას ელოდება</span><span class="att__h">„არ ვეთანხმები“ ამზომველისგან</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
-      <a class="att att--warn" href="/field?tab=legacy"><span class="att__v">{{ (fs.get(D.RETURNED_TO_MANAGER, 0))|num }}</span><span class="att__t">მენეჯერთან დაბრუნებული</span><span class="att__h">პასუხს მენეჯერი აგზავნის</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+      {% if r == D.FIELD_MANAGER %}<a class="att att--qcm" href="/field?tab=disagree"><span class="att__v">{{ data.sections.disagree|num }}</span><span class="att__t">„არ ვეთანხმები“</span><span class="att__h">ჩემს დადასტურებას ელოდება</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+      <a class="att att--qcm" href="/field?tab=visa"><span class="att__v">{{ data.sections.visa|num }}</span><span class="att__t">დაბრუნებული — დასავიზებელი</span><span class="att__h">ამზომველმა უპასუხა, ჩემს ვიზას ელოდება</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
+      {% if data.sections.legacy %}<a class="att att--warn" href="/field?tab=legacy"><span class="att__v">{{ data.sections.legacy|num }}</span><span class="att__t">ძველი — მენეჯერთან დაბრუნებული</span><span class="att__h">პასუხს მენეჯერი აგზავნის</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
       <a class="att att--ok" href="/field"><span class="att__v">{{ (fs.get(D.AWAITING_QC, 0) + fs.get(D.AWAITING_QCM, 0))|num }}</span><span class="att__t">QC-ის გადამოწმებაზე</span><span class="att__h">პასუხი გაგზავნილია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
     {% elif k %}
       <a class="att att--warn" href="/stats"><span class="att__v">{{ k.in_field|num }}</span><span class="att__t">ველზე ღია</span><span class="att__h">პასუხის მოლოდინში</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>

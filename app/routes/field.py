@@ -54,11 +54,21 @@ def rtype_clause(rtype):
     return None
 
 
+def section_counts(db, ctx) -> dict:
+    """მთავარი გვერდის ბარათები = ველის ჩანართები: იგივე scope და SECTIONS; საველე მენეჯერს (და მონაცვლეს) — მხოლოდ
+    პასუხისმგებლად (field_manager_id = manager_id), როგორც ჩანართის სიაში."""
+    own = scope.item_filter(ctx) & scope.field_visible() & (QcItem.state != D.ARCHIVED)
+    primary = QcItem.field_manager_id == scope.manager_id(ctx.user) if ctx.role == D.FIELD_MANAGER else true()
+    row = db.execute(select(*(func.sum(case((cond & primary, 1), else_=0)) for cond in SECTIONS.values()))
+                     .where(own)).one()
+    return {k: v or 0 for k, v in zip(SECTIONS, row)}
+
+
 @router.get("/field")
 def field_list(request: Request, tab: str = "systematic", page: int = 1,
                ctx=Depends(require(*FIELD_ROLES)), db=Depends(get_db)):
     p = dict(request.query_params)
-    own = scope.item_filter(ctx) & scope.field_visible()
+    own = scope.item_filter(ctx) & scope.field_visible() & (QcItem.state != D.ARCHIVED)   # არქივი — სიაში არა
     base = stmt = select(QcItem).where(own)
     if tab == "manager":                                # ძველი ბმული (/field?tab=manager) → „არ ვეთანხმები“
         tab = "disagree"

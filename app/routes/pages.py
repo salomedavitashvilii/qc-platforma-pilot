@@ -56,10 +56,12 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db)):
         data["last_run"] = db.scalar(select(DistributionRun).order_by(DistributionRun.id.desc()))
         data["colors"], data["kinds"] = _color_counts(db, scope.item_filter(ctx))
     if r in (D.FIELD_MANAGER, D.SURVEYOR):
-        cond = scope.item_filter(ctx) & scope.field_visible()
+        cond = scope.item_filter(ctx) & scope.field_visible() & (QcItem.state != D.ARCHIVED)
         rows = dict(db.execute(select(QcItem.state, func.count()).where(cond)
                                .group_by(QcItem.state)).all())
         data["field"] = rows
+        from .field import section_counts
+        data["sections"] = section_counts(db, ctx)          # ბარათი = ჩანართის სია (P2-1, 2026-11-20)
         pq = select(func.count(PreqcCheck.id), func.sum(case((PreqcCheck.status == "fail", 1), else_=0)))
         pq = pq.where(PreqcCheck.is_demo.is_(True),                       # 🔐 only the demo table, never a real row
                       (PreqcCheck.surveyor_id if r == D.SURVEYOR else PreqcCheck.field_manager_id) == ctx.user.id)

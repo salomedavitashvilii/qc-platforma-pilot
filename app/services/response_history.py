@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from .. import domain as D
 from ..models import QcEvent, User
-from . import anon
+from . import anon, legacy_privacy
 
 FIELD_EVENTS = ("field_responded", "manager_responded")
 
@@ -71,6 +71,12 @@ def history(db, ctx, item) -> list[dict]:
         out.insert(mig[0] + 1 if mig else 0, {"kind": "qc_return", "at": None, "response": None,
                        "label": "QC-მ ხარვეზი კვლავ დააფიქსირა (ისტორიული ცხრილი)", "comment": item.returned_comment,
                        "author": D.QC_ANON_LABEL if ctx.role in D.FIELD_ROLES else None, "source": "legacy"})
+    # 🔐 ისტორიული ოქმი + ველის როლი: QC ოპერატორის სახელი / ფურცელი ტექსტში — დაფარული (იგივე წესი, რაც ბარათში:
+    # services/legacy_privacy.item_for). QC-ის ხედი — უცვლელი.
+    if legacy_privacy.hides(ctx.role) and item.is_legacy:
+        mask = legacy_privacy.masker(legacy_privacy.operator_names(db, item))
+        for x in out:
+            x["comment"] = mask(x["comment"])
     # მიმდინარე პასუხი — არსებულ ბარათშია; აქ მხოლოდ წინა
     if item.field_response and last_resp_ev is not None and out[last_resp_ev]["response"] == item.field_response \
             and not any(x["kind"] == "qc_return" for x in out[last_resp_ev + 1:]):

@@ -375,6 +375,10 @@ def _close(item, reason):
 
 
 def _reopen_to_field(item):
+    # 2026-11-20 (სალომე): ყოველი ახალი ველის ციკლი mr-ს თავიდან განსაზღვრავს; ამ გზებს (ვერდიქტის შეცვლა / მოთხოვნის
+    # დამტკიცება / დაზუსტების დასრულება) მენეჯრის არჩევანი არ აქვს → False. qc_return / qcm_stand / decision_change —
+    # საკუთარი არჩევანით (ცალკე). ბაზის არსებული მნიშვნელობები (მაგ. 987 მიგრირებული) არ იცვლება.
+    item.manager_required = False
     item.state = D.AWAITING_FIELD
     item.close_reason = None
     item.closed_at = None
@@ -805,6 +809,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             raise WorkflowError("დაწერეთ კითხვა.")
         item.returned_comment = comment
         item.field_response = None
+        item.manager_required = False                          # ახალი ციკლი, მენეჯრის არჩევანის გარეშე (2026-11-20)
         item.state = D.AWAITING_FIELD
         ev_action, to = "clarify_again", item.state
 
