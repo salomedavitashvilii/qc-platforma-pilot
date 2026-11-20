@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import cr_notes_view with context %}
 {% block title %}გადაწყვეტილების შეცვლა{% endblock %}
 {% from "qc/_request_tabs.html" import request_tabs with context %}
 {% block content %}
@@ -26,7 +27,7 @@
       <span class="dr-st dr-{{ r.status }}">{{ 'პირდაპირ შეიცვალა' if r.direct and r.status == 'approved' else DCS.get(r.status, r.status) }}</span>
     </div>
     <p class="dr-meta">მოითხოვა <b>{{ r.requested_by or '—' }}</b>{% if r.requested_at %} · {{ r.requested_at|dt }}{% endif %}</p>
-    <div class="quote dr-reason">{{ r.reason }}</div>
+    <div class="dr-reason">{{ cr_notes_view(r) }}</div>
     {% if r.status == 'pending' %}
       {% if not ctx.viewer %}
       <form class="dr-decide dc-decide" method="post" action="/qc/decision-changes/{{ r.id }}/approve">

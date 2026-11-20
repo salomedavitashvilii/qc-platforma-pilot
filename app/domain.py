@@ -218,6 +218,8 @@ EVENT_LABELS = {
     "converted_to_sporadic": "გადავიდა სპორადულში",
     "comment": "კომენტარი",
     "operator_note_to_qcm": "QC ოპერატორის კომენტარი QC მენეჯერს",
+    "qcm_returned_to_operator": "QC მენეჯერმა დაუბრუნა QC ოპერატორს ხელახლა განსახილველად",   # 2026-11-20
+    "operator_resubmitted": "QC ოპერატორმა დაასრულა ხელახალი განხილვა",
     "delete_requested": "წაშლის მოთხოვნა",
     "delete_rejected": "წაშლის მოთხოვნა უარყოფილია",
     "archived": "ოქმი არქივირებულია (წაშლილი)",

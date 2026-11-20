@@ -123,7 +123,8 @@ def test_approve_confirm_to_return_reopens_like_qc_return(db, people):
     i = db.get(QcItem, it.id)
     assert (i.state, i.close_reason, i.return_count, i.false_fix_count, i.field_response) == \
         (D.AWAITING_FIELD, None, 1, 1, None)
-    assert i.returned_comment == "ფოტო ისევ აკლია" and not i.corrected_confirmed
+    # 2026-11-20 (Codex NO-GO): მიზეზი შიდაა (QC მენეჯერისთვის) — ველს არ გადაეცემა; legacy — test_codex_p1_notes_returned
+    assert i.returned_comment is None and not i.corrected_confirmed
     req = db.get(DecisionChangeRequest, rid)
     assert (req.status, req.decided_by_id, req.decision_comment) == ("approved", people["qcm"].id, "ვეთანხმები")
     ev, = events(db, it, "decision_changed")

@@ -298,10 +298,85 @@ def request_counts(ctx, request=None):
     return {"sections": secs, "total": sum(s_["count"] for s_ in secs)}
 
 
+# ── Backend-ის კონტრაქტი — შეცვლის მოთხოვნის ორი განმარტება და „QC ოპერატორთან დაბრუნება“ (b78a9e0, 2026-11-20) ────────
+#   A — ორივე მოთხოვნა (request_verdict_change, /items/{id}/decision-change): „განმარტება QC მენეჯერისთვის“ = comment /
+#       reason (შიდა), „განმარტება ამზომველისთვის“ = surveyor_note (ველს უჩანს მხოლოდ დამტკიცებისას — Backend).
+#   B — workflow `qcm_return_to_operator` (მხოლოდ QC მენეჯერი) / `operator_resubmit` (ოპერატორი); მდგომარეობა —
+#       services/operator_return (detail_context → `operator_return`; /qc/disagreements — sub=returned, returned_total,
+#       returned_ids; badge — returned_count).
+def _surveyor_note(req, request=None):
+    """„განმარტება ამზომველისთვის“ QC მენეჯრის ხედისთვის: DecisionChangeRequest.data / verdict_change_requested-ის data."""
+    from sqlalchemy.orm import object_session
+
+    from .models import DecisionChangeRequest, VerdictRequest
+    if isinstance(req, dict):                                  # /qc/decision-changes-ის მწკრივი (request_row)
+        if "surveyor_note" in req:
+            return req["surveyor_note"]
+        with _session(request) as db:
+            r = db.get(DecisionChangeRequest, req.get("id")) if req.get("id") else None
+            return (r.data or {}).get("surveyor_note") if r is not None else None
+    if isinstance(req, DecisionChangeRequest):
+        return (req.data or {}).get("surveyor_note")
+    if isinstance(req, VerdictRequest):
+        from .workflow import _verdict_surveyor_note
+        db = object_session(req)
+        return _verdict_surveyor_note(db, req.item, req) if db is not None else None
+    return None
+
+
+def _returned_count(db, ctx):
+    from .services import operator_return
+    return operator_return.returned_count(db, ctx)
+
+
+UI_CONTRACT = {
+    "cr_surveyor_field": "surveyor_note",              # POST ველი ორივე მოთხოვნაში
+    "cr_surveyor_note": _surveyor_note,                # fn(req, request) -> str | None
+    "qcm_return_action": "qcm_return_to_operator",     # available_actions — მხოლოდ QC მენეჯერს
+    "rework_count": _returned_count,                   # fn(db, ctx) -> int — ოპერატორის აქტიური დაბრუნებული
+}
+
+
+def ui_contract(key):
+    return UI_CONTRACT.get(key)
+
+
+def cr_notes(req, request=None):
+    """მოთხოვნის ორი განმარტება QC მენეჯრის ხედისთვის: qcm — VerdictRequest.comment / DecisionChangeRequest.reason,
+    surveyor — surveyor_note ან None."""
+    if req is None:
+        return {"qcm": None, "surveyor": None}
+    if isinstance(req, dict):                                  # route-ის მწკრივი (decision_change.request_row)
+        qcm = req["comment"] if "comment" in req else req.get("reason")
+    else:
+        qcm = getattr(req, "comment", None) if hasattr(req, "comment") else getattr(req, "reason", None)
+    fn = UI_CONTRACT.get("cr_surveyor_note")
+    try:
+        sv = fn(req, request) if fn else None
+    except Exception:                       # დამხმარეა — შეცდომა გვერდს არ აჩერებს
+        sv = None
+    return {"qcm": qcm, "surveyor": sv}
+
+
+def rework_count(ctx, request=None) -> int:
+    """QC ოპერატორის „ხელახლა გასავლელი“ — მისთვის დაბრუნებული, დაუსრულებელი ოქმები (operator_return.returned_count)."""
+    fn = UI_CONTRACT.get("rework_count")
+    if fn is None or getattr(ctx, "role", None) != D.QC_OPERATOR:
+        return 0
+    try:
+        with _session(request) as db:
+            return int(fn(db, ctx) or 0)
+    except Exception:
+        return 0
+
+
 def nav_counts(ctx, request=None):
     """მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე: „არ დათანხმებულები“ (QC მენეჯერი) და
     „სტატუსის მოთხოვნები“ = სამი განყოფილების ჯამი (request_counts; QC მენეჯერი / ადმინი). სხვა როლს — {}."""
     role = getattr(ctx, "role", None)
+    if role == D.QC_OPERATOR:               # „ხელახლა გასავლელი“ — მხოლოდ სამუშაო (Backend-ის კონტრაქტით), არა View Mode
+        n = rework_count(ctx, request)
+        return {"disputes": n} if n else {}
     if role not in (D.QC_MANAGER, D.ADMIN):
         return {}
     from sqlalchemy import func, select
@@ -335,6 +410,9 @@ def redi_url(protocol_number) -> str | None:
 env.globals["redi_url"] = redi_url
 env.globals["nav_items"] = nav_items
 env.globals["nav_counts"] = nav_counts
+env.globals["ui_contract"] = ui_contract
+env.globals["cr_notes"] = cr_notes
+env.globals["rework_count"] = rework_count
 env.globals["request_counts"] = request_counts
 env.globals["has_route"] = has_route
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402

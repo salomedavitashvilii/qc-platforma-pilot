@@ -64,3 +64,34 @@
 
 {# ყვითელი მოციმციმე ნიშანი — ავსებს presence.js, როცა ოქმს სხვა ხსნის #}
 {% macro presence(item) -%}<span class="presence" data-presence="{{ item.id }}" hidden><i class="presence-dot" aria-hidden="true"></i></span>{%- endmacro %}
+
+{#- შეცვლის მოთხოვნის ორი განმარტება (2026-11-20). qcm — არსებული მიზეზის ველი (სახელი უცვლელი: comment / reason);
+    ამზომველისთვის — მხოლოდ Backend-ის კონტრაქტით (ui_contract('cr_surveyor_field')), სხვაგვარად ველი არ ჩანს. -#}
+{% macro cr_note_fields(prefix, qcm_name, maxlength=none) -%}
+{%- set svf = ui_contract('cr_surveyor_field') -%}
+<div class="cr-notes{% if svf %} cr-notes-2{% endif %}">
+  <div class="cr-note cr-note-qcm">
+    <label class="label" for="{{ prefix }}-qcm">განმარტება QC მენეჯერისთვის <span class="muted small">(სავალდებულო)</span></label>
+    <p class="hint" id="{{ prefix }}-qcm-h">რატომ უნდა შეიცვალოს. შიდა ტექსტია — ამზომველს არ უჩანს.</p>
+    <textarea id="{{ prefix }}-qcm" name="{{ qcm_name }}" required rows="3"{% if maxlength %} maxlength="{{ maxlength }}"{% endif %} aria-describedby="{{ prefix }}-qcm-h"></textarea>
+  </div>
+  {%- if svf %}
+  <div class="cr-note cr-note-sv">
+    <label class="label" for="{{ prefix }}-sv">განმარტება ამზომველისთვის</label>
+    <p class="hint" id="{{ prefix }}-sv-h">ახსნა ამზომველისთვის — მარტივად, შიდა დეტალების გარეშე.</p>
+    <textarea id="{{ prefix }}-sv" name="{{ svf }}" rows="3"{% if maxlength %} maxlength="{{ maxlength }}"{% endif %} aria-describedby="{{ prefix }}-sv-h"></textarea>
+  </div>
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{#- QC მენეჯრის ხედი: მოთხოვნის ორივე განმარტება, დანიშნულებით (cr_notes — templating). -#}
+{% macro cr_notes_view(req, compact=false) -%}
+{%- set n = cr_notes(req, request) -%}
+<div class="cr-view{% if compact %} cr-view-compact{% endif %}">
+  <div class="cr-view-item"><span class="cr-view-k">QC მენეჯერისთვის</span><div class="quote qcm">{{ n.qcm or '—' }}</div></div>
+  {%- if n.surveyor %}
+  <div class="cr-view-item"><span class="cr-view-k">ამზომველისთვის</span><div class="quote field">{{ n.surveyor }}</div></div>
+  {%- endif %}
+</div>
+{%- endmacro %}

@@ -170,6 +170,9 @@ def blocked_reason(db, item, ev, decision) -> str | None:
     """None — გადაწყვეტილება შეიძლება შეიცვალოს; სხვა შემთხვევაში — მიზეზი (ქართულად)."""
     if item.state == D.ARCHIVED:
         return "ოქმი არქივირებულია."
+    from . import operator_return as OR
+    if OR.waiting_operator(db, item):                    # QC ოპერატორთან დაბრუნებული — ხელახალ წარდგენამდე არა
+        return "ოქმი QC ოპერატორთან დაბრუნებულია — გადაწყვეტილება მის ხელახალ წარდგენამდე არ იცვლება."
     if ev is None or decision not in DECISIONS:
         return "ოქმზე QC-ის გადაწყვეტილება („დადასტურება“ / „დაბრუნება“) არ არის."
     if decision == NOFIX and not nofix_supported(db):    # „გამოსწორების გარეშე“-დან — მიგრაციამდე (CHECK) არა
@@ -246,8 +249,23 @@ def can_change_directly(db, item, user, role) -> bool:
     return ev is not None and blocked_reason(db, item, ev, dec) is None and pending(db, item.id) is None
 
 
-def request(db, item, user, role, reason, manager_required=False, to=None) -> DecisionChangeRequest:
-    """QC ოპერატორი → QC მენეჯერი. ოქმი არ იცვლება."""
+def _sv_note(text):
+    return (text or "").strip()[:REASON_MAX] or None
+
+
+# Codex NO-GO (2026-11-20): ორი განმარტების მოთხოვნა (notes_v2) — ველს **მხოლოდ** surveyor_note უჩანს; ცარიელზე —
+# ნეიტრალური წარწერა, შიდა reason / მენეჯერის კომენტარი არასოდეს. legacy = ჩანაწერი notes_v2 ნიშნის გარეშე (deploy-მდე
+# შექმნილი): მხოლოდ მასზე რჩება ძველი წესი (reason → ველი), როგორც დღემდე.
+NOTES_V2 = "notes_v2"
+
+
+def is_legacy(req) -> bool:
+    return not (req.data or {}).get(NOTES_V2)
+
+
+def request(db, item, user, role, reason, manager_required=False, to=None, surveyor_note=None) -> DecisionChangeRequest:
+    """QC ოპერატორი → QC მენეჯერი. ოქმი არ იცვლება. reason — „განმარტება QC მენეჯერისთვის“ (ველს არ უჩანს);
+    surveyor_note — „განმარტება ამზომველისთვის“ (data-ში; ველს უჩანს მხოლოდ დამტკიცებისას)."""
     if not enabled():
         raise DecisionChangeError("ფუნქცია გამორთულია.")
     reason = _reason(reason, "მიუთითეთ, რატომ უნდა შეიცვალოს გადაწყვეტილება.")
@@ -260,9 +278,15 @@ def request(db, item, user, role, reason, manager_required=False, to=None) -> De
     if pending(db, item.id) is not None:
         raise DecisionChangeError("ამ ოქმზე გადაწყვეტილების შეცვლის მოთხოვნა უკვე განხილვის მოლოდინშია.")
     to = _target(db, item, ev, dec, to)
+    note = _sv_note(surveyor_note)
+    # შენიშვნის გარეშე (ძველი ფორმა) — ქცევა უცვლელია: დაბრუნების ტექსტად reason (deploy-ის რიგი არაფერს აფუჭებს)
+    data = {"manager_required": bool(manager_required)} if to == RETURN else {}
+    data[NOTES_V2] = True
+    if note:
+        data["surveyor_note"] = note
     req = DecisionChangeRequest(item_id=item.id, decision_event_id=ev.id, from_decision=dec, to_decision=to,
                                 requested_by_id=user.id, requested_by_role=role, reason=reason, status="pending",
-                                data={"manager_required": bool(manager_required)} if to == RETURN else {})
+                                data=data)
     db.add(req)
     try:
         db.flush()                                      # ერთდროული მოთხოვნა → unique (item_id, status=pending)
@@ -390,11 +414,13 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         item.close_reason = D.CR_CLOSED_NO_FIX
     elif to_dec == RETURN:                              # დადასტურება / დახურვა → დაბრუნება (= qc_return)
         mr = bool((req.data or {}).get("manager_required"))
+        sv = (req.data or {}).get("surveyor_note")
         data["prev"] = {"field_response": item.field_response, "returned_comment": item.returned_comment,
                         "manager_required": item.manager_required}
         item.corrected_confirmed, item.confirmed_at = False, None
         item.close_reason, item.closed_at = None, None
-        item.returned_comment = req.reason
+        # ველს — მხოლოდ ამზომველის განმარტება; legacy (notes_v2-ის გარეშე) — ძველი წესით reason
+        item.returned_comment = sv if not is_legacy(req) else (sv or req.reason)
         item.return_count += 1
         if item.field_response == D.R_CORRECTED:
             item.false_fix_count += 1
@@ -410,13 +436,15 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         from ..workflow import confirm_close_reason
         item.close_reason = confirm_close_reason(item)
     data["before"], data["after"] = before, _counters(item)
-    field_text = (req.reason if to_dec == RETURN else LABELS[NOFIX] + "." if to_dec == NOFIX
+    sv_note = (req.data or {}).get("surveyor_note")
+    field_text = sv_note or ((req.reason if is_legacy(req) else label(item, to_dec) + ".") if to_dec == RETURN
+                             else LABELS[NOFIX] + "." if to_dec == NOFIX
                   else (ACK_CANCELLED_TEXT if _acknowledged(item, item.field_response) else CANCELLED_TEXT)
                   if frm_dec == RETURN else label(item, to_dec) + ".")
     _log(db, item, user, role, "decision_changed", frm, item.state, field_text, data)
     db.add(AuditLog(actor_id=user.id, action="decision_change_applied", entity="qc_item", entity_id=item.id,
                     detail={"request_id": req.id, "reason": req.reason, "decision_comment": comment,
-                            "requested_by_id": req.requested_by_id}))
+                            "surveyor_note": sv_note, "requested_by_id": req.requested_by_id}))
     db.flush()
     return db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action == "decision_changed")
                      .order_by(QcEvent.id.desc()).limit(1))
@@ -440,7 +468,7 @@ def approve(db, req_id, user, role, comment=None):
     return req, _change(db, item, ev, dec, req.to_decision, req, user, role, comment)
 
 
-def change_directly(db, item, user, role, reason, manager_required=False, to=None):
+def change_directly(db, item, user, role, reason, manager_required=False, to=None, surveyor_note=None):
     """QC მენეჯერი / ადმინი — საკუთარი ბოლო გადაწყვეტილება, მიზეზით. ჩანაწერი — იმავე ცხრილში (direct, approved)."""
     if not enabled() or role not in MANAGERS:
         raise DecisionChangeError("პირდაპირ შეცვლა შეუძლია მხოლოდ QC მენეჯერს / ადმინს.")
@@ -456,7 +484,10 @@ def change_directly(db, item, user, role, reason, manager_required=False, to=Non
     req = DecisionChangeRequest(item_id=item.id, decision_event_id=ev.id, from_decision=dec, to_decision=to,
                                 requested_by_id=user.id, requested_by_role=role, reason=reason, direct=True,
                                 status="approved", decided_by_id=user.id, decided_by_role=role, decided_at=now,
-                                data={"manager_required": bool(manager_required)} if to == RETURN else {})
+                                data={**({"manager_required": bool(manager_required)} if to == RETURN else {}),
+                                      NOTES_V2: True,
+                                      **({"surveyor_note": _sv_note(surveyor_note)} if _sv_note(surveyor_note)
+                                         else {})})
     db.add(req)
     try:
         db.flush()

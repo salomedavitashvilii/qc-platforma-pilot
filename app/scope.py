@@ -62,7 +62,8 @@ def field_visible():
 QC_INTERNAL_EVENTS = ("assigned", "review_saved", "reassigned", "verdict_change_requested",
                       "verdict_change_rejected", "qc_reviewed", "operator_note_to_qcm", "surveyor_assigned",
                       "delete_requested", "delete_rejected", "archived",
-                      "decision_change_requested", "decision_change_rejected", "decision_change_void")
+                      "decision_change_requested", "decision_change_rejected", "decision_change_void",
+                      "qcm_returned_to_operator", "operator_resubmitted")   # services/operator_return (2026-11-20)
 
 
 def event_filter(ctx):
