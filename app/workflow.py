@@ -255,14 +255,38 @@ def _codes_from_form(db, item, form, verdict, qc_comment):
 MAX_SURVEYORS = 2
 
 
+def _surveyor_snapshot(db, item):
+    """ამზომველების სრული მდგომარეობა audit-ისთვის: user_id, სახელი (მიბმულზე — ანგარიშის, დაუკავშირებელზე — ნედლი
+    იმპორტის სახელი), პოზიცია, შემდგენი, წყარო."""
+    out = []
+    for p in sorted(item.surveyors, key=lambda x: (x.position or 0, x.user_id or 0)):
+        u = db.get(User, p.user_id) if p.user_id else None
+        out.append({"user_id": p.user_id, "name": u.full_name if u else p.name, "linked": p.user_id is not None,
+                    "position": p.position, "is_primary": bool(p.is_primary), "source": p.source})
+    return out
+
+
 def _set_surveyors(db, item, ids, user=None, role=None):
-    """ოპერატორი ასწორებს ოქმის ამზომველებს (ყველა ხედავს შემთხვევას)."""
+    """ოპერატორი ასწორებს ოქმის ამზომველებს (ყველა ხედავს შემთხვევას). 🔐 2026-11-20 (P1 data integrity): ცვლილება
+    აღარ არის უკვალო — BEFORE / AFTER (user_id, სახელი, კავშირი) → მოვლენის data["surveyors"] + AuditLog
+    „surveyors_changed“. დაბრუნდება {"before", "after"} ან None (არაფერი შეიცვალა)."""
     ids = [int(x) for x in ids if str(x).strip().isdigit()]
     ids = list(dict.fromkeys(ids))
+    snap_before = _surveyor_snapshot(db, item)
     before = [p.user_id for p in item.surveyors if p.user_id]
     _apply_surveyors(db, item, ids)
     if _unresolved_sporadic(item) and ids and set(ids) - set(before):
         _assign_unresolved(db, item, ids, before, user, role)
+    snap_after = _surveyor_snapshot(db, item)
+    if snap_after == snap_before:
+        return None
+    change = {"before": snap_before, "after": snap_after,
+              "removed_unlinked": [x["name"] for x in snap_before if not x["linked"]
+                                   and x not in snap_after]}
+    if user is not None:
+        db.add(AuditLog(actor_id=user.id, action="surveyors_changed", entity="qc_item", entity_id=item.id,
+                        detail={"role": role, **change}))
+    return change
 
 
 def _unresolved_sporadic(item) -> bool:
@@ -311,7 +335,12 @@ def _apply_surveyors(db, item, ids):
         if u is None or not u.active or not (u.has_role(D.SURVEYOR) or u.has_role(D.FIELD_MANAGER)):
             raise WorkflowError("არჩეული მომხმარებელი აქტიური ამზომველი არ არის.")
     keep = {p.user_id: p for p in item.surveyors if p.user_id in ids}
+    # 🔐 დაუკავშირებელი (ნედლი სახელი) ჩანაწერი — მხოლოდ მაშინ იცვლება, როცა მიბმული ამზომველების შემადგენლობა
+    # იცვლება (ჩანაცვლება / დამატება); უბრალო რედაქტირებაზე (კომენტარი, კოდები) — ხელუხლებელი. წაშლილი — BEFORE-ში.
+    linked_changed = set(ids) != current
     for p in list(item.surveyors):
+        if p.user_id is None and not linked_changed:
+            continue
         if p.user_id not in keep:
             item.people.remove(p)
     for pos, uid in enumerate(ids):
@@ -559,11 +588,14 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         item.verdict = verdict
         item.qc_comment = qc_comment or None
         _codes_from_form(db, item, form, verdict, qc_comment)
+        sv_change = None
         if form.get("surveyors") is not None:
-            _set_surveyors(db, item, form.get("surveyors") or [], user, role)
+            sv_change = _set_surveyors(db, item, form.get("surveyors") or [], user, role)
         db.flush()
         db.refresh(item)
         data = {"verdict": verdict, "codes": item.code_list}
+        if sv_change:
+            data["surveyors"] = sv_change                      # 🔐 BEFORE / AFTER (P1, 2026-11-20)
         comment = comment or qc_comment
         if action == "save_review":
             item.draft_saved_at = now
@@ -588,11 +620,14 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         old = {"comment": item.qc_comment, "codes": item.code_list}
         item.qc_comment = qc_comment or None
         _codes_from_form(db, item, form, item.verdict, qc_comment)
+        sv_change = None
         if form.get("surveyors") is not None:
-            _set_surveyors(db, item, form.get("surveyors") or [], user, role)
+            sv_change = _set_surveyors(db, item, form.get("surveyors") or [], user, role)
         db.flush()
         db.refresh(item)
         data = {"before": old, "codes": item.code_list}
+        if sv_change:
+            data["surveyors"] = sv_change                      # 🔐 BEFORE / AFTER (P1, 2026-11-20)
         ev_action, to = "edited", item.state
 
     elif action == "change_verdict":                           # QC მენეჯერი — პირდაპირ
