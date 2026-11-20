@@ -298,10 +298,62 @@ def request_counts(ctx, request=None):
     return {"sections": secs, "total": sum(s_["count"] for s_ in secs)}
 
 
+# ── Backend-ის ინტეგრაციის კონტრაქტი — ორი ახალი ფუნქციის UI (2026-11-20) ─────────────────────────────────────────────
+# UI მზადაა, მაგრამ **გამორთულია**, სანამ Backend აქ რეალურ სახელებს / ფუნქციებს არ ჩასვამს. UI სახელებს არ იგონებს და
+# ყალბ workflow-ს არ ქმნის: None → ძველი ქცევა (Production-ზე არაფერი იცვლება).
+#   A — სტატუსის / გადაწყვეტილების შეცვლის მოთხოვნა: ორი განმარტება. „QC მენეჯერისთვის“ = არსებული მიზეზის ველი
+#       (comment / reason — უცვლელი); „ამზომველისთვის“ — ახალი ველი, ჩანს მხოლოდ cr_surveyor_field-ით.
+#   B — „QC ოპერატორთან დაბრუნება“ (QC მენეჯერი, „არ დათანხმებული“) და ოპერატორის „ხელახლა გასავლელი“.
+# route-ის კონტექსტი (Backend, items.py / qc.py): detail — `qcm_return` = {"reason", "by" (User), "at", "active"} | None;
+# /qc/disagreements (ოპერატორი) — `sub` ("all" | "rework"), `rework_reasons` = {item_id: {"reason", "by", "at"}}.
+UI_CONTRACT = {
+    "cr_surveyor_field": None,   # POST ველის სახელი ორივე მოთხოვნაში (request_verdict_change, /items/{id}/decision-change)
+    "cr_surveyor_note": None,    # fn(req) -> str | None — VerdictRequest / DecisionChangeRequest-იდან (QC მენეჯრის ხედი)
+    "qcm_return_action": None,   # workflow action (available_actions); ფორმის ველი — comment (დაბრუნების მიზეზი)
+    "rework_count": None,        # fn(db, ctx) -> int — ოპერატორის აქტიური, დაუსრულებელი დაბრუნებული ოქმები
+}
+
+
+def ui_contract(key):
+    return UI_CONTRACT.get(key)
+
+
+def cr_notes(req):
+    """მოთხოვნის ორი განმარტება QC მენეჯრის ხედისთვის: qcm — არსებული მიზეზი (VerdictRequest.comment /
+    DecisionChangeRequest.reason), surveyor — Backend-ის კონტრაქტით (cr_surveyor_note) ან None."""
+    if req is None:
+        return {"qcm": None, "surveyor": None}
+    if isinstance(req, dict):                                  # route-ის მწკრივი (decision_change.request_row)
+        qcm = req["comment"] if "comment" in req else req.get("reason")
+    else:
+        qcm = getattr(req, "comment", None) if hasattr(req, "comment") else getattr(req, "reason", None)
+    fn = UI_CONTRACT.get("cr_surveyor_note")
+    try:
+        sv = fn(req) if fn else None
+    except Exception:                       # დამხმარეა — შეცდომა გვერდს არ აჩერებს
+        sv = None
+    return {"qcm": qcm, "surveyor": sv}
+
+
+def rework_count(ctx, request=None) -> int:
+    """QC ოპერატორის „ხელახლა გასავლელი“ — აქტიური დაბრუნებული ოქმები (Backend-ის rework_count; მის გარეშე — 0)."""
+    fn = UI_CONTRACT.get("rework_count")
+    if fn is None or getattr(ctx, "role", None) != D.QC_OPERATOR:
+        return 0
+    try:
+        with _session(request) as db:
+            return int(fn(db, ctx) or 0)
+    except Exception:
+        return 0
+
+
 def nav_counts(ctx, request=None):
     """მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე: „არ დათანხმებულები“ (QC მენეჯერი) და
     „სტატუსის მოთხოვნები“ = სამი განყოფილების ჯამი (request_counts; QC მენეჯერი / ადმინი). სხვა როლს — {}."""
     role = getattr(ctx, "role", None)
+    if role == D.QC_OPERATOR:               # „ხელახლა გასავლელი“ — მხოლოდ სამუშაო (Backend-ის კონტრაქტით), არა View Mode
+        n = rework_count(ctx, request)
+        return {"disputes": n} if n else {}
     if role not in (D.QC_MANAGER, D.ADMIN):
         return {}
     from sqlalchemy import func, select
@@ -335,6 +387,9 @@ def redi_url(protocol_number) -> str | None:
 env.globals["redi_url"] = redi_url
 env.globals["nav_items"] = nav_items
 env.globals["nav_counts"] = nav_counts
+env.globals["ui_contract"] = ui_contract
+env.globals["cr_notes"] = cr_notes
+env.globals["rework_count"] = rework_count
 env.globals["request_counts"] = request_counts
 env.globals["has_route"] = has_route
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402

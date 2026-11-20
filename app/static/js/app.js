@@ -889,3 +889,11 @@ document.addEventListener('click', function (e) {
   f.addEventListener('change', function (e) { if (e.target.name === 'kind') sync(); });
   sync();
 })();
+
+/* [data-details-close] — „გაუქმება“ დახურავს მშობელ <details>-ს (მაგ. „QC ოპერატორთან დაბრუნება“); ფორმა არ იგზავნება. */
+document.addEventListener('click', function (e) {
+  const b = e.target.closest && e.target.closest('[data-details-close]');
+  if (!b) return;
+  const d = b.closest('details');
+  if (d) { d.open = false; const s = d.querySelector('summary'); if (s) s.focus(); }
+});

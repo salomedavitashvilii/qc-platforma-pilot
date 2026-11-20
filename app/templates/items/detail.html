@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import cr_note_fields, cr_notes_view with context %}
 {% from "_macros.html" import state_chip, verdict, response with context %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ item.protocol_number }} · {{ item.cadcode }}{% endblock %}
@@ -207,7 +208,7 @@
       <div class="notice warn" id="decide" style="margin-top:12px">
         <b>მოთხოვნილია სტატუსის შეცვლა:</b> {{ verdict(pending_req.from_verdict) }} → {{ verdict(pending_req.to_verdict) }}
         <span class="muted small">· {{ actor_name(pending_req.requested_by) }}, {{ pending_req.requested_at|dt }}</span>
-        <div class="quote" style="margin-top:6px">{{ pending_req.comment }}</div>
+        {{ cr_notes_view(pending_req) }}
         {% if 'approve_verdict_change' in acts %}
         <form method="post" action="/items/{{ item.id }}/action" style="margin-top:8px">
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
@@ -323,6 +324,16 @@
   </div>
   {% endif %}
 
+  {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): დაბრუნების მიზეზი — QC მხარეს (route-ის qcm_return, Backend). ── #}
+  {% if qcm_return is defined and qcm_return and ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) %}
+  <div class="notice {{ 'warn' if qcm_return.active else 'info' }} qret-note" id="qcm-return-note" role="note">
+    <p class="qret-title"><b>{% if qcm_return.active %}{{ 'QC მენეჯერმა ხელახლა გასავლელად დაგიბრუნათ' if ctx.role == D.QC_OPERATOR else 'დაბრუნებულია QC ოპერატორთან — ხელახლა განხილვაშია' }}{% else %}QC ოპერატორთან დაბრუნება — დამუშავებულია{% endif %}</b></p>
+    <p class="small muted">{{ qcm_return.by.full_name if qcm_return.by else '—' }}{% if qcm_return.at %} · {{ qcm_return.at|dt }}{% endif %}</p>
+    <div class="label" style="margin-top:6px">დაბრუნების მიზეზი</div>
+    <div class="quote qcm">{{ qcm_return.reason or '—' }}</div>
+  </div>
+  {% endif %}
+
   {# ── QC ოპერატორი: ერთიანი „გადაწყვეტილების შეცვლის მოთხოვნა“ (services/change_requests.operator_card, 2026-11-19).
        ორი არსებული მოთხოვნა — საწყისი შეფასება (request_verdict_change) და გადამოწმების გადაწყვეტილება (decision-change);
        ჩანს მხოლოდ ის მოქმედება, რომლის უფლებაც არის, სხვაზე — მიზეზი. View As — მხოლოდ ნახვა. ── #}
@@ -342,7 +353,7 @@
             <div class="verdict-opt {{ v }}"><input type="radio" id="cr-nv-{{ v }}" name="new_verdict" value="{{ v }}" required><label for="cr-nv-{{ v }}">{{ VERDICT_LABELS[v] }}</label></div>
             {% endfor %}
           </div>
-          <div class="form-row"><label class="label" for="cr-v-reason">მიზეზი (სავალდებულო)</label><textarea id="cr-v-reason" name="comment" required style="min-height:60px"></textarea></div>
+          {{ cr_note_fields('cr-v', 'comment') }}
           <button class="btn btn-secondary" name="action" value="request_verdict_change" type="submit">მოთხოვნის გაგზავნა QC მენეჯერთან</button>
           <span class="hint">„დადებითზე“ შეცვლისას ოქმი იხურება; სხვა სტატუსზე — ველზე თავიდან გადადის.</span>
         </form>
@@ -362,8 +373,7 @@
             {% endfor %}
           </div>
           {% for t in cd.targets if not t.ok %}<p class="hint" id="cr-dt-why-{{ t.key }}">„{{ t.label }}“ — {{ t.why }}</p>{% endfor %}
-          <label class="label" for="cr-d-reason">მიზეზი <span class="muted small">(სავალდებულო)</span></label>
-          <textarea id="cr-d-reason" name="reason" required maxlength="1000" rows="3" placeholder="რატომ უნდა შეიცვალოს გადაწყვეტილება…"></textarea>
+          {{ cr_note_fields('cr-d', 'reason', 1000) }}
           {% if cd.targets|selectattr('key', 'equalto', 'return')|selectattr('ok')|list %}
           <label class="check"><input type="checkbox" name="manager_required" value="on"> „დაბრუნებაზე“ — საჭიროა საველე მენეჯერის ჩართვა</label>
           {% endif %}
@@ -389,7 +399,7 @@
       <div class="dc-pending" role="note">
         <p class="dc-title"><b>მოთხოვნა განხილვაშია:</b> {{ DCL.get(pr.from_decision, pr.from_decision) }} → {{ DCL.get(pr.to_decision, pr.to_decision) }}{% if pr.data and pr.data.manager_required %} <span class="tag">მენეჯერის ჩართვით</span>{% endif %}</p>
         <p class="dc-meta">მოითხოვა <b>{{ pr.requested_by.full_name if pr.requested_by else '—' }}</b>{% if pr.requested_at %} · {{ pr.requested_at|dt }}{% endif %}</p>
-        <div class="quote">{{ pr.reason }}</div>
+        {% if ctx.role in (D.QC_MANAGER, D.ADMIN, D.QC_OPERATOR) %}{{ cr_notes_view(pr) }}{% endif %}
         <p class="hint">ძველი გადაწყვეტილება ძალაშია, სანამ QC მენეჯერი არ განიხილავს.</p>
         {% if dc.can_decide and not ctx.viewer %}
         <form class="dc-decide" method="post" action="/qc/decision-changes/{{ pr.id }}/approve">
@@ -546,6 +556,26 @@
       <span class="hint">იგზავნება ორივე ნაწილი ერთად — ① გადაწყვეტილება და ② შეფასება.</span>
     </div>
   </form>
+  {% endif %}
+
+  {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): ჩანს მხოლოდ მაშინ, როცა Backend-ის მოქმედება (ui_contract
+       'qcm_return_action') available_actions-შია. ერთჯერადი გაგზავნა (data-once); სერვერი ამოწმებს. ── #}
+  {%- set RA = ui_contract('qcm_return_action') -%}
+  {% if RA and RA in acts and not ctx.viewer %}
+  <details class="card qret" id="qcm-return">
+    <summary class="qret-sum"><span class="btn btn-secondary">QC ოპერატორთან დაბრუნება</span><span class="hint">ოქმი ოპერატორს ხელახლა გასავლელად დაუბრუნდება</span></summary>
+    <form method="post" action="/items/{{ item.id }}/action" class="qret-form" data-once>
+      <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+      <p class="qret-to">უბრუნდება QC ოპერატორს: <b>{{ item.operator.full_name if item.operator else '—' }}</b></p>
+      <label class="label" for="qret-reason">დაბრუნების მიზეზი <span class="muted small">(სავალდებულო)</span></label>
+      <textarea id="qret-reason" name="comment" required maxlength="2000" rows="3" aria-describedby="qret-h"></textarea>
+      <p class="hint" id="qret-h">ოპერატორი მიზეზს ოქმის გვერდზე დაინახავს. ამზომველს არ უჩანს.</p>
+      <div class="form-actions">
+        <button class="btn btn-primary" name="action" value="{{ RA }}" type="submit">დადასტურება</button>
+        <button class="btn btn-ghost" type="button" data-details-close>გაუქმება</button>
+      </div>
+    </form>
+  </details>
   {% endif %}
 
   {# ── QC ოპერატორის შეფასება (შეზღუდული) — გადაწყვეტილებისგან დამოუკიდებელი მოქმედება ── #}
