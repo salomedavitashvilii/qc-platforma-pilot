@@ -316,6 +316,26 @@
         <button class="btn btn-primary" type="submit">პასუხის გაგზავნა</button>
       </form>
       {% endif %}
+
+      {#- „წინა პასუხები / რეაგირების ისტორია“ (Backend c1354a3, services/response_history): მხოლოდ შენახული მონაცემი;
+          მიმდინარე პასუხი — ზემოთ (სერვისი აქ არ აბრუნებს); QC-ის ავტორი ველს — ანონიმური (სერვისში). -#}
+      {% if response_history %}
+      <details class="edit-box rh" style="margin-top:14px"{% if response_history|length <= 3 %} open{% endif %}>
+        <summary>წინა პასუხები / რეაგირების ისტორია <span class="muted small">({{ response_history|length }})</span></summary>
+        <ol class="rh-list">
+          {% for h in response_history %}
+          <li class="rh-item rh-{{ h.kind }}">
+            <div class="rh-head">
+              {% if h.kind == 'response' and h.response in RESPONSE_LABELS %}{{ response(h.response) }}
+              {% else %}<span class="tag tag-warn">{{ h.label|replace('QC-მ', 'ხარისხის კონტროლმა') if field_view else h.label }}</span>{% endif %}
+              <span class="muted small">{% if h.author %}{{ h.author }} · {% endif %}{% if h.at %}{{ h.at|dt }}{% else %}თარიღი უცნობია{% endif %}{% if h.source == 'migration' %} · ტექნიკურ გადაყვანამდე{% endif %}</span>
+            </div>
+            {% if h.comment %}<div class="quote {{ 'field' if h.kind == 'response' else 'ret' }}">{{ h.comment }}</div>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+      </details>
+      {% endif %}
     </div>
   </div>
   {% endif %}

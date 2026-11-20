@@ -1127,6 +1127,11 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .edit-box > summary::before { content: "›"; font-size: 18px; line-height: 1; transition: transform var(--t-med) var(--ease); }
 .edit-box[open] > summary::before { transform: rotate(90deg); }
 .edit-box[open] > summary { margin-bottom: 10px; }
+/* წინა პასუხები / რეაგირების ისტორია (items/detail.html) */
+.rh-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rh-item { display: grid; gap: 6px; padding-left: 10px; border-left: 2px solid var(--hairline); }
+.rh-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.rh-item .quote { font-size: 13px; padding: 6px 10px; }
 .inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
 .day-mini { display: flex; align-items: center; gap: 14px; margin: 2px 0 4px; font-weight: 600; }
 .day-mini .day-num { font-size: 38px; }
