@@ -574,7 +574,7 @@
       </div>
     </div>
     <div class="card qcm-part" id="qc-review">
-      <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">2</span>QC ოპერატორის შეფასება</h2></div>
+      <div class="card-head"><h2><span class="qcm-step" aria-hidden="true">2</span>QC ოპერატორის შეფასება <span class="muted small">(არასავალდებულო)</span></h2></div>
       <div class="card-body">
         {% if item.qc_error %}<p class="qcm-warn small" role="note">ეს ოქმი უკვე ითვლება ოპერატორის შეცდომად („ველი მართალია“). „არასწორი ხარვეზის“ დამატებით მონიშვნა შეცდომას ორჯერ დათვლის.</p>{% endif %}
         <fieldset class="qcm-fs req-group" data-req="marks" aria-describedby="qcm-err-marks">
@@ -582,6 +582,7 @@
           <div class="marks">
             {% for m in D.REVIEW_MARKS %}<label class="check mark-opt mark-{{ m }}"><input type="checkbox" name="marks" value="{{ m }}"{% if fr_one is not none and m in (fr_one.marks or []) %} checked{% endif %}> {{ MARK_LABELS[m] }}</label>{% endfor %}
           </div>
+          <p class="hint">თუ არაფერს მონიშნავთ, გადაწყვეტილება გაიგზავნება შეფასების გარეშე.</p>
           <p class="field-err" id="qcm-err-marks" hidden>მონიშნეთ QC ოპერატორის შეფასება.</p>
         </fieldset>
         <div class="form-row"><label class="label" for="c-rv">შენიშვნა ოპერატორისთვის</label><input id="c-rv" type="text" name="operator_comment" value="{{ fr_one.operator_comment if fr_one is not none and fr_one.operator_comment else '' }}" aria-describedby="h-rv">

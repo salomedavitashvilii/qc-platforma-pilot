@@ -37,7 +37,7 @@ def test_invalid_part_saves_nothing(db, people):
     iid = disputed(db, people, "7810003")
     before = (state(db, iid), events(db, iid))
     with login(people["qcm"], D.QC_MANAGER) as c:
-        for form in ({"decision": "qcm_stand", "surveyor_comment": "x"},                      # შეფასება არ არის
+        for form in ({"decision": "qcm_stand", "surveyor_comment": "x", "operator_comment": "y"},  # შენიშვნა შეფასების გარეშე (2026-11-21)
                      {"marks": ["correct"]},                                                   # გადაწყვეტილება არ არის
                      {"decision": "qcm_stand", "marks": ["correct"]},                          # „ხარვეზი რჩება“ ახსნის გარეშე
                      {"decision": "qcm_field_right", "marks": ["correct", "wrong_defect"]}):   # „სწორია“ + სხვა
