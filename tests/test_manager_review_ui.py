@@ -69,3 +69,14 @@ def test_field_card_date_only_with_current_answer(db, people):
     h = page(people, "mgr", D.FIELD_MANAGER, it2)
     assert _header_date(h) is False
     assert "tl a-field_responded" in h                                                # ისტორიაში წინა პასუხი რჩება
+
+
+def test_manager_text_new_cycle_no_answer_instead_of_surveyor(db, people):
+    """2026-11-21 (UI): მენეჯერს — ახალი ციკლის ტექსტი; ძველი „ამზომველის ნაცვლად უპასუხეთ“ — არსად."""
+    it = returned_mr(db, people, "7990311")
+    mg = page(people, "mgr", D.FIELD_MANAGER, it)
+    assert "ამ ოქმზე პასუხობს ამზომველი" in mg and "მხოლოდ თქვენი დადასტურების შემდეგ" in mg
+    for who, role in (("mgr", D.FIELD_MANAGER), ("sv", D.SURVEYOR)):
+        html = page(people, who, role, it)
+        assert "ამზომველის ნაცვლად" not in html and "დამატებით დადასტურებას არ საჭიროებს" not in html
+    assert "ამ ოქმზე პასუხობს ამზომველი" not in page(people, "sv", D.SURVEYOR, it)
