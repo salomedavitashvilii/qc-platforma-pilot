@@ -343,8 +343,10 @@ def qcm_submit(db, item, user, role, form):
         raise WorkflowError("აირჩიეთ გადაწყვეტილება ამზომველისთვის.")
     raw = form.get("marks") or []
     marks = [m for m in (raw if isinstance(raw, list) else [raw]) if m in D.REVIEW_MARKS]
-    if not marks:
-        raise WorkflowError("მონიშნეთ QC ოპერატორის შეფასება.")
+    # 2026-11-21 (სალომე): შეფასება არასავალდებულოა — ცარიელზე QcReview არ იქმნება (ავტომატური „სწორია“ — არა)
+    op_note = (form.get("operator_comment") or "").strip()
+    if not marks and op_note:
+        raise WorkflowError("შენიშვნა ოპერატორისთვის შეფასებასთან ერთად ინახება — მონიშნეთ შეფასებაც ან წაშალეთ შენიშვნა.")
     if D.MARK_CORRECT in marks and len(marks) > 1:
         raise WorkflowError("„სწორია“ სხვა შენიშვნასთან ერთად ვერ მოინიშნება.")
     sv = (form.get("surveyor_comment") or "").strip()
@@ -353,7 +355,8 @@ def qcm_submit(db, item, user, role, form):
     ev = apply(db, item, user, role, decision, {
         "version": form.get("version"), "comment": sv, "manager_required": form.get("manager_required"),
         "confirm_positive": "on"})                    # დადებითი — რადიოს არჩევანი + გაგზავნის დადასტურება (UI)
-    apply(db, item, user, role, "review", {"marks": marks, "comment": (form.get("operator_comment") or "").strip()})
+    if marks:
+        apply(db, item, user, role, "review", {"marks": marks, "comment": op_note})
     return ev
 
 

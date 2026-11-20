@@ -850,7 +850,7 @@ document.addEventListener('click', function (e) {
   function invalid() {
     const d = dec();
     const marks = Array.from(f.querySelectorAll('input[name=marks]:checked')).map(function (i) { return i.value; });
-    const mMsg = !marks.length ? MSG_MARKS : (marks.indexOf(f.dataset.correct) >= 0 && marks.length > 1 ? MSG_CORRECT : '');
+    const mMsg = marks.indexOf(f.dataset.correct) >= 0 && marks.length > 1 ? MSG_CORRECT : '';   // შეფასება არასავალდებულოა (2026-11-21)
     const svBad = d === 'qcm_stand' && sv && !sv.value.trim();
     err('qcm-err-decision', !d, f.querySelector('[data-req=decision]'));
     err('qcm-err-sv', svBad, sv);
