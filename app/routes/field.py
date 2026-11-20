@@ -21,6 +21,15 @@ router = APIRouter()
 
 FIELD_ROLES = (D.SURVEYOR, D.FIELD_MANAGER, D.ADMIN)
 MANAGER_STATES = (D.AWAITING_MANAGER, D.RETURNED_TO_MANAGER)
+# 2026-11-20 (სალომე): მენეჯრის ორი დამოუკიდებელი სექცია (ძველი შერეული „manager“ ჩანართის ნაცვლად; მხოლოდ კითხვა):
+#   disagree — ჩვეულებრივი „არ ვეთანხმები“ (AWAITING_MANAGER, manager_required = false);
+#   visa     — ამზომველმა უპასუხა მენეჯრის ჩართულობით დაბრუნებულს, მენეჯრის ვიზას ელოდება (AWAITING_MANAGER, true);
+#   legacy   — ძველი RETURNED_TO_MANAGER (მიგრაციის გამონაკლისები); ჩანართი — მხოლოდ თუ არის.
+SECTIONS = {
+    "disagree": (QcItem.state == D.AWAITING_MANAGER) & QcItem.manager_required.is_not(True),
+    "visa": (QcItem.state == D.AWAITING_MANAGER) & QcItem.manager_required.is_(True),
+    "legacy": QcItem.state == D.RETURNED_TO_MANAGER,
+}
 ORDER = case((QcItem.state == D.AWAITING_FIELD, 0), (QcItem.state == D.AWAITING_MANAGER, 1),
              (QcItem.state == D.RETURNED_TO_MANAGER, 1), (QcItem.state == D.CLOSED, 3), else_=2)
 
@@ -51,12 +60,14 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
     p = dict(request.query_params)
     own = scope.item_filter(ctx) & scope.field_visible()
     base = stmt = select(QcItem).where(own)
-    if tab not in ("manager", "cc", D.SYSTEMATIC, D.SPORADIC):
+    if tab == "manager":                                # ძველი ბმული (/field?tab=manager) → „არ ვეთანხმები“
+        tab = "disagree"
+    if tab not in (*SECTIONS, "cc", D.SYSTEMATIC, D.SPORADIC):
         tab = D.SYSTEMATIC
     if tab == "cc" and ctx.role != D.FIELD_MANAGER:
         tab = D.SYSTEMATIC
-    if tab == "manager":
-        stmt = stmt.where(QcItem.state.in_(MANAGER_STATES))
+    if tab in SECTIONS:
+        stmt = stmt.where(SECTIONS[tab])
         if ctx.role == D.FIELD_MANAGER:                 # მოქმედება — მხოლოდ პასუხისმგებელს
             stmt = stmt.where(QcItem.field_manager_id == scope.manager_id(ctx.user))
     elif tab == "cc":                                   # სხვა გუნდის ოქმი, სადაც ჩემი ამზომველიცაა
@@ -88,10 +99,12 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
         func.sum(case(((QcItem.state == D.AWAITING_MANAGER) & primary, 1), else_=0)),
         func.sum(case(((QcItem.state == D.RETURNED_TO_MANAGER) & primary, 1), else_=0)),
         func.sum(case((QcItem.field_manager_id != ctx.user.id, 1), else_=0)),
+        *(func.sum(case((cond & primary, 1), else_=0)) for cond in SECTIONS.values()),
     ).where(own)).one()
     counts = {"systematic": c[0] or 0, "sporadic": c[1] or 0, "manager": c[2] or 0,
               "awaiting_manager": c[3] or 0, "returned": c[4] or 0,
-              "cc": (c[5] or 0) if ctx.role == D.FIELD_MANAGER else 0}
+              "cc": (c[5] or 0) if ctx.role == D.FIELD_MANAGER else 0,
+              **{k: c[6 + n] or 0 for n, k in enumerate(SECTIONS)}}
     flt = f.context(db, base)
     # ძველი context — მიმდინარე შაბლონისთვის, T-012 ბ-მდე
     surveyors = flt["surveyors"] if ctx.role in (D.FIELD_MANAGER, D.ADMIN) else []
