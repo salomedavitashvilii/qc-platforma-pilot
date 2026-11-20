@@ -2390,3 +2390,31 @@ table.rep td.r-sum { background: var(--sunk); }
 @media (max-width: 1100px) { table.data.cards td.dp-per { white-space: normal; } .dp-per-v { min-width: 0; } .dp-per-v .mono { white-space: nowrap; } }
 .dp-past > summary { cursor: pointer; padding: 12px 16px; color: var(--text-2); font-weight: 600; min-height: 44px; }
 .dp-form .dp-hint { grid-column: 1 / -1; margin: 0; }
+
+/* ── შეცვლის მოთხოვნა: ორი განმარტება; „QC ოპერატორთან დაბრუნება“; ოპერატორის ქვეჩანართები (2026-11-20) ── */
+.cr-notes { display: grid; gap: 12px; margin: 10px 0; }
+.cr-notes-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cr-note { border-left: 3px solid var(--border); padding: 2px 0 2px 12px; min-width: 0; }
+.cr-note-qcm { border-left-color: var(--c-blue); }
+.cr-note-sv { border-left-color: var(--c-orange); }
+.cr-note .hint { margin: 2px 0 6px; }
+.cr-note textarea { width: 100%; }
+.cr-view { display: grid; gap: 8px; margin-top: 6px; }
+.cr-view-k { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+.cr-view-compact .quote { padding: 6px 10px; }
+.qret { margin-top: 16px; }
+.qret-sum { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 16px; }
+.qret-sum::-webkit-details-marker { display: none; }
+.qret[open] .qret-sum .btn { opacity: .6; }
+.qret-form { padding: 0 16px 16px; display: grid; gap: 6px; }
+.qret-form textarea { width: 100%; }
+.qret-to { margin: 0 0 6px; }
+.qret-note .qret-title { margin: 0; }
+.dsp-sub { margin-bottom: 8px; }
+.dsp-rework-note { margin-bottom: 12px; }
+.dsp-rr { margin-top: 12px; }
+@media (max-width: 720px) {
+  .cr-notes-2 { grid-template-columns: minmax(0, 1fr); }
+  .qret-form .form-actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .dsp-sub .wtab { min-height: 44px; }
+}

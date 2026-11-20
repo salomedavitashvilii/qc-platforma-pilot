@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>არ დათანხმებულები{% if ctx.role != D.QC_OPERATOR %} — QC მენეჯერის გადაწყვეტილება{% endif %}</h1>
-    {% if ctx.role == D.QC_OPERATOR %}<div class="notice info" style="margin-top:8px">თქვენი სადავო ოქმები — მხოლოდ ნახვა. გადაწყვეტილებას QC მენეჯერი იღებს; ოქმის გვერდზე შეგიძლიათ მას კომენტარი დაუტოვოთ (ველს არ უჩანს, სტატუსს არ ცვლის).</div>{% endif %}
+    {% if ctx.role == D.QC_OPERATOR and not (sub is defined and sub == 'rework') %}<div class="notice info" style="margin-top:8px">თქვენი სადავო ოქმები — მხოლოდ ნახვა. გადაწყვეტილებას QC მენეჯერი იღებს; ოქმის გვერდზე შეგიძლიათ მას კომენტარი დაუტოვოთ (ველს არ უჩანს, სტატუსს არ ცვლის).</div>{% endif %}
     {% if ctx.role != D.QC_OPERATOR %}
     <div class="sub">ველი არ ეთანხმება კონტროლის გადაწყვეტილებას და საველე მენეჯერმა „არ ვეთანხმები“ დაადასტურა. ოქმზე ერთ ფორმაში: ① გადაწყვეტილება ამზომველისთვის — ხარვეზი რჩება, ველი მართალია ან ორივე მართალია; ② QC ოპერატორის შეფასება; ერთი „გაგზავნა“.</div>
     {% endif %}
@@ -15,14 +15,25 @@
     <span class="chip c-blue">{{ total|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else "გადასაწყვეტი" }}</span>
   </div>
 </div>
+{#- QC ოპერატორი (2026-11-20): ორი ქვეჩანართი — „ყველა არდათანხმებული“ (View Mode, უცვლელი) და „ხელახლა გასავლელი“
+    (QC მენეჯერის დაბრუნებული — აქტიური სამუშაო). ჩანს მხოლოდ მაშინ, როცა route `sub`-ს გადასცემს (Backend). -#}
+{%- set rw = ctx.role == D.QC_OPERATOR and sub is defined %}
+{%- set rework = rw and sub == 'rework' %}
+{% if rw %}{% set rwn = rework_count(ctx, request) %}
+<nav class="wtabs dsp-sub" aria-label="არ დათანხმებულები">
+  <a class="wtab{% if not rework %} active{% endif %}"{% if not rework %} aria-current="page"{% endif %} href="/qc/disagreements?sub=all">ყველა არდათანხმებული</a>
+  <a class="wtab{% if rework %} active{% endif %}"{% if rework %} aria-current="page"{% endif %} href="/qc/disagreements?sub=rework">ხელახლა გასავლელი{% if rwn %} <span class="cnt hot" title="დასამუშავებელი">{{ rwn|num }}</span>{% endif %}</a>
+</nav>
+{% if rework %}<div class="notice warn dsp-rework-note">QC მენეჯერმა ეს ოქმები ხელახლა განსახილველად დაგიბრუნათ — აქტიური სამუშაოა. გახსენით, წაიკითხეთ დაბრუნების მიზეზი და გადაწყვეტილება ოქმის გვერდზე შეცვალეთ.</div>{% endif %}
+{% endif %}
 <div class="wtabs">
-  <a class="wtab {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}active{% endif %}" href="/qc/disagreements?kind=all">ყველა <span class="cnt">{{ ((by_kind.get(D.SYSTEMATIC) or 0) + (by_kind.get(D.SPORADIC) or 0))|num }}</span></a>
-  <a class="wtab {% if p.kind == D.SYSTEMATIC %}active{% endif %}" href="/qc/disagreements?kind={{ D.SYSTEMATIC }}">სისტემური <span class="cnt">{{ (by_kind.get(D.SYSTEMATIC) or 0)|num }}</span></a>
-  <a class="wtab {% if p.kind == D.SPORADIC %}active{% endif %}" href="/qc/disagreements?kind={{ D.SPORADIC }}">სპორადული <span class="cnt">{{ (by_kind.get(D.SPORADIC) or 0)|num }}</span></a>
+  <a class="wtab {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}active{% endif %}" href="/qc/disagreements?kind=all{% if rework %}&sub=rework{% endif %}">ყველა <span class="cnt">{{ ((by_kind.get(D.SYSTEMATIC) or 0) + (by_kind.get(D.SPORADIC) or 0))|num }}</span></a>
+  <a class="wtab {% if p.kind == D.SYSTEMATIC %}active{% endif %}" href="/qc/disagreements?kind={{ D.SYSTEMATIC }}{% if rework %}&sub=rework{% endif %}">სისტემური <span class="cnt">{{ (by_kind.get(D.SYSTEMATIC) or 0)|num }}</span></a>
+  <a class="wtab {% if p.kind == D.SPORADIC %}active{% endif %}" href="/qc/disagreements?kind={{ D.SPORADIC }}{% if rework %}&sub=rework{% endif %}">სპორადული <span class="cnt">{{ (by_kind.get(D.SPORADIC) or 0)|num }}</span></a>
 </div>
 <div class="card"><div class="card-body">
   <form class="filters" method="get" action="/qc/disagreements">
-    <input type="hidden" name="kind" value="{{ p.kind or 'all' }}">
+    <input type="hidden" name="kind" value="{{ p.kind or 'all' }}">{% if rework %}<input type="hidden" name="sub" value="rework">{% endif %}
     <div class="field"><label for="f-p">ოქმის#</label><input id="f-p" type="text" name="protocol" value="{{ p.protocol or '' }}"></div>
     <div class="field"><label for="f-c">საკ. კოდი</label><input id="f-c" type="text" name="cad" value="{{ p.cad or '' }}"></div>
     <div class="field"><label for="f-o">ოპერატორი</label><select id="f-o" name="operator"><option value="">— ყველა —</option>{% for i, n in operators %}<option value="{{ i }}" {% if p.operator == i|string %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
@@ -41,11 +52,14 @@
       <div><div class="label">ველის სტატუსი —{{ response(i.field_response) }}</div><div class="quote field" style="margin-top:6px">{{ i.field_comment or '—' }}</div></div>
       <div><div class="label">მენეჯერის დადასტურება / წინა ახსნა</div><div class="quote qcm" style="margin-top:6px">{{ i.manager_visa_comment or i.qcm_explanation or '—' }}</div></div>
     </div>
-    <div class="form-actions" style="margin-top:12px"><a class="btn btn-primary btn-sm" href="/items/{{ i.id }}?back=/qc/disagreements">{% if ctx.role == D.QC_OPERATOR %}ნახვა / კომენტარი →{% else %}გადაწყვეტილების მიღება →{% endif %}</a><span class="muted small">ამზომველი: {{ surveyors(i) }}</span></div>
+    {% if rework %}{% set rr = (rework_reasons or {}).get(i.id) if rework_reasons is defined else none %}
+    <div class="dsp-rr"><div class="label">QC მენეჯერის დაბრუნების მიზეზი{% if rr and rr.by %} <span class="muted small">— {{ rr.by.full_name }}{% if rr.at %}, {{ rr.at|dt }}{% endif %}</span>{% endif %}</div><div class="quote qcm">{{ rr.reason if rr and rr.reason else '—' }}</div></div>
+    {% endif %}
+    <div class="form-actions" style="margin-top:12px"><a class="btn btn-primary btn-sm" href="/items/{{ i.id }}?back={{ ('/qc/disagreements?sub=rework' if rework else '/qc/disagreements')|urlencode }}">{% if rework %}ხელახლა განხილვა →{% elif ctx.role == D.QC_OPERATOR %}ნახვა / კომენტარი →{% else %}გადაწყვეტილების მიღება →{% endif %}</a><span class="muted small">ამზომველი: {{ surveyors(i) }}</span></div>
   </div>
 </div>
 {% else %}
-<div class="card"><div class="empty">გადასაწყვეტი არ დათანხმებული არ არის.</div></div>
+<div class="card"><div class="empty">{{ 'ხელახლა გასავლელი ოქმი არ გაქვთ.' if rework else 'გადასაწყვეტი არ დათანხმებული არ არის.' }}</div></div>
 {% endfor %}
 <div class="card">{{ pager(page, pages, total, qs) }}</div>
 {% endblock %}
