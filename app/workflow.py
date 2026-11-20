@@ -33,7 +33,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from . import domain as D
 from .config import ALLOWED_UPLOAD_TYPES, MAX_UPLOAD_MB, UPLOAD_DIR
-from .models import (Attachment, FormToken, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview,
+from .models import (Attachment, AuditLog, FormToken, ItemPerson, QcEvent, QcItem, QcItemCode, QcReview,
                      Setting, User, VerdictRequest)
 from .services.codes import classify
 
@@ -168,21 +168,26 @@ def available_actions(db, item, user, role) -> list[str]:
         return []
     acts = []
     qcm = role in (D.QC_MANAGER, D.ADMIN)
+    # „არ დათანხმებული“ → QC ოპერატორთან დაბრუნებული (services/operator_return, 2026-11-20): მოვლენებით, ბაზის ცვლილების გარეშე
+    from .services import operator_return as OR
+    returned = s == D.AWAITING_QCM and OR.is_returned(db, item)
     if _qc_side(item, user, role):
         if s == D.PENDING:
             acts += ["save_review", "send"]
         else:
             # „არ ვეთანხმები“ QC მენეჯერთანაა (AWAITING_QCM): ოპერატორი ხედავს და წერს კომენტარს („comment“), მაგრამ
             # სადავო ხარვეზს / ვერდიქტს ვერ ცვლის — გადაწყვეტა მხოლოდ QC მენეჯერისაა (სალომე, 2026-11-17)
-            in_dispute = role == D.QC_OPERATOR and s == D.AWAITING_QCM
+            in_dispute = role == D.QC_OPERATOR and s == D.AWAITING_QCM and not returned
             if not in_dispute:
                 acts.append("edit")                     # კომენტარი, კოდები, ამზომველები, ფოტო
             if qcm:
                 acts.append("change_verdict")
-            elif not in_dispute and pending_request(db, item) is None:
+            elif s != D.AWAITING_QCM and pending_request(db, item) is None:
                 acts.append("request_verdict_change")
             if in_dispute:
                 acts.append("operator_note_to_qcm")      # მხოლოდ საკუთარი ოქმი (_qc_side → is_item_operator)
+            if returned and role == D.QC_OPERATOR and OR.operator_problem(db, item) is None:
+                acts.append("operator_resubmit")         # ხელახალი განხილვა დასრულდა → ისევ QC მენეჯერთან
         if s == D.AWAITING_QC:
             if item.verdict == D.CLARIFICATION:              # ძველი დაზუსტება — დასრულება ყოველთვის შეიძლება
                 acts += ["resolve_clarification"] + (["clarify_again"] if CLARIFICATION_ENABLED else [])
@@ -191,8 +196,10 @@ def available_actions(db, item, user, role) -> list[str]:
                 if can_close_no_fix(item):                 # მესამე შედეგი (2026-11-19) — მხოლოდ „გავითვალისწინებთ“-ზე
                     acts.append("qc_close_no_fix")
     if qcm:
-        if s == D.AWAITING_QCM:
+        if s == D.AWAITING_QCM and not (returned and OR.operator_problem(db, item) is None):
             acts += ["qcm_stand", "qcm_field_right", "qcm_both_right", "qcm_submit"]
+        if s == D.AWAITING_QCM and role == D.QC_MANAGER and OR.block_reason(db, item, role) is None:
+            acts.append("qcm_return_to_operator")
         if pending_request(db, item) is not None:
             acts += ["approve_verdict_change", "reject_verdict_change"]
         if s != D.CLOSED:
@@ -262,7 +269,6 @@ def _assign_unresolved(db, item, ids, before, user, role):
     ხელით მიუთითა (სალომე, 2026-11-17). მენეჯერი — ამზომველის მიმდინარე გუნდიდან (იგივე წესი, რაც განაწილებაში:
     seed.manager_map), მხოლოდ თუ ოქმს მენეჯერი ჯერ არ ჰყავს — რომ ოქმი ამზომველისა და მისი მენეჯერის ხედში ჩანდეს.
     QC-ის შიდა მოვლენა (ვინ / როდის / რომელი) + audit. ახალი მომხმარებელი არ იქმნება."""
-    from .models import AuditLog
     from .services.seed import manager_map
     mgr_of = manager_map(db)
     users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids)))}
@@ -481,6 +487,16 @@ def save_files(db, item, event, user, files):
 
 
 # ── მოქმედებები ──────────────────────────────────────────────────────
+def _verdict_surveyor_note(db, item, req):
+    """მოთხოვნისას შენახული „განმარტება ამზომველისთვის“ (verdict_change_requested-ის data) ან None."""
+    for ev in db.scalars(select(QcEvent).where(QcEvent.item_id == item.id,
+                                               QcEvent.action == "verdict_change_requested")
+                         .order_by(QcEvent.id.desc())):
+        if (ev.data or {}).get("request_id") == req.id:
+            return (ev.data or {}).get("surveyor_note")
+    return None
+
+
 def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
     code_dec = None
     if action == "qcm_codes":                        # კოდების მიხედვით → ძველი მოქმედება + data["code_decisions"]
@@ -581,9 +597,17 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             raise WorkflowError(CLARIFICATION_OFF)
         if not comment:
             raise WorkflowError("მიუთითეთ, რატომ უნდა შეიცვალოს სტატუსი.")
-        db.add(VerdictRequest(item_id=item.id, requested_by_id=user.id, from_verdict=item.verdict,
-                              to_verdict=new, comment=comment))
-        data = {"from": item.verdict, "to": new}
+        # 2026-11-20: comment = „განმარტება QC მენეჯერისთვის“ (შიდა); surveyor_note = „განმარტება ამზომველისთვის“ —
+        # ინახება შიდა მოვლენაში და ველს უჩანს მხოლოდ დამტკიცებისას (verdict_change_approved-ის კომენტარად)
+        note = (form.get("surveyor_note") or "").strip()[:2000] or None
+        req = VerdictRequest(item_id=item.id, requested_by_id=user.id, from_verdict=item.verdict,
+                             to_verdict=new, comment=comment)
+        db.add(req)
+        db.flush()
+        data = {"from": item.verdict, "to": new, "request_id": req.id, "surveyor_note": note}
+        db.add(AuditLog(actor_id=user.id, action="verdict_change_requested", entity="qc_item", entity_id=item.id,
+                        detail={"request_id": req.id, "from": item.verdict, "to": new, "qcm_note": comment,
+                                "surveyor_note": note}))
         ev_action, to = "verdict_change_requested", frm
 
     elif action in ("approve_verdict_change", "reject_verdict_change"):
@@ -591,11 +615,17 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         if action == "approve_verdict_change" and req.to_verdict not in verdict_choices():
             raise WorkflowError(CLARIFICATION_OFF)              # ადრე მოთხოვნილი „დაზუსტება“ — მხოლოდ უარყოფა
         req.decided_by_id, req.decided_at, req.decision_comment = user.id, now, comment or None
-        data = {"from": req.from_verdict, "to": req.to_verdict}
+        data = {"from": req.from_verdict, "to": req.to_verdict, "request_id": req.id}
+        db.add(AuditLog(actor_id=user.id, action=action, entity="qc_item", entity_id=item.id,
+                        detail={"request_id": req.id, "from": req.from_verdict, "to": req.to_verdict,
+                                "decision_comment": comment or None}))
         if action == "approve_verdict_change":
             req.status = "approved"
             _apply_verdict(item, req.to_verdict, now)
             ev_action, to = "verdict_change_approved", item.state
+            note = _verdict_surveyor_note(db, item, req)
+            if note:                                     # ველს — ამზომველის განმარტება (QC მენეჯერის ტექსტი — შიდა)
+                comment, data["surveyor_note"] = note, True
         else:
             if not comment:
                 raise WorkflowError("მიუთითეთ უარის მიზეზი.")
@@ -694,7 +724,6 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         _close(item, D.CR_CLOSED_NO_FIX)
         ev_action, to = "qc_closed_no_fix", item.state
         data = {"verdict": item.verdict, "codes": item.code_list, "field_response": item.field_response}
-        from .models import AuditLog
         db.add(AuditLog(actor_id=user.id, action="qc_closed_no_fix", entity="qc_item", entity_id=item.id,
                         detail={"reason": comment, "role": role, **data}))
 
@@ -779,6 +808,28 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         if not comment and not any(getattr(f, "filename", "") for f in (files or [])):
             raise WorkflowError("დაწერეთ კომენტარი ან მიამაგრეთ ფაილი.")
         ev_action, to = "comment", frm
+    elif action == "qcm_return_to_operator":                   # QC მენეჯერი → იმავე ოპერატორთან (services/operator_return)
+        from .services import operator_return as OR
+        if not comment:
+            raise WorkflowError("მიუთითეთ დაბრუნების მიზეზი.")
+        why = OR.block_reason(db, item, role)
+        if why:
+            raise WorkflowError(why)
+        comment = comment[:OR.REASON_MAX]
+        data = {"operator_id": item.operator_id}
+        db.add(AuditLog(actor_id=user.id, action=OR.RETURN_EV, entity="qc_item", entity_id=item.id,
+                        detail={"operator_id": item.operator_id, "reason": comment}))
+        ev_action, to = OR.RETURN_EV, frm
+    elif action == "operator_resubmit":                        # ოპერატორი — ხელახალი განხილვა დასრულდა
+        from .services import operator_return as OR
+        if not comment:
+            raise WorkflowError("დაწერეთ ხელახალი განხილვის შედეგი QC მენეჯერისთვის.")
+        last = OR.last_return(db, item)
+        comment = comment[:OR.REASON_MAX]
+        data = {"return_event_id": last.id if last else None}
+        db.add(AuditLog(actor_id=user.id, action=OR.RESUBMIT_EV, entity="qc_item", entity_id=item.id,
+                        detail={"return_event_id": data["return_event_id"], "comment": comment}))
+        ev_action, to = OR.RESUBMIT_EV, frm
     elif action == "operator_note_to_qcm":
         # „არ ვეთანხმები“: ოპერატორის კომენტარი QC მენეჯერს — QC-ის შიდა მოვლენა (ველს არ ჩანს, scope.QC_INTERNAL_EVENTS);
         # მდგომარეობა / ვერდიქტი / კოდები / რიგი უცვლელია (სალომე, 2026-11-17)

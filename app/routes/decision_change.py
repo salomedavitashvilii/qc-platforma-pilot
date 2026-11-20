@@ -76,7 +76,7 @@ async def request_change(item_id: int, request: Request, ctx=Depends(require(D.Q
     it = _item(db, ctx, item_id)
     try:
         C.request(db, it, ctx.user, ctx.role, form.get("reason"), C._flag(form.get("manager_required")),
-                  to=form.get("to"))
+                  to=form.get("to"), surveyor_note=form.get("surveyor_note"))
         return _finish(db, None, f"/items/{item_id}", "გადაწყვეტილების შეცვლის მოთხოვნა გაეგზავნა QC მენეჯერს. "
                                                        "განხილვამდე ძველი გადაწყვეტილება ძალაშია.")
     except C.DecisionChangeError as e:
@@ -91,7 +91,8 @@ async def change_direct(item_id: int, request: Request, ctx=Depends(require(*MAN
     it = _item(db, ctx, item_id)
     try:
         req, ev = C.change_directly(db, it, ctx.user, ctx.role, form.get("reason"),
-                                    C._flag(form.get("manager_required")), to=form.get("to"))
+                                    C._flag(form.get("manager_required")), to=form.get("to"),
+                                    surveyor_note=form.get("surveyor_note"))
         msg = _notify(db, request, it, ev, ctx.user, req.to_decision)
         return _finish(db, msg, f"/items/{item_id}", f"გადაწყვეტილება შეიცვალა: {C.label(it, req.to_decision)}.")
     except C.DecisionChangeError as e:
