@@ -301,7 +301,7 @@ def request_counts(ctx, request=None):
 # ── Backend-ის კონტრაქტი — შეცვლის მოთხოვნის ორი განმარტება და „QC ოპერატორთან დაბრუნება“ (b78a9e0, 2026-11-20) ────────
 #   A — ორივე მოთხოვნა (request_verdict_change, /items/{id}/decision-change): „განმარტება QC მენეჯერისთვის“ = comment /
 #       reason (შიდა), „განმარტება ამზომველისთვის“ = surveyor_note (ველს უჩანს მხოლოდ დამტკიცებისას — Backend).
-#   B — workflow `qcm_return_to_operator` (მხოლოდ QC მენეჯერი) / `operator_resubmit` (ოპერატორი); მდგომარეობა —
+#   B — workflow `qcm_return_to_operator` (მხოლოდ QC მენეჯერი) / `operator_return_to_field` (ოპერატორი → ამზომველი); მდგომარეობა —
 #       services/operator_return (detail_context → `operator_return`; /qc/disagreements — sub=returned, returned_total,
 #       returned_ids; badge — returned_count).
 def _surveyor_note(req, request=None):

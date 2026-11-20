@@ -190,7 +190,7 @@ def available_actions(db, item, user, role) -> list[str]:
             if in_dispute:
                 acts.append("operator_note_to_qcm")      # მხოლოდ საკუთარი ოქმი (_qc_side → is_item_operator)
             if returned and role == D.QC_OPERATOR and OR.operator_problem(db, item) is None:
-                acts.append("operator_resubmit")         # ხელახალი განხილვა დასრულდა → ისევ QC მენეჯერთან
+                acts.append("operator_return_to_field")  # 2026-11-21: პირდაპირ ამზომველთან (QC მენეჯრის გარეშე)
         if s == D.AWAITING_QC:
             if item.verdict == D.CLARIFICATION:              # ძველი დაზუსტება — დასრულება ყოველთვის შეიძლება
                 acts += ["resolve_clarification"] + (["clarify_again"] if CLARIFICATION_ENABLED else [])
@@ -833,16 +833,23 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         db.add(AuditLog(actor_id=user.id, action=OR.RETURN_EV, entity="qc_item", entity_id=item.id,
                         detail={"operator_id": item.operator_id, "reason": comment}))
         ev_action, to = OR.RETURN_EV, frm
-    elif action == "operator_resubmit":                        # ოპერატორი — ხელახალი განხილვა დასრულდა
+    elif action == "operator_return_to_field":                 # ოპერატორი → პირდაპირ ამზომველს (2026-11-21)
         from .services import operator_return as OR
         if not comment:
-            raise WorkflowError("დაწერეთ ხელახალი განხილვის შედეგი QC მენეჯერისთვის.")
+            raise WorkflowError("დაწერეთ შენიშვნა ამზომველისთვის.")
+        comment = comment[:OR.REASON_MAX]                       # ველს უჩანს მხოლოდ ეს (QC მენეჯრის მიზეზი — შიდა)
         last = OR.last_return(db, item)
-        comment = comment[:OR.REASON_MAX]
-        data = {"return_event_id": last.id if last else None}
-        db.add(AuditLog(actor_id=user.id, action=OR.RESUBMIT_EV, entity="qc_item", entity_id=item.id,
-                        detail={"return_event_id": data["return_event_id"], "comment": comment}))
-        ev_action, to = OR.RESUBMIT_EV, frm
+        data = {"return_event_id": last.id if last else None,
+                "prev": {"returned_comment": item.returned_comment, "field_response": item.field_response,
+                         "manager_required": item.manager_required}}
+        item.returned_comment = comment
+        item.field_response = None
+        item.manager_required = False
+        item.state = D.AWAITING_FIELD                           # ამზომველის სამუშაო — QC მენეჯრის რიგში აღარ ბრუნდება
+        db.add(AuditLog(actor_id=user.id, action=OR.RETURN_FIELD_EV, entity="qc_item", entity_id=item.id,
+                        detail={"return_event_id": data["return_event_id"], "note": comment,
+                                "operator_id": item.operator_id}))
+        ev_action, to = OR.RETURN_FIELD_EV, item.state
     elif action == "operator_note_to_qcm":
         # „არ ვეთანხმები“: ოპერატორის კომენტარი QC მენეჯერს — QC-ის შიდა მოვლენა (ველს არ ჩანს, scope.QC_INTERNAL_EVENTS);
         # მდგომარეობა / ვერდიქტი / კოდები / რიგი უცვლელია (სალომე, 2026-11-17)

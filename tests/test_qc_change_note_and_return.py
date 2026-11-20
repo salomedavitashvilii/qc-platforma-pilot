@@ -90,8 +90,8 @@ def test_return_to_operator_full_cycle(db, people):
     assert "qcm_return_to_operator" not in acts and "qcm_submit" not in acts
     # ოპერატორი: edit + resubmit; სხვა ოპერატორი — არაფერი
     oa = available_actions(db, it, op, D.QC_OPERATOR)
-    assert "edit" in oa and "operator_resubmit" in oa
-    assert "operator_resubmit" not in available_actions(db, it, people["op2"], D.QC_OPERATOR)
+    assert "edit" in oa and "operator_return_to_field" in oa
+    assert "operator_return_to_field" not in available_actions(db, it, people["op2"], D.QC_OPERATOR)
     with login(people["op2"], D.QC_OPERATOR) as c:
         assert c.get(f"/items/{iid}").status_code in (403, 404)
     with login(op, D.QC_OPERATOR) as c:
@@ -101,13 +101,13 @@ def test_return_to_operator_full_cycle(db, people):
         assert "გადაამოწმე კოდი" in c.get(f"/items/{iid}").text      # დაბრუნების მიზეზი ოპერატორს უჩანს
     with login(people["sv"], D.SURVEYOR) as c:
         assert "გადაამოწმე კოდი" not in c.get(f"/items/{iid}").text  # ველს — არა (შიდა მოვლენა)
-    _do(db, it, op, D.QC_OPERATOR, "operator_resubmit", comment="კოდი გავასწორე")
+    _do(db, it, op, D.QC_OPERATOR, "operator_return_to_field", comment="კოდი გავასწორე")   # 2026-11-21 — ველზე
     assert OR.returned_count(db, Ctx(op, D.QC_OPERATOR)) == 0 and not OR.is_returned(db, it)
-    assert "qcm_submit" in available_actions(db, it, qcm, D.QC_MANAGER)   # ისევ QC მენეჯერის განხილვაზე
+    assert it.state == D.AWAITING_FIELD and "qcm_submit" not in available_actions(db, it, qcm, D.QC_MANAGER)
     acts_log = [e.action for e in db.scalars(select(QcEvent).where(QcEvent.item_id == iid).order_by(QcEvent.id))]
-    assert acts_log[-2:] == [OR.RETURN_EV, OR.RESUBMIT_EV]
+    assert acts_log[-2:] == [OR.RETURN_EV, OR.RETURN_FIELD_EV]
     au = {a.action for a in db.scalars(select(AuditLog).where(AuditLog.entity_id == iid))}
-    assert {OR.RETURN_EV, OR.RESUBMIT_EV} <= au
+    assert {OR.RETURN_EV, OR.RETURN_FIELD_EV} <= au
 
 
 def test_inactive_operator_blocks_return_without_reassign(db, people):

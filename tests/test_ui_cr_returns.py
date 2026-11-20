@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """UI ↔ Backend (b78a9e0, 2026-11-20): შეცვლის მოთხოვნის ორი განმარტება (comment / reason + surveyor_note) და
-„QC ოპერატორთან დაბრუნება“ (qcm_return_to_operator) → „ხელახლა გასავლელი“ (sub=returned) → operator_resubmit;
+„QC ოპერატორთან დაბრუნება“ (qcm_return_to_operator) → „ხელახლა გასავლელი“ (sub=returned) → operator_return_to_field (2026-11-21);
 badge — operator_return.returned_count. HTTP-ით, ბრაუზერის ფორმის ველებით. მხოლოდ გამოგონილი მონაცემი."""
 import re
 
@@ -60,7 +60,7 @@ def test_return_resubmit_cycle_ui(db, people):
     assert badge(op) == 0
     assert 'id="qcm-return"' not in adm.get(f"/items/{iid}").text                     # ადმინი — არა
     o = op.get(f"/items/{old}").text                                                    # ჩვეულებრივი — View Mode
-    assert 'value="operator_resubmit"' not in o and 'value="edit"' not in o
+    assert 'value="operator_return_to_field"' not in o and 'value="edit"' not in o
     html = qcm.get(f"/items/{iid}").text
     form = html.split('id="qcm-return"')[1].split("</details>")[0]
     assert 'value="qcm_return_to_operator"' in form and "data-once" in form and people["op"].full_name in form
@@ -78,13 +78,14 @@ def test_return_resubmit_cycle_ui(db, people):
     assert f"/items/{old}?" in allp and f"/items/{iid}?" in allp
     d = op.get(f"/items/{iid}").text
     assert "QC მენეჯერმა ხელახლა გასავლელად დაგიბრუნათ" in d and "გადაამოწმე კოდი 3.2" in d
-    assert 'value="operator_resubmit"' in d and 'value="edit"' in d
+    assert 'value="operator_return_to_field"' in d and 'value="edit"' in d and "ამზომველთან დაბრუნება" in d
+    assert "შენიშვნა ამზომველისთვის" in d
     assert "გადაამოწმე კოდი 3.2" not in login(people["sv"], D.SURVEYOR).get(f"/items/{iid}").text
     v = db.get(QcItem, iid).version
-    assert "ok=" in post(op, f"/items/{iid}/action", action="operator_resubmit", version=v,
+    assert "ok=" in post(op, f"/items/{iid}/action", action="operator_return_to_field", version=v,
                          comment="კოდი გავასწორე").headers["location"]
     db.expire_all()
     assert badge(op) == 0
-    assert 'id="qcm-decision"' in qcm.get(f"/items/{iid}").text
+    assert 'id="qcm-decision"' not in qcm.get(f"/items/{iid}").text                      # QC მენეჯერთან — აღარ
     hist = qcm.get(f"/items/{iid}").text
-    assert D.EVENT_LABELS["qcm_returned_to_operator"] in hist and D.EVENT_LABELS["operator_resubmitted"] in hist
+    assert D.EVENT_LABELS["qcm_returned_to_operator"] in hist and D.EVENT_LABELS["operator_returned_to_field"] in hist

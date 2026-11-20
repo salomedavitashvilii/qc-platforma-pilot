@@ -25,7 +25,7 @@
   <a class="wtab{% if not rework %} active{% endif %}"{% if not rework %} aria-current="page"{% endif %} href="/qc/disagreements">ყველა არდათანხმებული</a>
   <a class="wtab{% if rework %} active{% endif %}"{% if rework %} aria-current="page"{% endif %} href="/qc/disagreements?sub=returned">ხელახლა გასავლელი{% if rwn %} <span class="cnt hot" title="დასამუშავებელი">{{ rwn|num }}</span>{% endif %}</a>
 </nav>
-{% if rework %}<div class="notice warn dsp-rework-note">QC მენეჯერმა ეს ოქმები ხელახლა განსახილველად დაგიბრუნათ — აქტიური სამუშაოა. გახსენით, წაიკითხეთ დაბრუნების მიზეზი, საჭიროებისას შეცვალეთ და დაასრულეთ ხელახალი განხილვა.</div>{% endif %}
+{% if rework %}<div class="notice warn dsp-rework-note">QC მენეჯერმა ეს ოქმები ხელახლა განსახილველად დაგიბრუნათ — აქტიური სამუშაოა. გახსენით, წაიკითხეთ დაბრუნების მიზეზი, საჭიროებისას შეცვალეთ და დაუბრუნეთ ამზომველს შენიშვნით.</div>{% endif %}
 {% endif %}
 <div class="wtabs">
   <a class="wtab {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}active{% endif %}" href="/qc/disagreements?kind=all{% if rework %}&sub=returned{% endif %}">ყველა <span class="cnt">{{ ((by_kind.get(D.SYSTEMATIC) or 0) + (by_kind.get(D.SPORADIC) or 0))|num }}</span></a>

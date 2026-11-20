@@ -8,7 +8,8 @@
     `operator_resubmitted` და ოქმი AWAITING_QCM-ში თავიდან არ შესულა. ძველი არ დათანხმებულები → „დაბრუნებული“ არ არის
     (მათ ეს მოვლენა არ აქვთ) — მხოლოდ სანახავად რჩება, როგორც დღემდე.
   • ოპერატორი (მხოლოდ ოქმის საკუთარი, აქტიური, QC ოპერატორის როლით): `edit` (კომენტარი / კოდები / ამზომველები) და
-    `operator_resubmit` (სავალდებულო პასუხი) → ოქმი ისევ QC მენეჯერის გადაწყვეტილებაზეა (qcm_stand / … / qcm_submit).
+    `operator_return_to_field` (სავალდებულო შენიშვნა ამზომველისთვის) → ოქმი პირდაპირ ველზე (AWAITING_FIELD), QC
+    მენეჯერთან აღარ ბრუნდება (2026-11-21; ძველი `operator_resubmit` → QC მენეჯერთან — მხოლოდ ისტორიაში).
   • დაბრუნებისას QC მენეჯერის გადაწყვეტილება დაბლოკილია (ოპერატორი მუშაობს); თუ ოპერატორი ამასობაში გახდა
     არააქტიური / დაკარგა როლი — დაბლოკვა იხსნება (ოქმი არ „იჭედება“), გადანაწილება ავტომატურად არ ხდება.
   • ორივე მოვლენა QC-ის შიდაა (scope.QC_INTERNAL_EVENTS — ველს არ უჩანს) + audit_log.
@@ -21,8 +22,12 @@ from .. import domain as D
 from ..models import QcEvent, QcItem, User, UserRole
 
 RETURN_EV = "qcm_returned_to_operator"
-RESUBMIT_EV = "operator_resubmitted"
-EVENTS = (RETURN_EV, RESUBMIT_EV)
+RESUBMIT_EV = "operator_resubmitted"            # ძველი გზა (QC მენეჯერთან ხელახლა) — მხოლოდ ისტორიაში
+# 2026-11-21 (სალომე): ოპერატორი დაბრუნებულ ოქმს **პირდაპირ ამზომველს** უბრუნებს, სავალდებულო შენიშვნით — QC მენეჯრის
+# ხელახალი განხილვის გარეშე. ველს უჩანს მხოლოდ ეს შენიშვნა (returned_comment + მოვლენის comment); QC მენეჯრის
+# დაბრუნების მიზეზი შიდა რჩება (RETURN_EV — scope.QC_INTERNAL_EVENTS).
+RETURN_FIELD_EV = "operator_returned_to_field"
+EVENTS = (RETURN_EV, RESUBMIT_EV, RETURN_FIELD_EV)
 REASON_MAX = 2000
 
 
@@ -33,7 +38,7 @@ def returned_clause():
     return and_(QcItem.state == D.AWAITING_QCM,
                 exists().where(e.item_id == QcItem.id, e.action == RETURN_EV,
                                ~exists().where(later.item_id == QcItem.id, later.id > e.id,
-                                               or_(later.action == RESUBMIT_EV, reentered))))
+                                               or_(later.action.in_((RESUBMIT_EV, RETURN_FIELD_EV)), reentered))))
 
 
 def is_returned(db, item) -> bool:
