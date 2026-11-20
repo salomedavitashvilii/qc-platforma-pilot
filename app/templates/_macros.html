@@ -87,7 +87,7 @@
 
 {#- QC მენეჯრის ხედი: მოთხოვნის ორივე განმარტება, დანიშნულებით (cr_notes — templating). -#}
 {% macro cr_notes_view(req, compact=false) -%}
-{%- set n = cr_notes(req) -%}
+{%- set n = cr_notes(req, request) -%}
 <div class="cr-view{% if compact %} cr-view-compact{% endif %}">
   <div class="cr-view-item"><span class="cr-view-k">QC მენეჯერისთვის</span><div class="quote qcm">{{ n.qcm or '—' }}</div></div>
   {%- if n.surveyor %}

@@ -46,7 +46,9 @@ def test_one_and_several_match_the_pages(db, people):
 
 def test_other_roles_get_no_badges(db, people):
     add(db, people, disputes=2, requests=2)
-    for who, role in (("admin", D.ADMIN), ("op", D.QC_OPERATOR), ("coord", D.COORDINATOR), ("mgr", D.FIELD_MANAGER),
+    # ადმინი — „სტატუსის მოთხოვნების“ მრიცხველი 2026-11-18-დან აქვს (templating.request_counts); ოპერატორს — მხოლოდ
+    # „ხელახლა გასავლელი“ (2026-11-20), აქ არ არის
+    for who, role in (("op", D.QC_OPERATOR), ("coord", D.COORDINATOR), ("mgr", D.FIELD_MANAGER),
                       ("sv", D.SURVEYOR)):
         with login(people[who], role) as c:
             assert 'class="cnt hot"' not in c.get("/").text.split('<nav class="nav"', 1)[1].split("</nav>", 1)[0], who

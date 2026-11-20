@@ -298,19 +298,42 @@ def request_counts(ctx, request=None):
     return {"sections": secs, "total": sum(s_["count"] for s_ in secs)}
 
 
-# ── Backend-ის ინტეგრაციის კონტრაქტი — ორი ახალი ფუნქციის UI (2026-11-20) ─────────────────────────────────────────────
-# UI მზადაა, მაგრამ **გამორთულია**, სანამ Backend აქ რეალურ სახელებს / ფუნქციებს არ ჩასვამს. UI სახელებს არ იგონებს და
-# ყალბ workflow-ს არ ქმნის: None → ძველი ქცევა (Production-ზე არაფერი იცვლება).
-#   A — სტატუსის / გადაწყვეტილების შეცვლის მოთხოვნა: ორი განმარტება. „QC მენეჯერისთვის“ = არსებული მიზეზის ველი
-#       (comment / reason — უცვლელი); „ამზომველისთვის“ — ახალი ველი, ჩანს მხოლოდ cr_surveyor_field-ით.
-#   B — „QC ოპერატორთან დაბრუნება“ (QC მენეჯერი, „არ დათანხმებული“) და ოპერატორის „ხელახლა გასავლელი“.
-# route-ის კონტექსტი (Backend, items.py / qc.py): detail — `qcm_return` = {"reason", "by" (User), "at", "active"} | None;
-# /qc/disagreements (ოპერატორი) — `sub` ("all" | "rework"), `rework_reasons` = {item_id: {"reason", "by", "at"}}.
+# ── Backend-ის კონტრაქტი — შეცვლის მოთხოვნის ორი განმარტება და „QC ოპერატორთან დაბრუნება“ (b78a9e0, 2026-11-20) ────────
+#   A — ორივე მოთხოვნა (request_verdict_change, /items/{id}/decision-change): „განმარტება QC მენეჯერისთვის“ = comment /
+#       reason (შიდა), „განმარტება ამზომველისთვის“ = surveyor_note (ველს უჩანს მხოლოდ დამტკიცებისას — Backend).
+#   B — workflow `qcm_return_to_operator` (მხოლოდ QC მენეჯერი) / `operator_resubmit` (ოპერატორი); მდგომარეობა —
+#       services/operator_return (detail_context → `operator_return`; /qc/disagreements — sub=returned, returned_total,
+#       returned_ids; badge — returned_count).
+def _surveyor_note(req, request=None):
+    """„განმარტება ამზომველისთვის“ QC მენეჯრის ხედისთვის: DecisionChangeRequest.data / verdict_change_requested-ის data."""
+    from sqlalchemy.orm import object_session
+
+    from .models import DecisionChangeRequest, VerdictRequest
+    if isinstance(req, dict):                                  # /qc/decision-changes-ის მწკრივი (request_row)
+        if "surveyor_note" in req:
+            return req["surveyor_note"]
+        with _session(request) as db:
+            r = db.get(DecisionChangeRequest, req.get("id")) if req.get("id") else None
+            return (r.data or {}).get("surveyor_note") if r is not None else None
+    if isinstance(req, DecisionChangeRequest):
+        return (req.data or {}).get("surveyor_note")
+    if isinstance(req, VerdictRequest):
+        from .workflow import _verdict_surveyor_note
+        db = object_session(req)
+        return _verdict_surveyor_note(db, req.item, req) if db is not None else None
+    return None
+
+
+def _returned_count(db, ctx):
+    from .services import operator_return
+    return operator_return.returned_count(db, ctx)
+
+
 UI_CONTRACT = {
-    "cr_surveyor_field": None,   # POST ველის სახელი ორივე მოთხოვნაში (request_verdict_change, /items/{id}/decision-change)
-    "cr_surveyor_note": None,    # fn(req) -> str | None — VerdictRequest / DecisionChangeRequest-იდან (QC მენეჯრის ხედი)
-    "qcm_return_action": None,   # workflow action (available_actions); ფორმის ველი — comment (დაბრუნების მიზეზი)
-    "rework_count": None,        # fn(db, ctx) -> int — ოპერატორის აქტიური, დაუსრულებელი დაბრუნებული ოქმები
+    "cr_surveyor_field": "surveyor_note",              # POST ველი ორივე მოთხოვნაში
+    "cr_surveyor_note": _surveyor_note,                # fn(req, request) -> str | None
+    "qcm_return_action": "qcm_return_to_operator",     # available_actions — მხოლოდ QC მენეჯერს
+    "rework_count": _returned_count,                   # fn(db, ctx) -> int — ოპერატორის აქტიური დაბრუნებული
 }
 
 
@@ -318,9 +341,9 @@ def ui_contract(key):
     return UI_CONTRACT.get(key)
 
 
-def cr_notes(req):
-    """მოთხოვნის ორი განმარტება QC მენეჯრის ხედისთვის: qcm — არსებული მიზეზი (VerdictRequest.comment /
-    DecisionChangeRequest.reason), surveyor — Backend-ის კონტრაქტით (cr_surveyor_note) ან None."""
+def cr_notes(req, request=None):
+    """მოთხოვნის ორი განმარტება QC მენეჯრის ხედისთვის: qcm — VerdictRequest.comment / DecisionChangeRequest.reason,
+    surveyor — surveyor_note ან None."""
     if req is None:
         return {"qcm": None, "surveyor": None}
     if isinstance(req, dict):                                  # route-ის მწკრივი (decision_change.request_row)
@@ -329,14 +352,14 @@ def cr_notes(req):
         qcm = getattr(req, "comment", None) if hasattr(req, "comment") else getattr(req, "reason", None)
     fn = UI_CONTRACT.get("cr_surveyor_note")
     try:
-        sv = fn(req) if fn else None
+        sv = fn(req, request) if fn else None
     except Exception:                       # დამხმარეა — შეცდომა გვერდს არ აჩერებს
         sv = None
     return {"qcm": qcm, "surveyor": sv}
 
 
 def rework_count(ctx, request=None) -> int:
-    """QC ოპერატორის „ხელახლა გასავლელი“ — აქტიური დაბრუნებული ოქმები (Backend-ის rework_count; მის გარეშე — 0)."""
+    """QC ოპერატორის „ხელახლა გასავლელი“ — მისთვის დაბრუნებული, დაუსრულებელი ოქმები (operator_return.returned_count)."""
     fn = UI_CONTRACT.get("rework_count")
     if fn is None or getattr(ctx, "role", None) != D.QC_OPERATOR:
         return 0

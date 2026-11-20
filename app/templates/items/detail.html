@@ -324,13 +324,30 @@
   </div>
   {% endif %}
 
-  {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): დაბრუნების მიზეზი — QC მხარეს (route-ის qcm_return, Backend). ── #}
-  {% if qcm_return is defined and qcm_return and ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) %}
-  <div class="notice {{ 'warn' if qcm_return.active else 'info' }} qret-note" id="qcm-return-note" role="note">
-    <p class="qret-title"><b>{% if qcm_return.active %}{{ 'QC მენეჯერმა ხელახლა გასავლელად დაგიბრუნათ' if ctx.role == D.QC_OPERATOR else 'დაბრუნებულია QC ოპერატორთან — ხელახლა განხილვაშია' }}{% else %}QC ოპერატორთან დაბრუნება — დამუშავებულია{% endif %}</b></p>
-    <p class="small muted">{{ qcm_return.by.full_name if qcm_return.by else '—' }}{% if qcm_return.at %} · {{ qcm_return.at|dt }}{% endif %}</p>
-    <div class="label" style="margin-top:6px">დაბრუნების მიზეზი</div>
-    <div class="quote qcm">{{ qcm_return.reason or '—' }}</div>
+  {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): services/operator_return.detail_context → operator_return (QC როლები).
+       ოპერატორი — დაბრუნების მიზეზი + „ხელახალი განხილვის დასრულება“ (operator_resubmit); გადაწყვეტილებას / კოდებს
+       ცვლის არსებულ „რედაქტირებაში“ (edit — მხოლოდ დაბრუნებულზე). QC მენეჯერი — ხედავს, რომ ოქმი ოპერატორთანაა. ── #}
+  {%- set orr = operator_return if operator_return is defined else none -%}
+  {% if orr and orr.returned %}
+  {%- set rev = namespace(e=none) -%}{%- for e in events if e.action == 'qcm_returned_to_operator' %}{% set rev.e = e %}{% endfor -%}
+  <div class="card qret-note" id="qcm-return-note">
+    <div class="card-head"><h2>{{ 'QC მენეჯერმა ხელახლა გასავლელად დაგიბრუნათ' if ctx.role == D.QC_OPERATOR else 'დაბრუნებულია QC ოპერატორთან' }}</h2><span class="tag tag-warn">ხელახლა გასავლელი</span></div>
+    <div class="card-body">
+      <p class="small muted">{{ actor_name(rev.e.actor, rev.e.actor_role) if rev.e and rev.e.actor else '—' }}{% if orr.returned_at %} · {{ orr.returned_at|dt }}{% endif %}{% if ctx.role != D.QC_OPERATOR %} · ოპერატორი: <b>{{ item.operator.full_name if item.operator else '—' }}</b>{% endif %}</p>
+      <div class="label" style="margin-top:6px">დაბრუნების მიზეზი</div>
+      <div class="quote qcm">{{ orr.return_comment or '—' }}</div>
+      {% if orr.operator_problem %}<p class="dc-blocked" style="margin-top:10px">{{ orr.operator_problem }}</p>
+      {% elif ctx.role != D.QC_OPERATOR %}<p class="hint" style="margin-top:8px">გადაწყვეტილება დაბლოკილია, სანამ ოპერატორი ხელახალ განხილვას არ დაასრულებს.</p>{% endif %}
+      {% if 'operator_resubmit' in acts and not ctx.viewer %}
+      <form method="post" action="/items/{{ item.id }}/action" class="qret-form qret-resubmit" data-once>
+        <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+        <p class="hint">საჭიროების შემთხვევაში ჯერ შეცვალეთ კომენტარი / კოდები „რედაქტირებაში“ და შეინახეთ. შემდეგ დაასრულეთ — ოქმი QC მენეჯერს დაუბრუნდება.</p>
+        <label class="label" for="qret-res">ხელახალი განხილვის შედეგი QC მენეჯერისთვის <span class="muted small">(სავალდებულო)</span></label>
+        <textarea id="qret-res" name="comment" required maxlength="2000" rows="3"></textarea>
+        <div class="form-actions"><button class="btn btn-primary" name="action" value="operator_resubmit" type="submit" data-confirm="დასრულდეს ხელახალი განხილვა? ოქმი QC მენეჯერს დაუბრუნდება.">ხელახალი განხილვის დასრულება</button></div>
+      </form>
+      {% elif ctx.role == D.QC_OPERATOR and ctx.viewer %}<p class="muted small">მომხმარებლის ხედში — მხოლოდ ნახვა.</p>{% endif %}
+    </div>
   </div>
   {% endif %}
 
@@ -561,6 +578,9 @@
   {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): ჩანს მხოლოდ მაშინ, როცა Backend-ის მოქმედება (ui_contract
        'qcm_return_action') available_actions-შია. ერთჯერადი გაგზავნა (data-once); სერვერი ამოწმებს. ── #}
   {%- set RA = ui_contract('qcm_return_action') -%}
+  {% if orr and not orr.returned and orr.why_not and ctx.role == D.QC_MANAGER and item.state == D.AWAITING_QCM %}
+  <p class="dc-blocked qret-why">QC ოპერატორთან დაბრუნება: {{ orr.why_not }}</p>
+  {% endif %}
   {% if RA and RA in acts and not ctx.viewer %}
   <details class="card qret" id="qcm-return">
     <summary class="qret-sum"><span class="btn btn-secondary">QC ოპერატორთან დაბრუნება</span><span class="hint">ოქმი ოპერატორს ხელახლა გასავლელად დაუბრუნდება</span></summary>
