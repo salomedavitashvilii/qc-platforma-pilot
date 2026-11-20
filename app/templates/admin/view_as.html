@@ -2,7 +2,7 @@
 {% block title %}მომხმარებლის ხედი{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>მომხმარებლის ხედი</h1><div class="sub">ნახეთ საიტი კონკრეტული მომხმარებლის როლით — გვერდები, მენიუ და გზამკვლევი. მხოლოდ ნახვა: ამ რეჟიმში ცვლილება სერვერზე იბლოკება.</div></div></div>
-{% include "admin/_nav.html" %}
+{% if ctx.role == D.ADMIN %}{% include "admin/_nav.html" %}{% endif %}{# QC მენეჯერს — ადმინის ჩანართები არა #}
 <div class="card"><div class="card-body">
   <form class="filters" method="get" action="/admin/view-as">
     <div class="field"><label for="va-q">სახელი / ელფოსტა</label><input id="va-q" type="search" name="q" value="{{ q }}"></div>

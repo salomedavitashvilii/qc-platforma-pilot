@@ -244,6 +244,8 @@ def nav_items(role):
     items.append(("/stats", "სტატისტიკა", "stats"))
     if role in (D.ADMIN, D.QC_MANAGER, D.FIELD_MANAGER):          # მონაცვლეობები (/deputies; უფლება — სერვერზე)
         items.append(("/deputies", "მონაცვლეობები", "deputies"))
+    if role == D.QC_MANAGER:                                      # მომხმარებლის ხედი (View As, 2026-11-21) — მხოლოდ ნახვა;
+        items.append(("/admin/view-as", "მომხმარებლის ხედი", "admin"))   # ადმინს — „ადმინისტრირების“ ჩანართში
     if role == D.ADMIN:
         items.append(("/admin", "ადმინისტრირება", "admin"))
     items.append(("/help", "დახმარება", "help"))                  # ყველა როლს — შინაარსი აქტიური როლით
@@ -410,6 +412,21 @@ def redi_url(protocol_number) -> str | None:
 env.globals["redi_url"] = redi_url
 env.globals["nav_items"] = nav_items
 env.globals["nav_counts"] = nav_counts
+
+
+def viewer_role(request):
+    """„მომხმარებლის ხედში“ — მნახველის (რეალური სესიის) აქტიური როლი: ადმინი ან QC მენეჯერი (security.current-ის წესით)."""
+    from .security import _default_role, read_session
+    try:
+        s, u = read_session(request)
+    except Exception:
+        return None
+    if s is None or u is None:
+        return None
+    return s.active_role if s.active_role in u.role_set else _default_role(u)
+
+
+env.globals["viewer_role"] = viewer_role
 env.globals["ui_contract"] = ui_contract
 env.globals["cr_notes"] = cr_notes
 env.globals["rework_count"] = rework_count

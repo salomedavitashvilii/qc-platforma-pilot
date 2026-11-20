@@ -25,7 +25,7 @@
   <nav class="nav" aria-label="მთავარი მენიუ">
     {% set ns = namespace(group='', eyebrow='') %}
     {% set navc = nav_counts(ctx, request) %}
-    {% for href, label, key in nav_items(ctx.role) if (key not in ('delrequests', 'archive', 'decchanges') or has_route(request, {'delrequests': 'requests_page', 'archive': 'archive_page', 'decchanges': 'decision_changes_page'}[key])) and not (key == 'deputies' and ctx.deputy_for) %}
+    {% for href, label, key in nav_items(ctx.role) if (key not in ('delrequests', 'archive', 'decchanges') or has_route(request, {'delrequests': 'requests_page', 'archive': 'archive_page', 'decchanges': 'decision_changes_page'}[key])) and not (key == 'deputies' and ctx.deputy_for) and not (key == 'admin' and ctx.viewer) %}
       {% set g = 'მართვა და ანალიზი' if key in ('distribution', 'stats', 'deputies', 'admin') else ('ცნობარი' if key in ('notes', 'help', 'about') else 'სამუშაო') %}
       {% if g != ns.group %}<div class="nav-group">{{ g }}</div>{% set ns.group = g %}{% endif %}
       {% if active == key %}{% set ns.eyebrow = g %}{% endif %}
@@ -73,7 +73,7 @@
   {% if ctx and ctx.viewer %}
   <div class="notice warn view-as-bar" role="status">
     <span>👁 <b>მომხმარებლის ხედი:</b> {{ ctx.user.full_name }} · {{ ROLE_LABELS[ctx.role] }} — მხოლოდ ნახვა, ცვლილება დაბლოკილია.</span>
-    <form method="post" action="/view-as/stop"><button class="btn btn-sm" type="submit">ადმინისტრატორის ხედზე დაბრუნება</button></form>
+    <form method="post" action="/view-as/stop"><button class="btn btn-sm" type="submit">{{ 'ადმინისტრატორის ხედზე დაბრუნება' if viewer_role(request) == D.ADMIN else 'საკუთარ ხედზე დაბრუნება' }}</button></form>
   </div>
   {% endif %}
   {% if ok %}<div class="notice ok" role="status">✓ {{ ok }}</div>{% endif %}
