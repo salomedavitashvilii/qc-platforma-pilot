@@ -9,8 +9,9 @@ QC ოპერატორის „გასავლელის“ ბლო
   • ახალი ბლოკები (ახალი განაწილება / გადანაწილება) ემატება **ბოლოში**, არსებულების შემდეგ; ერთდროულად გამოჩენილ
     ახლებს შორის — გასავლელი ოქმების რაოდენობით ↓, თანაბარზე ბლოკის კოდით ↑ (სეგმენტები რიცხვით). პირველ ჩართვაზე
     ყველა არსებული ბლოკი ასე ლაგდება — ანუ ზუსტად ისე, როგორც ოპერატორი ახლა ხედავს (b934016).
-  • ერთდროული მოთხოვნები: INSERT … ON CONFLICT DO NOTHING (unique operator_id + block_key), მერე ხელახლა იკითხება —
-    ყველა ერთსა და იმავე rank-ს ხედავს. ჩაწერა — ცალკე მოკლე ტრანზაქციით (მოთხოვნის ტრანზაქციას არ ეხება).
+  • ერთდროული მოთხოვნები (Codex NO-GO, 2026-11-20): rank-ის წაკითხვა + ახალი ბლოკების დამატება — ერთ ტრანზაქციაში,
+    PostgreSQL-ზე ოპერატორის advisory lock-ით (_assign); ბაზის unique (operator_id, block_key) და (operator_id, rank) —
+    ერთ rank-ს ორი ბლოკი ვერ მიიღებს. ჩაწერა — ცალკე მოკლე ტრანზაქციით (მოთხოვნის ტრანზაქციას არ ეხება).
   • „მომხმარებლის ხედი“ (ადმინი) — არაფერი იწერება; ახალ ბლოკებს დროებითი rank იმავე წესით.
   • ცხრილი მხოლოდ migration-ით იქმნება (scripts/migrate_operator_block_order.py). მის გარეშე, ან ჩაწერის შეცდომისას —
     რიგი იგივეა, რაც დღემდე (ზომით ↓ ყოველ ჯერზე); გვერდი არ ვარდება.
@@ -40,31 +41,46 @@ def present(db) -> bool:
     return False
 
 
+LOCK_NS = 7302                       # pg_advisory_xact_lock(LOCK_NS, operator_id) — ოპერატორის rank-ების სერიალიზაცია
+ATTEMPTS = 3
+
+
 def _new_order(sizes, blocks):
     return sorted(blocks, key=lambda b: (-sizes.get(b, 0), cad_key(b)))
-
-
-def _insert(db, operator_id, add, sizes):
-    bind = db.get_bind()
-    if bind.dialect.name == "postgresql":
-        from sqlalchemy.dialects.postgresql import insert
-    else:
-        from sqlalchemy.dialects.sqlite import insert
-    rows = [{"operator_id": operator_id, "block_key": b, "rank": r, "initial_count": int(sizes.get(b, 0))}
-            for b, r in add.items()]
-    stmt = insert(OBO).values(rows).on_conflict_do_nothing(index_elements=["operator_id", "block_key"])
-    with Session(bind=bind) as s:
-        s.execute(stmt)
-        s.commit()
 
 
 def _read(db, operator_id):
     return dict(db.execute(select(OBO.block_key, OBO.rank).where(OBO.operator_id == operator_id)).all())
 
 
+def _assign(db, operator_id, sizes, blocks):
+    """ახალი ბლოკების rank — **ერთ ტრანზაქციაში**: PostgreSQL-ზე ჯერ ოპერატორის advisory lock (ერთი ოპერატორის
+    პარალელური მოთხოვნები რიგში დგება, სხვა ოპერატორები — არა), მერე lock-ის ქვეშ ხელახლა იკითხება არსებული rank-ები,
+    ემატება max + 1…; commit lock-ს ხსნის. ბაზის unique (operator_id, rank) და (operator_id, block_key) — ორი ბლოკი
+    ერთ rank-ს ვერ მიიღებს არც lock-ის გარეშე (SQLite): კონფლიქტი → DO NOTHING, გამოტოვებული ბლოკი — შემდეგ ცდაზე."""
+    from sqlalchemy import text
+    bind = db.get_bind()
+    pg = bind.dialect.name == "postgresql"
+    if pg:
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    with Session(bind=bind) as s:
+        with s.begin():
+            if pg:
+                s.execute(text("SELECT pg_advisory_xact_lock(:ns, :op)"), {"ns": LOCK_NS, "op": int(operator_id)})
+            known = _read(s, operator_id)
+            new = _new_order(sizes, [b for b in blocks if b not in known])
+            if new:
+                start = max(known.values(), default=0) + 1
+                rows = [{"operator_id": operator_id, "block_key": b, "rank": start + n,
+                         "initial_count": int(sizes.get(b, 0))} for n, b in enumerate(new)]
+                s.execute(insert(OBO).values(rows).on_conflict_do_nothing())
+
+
 def ranks(db, operator_id, sizes, write=True) -> dict:
     """{ბლოკი: rank} ოპერატორის ყველა ბლოკისთვის, სადაც ახლა გასავლელი აქვს. sizes — {ბლოკი: გასავლელი რაოდენობა}.
-    ახალ ბლოკებს rank ენიჭება (და write=True-ზე ინახება) არსებულების შემდეგ."""
+    ახალ ბლოკებს rank ენიჭება (და write=True-ზე ინახება — _assign) არსებულების შემდეგ."""
     blocks = [b for b, n in sizes.items() if n]
     known = {}
     try:
@@ -73,16 +89,19 @@ def ranks(db, operator_id, sizes, write=True) -> dict:
     except Exception:                                   # ცხრილის წაკითხვა ვერ მოხერხდა — დღევანდელი რიგი
         log.exception("operator_block_order read failed")
         known = {}
-    new = _new_order(sizes, [b for b in blocks if b not in known])
-    if not new:
+    if all(b in known for b in blocks):
         return known
-    start = max(known.values(), default=0) + 1
-    add = {b: start + n for n, b in enumerate(new)}
     if write:
         try:
             if present(db):
-                _insert(db, operator_id, add, sizes)
-                return _read(db, operator_id)
+                for _ in range(ATTEMPTS):
+                    _assign(db, operator_id, sizes, blocks)
+                    known = _read(db, operator_id)
+                    if all(b in known for b in blocks):
+                        return known
         except Exception:                               # მაგ. ბაზა მხოლოდ კითხვაზეა — რიგი დროებითია, გვერდი არ ვარდება
             log.exception("operator_block_order write failed")
-    return {**known, **add}
+    # ჩაწერის გარეშე (მომხმარებლის ხედი / ცხრილი არ არის / შეცდომა) — დროებითი rank-ები იმავე წესით, არსებულების შემდეგ
+    new = _new_order(sizes, [b for b in blocks if b not in known])
+    start = max(known.values(), default=0) + 1
+    return {**known, **{b: start + n for n, b in enumerate(new)}}

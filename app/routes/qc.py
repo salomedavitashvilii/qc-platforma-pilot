@@ -87,7 +87,8 @@ def operator_queue_key(item_id, kind, cadcode, assigned_at, block_key, sizes=Non
     from ..services.sporadic import cad_key
     b = block_of(cadcode)
     r = (ranks or {}).get(b)
-    return (r is None, r or 0, -(sizes or {}).get(b, 0), cad_key(b), cad_key(cadcode), item_id)
+    # rank-იანზე მიმდინარე ზომა აღარ მონაწილეობს (Codex NO-GO): rank → ბლოკის კოდი → ოქმის კოდი → id
+    return (r is None, r or 0, -(sizes or {}).get(b, 0) if r is None else 0, cad_key(b), cad_key(cadcode), item_id)
 
 
 def block_sizes(db, ctx) -> dict:

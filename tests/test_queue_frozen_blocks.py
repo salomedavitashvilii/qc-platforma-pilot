@@ -97,3 +97,49 @@ def test_without_table_today_order(db, people, monkeypatch):
     work(db, a[:4])
     assert blocks(db, people)[0] == [B, A]                           # ცხრილის გარეშე — ზომით ↓ ყოველ ჯერზე
     assert not db.scalars(select(OperatorBlockOrder)).all()
+
+
+# ── Codex NO-GO (2026-11-20): პარალელური მოთხოვნები ერთ ოპერატორზე — ერთნაირი rank აღარ ენიჭება ──
+def test_concurrent_new_blocks_get_distinct_ranks(db, people, monkeypatch):
+    import threading
+
+    from app.db import SessionLocal
+    add(db, people, A, 1)
+    assert blocks(db, people)[0] == [A]                               # A — rank 1
+    real, gate, first = block_order._assign, threading.Barrier(3, timeout=10), threading.local()
+
+    def racing(db_, op, sizes, bl):                                   # სამივე ერთდროულად შედის ჩაწერაში (პირველ ცდაზე)
+        if not getattr(first, "done", False):
+            first.done = True
+            gate.wait()
+        return real(db_, op, sizes, bl)
+    monkeypatch.setattr(block_order, "_assign", racing)
+    op, op2, out, errs = people["op"].id, people["op2"].id, {}, []
+
+    def run(name, who, sizes):
+        s = SessionLocal()
+        try:
+            out[name] = block_order.ranks(s, who, sizes)               # გარე წაკითხვა — ორივე ხედავს მხოლოდ A-ს
+        except Exception as e:                                         # pragma: no cover
+            errs.append(e)
+        finally:
+            s.close()
+    ts = [threading.Thread(target=run, args=("x", op, {A: 1, B: 2})),
+          threading.Thread(target=run, args=("y", op, {A: 1, C: 5})),
+          threading.Thread(target=run, args=("z", op2, {B: 4}))]
+    [t.start() for t in ts]
+    [t.join(30) for t in ts]
+    assert not errs
+    db.expire_all()
+    rows = {(r.operator_id, r.block_key): r.rank for r in db.scalars(select(OperatorBlockOrder))}
+    mine = {b: r for (o, b), r in rows.items() if o == op}
+    assert set(mine) == {A, B, C} and mine[A] == 1 and sorted(mine.values()) == [1, 2, 3]   # უნიკალური
+    assert rows[(op2, B)] == 1                                        # სხვა ოპერატორი — დამოუკიდებელი
+    assert out["x"][B] == mine[B] and out["y"][C] == mine[C]          # ორივე მოთხოვნა ბაზის rank-ს ხედავს
+
+
+def test_equal_rank_never_falls_back_to_current_size():
+    from app.routes.qc import operator_queue_key
+    small, big = f"{B}.001", f"{A}.001"                                # A < B კოდით; B-ს ზომა — დიდი
+    k = lambda cad: operator_queue_key(1, D.SYSTEMATIC, cad, None, None, sizes={A: 1, B: 50}, ranks={A: 2, B: 2})
+    assert k(big) < k(small)                                           # თანაბარ rank-ზე — ბლოკის კოდი, არა ზომა

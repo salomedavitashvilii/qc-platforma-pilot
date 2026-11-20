@@ -607,7 +607,8 @@ class OperatorBlockOrder(Base):
     initial_count: Mapped[int] = mapped_column(Integer, default=0)       # გასავლელი რაოდენობა დამატებისას (ცნობა)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
-    __table_args__ = (UniqueConstraint("operator_id", "block_key", name="uq_operator_block"),)
+    __table_args__ = (UniqueConstraint("operator_id", "block_key", name="uq_operator_block"),
+                      UniqueConstraint("operator_id", "rank", name="uq_operator_block_rank"))   # ერთი rank — ერთი ბლოკი
 
 
 class DistributionBacklog(Base):
