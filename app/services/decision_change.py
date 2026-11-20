@@ -170,6 +170,9 @@ def blocked_reason(db, item, ev, decision) -> str | None:
     """None — გადაწყვეტილება შეიძლება შეიცვალოს; სხვა შემთხვევაში — მიზეზი (ქართულად)."""
     if item.state == D.ARCHIVED:
         return "ოქმი არქივირებულია."
+    from . import operator_return as OR
+    if OR.waiting_operator(db, item):                    # QC ოპერატორთან დაბრუნებული — ხელახალ წარდგენამდე არა
+        return "ოქმი QC ოპერატორთან დაბრუნებულია — გადაწყვეტილება მის ხელახალ წარდგენამდე არ იცვლება."
     if ev is None or decision not in DECISIONS:
         return "ოქმზე QC-ის გადაწყვეტილება („დადასტურება“ / „დაბრუნება“) არ არის."
     if decision == NOFIX and not nofix_supported(db):    # „გამოსწორების გარეშე“-დან — მიგრაციამდე (CHECK) არა
@@ -250,6 +253,16 @@ def _sv_note(text):
     return (text or "").strip()[:REASON_MAX] or None
 
 
+# Codex NO-GO (2026-11-20): ორი განმარტების მოთხოვნა (notes_v2) — ველს **მხოლოდ** surveyor_note უჩანს; ცარიელზე —
+# ნეიტრალური წარწერა, შიდა reason / მენეჯერის კომენტარი არასოდეს. legacy = ჩანაწერი notes_v2 ნიშნის გარეშე (deploy-მდე
+# შექმნილი): მხოლოდ მასზე რჩება ძველი წესი (reason → ველი), როგორც დღემდე.
+NOTES_V2 = "notes_v2"
+
+
+def is_legacy(req) -> bool:
+    return not (req.data or {}).get(NOTES_V2)
+
+
 def request(db, item, user, role, reason, manager_required=False, to=None, surveyor_note=None) -> DecisionChangeRequest:
     """QC ოპერატორი → QC მენეჯერი. ოქმი არ იცვლება. reason — „განმარტება QC მენეჯერისთვის“ (ველს არ უჩანს);
     surveyor_note — „განმარტება ამზომველისთვის“ (data-ში; ველს უჩანს მხოლოდ დამტკიცებისას)."""
@@ -268,6 +281,7 @@ def request(db, item, user, role, reason, manager_required=False, to=None, surve
     note = _sv_note(surveyor_note)
     # შენიშვნის გარეშე (ძველი ფორმა) — ქცევა უცვლელია: დაბრუნების ტექსტად reason (deploy-ის რიგი არაფერს აფუჭებს)
     data = {"manager_required": bool(manager_required)} if to == RETURN else {}
+    data[NOTES_V2] = True
     if note:
         data["surveyor_note"] = note
     req = DecisionChangeRequest(item_id=item.id, decision_event_id=ev.id, from_decision=dec, to_decision=to,
@@ -405,7 +419,8 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
                         "manager_required": item.manager_required}
         item.corrected_confirmed, item.confirmed_at = False, None
         item.close_reason, item.closed_at = None, None
-        item.returned_comment = sv or req.reason       # ძველი (შენიშვნის გარეშე) მოთხოვნა — როგორც დღემდე
+        # ველს — მხოლოდ ამზომველის განმარტება; legacy (notes_v2-ის გარეშე) — ძველი წესით reason
+        item.returned_comment = sv if not is_legacy(req) else (sv or req.reason)
         item.return_count += 1
         if item.field_response == D.R_CORRECTED:
             item.false_fix_count += 1
@@ -422,7 +437,8 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         item.close_reason = confirm_close_reason(item)
     data["before"], data["after"] = before, _counters(item)
     sv_note = (req.data or {}).get("surveyor_note")
-    field_text = sv_note or (req.reason if to_dec == RETURN else LABELS[NOFIX] + "." if to_dec == NOFIX
+    field_text = sv_note or ((req.reason if is_legacy(req) else label(item, to_dec) + ".") if to_dec == RETURN
+                             else LABELS[NOFIX] + "." if to_dec == NOFIX
                   else (ACK_CANCELLED_TEXT if _acknowledged(item, item.field_response) else CANCELLED_TEXT)
                   if frm_dec == RETURN else label(item, to_dec) + ".")
     _log(db, item, user, role, "decision_changed", frm, item.state, field_text, data)
@@ -469,6 +485,7 @@ def change_directly(db, item, user, role, reason, manager_required=False, to=Non
                                 requested_by_id=user.id, requested_by_role=role, reason=reason, direct=True,
                                 status="approved", decided_by_id=user.id, decided_by_role=role, decided_at=now,
                                 data={**({"manager_required": bool(manager_required)} if to == RETURN else {}),
+                                      NOTES_V2: True,
                                       **({"surveyor_note": _sv_note(surveyor_note)} if _sv_note(surveyor_note)
                                          else {})})
     db.add(req)

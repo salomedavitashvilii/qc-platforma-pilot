@@ -171,6 +171,9 @@ def available_actions(db, item, user, role) -> list[str]:
     # „არ დათანხმებული“ → QC ოპერატორთან დაბრუნებული (services/operator_return, 2026-11-20): მოვლენებით, ბაზის ცვლილების გარეშე
     from .services import operator_return as OR
     returned = s == D.AWAITING_QCM and OR.is_returned(db, item)
+    # Codex NO-GO (2026-11-20): ოპერატორთან აქტიურად დაბრუნებულზე QC მენეჯერს / ადმინს გადაწყვეტილების არცერთი გზა
+    # (ვერდიქტი, შეფასება, რედაქტირება, მოთხოვნის დამტკიცება, გადანაწილება) ხელახალ წარდგენამდე; apply იგივეს ამოწმებს
+    locked = returned and qcm and OR.operator_problem(db, item) is None
     if _qc_side(item, user, role):
         if s == D.PENDING:
             acts += ["save_review", "send"]
@@ -178,9 +181,9 @@ def available_actions(db, item, user, role) -> list[str]:
             # „არ ვეთანხმები“ QC მენეჯერთანაა (AWAITING_QCM): ოპერატორი ხედავს და წერს კომენტარს („comment“), მაგრამ
             # სადავო ხარვეზს / ვერდიქტს ვერ ცვლის — გადაწყვეტა მხოლოდ QC მენეჯერისაა (სალომე, 2026-11-17)
             in_dispute = role == D.QC_OPERATOR and s == D.AWAITING_QCM and not returned
-            if not in_dispute:
+            if not in_dispute and not locked:
                 acts.append("edit")                     # კომენტარი, კოდები, ამზომველები, ფოტო
-            if qcm:
+            if qcm and not locked:
                 acts.append("change_verdict")
             elif s != D.AWAITING_QCM and pending_request(db, item) is None:
                 acts.append("request_verdict_change")
@@ -200,11 +203,11 @@ def available_actions(db, item, user, role) -> list[str]:
             acts += ["qcm_stand", "qcm_field_right", "qcm_both_right", "qcm_submit"]
         if s == D.AWAITING_QCM and role == D.QC_MANAGER and OR.block_reason(db, item, role) is None:
             acts.append("qcm_return_to_operator")
-        if pending_request(db, item) is not None:
+        if pending_request(db, item) is not None and not locked:
             acts += ["approve_verdict_change", "reject_verdict_change"]
         if s != D.CLOSED:
-            acts += ["reassign", "assign_manager"]
-        if item.checked_at is not None:
+            acts += (["assign_manager"] if locked else ["reassign", "assign_manager"])   # იმავე ოპერატორთან რჩება
+        if item.checked_at is not None and not locked:
             acts.append("review")
     if s == D.AWAITING_FIELD and _field_responder(item, user, role):
         acts.append("field_respond")
@@ -487,14 +490,20 @@ def save_files(db, item, event, user, files):
 
 
 # ── მოქმედებები ──────────────────────────────────────────────────────
-def _verdict_surveyor_note(db, item, req):
-    """მოთხოვნისას შენახული „განმარტება ამზომველისთვის“ (verdict_change_requested-ის data) ან None."""
+def _verdict_request_notes(db, item, req):
+    """(v2, surveyor_note): v2 — მოთხოვნა ორი განმარტებით შეიქმნა (verdict_change_requested-ის data-ში request_id);
+    legacy — ასეთი მოვლენა არ არის (deploy-მდე შექმნილი მოთხოვნა)."""
     for ev in db.scalars(select(QcEvent).where(QcEvent.item_id == item.id,
                                                QcEvent.action == "verdict_change_requested")
                          .order_by(QcEvent.id.desc())):
         if (ev.data or {}).get("request_id") == req.id:
-            return (ev.data or {}).get("surveyor_note")
-    return None
+            return True, (ev.data or {}).get("surveyor_note")
+    return False, None
+
+
+def _verdict_surveyor_note(db, item, req):
+    """მოთხოვნისას შენახული „განმარტება ამზომველისთვის“ (verdict_change_requested-ის data) ან None."""
+    return _verdict_request_notes(db, item, req)[1]
 
 
 def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
@@ -623,9 +632,13 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             req.status = "approved"
             _apply_verdict(item, req.to_verdict, now)
             ev_action, to = "verdict_change_approved", item.state
-            note = _verdict_surveyor_note(db, item, req)
-            if note:                                     # ველს — ამზომველის განმარტება (QC მენეჯერის ტექსტი — შიდა)
-                comment, data["surveyor_note"] = note, True
+            # Codex NO-GO (2026-11-20): ველს ჩანს მოვლენის comment — v2-ზე მხოლოდ ამზომველის განმარტება (ან არაფერი);
+            # QC მენეჯერის კომენტარი შიდაა (verdict_requests.decision_comment + audit). legacy — როგორც დღემდე.
+            v2, note = _verdict_request_notes(db, item, req)
+            if v2:
+                comment = note
+                if note:
+                    data["surveyor_note"] = True
         else:
             if not comment:
                 raise WorkflowError("მიუთითეთ უარის მიზეზი.")
