@@ -636,7 +636,7 @@
     const ch = chart('ch-map');
     if (!ch) return;
     if (!zonesGeo) {
-      zonesGeo = await (await fetch('/static/geo/zones.geojson')).json();
+      zonesGeo = await (await fetch('/static/geo/zones.geojson' + (document.documentElement.dataset.assetV ? '?v=' + encodeURIComponent(document.documentElement.dataset.assetV) : ''))).json();
       echarts.registerMap('zones', zonesGeo);
     }
     const data = z.map((d) => ({ name: d.zone, value: d.checked >= MIN_ZONE ? d.defect_rate : null, checked: d.checked, label: d.name, rate: d.defect_rate }));
