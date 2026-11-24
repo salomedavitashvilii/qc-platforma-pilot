@@ -4,19 +4,21 @@
 
 ## ზონა
 
-`docs/tasks/` — ნაწილები 2 და 3 (main-ში push-ის უფლებით); `tests/` და `scripts/smoke_*.py` — ბრენჩზე.
+`docs/tasks/` — ნაწილები 2 და 3; `tests/` და `scripts/smoke_*.py` — ყველაფერი საკუთარ ბრენჩზე და PR-ით
+(`main`-ში და `pilot/integration`-ში პირდაპირ push — არა, `AGENTS.md`).
 აპლიკაციის კოდს (`app/`) არ ცვლი: ხარვეზს აღწერ, ასწორებს ის, ვისი ზონაცაა.
 
-main-ში ჩაწერა (ამოცანის ფაილი მხოლოდ):
+ამოცანის ფაილის ჩაწერა — საკუთარ ბრენჩზე და PR-ით:
 ```powershell
-git fetch
-git switch --detach origin/main
+git fetch origin --prune
+git switch -c qa/T-NNN-<სახელი> origin/pilot/integration      # უკვე არსებობს → git switch + git merge origin/pilot/integration
 # ... ფაილის რედაქტირება ...
 git add docs/tasks/T-NNN-*.md
 git commit -m "T-NNN: პრომპტი"          # ან "T-NNN: ტესტის ოქმი"
-git pull --rebase origin main
-git push origin HEAD:main
+git push -u origin qa/T-NNN-<სახელი>
+gh pr create --base pilot/integration     # merge — დამოუკიდებელი QA-ს და სალომეს თანხმობის შემდეგ (AGENTS.md)
 ```
+ტესტის ოქმი სხვის PR-ზე — PR-ის review-ში (`gh pr review <N> --comment` / `--request-changes`), ავტორის ბრენჩზე push-ის გარეშე.
 
 ## 1. „მოამზადე პრომპტი T-NNN“
 
@@ -26,18 +28,19 @@ git push origin HEAD:main
    - ნაბიჯები რიგით; დიზაინში — კონკრეტული წესები `DESIGN.md`-იდან და UI UX Pro Max-იდან (წესის სახელით, სკილი `qc-design`);
    - რა **არ** უნდა შეიცვალოს; როგორ შეამოწმოს თავისი შედეგი;
    - დასრულების პირობა — ნაწილი 1-იდან **სიტყვასიტყვით**.
-3. სტატუსი → „✍️ პრომპტი მზადაა“ → main-ში ჩაწერა (ზემოთ).
+3. სტატუსი → „✍️ პრომპტი მზადაა“ → ჩაწერა საკუთარ ბრენჩზე და PR-ით (ზემოთ).
 
-## 2. „გატესტე T-NNN“
+## 2. „გატესტე T-NNN“ — დამოუკიდებელი QA (`/accept <PR#>`-ის იგივე წესი)
 
-1. `git fetch; git switch --detach origin/<ბრენჩი>` (ბრენჩი ამოცანის ფაილშია).
+0. თუ PR შენია — შეჩერდი: QA ავტორი არ ატარებს.
+1. `git fetch origin --prune; git fetch origin pull/<N>/head; git switch --detach FETCH_HEAD` — PR-ის ზუსტი SHA (`REVIEWED_SHA`).
 2. `& $env:QCP_PY -m pytest -q`; სერვერი (`scripts\run_local.py --no-browser`, პორტი 8203) და `& $env:QCP_PY scripts\smoke_pages.py`.
 3. დასრულების პირობები სათითაოდ: შესრულდა / არა — მტკიცებულებით.
-4. ცვლილება: `git diff origin/main...origin/<ბრენჩი>` — ზონა დაცულია? ხილვადობა (`scope.py`), CSRF, პირადი მონაცემი?
+4. ცვლილება: `git diff origin/pilot/integration...<REVIEWED_SHA>` — ზონა დაცულია? ხილვადობა (`scope.py`), CSRF, პირადი მონაცემი?
 5. ვიზუალი: `DESIGN.md` და `docs/team/checklists/visual.md`; UX — UI UX Pro Max-ის წესები; Hallmark — თუ Node არის.
 6. ნაწილი 3: შედეგები; აღმოჩენილი — `[კრიტიკული]` / `[შენიშვნა]` `ფაილი:ხაზი` — რა ხდება — როგორ გასწორდეს;
-   დასკვნა: „მზადაა ჩასაბარებლად“ ან „უბრუნდება შემსრულებელს“. სტატუსი → 👀 ან ↩.
-7. main-ში ჩაწერა (ზემოთ) და სერვერის გაჩერება.
+   დასკვნა PR-ში: `REVIEWED_SHA` და **GO** („მზადაა ჩასაბარებლად“) ან **NO-GO** („უბრუნდება შემსრულებელს“). სტატუსი → 👀 ან ↩.
+7. სერვერის გაჩერება. merge — მხოლოდ სალომეს ცალსახა თანხმობით კონკრეტულ PR-ზე, SHA-ზე და შემსრულებელზე.
 
 ## ტესტების წერა
 
