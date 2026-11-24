@@ -22,14 +22,17 @@ from ..services import anon, legacy_privacy
 from ..services.listfilter import api_surveyors
 from ..workflow import _insert              # INSERT … ON CONFLICT — SQLite / PostgreSQL (T-019)
 
-PRESENCE_SECONDS = 60          # რამდენ ხანს ითვლება „ახლა ხსნის" ბოლო სიგნალის შემდეგ
+PRESENCE_SECONDS = 100         # რამდენ ხანს ითვლება „ახლა ხსნის" ბოლო სიგნალის შემდეგ (heartbeat 45 წმ × 2 + მარაგი;
+#                                  ჩანართის დახურვისას — leave მაშინვე; დამალულ ჩანართში heartbeat ჩერდება — presence.js)
+PRESENCE_CLEANUP_EVERY = 60    # ძველი ჩანაწერების წმენდა — პროცესში არაუმეტეს წუთში ერთხელ (ადრე — ყოველ ping-ზე)
+_LAST_CLEANUP = [0.0]
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["API"])
 
 
 @router.get("/health")
-def health(db=Depends(get_db)):
+def health(db=Depends(get_db, scope="function")):
     ok = db.scalar(select(QcItem.id).limit(1)) is not None
     return {"status": "ok" if ok else "empty"}
 
@@ -60,7 +63,7 @@ def _item_json(i: QcItem, viewer_role, detail=False):
 
 @router.get("/items")
 def items(request: Request, state: str | None = None, limit: int = 50, offset: int = 0,
-          ctx=Depends(current), db=Depends(get_db)):
+          ctx=Depends(current), db=Depends(get_db, scope="function")):
     q = scope.items_query(ctx).options(selectinload(QcItem.codes), selectinload(QcItem.operator),
                                        selectinload(QcItem.field_manager),
                                        selectinload(QcItem.people).selectinload(ItemPerson.user))
@@ -71,7 +74,7 @@ def items(request: Request, state: str | None = None, limit: int = 50, offset: i
 
 
 @router.get("/items/{item_id}")
-def item(item_id: int, ctx=Depends(current), db=Depends(get_db)):
+def item(item_id: int, ctx=Depends(current), db=Depends(get_db, scope="function")):
     i = db.get(QcItem, item_id)
     if i is None or not scope.can_view(ctx, i):
         raise HTTPException(404, "ვერ მოიძებნა")
@@ -93,7 +96,7 @@ def _event_json(e, viewer_role):
 
 
 @router.get("/filters/surveyors")
-def filter_surveyors(manager: str = "", ctx=Depends(current), db=Depends(get_db)):
+def filter_surveyors(manager: str = "", ctx=Depends(current), db=Depends(get_db, scope="function")):
     """ფილტრის ჩამოშლისთვის: მენეჯერის გუნდის ამზომველები (T-011). საველე მენეჯერს — მხოლოდ საკუთარი."""
     return api_surveyors(db, ctx, manager)
 
@@ -114,7 +117,7 @@ def _others(db, ids, me_id, viewer_role):
 
 
 @router.post("/presence/{item_id}")
-def presence_ping(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def presence_ping(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     """ოქმის გვერდი ყოველ ~20 წამში აგზავნის — „ამ ოქმს ვხსნი"."""
     same_origin(request)
     item = db.get(QcItem, item_id)
@@ -129,9 +132,13 @@ def presence_ping(item_id: int, request: Request, ctx=Depends(current), db=Depen
         index_elements=["item_id", "user_id"],
         set_={"last_seen": ins.excluded.last_seen, "role": ins.excluded.role},
         where=Presence.last_seen <= ins.excluded.last_seen))
-    db.commit()
-    _cleanup(db, now)
-    return {"others": _others(db, [item_id], ctx.user.id, ctx.role).get(item_id, [])}
+    others = _others(db, [item_id], ctx.user.id, ctx.role).get(item_id, [])
+    db.commit()                                  # ⚡ ერთი ტრანზაქცია (ადრე — upsert, წმენდა, წაკითხვა ცალ-ცალკე)
+    import time as _t
+    if _t.monotonic() - _LAST_CLEANUP[0] >= PRESENCE_CLEANUP_EVERY:
+        _LAST_CLEANUP[0] = _t.monotonic()
+        _cleanup(db, now)
+    return {"others": others}
 
 
 def _cleanup(db, now):
@@ -140,7 +147,7 @@ def _cleanup(db, now):
     ახალია და არ წაიშლება. ჩაწერის ლოკი / deadlock → გამოტოვება (შემდეგი ping წმენდს), არა 500.
     """
     try:
-        db.execute(delete(Presence).where(Presence.last_seen < now - dt.timedelta(minutes=10)))
+        db.execute(delete(Presence).where(Presence.last_seen < now - dt.timedelta(minutes=10)))   # 10 წთ ≫ TTL
         db.commit()
     except OperationalError:
         db.rollback()
@@ -148,7 +155,7 @@ def _cleanup(db, now):
 
 
 @router.post("/presence/{item_id}/leave")
-def presence_leave(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def presence_leave(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     same_origin(request)
     db.execute(delete(Presence).where(Presence.item_id == item_id, Presence.user_id == ctx.user.id))
     db.commit()
@@ -156,7 +163,7 @@ def presence_leave(item_id: int, request: Request, ctx=Depends(current), db=Depe
 
 
 @router.get("/presence")
-def presence(ids: str = "", ctx=Depends(current), db=Depends(get_db)):
+def presence(ids: str = "", ctx=Depends(current), db=Depends(get_db, scope="function")):
     """სიისთვის: რომელ ოქმებს ხსნის ახლა სხვა (მხოლოდ ჩემთვის ხილული ოქმები)."""
     wanted = [int(x) for x in ids.split(",") if x.strip().isdigit()][:300]
     if not wanted:

@@ -31,7 +31,7 @@ ADMIN = require(D.ADMIN)
 
 
 @router.get("/admin")
-def users(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db)):
+def users(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     p = dict(request.query_params)
     stmt = select(User).options(selectinload(User.roles))
     if p.get("q"):
@@ -62,7 +62,7 @@ def users(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db
 
 
 @router.get("/admin/users/{user_id}")
-def user_edit(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def user_edit(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     u = db.get(User, user_id)
     if u is None:
         raise HTTPException(404, "მომხმარებელი ვერ მოიძებნა.")
@@ -75,7 +75,7 @@ def user_edit(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get
 
 
 @router.post("/admin/users/{user_id}")
-async def user_save(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def user_save(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     u = db.get(User, user_id)
     if u is None:
@@ -112,7 +112,7 @@ async def user_save(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depen
 
 
 @router.post("/admin/users")
-async def user_create(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def user_create(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     name = (form.get("full_name") or "").strip()
@@ -133,7 +133,7 @@ async def user_create(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
 
 
 @router.get("/admin/teams")
-def teams(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def teams(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     ts = db.scalars(select(Team).options(selectinload(Team.members).selectinload(TeamMember.user),
                                          selectinload(Team.manager))
                     .order_by(Team.kind.desc(), Team.active.desc(), Team.name)).all()
@@ -144,7 +144,7 @@ def teams(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
 
 
 @router.post("/admin/teams")
-async def team_create(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def team_create(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     """Field team for an existing active field manager (name = the manager's name, as in the Field Group import).
     One field team per manager; members are added from the user edit page."""
     same_origin(request)
@@ -163,13 +163,13 @@ async def team_create(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
 
 
 @router.get("/admin/codes")
-def codes(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def codes(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     cs = db.scalars(select(DefectCode).order_by(DefectCode.sort)).all()
     return render(request, ctx, "admin/codes.html", active="admin", codes=cs)
 
 
 @router.post("/admin/codes/{code}")
-async def code_save(code: str, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def code_save(code: str, request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     c = db.get(DefectCode, code)
     if c is None:
@@ -188,13 +188,13 @@ async def code_save(code: str, request: Request, ctx=Depends(ADMIN), db=Depends(
 
 
 @router.get("/admin/settings")
-def settings(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def settings(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     s = {x.key: x.value for x in db.scalars(select(Setting))}
     return render(request, ctx, "admin/settings.html", active="admin", s=s)
 
 
 @router.post("/admin/settings")
-async def settings_save(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def settings_save(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     allowed = {}
@@ -229,13 +229,13 @@ async def settings_save(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)
 
 
 @router.get("/admin/import")
-def import_page(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def import_page(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     runs = db.scalars(select(ImportRun).where(ImportRun.kind == "legacy_control").order_by(ImportRun.id.desc()).limit(5)).all()
     return render(request, ctx, "admin/import.html", active="admin", runs=runs)
 
 
 @router.get("/admin/audit")
-def audit_page(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db)):
+def audit_page(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     stmt = select(AuditLog).options(selectinload(AuditLog.actor)).order_by(AuditLog.id.desc())
     rows, total, page, pages = paginate(db, stmt, page, 50)
     return render(request, ctx, "admin/audit.html", active="admin", rows=rows, total=total,
@@ -243,7 +243,7 @@ def audit_page(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(g
 
 
 @router.get("/admin/emails")
-def emails(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db)):
+def emails(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     """მეილების ჟურნალი — SMTP-ის გარეშე აქ ჩანს, რა წავიდოდა და ვის."""
     stmt = (select(EmailMessage).options(selectinload(EmailMessage.to_user),
                                          selectinload(EmailMessage.created_by))
@@ -255,7 +255,7 @@ def emails(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_d
 
 @router.get("/admin/emails/{eid}")
 def email_view(eid: int, ctx=Depends(require(D.ADMIN, D.QC_MANAGER, D.QC_OPERATOR)),
-               db=Depends(get_db)):
+               db=Depends(get_db, scope="function")):
     m = db.get(EmailMessage, eid)
     if m is None or (ctx.role == D.QC_OPERATOR and m.created_by_id != ctx.user.id):
         raise HTTPException(404, "მეილი ვერ მოიძებნა.")
@@ -283,12 +283,12 @@ def _preqc_tokens_page(request, ctx, db, issued=None, err=None, status_code=200)
 
 
 @router.get(PREQC_TOKENS)
-def preqc_tokens(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def preqc_tokens(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     return _preqc_tokens_page(request, ctx, db)
 
 
 @router.post(PREQC_TOKENS)
-async def preqc_token_issue(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def preqc_token_issue(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     label = " ".join(str(form.get("label") or "").split())
@@ -318,7 +318,7 @@ def _token_owner_candidates(db):
 
 
 @router.post(PREQC_TOKENS + "/{token_id}/owner")
-async def preqc_token_owner(token_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def preqc_token_owner(token_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     """🔐 მფლობელის მინიჭება გამორთულია: ერთი Desktop რამდენიმე ამზომველის ოქმს აგზავნის და მფლობელი ხილვადობას აღარ
     განსაზღვრავს (`preqc_ingest.visible_validations`). დაშვებულია მხოლოდ ძველი მინიჭების მოხსნა."""
     same_origin(request)
@@ -339,7 +339,7 @@ async def preqc_token_owner(token_id: int, request: Request, ctx=Depends(ADMIN),
 
 
 @router.post(PREQC_TOKENS + "/{token_id}/revoke")
-def preqc_token_revoke(token_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def preqc_token_revoke(token_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     token = db.get(PreqcApiToken, token_id)
     if token is None:
@@ -397,7 +397,7 @@ def _preqc_names_rows(db):
 
 
 @router.get(PREQC_NAMES)
-def preqc_names(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def preqc_names(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     rows, surveyors, users, pilot = _preqc_names_rows(db)
     resp = render(request, ctx, "admin/preqc_names.html", active="admin", rows=rows, surveyors=surveyors, users=users,
                   pilot=pilot, flags={"name_access": config.PREQC_NAME_ACCESS, "field": config.PREQC_FIELD_VISIBLE,
@@ -408,7 +408,7 @@ def preqc_names(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
 
 
 @router.post(PREQC_NAMES + "/approve")
-async def preqc_name_approve(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def preqc_name_approve(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     from ..models import PreqcNameMapping, PreqcSurveyorName
     from ..services import preqc_identity as ID
     same_origin(request)
@@ -432,7 +432,7 @@ async def preqc_name_approve(request: Request, ctx=Depends(ADMIN), db=Depends(ge
 
 
 @router.post(PREQC_NAMES + "/{mapping_id}/revoke")
-def preqc_name_revoke(mapping_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def preqc_name_revoke(mapping_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     import datetime as dt
     from ..models import PreqcNameMapping
     same_origin(request)
@@ -453,7 +453,7 @@ VIEW_AS_ROLES = (D.SURVEYOR, D.FIELD_MANAGER, D.QC_OPERATOR, D.QC_MANAGER, D.COO
 @router.get("/admin/view-as")
 def view_as_page(request: Request, q: str = "", role: str = "", manager: str = "",
                  ctx=Depends(require(*VIEW_AS_VIEWERS)),
-                 db=Depends(get_db)):
+                 db=Depends(get_db, scope="function")):
     stmt = select(User).where(User.active.is_(True)).options(selectinload(User.roles)).order_by(User.full_name)
     q = q.strip()
     if q:
@@ -486,7 +486,7 @@ def view_as_page(request: Request, q: str = "", role: str = "", manager: str = "
 
 
 @router.post("/view-as/start")
-def view_as_start(request: Request, user_id: int = Form(...), role: str = Form(...), db=Depends(get_db)):
+def view_as_start(request: Request, user_id: int = Form(...), role: str = Form(...), db=Depends(get_db, scope="function")):
     same_origin(request)
     real = real_current(request)
     if real.role not in VIEW_AS_VIEWERS:
@@ -503,7 +503,7 @@ def view_as_start(request: Request, user_id: int = Form(...), role: str = Form(.
 
 
 @router.post("/view-as/stop")
-def view_as_stop(request: Request, db=Depends(get_db)):
+def view_as_stop(request: Request, db=Depends(get_db, scope="function")):
     same_origin(request)
     real = real_current(request)
     if VIEW_AS_COOKIE in request.cookies:

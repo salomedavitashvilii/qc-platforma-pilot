@@ -97,7 +97,7 @@ def _subnav():
 
 @router.get("/distribution")
 def page(request: Request, preset: int | None = None, ctx=Depends(require(*ROLES)),
-         db=Depends(get_db)):
+         db=Depends(get_db, scope="function")):
     d = service.defaults(db)
     src = source.source_info()
     today = dt.date.today()
@@ -122,7 +122,7 @@ def page(request: Request, preset: int | None = None, ctx=Depends(require(*ROLES
 
 
 @router.post("/distribution/preview")
-async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     params = _params_from_form(form)
@@ -135,7 +135,7 @@ async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
 
 
 @router.post("/distribution/confirm")
-async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     try:
@@ -153,7 +153,7 @@ async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
 
 
 @router.get("/distribution/runs/{run_id}")
-def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     run = db.get(DistributionRun, run_id)
     if run is None:
         raise HTTPException(404, "განაწილება ვერ მოიძებნა.")
@@ -162,7 +162,7 @@ def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=D
 
 
 @router.post("/distribution/presets")
-async def save_preset(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def save_preset(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     params = _params_from_form(form)
@@ -215,7 +215,7 @@ def export(token: str, ctx=Depends(require(*ROLES))):
 
 # ── სპორადული ─────────────────────────────────────────────────────────
 @router.get("/distribution/sporadic")
-def sporadic_page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+def sporadic_page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     s = db.get(Setting, "sporadic_defaults")
     defaults = dict(s.value) if s else {}
     imports = db.scalars(select(SporadicImport).options(selectinload(SporadicImport.created_by))
@@ -226,7 +226,7 @@ def sporadic_page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
 
 
 @router.post("/distribution/sporadic/preview")
-async def sporadic_preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def sporadic_preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     up = form.get("file")
@@ -275,7 +275,7 @@ async def sporadic_preview(request: Request, ctx=Depends(require(*ROLES)), db=De
 
 
 @router.post("/distribution/sporadic/confirm")
-async def sporadic_confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def sporadic_confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     pv = sporadic.get_preview(form.get("token", ""))
@@ -319,7 +319,7 @@ def sporadic_problems(token: str, ctx=Depends(require(*ROLES))):
 # ── დაუჯგუფებელი (მენეჯერის ხელით მინიჭება) ─────────────────────────────
 @router.get("/distribution/unsorted")
 def unsorted(request: Request, date_from: str = "", date_to: str = "",
-             ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+             ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     src = source.source_info()
     today = dt.date.today()
     max_date = dt.date.fromisoformat(src["max_date"]) if src.get("ok") and src.get("max_date") else today
@@ -340,7 +340,7 @@ def unsorted(request: Request, date_from: str = "", date_to: str = "",
 
 
 @router.post("/distribution/unsorted/assign")
-async def unsorted_assign(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def unsorted_assign(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     name = clean_name(form.get("person_name"))
@@ -361,7 +361,7 @@ async def unsorted_assign(request: Request, ctx=Depends(require(*ROLES)), db=Dep
 
 
 @router.post("/distribution/overrides/{oid}/delete")
-async def override_delete(oid: int, request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def override_delete(oid: int, request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     o = db.get(ManagerOverride, oid)
     if o is not None:

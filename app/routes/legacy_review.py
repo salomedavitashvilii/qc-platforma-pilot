@@ -50,7 +50,7 @@ def _data(db, pv):
 
 @router.get(BASE)
 def page(request: Request, t: str = "", cat: str = "", status: str = "", q: str = "", p: int = 1,
-         ctx=Depends(ADMIN), db=Depends(get_db)):
+         ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     pv = LR.get(t, ctx.user) if t else None
     kw = {"pv": pv, "token": t if pv else "", "CATS": LR.CATS, "OPT": LR.OPT, "cat": cat, "status": status, "q": q,
           "import_enabled": LR.IMPORT_ENABLED}
@@ -86,7 +86,7 @@ async def upload(request: Request, ctx=Depends(ADMIN)):
 
 
 @router.post(BASE + "/teams")
-async def teams(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def teams(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     pv = LR.get(form.get("t"), ctx.user)
@@ -108,7 +108,7 @@ async def teams(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
 
 
 @router.post(BASE + "/decide")
-async def decide(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def decide(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     t = form.get("t")
@@ -142,7 +142,7 @@ async def decide(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
 
 
 @router.get(BASE + "/export.xlsx")
-def export(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)):
+def export(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     pv = LR.get(t, ctx.user)
     if pv is None or not pv["teams"]:
         raise HTTPException(404, "ფაილის ვადა გავიდა — ატვირთეთ თავიდან.")
@@ -155,7 +155,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @router.get(BASE + "/review-book.xlsx")
-def review_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)):
+def review_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     """გაურკვეველი ჩანაწერები ხელით შესავსებად — ორიგინალი სვეტებით, Sheet Name-ით და Row Number-ით."""
     pv = LR.get(t, ctx.user)
     if pv is None or not pv["teams"]:
@@ -168,7 +168,7 @@ def review_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)
 
 
 @router.get(BASE + "/people.xlsx")
-def people_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)):
+def people_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     """Excel-ის ადამიანები ↔ პლატფორმის მომხმარებლები (მხოლოდ შედარება; მომხმარებელი არ იქმნება)."""
     pv = LR.get(t, ctx.user)
     if pv is None or not pv["teams"]:
@@ -182,7 +182,7 @@ def people_book(request: Request, t: str, ctx=Depends(ADMIN), db=Depends(get_db)
 
 
 @router.post(BASE + "/review-book")
-async def review_book_upload(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+async def review_book_upload(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     """შევსებული წიგნი → შემოწმება; შეცდომის გარეშე პასუხები გადაწყვეტილებად ითვლება (მხოლოდ მეხსიერებაში)."""
     same_origin(request)
     async with request.form() as form:

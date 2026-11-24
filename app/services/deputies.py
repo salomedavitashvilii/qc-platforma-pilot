@@ -37,7 +37,7 @@ def present(db) -> bool:
     key = str(db.get_bind().url)
     if key not in _PRESENT:
         from sqlalchemy import inspect
-        _PRESENT[key] = inspect(db.get_bind()).has_table("manager_deputies")
+        _PRESENT[key] = inspect(db.connection()).has_table("manager_deputies")   # მოთხოვნის კავშირით (2026-11-24)
     return _PRESENT[key]
 
 

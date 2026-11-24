@@ -29,14 +29,14 @@ def _date(v):
 
 
 @router.get(URL)
-def page(request: Request, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db)):
+def page(request: Request, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
     return render(request, ctx, "stats/adjustments.html", active="stats", operators=RA.operators(db),
                   kinds=[(k, D.REPORT_ADJ_KINDS[k]) for k in RA.KINDS], groups=RA.groups(db),
                   today=dt.date.today().isoformat())
 
 
 @router.post(URL)
-async def create(request: Request, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db)):
+async def create(request: Request, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     try:
@@ -54,7 +54,7 @@ async def create(request: Request, ctx=Depends(require(*RA.MANAGERS)), db=Depend
 
 
 @router.post(URL + "/{anchor_id}/revoke")
-def revoke(anchor_id: int, request: Request, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db)):
+def revoke(anchor_id: int, request: Request, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
     same_origin(request)
     try:
         n = RA.revoke(db, ctx.user, ctx.role, anchor_id)

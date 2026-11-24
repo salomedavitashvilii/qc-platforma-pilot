@@ -69,7 +69,7 @@ def _fail(db, url, e):
 
 
 @router.post("/items/{item_id}/decision-change")
-async def request_change(item_id: int, request: Request, ctx=Depends(require(D.QC_OPERATOR)), db=Depends(get_db)):
+async def request_change(item_id: int, request: Request, ctx=Depends(require(D.QC_OPERATOR)), db=Depends(get_db, scope="function")):
     _on()
     same_origin(request)
     form = await request.form()
@@ -84,7 +84,7 @@ async def request_change(item_id: int, request: Request, ctx=Depends(require(D.Q
 
 
 @router.post("/items/{item_id}/decision-change/direct")
-async def change_direct(item_id: int, request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+async def change_direct(item_id: int, request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     same_origin(request)
     form = await request.form()
@@ -100,7 +100,7 @@ async def change_direct(item_id: int, request: Request, ctx=Depends(require(*MAN
 
 
 @router.post("/qc/decision-changes/{rid}/{decision}")
-async def decide(rid: int, decision: str, request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+async def decide(rid: int, decision: str, request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     same_origin(request)
     if decision not in ("approve", "reject"):
@@ -151,13 +151,13 @@ def pending_count(db) -> int:
 
 
 @router.get("/api/qc/decision-changes/count")
-def count(ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def count(ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     return {"pending": pending_count(db)}
 
 
 @router.get("/api/qc/decision-changes")
-def listing(status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def listing(status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     status = status if status in STATUSES else "pending"
     return {"requests": [request_json(r) for r in _rows(db, status)], "pending": pending_count(db)}
@@ -174,7 +174,7 @@ def _rows(db, status):
 
 
 @router.get("/qc/decision-changes")
-def decision_changes_page(request: Request, status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def decision_changes_page(request: Request, status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     """QC მენეჯერი / ადმინი: მოთხოვნების სია — pending | approved | rejected | void | all; იგივე მონაცემი, რაც API-ში."""
     _on()
     status = status if status in STATUSES else "pending"

@@ -66,7 +66,7 @@ def section_counts(db, ctx) -> dict:
 
 @router.get("/field")
 def field_list(request: Request, tab: str = "systematic", page: int = 1,
-               ctx=Depends(require(*FIELD_ROLES)), db=Depends(get_db)):
+               ctx=Depends(require(*FIELD_ROLES)), db=Depends(get_db, scope="function")):
     p = dict(request.query_params)
     own = scope.item_filter(ctx) & scope.field_visible() & (QcItem.state != D.ARCHIVED)   # არქივი — სიაში არა
     base = stmt = select(QcItem).where(own)

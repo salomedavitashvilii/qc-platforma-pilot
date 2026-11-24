@@ -47,7 +47,7 @@ def _scope(stmt, ctx):
 
 
 @router.get("/preqc")
-def preqc(request: Request, page: int = 1, ctx=Depends(current), db=Depends(get_db)):
+def preqc(request: Request, page: int = 1, ctx=Depends(current), db=Depends(get_db, scope="function")):
     _guard(ctx)
     p = dict(request.query_params)
     missions = db.scalars(select(Mission).order_by(Mission.n)).all()
@@ -99,7 +99,7 @@ def _note_ok(ctx) -> bool:
 
 @router.get("/preqc/stats")
 def preqc_stats_page(request: Request, date_from: str = "", date_to: str = "", surveyor: str = "", manager: str = "",
-                     ctx=Depends(current), db=Depends(get_db)):
+                     ctx=Depends(current), db=Depends(get_db, scope="function")):
     """რეალური Pre-QC სტატისტიკა (`preqc_validations`); 🔐 წვდომა — visible_validations(ctx)."""
     _guard(ctx)
     from ..services import preqc_stats
@@ -109,7 +109,7 @@ def preqc_stats_page(request: Request, date_from: str = "", date_to: str = "", s
 
 
 @router.get("/preqc/{check_id}")
-def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def preqc_detail(check_id: int, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     _guard(ctx)
     c = db.scalar(_scope(select(PreqcCheck).where(PreqcCheck.id == check_id), ctx)
                   .options(selectinload(PreqcCheck.findings), selectinload(PreqcCheck.surveyor)))
@@ -182,7 +182,7 @@ def _validator_context(db, ctx, p):
 
 
 @router.get("/preqc/validator/{item_id}")
-def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def validator_detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     _guard(ctx)
     item = db.scalar(scope.preqc_items_query(ctx).where(QcItem.id == item_id))
     if item is None:
@@ -215,7 +215,7 @@ def _f2_summaries(db, ctx, snapshots):
 
 
 @router.get("/preqc/received/{validation_id}")
-def received_detail(validation_id: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def received_detail(validation_id: str, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     # Admin can inspect every received snapshot, including unlinked/ambiguous ones; a field role only one it may see
     # (its own / its team's, also before QC) — otherwise 404, existence not revealed.
     # Group history by the supplied protocol number without inventing a QC-case link.
@@ -243,7 +243,7 @@ def received_detail(validation_id: str, request: Request, ctx=Depends(current), 
 
 
 @router.post("/preqc/received/{validation_id}/f2")
-def received_f2(validation_id: str, request: Request, db=Depends(get_db)):
+def received_f2(validation_id: str, request: Request, db=Depends(get_db, scope="function")):
     # 🔐 full F2 text: Admin only, explicit request (POST → same-origin CSRF check, never prefetched or cached),
     #    audited before the text leaves the server; ASCII JSON keeps NUL / unpaired surrogates intact.
     #    Switched off → 404 for everyone (anonymous included): the flag is checked before login (not Depends(current)).
@@ -258,7 +258,7 @@ def received_f2(validation_id: str, request: Request, db=Depends(get_db)):
 
 
 @router.get("/preqc/received/{validation_id}/map.json")
-def received_map(validation_id: str, request: Request, db=Depends(get_db)):
+def received_map(validation_id: str, request: Request, db=Depends(get_db, scope="function")):
     # 🗺 read-only; Admin — any map, field roles — only a validation they may see (else 404, existence not revealed).
     #    Switched off → 404 as if the route did not exist — for everyone, anonymous visitors included,
     #    so the flag check runs before authentication (not as Depends(current)).

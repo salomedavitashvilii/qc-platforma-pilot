@@ -22,7 +22,7 @@ def _ctx(ctx=Depends(current)):
 @router.get("/notes")
 def notes_page(request: Request, item: str = "", status: str = "", section: str = "", kind: str = "",
                mine: str = "", validation: str = "", rule: str = "", author: str = "", team: str = "",
-               ctx=Depends(_ctx), db=Depends(get_db)):
+               ctx=Depends(_ctx), db=Depends(get_db, scope="function")):
     pre = F.item_for(db, ctx, item) if item else None
     # 🔐 წინასწარი Pre-QC კონტექსტი — მხოლოდ ხელმისაწვდომი ვალიდაცია და მისი წესი (სხვა შემთხვევაში იგნორირდება)
     pre_v = F.preqc_detail(db, ctx, validation) if validation else None
@@ -35,18 +35,18 @@ def notes_page(request: Request, item: str = "", status: str = "", section: str 
 
 
 @router.get("/notes/items")
-def notes_items(q: str = "", offset: int = 0, ctx=Depends(_ctx), db=Depends(get_db)):
+def notes_items(q: str = "", offset: int = 0, ctx=Depends(_ctx), db=Depends(get_db, scope="function")):
     return JSONResponse(F.search_items(db, ctx, q, offset), headers=NO_STORE)
 
 
 @router.get("/notes/preqc")
-def notes_preqc(q: str = "", status: str = "", offset: int = 0, ctx=Depends(_ctx), db=Depends(get_db)):
+def notes_preqc(q: str = "", status: str = "", offset: int = 0, ctx=Depends(_ctx), db=Depends(get_db, scope="function")):
     """🔐 ველის როლებს — მხოლოდ სანდო იდენტიფიკაციით (preqc_allowed); სხვაგვარად ცარიელი სია."""
     return JSONResponse({"allowed": F.preqc_allowed(ctx), **F.preqc_list(db, ctx, q, status, offset)}, headers=NO_STORE)
 
 
 @router.get("/notes/preqc/{validation_id}")
-def notes_preqc_detail(validation_id: str, ctx=Depends(_ctx), db=Depends(get_db)):
+def notes_preqc_detail(validation_id: str, ctx=Depends(_ctx), db=Depends(get_db, scope="function")):
     d = F.preqc_detail(db, ctx, validation_id)
     if d is None:
         raise HTTPException(404, "Not Found")                       # არსებობაც არ ჩანს
@@ -54,7 +54,7 @@ def notes_preqc_detail(validation_id: str, ctx=Depends(_ctx), db=Depends(get_db)
 
 
 @router.post("/notes")
-async def notes_create(request: Request, ctx=Depends(_ctx), db=Depends(get_db)):
+async def notes_create(request: Request, ctx=Depends(_ctx), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     try:
@@ -69,7 +69,7 @@ async def notes_create(request: Request, ctx=Depends(_ctx), db=Depends(get_db)):
 
 
 @router.post("/notes/{note_id}/status")
-async def notes_status(note_id: int, request: Request, ctx=Depends(_ctx), db=Depends(get_db)):
+async def notes_status(note_id: int, request: Request, ctx=Depends(_ctx), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     note = db.get(FeedbackNote, note_id)

@@ -87,7 +87,7 @@ def google_start(request: Request, next: str = "/"):
 
 @router.get("/auth/google/callback", name="google_callback")
 def google_callback(request: Request, code: str = "", state: str = "", error: str = "",
-                    db=Depends(get_db)):
+                    db=Depends(get_db, scope="function")):
     if error or not code:
         return _fail("google_cancel")
     try:

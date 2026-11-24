@@ -41,7 +41,7 @@ def idempotency_key(request):
 
 
 @router.post(ENDPOINT)
-async def ingest(request: Request, db=Depends(get_db)):
+async def ingest(request: Request, db=Depends(get_db, scope="function")):
     token_id = authenticate(request)
     payload = await json_body(request, 1048576)
     duplicate = receive(db, payload, idempotency_key(request), token_id)
@@ -49,7 +49,7 @@ async def ingest(request: Request, db=Depends(get_db)):
 
 
 @router.put(ENDPOINT + "/{validation_id}/map")
-async def ingest_map(validation_id: str, request: Request, db=Depends(get_db)):
+async def ingest_map(validation_id: str, request: Request, db=Depends(get_db, scope="function")):
     if not config.PREQC_MAP or not preqc_map.PATH_RE.fullmatch(request.scope["path"]):
         raise HTTPException(404, "Not Found")
     token_id = authenticate(request)
@@ -59,7 +59,7 @@ async def ingest_map(validation_id: str, request: Request, db=Depends(get_db)):
 
 
 @router.put(ENDPOINT + "/{validation_id}/f2")
-async def ingest_f2(validation_id: str, request: Request, db=Depends(get_db)):
+async def ingest_f2(validation_id: str, request: Request, db=Depends(get_db, scope="function")):
     # 🔐 the response never echoes the text
     if not config.PREQC_F2 or not preqc_f2.PATH_RE.fullmatch(request.scope["path"]):
         raise HTTPException(404, "Not Found")

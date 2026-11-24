@@ -53,7 +53,7 @@ def _run(db, fn, ok_url, err_url, ok):
 
 
 @router.post("/items/{item_id}/delete-request")
-async def delete_request(item_id: int, request: Request, ctx=Depends(require(D.QC_OPERATOR)), db=Depends(get_db)):
+async def delete_request(item_id: int, request: Request, ctx=Depends(require(D.QC_OPERATOR)), db=Depends(get_db, scope="function")):
     _on()
     same_origin(request)
     form = await request.form()
@@ -63,7 +63,7 @@ async def delete_request(item_id: int, request: Request, ctx=Depends(require(D.Q
 
 
 @router.post("/items/{item_id}/archive")
-async def archive_item(item_id: int, request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+async def archive_item(item_id: int, request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     same_origin(request)
     form = await request.form()
@@ -75,7 +75,7 @@ async def archive_item(item_id: int, request: Request, ctx=Depends(require(*MANA
 
 
 @router.post("/qc/delete-requests/{rid}/{decision}")
-async def decide(rid: int, decision: str, request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+async def decide(rid: int, decision: str, request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     same_origin(request)
     if decision not in ("approve", "reject"):
@@ -88,7 +88,7 @@ async def decide(rid: int, decision: str, request: Request, ctx=Depends(require(
 
 
 @router.get("/api/qc/delete-requests/count")
-def requests_count(ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def requests_count(ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     return {"pending": A.pending_count(db)}
 
@@ -117,20 +117,20 @@ def _status(status):
 
 
 @router.get("/api/qc/delete-requests")
-def requests_list(status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def requests_list(status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     return {"requests": [A.request_json(r) for r in _requests(db, _status(status))], "pending": A.pending_count(db)}
 
 
 @router.get("/api/qc/archive")
-def archive_list(ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def archive_list(ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     _on()
     return {"archive": [A.archive_json(a) for a in _archive_rows(db)]}
 
 
 # ── HTML გვერდები (UI: qc/delete_requests.html, qc/archive.html) — იგივე მონაცემი, რაც JSON-ში (ბაზიდან) ──
 @router.get("/qc/delete-requests")
-def requests_page(request: Request, status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def requests_page(request: Request, status: str = "pending", ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     """წაშლის მოთხოვნები: ფილტრი pending | approved | rejected | all; `pending` — წითელი მრიცხველი."""
     _on()
     status = _status(status)
@@ -139,7 +139,7 @@ def requests_page(request: Request, status: str = "pending", ctx=Depends(require
 
 
 @router.get("/qc/archive")
-def archive_page(request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db)):
+def archive_page(request: Request, ctx=Depends(require(*MANAGERS)), db=Depends(get_db, scope="function")):
     """არქივირებული ოქმები — მხოლოდ ნახვა."""
     _on()
     return render(request, ctx, "qc/archive.html", active="archive", archive=[A.archive_row(a) for a in _archive_rows(db)])

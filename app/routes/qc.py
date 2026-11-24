@@ -217,7 +217,7 @@ def next_pending(db, ctx, after_id=None, kind=None):
 
 @router.get("/qc/export.xlsx")
 def qc_export(request: Request, date_from: str = "", date_to: str = "",
-              ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
+              ctx=Depends(require(*QC_ROLES)), db=Depends(get_db, scope="function")):
     """გავლილი (პირველად გაგზავნილი — first_sent_at) ოქმები Excel-ად. თარიღით — მითითებული პერიოდი (როგორც ადრე);
     თარიღის გარეშე — სრული შესაბამისი არჩევანი. kind=systematic|sporadic|all; source=new (ნაგულისხმევი)|legacy|all.
     🔐 მხოლოდ არსებული წვდომა (scope.item_filter): ოპერატორი — საკუთარი, QC მენეჯერი / ადმინი — ყველა."""
@@ -283,7 +283,7 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
 
 @router.get("/qc")
 def qc_list(request: Request, tab: str = "todo", page: int = 1,
-            ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
+            ctx=Depends(require(*QC_ROLES)), db=Depends(get_db, scope="function")):
     p = dict(request.query_params)
     if "kind" not in p and default_kind(ctx):
         p["kind"] = default_kind(ctx)
@@ -344,7 +344,7 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
 
 
 @router.get("/qc/next")
-def qc_next(request: Request, after: int = 0, kind: str = "", ctx=Depends(require(*QC_ROLES)), db=Depends(get_db)):
+def qc_next(request: Request, after: int = 0, kind: str = "", ctx=Depends(require(*QC_ROLES)), db=Depends(get_db, scope="function")):
     """kind=systematic|sporadic — განყოფილება; მის გარეშე — `after` ოქმის მიმართულება, ან სიის ნაგულისხმევი."""
     from urllib.parse import quote
     k = kind if kind in KINDS else section_kind(db, "", after or None)
@@ -358,7 +358,7 @@ def qc_next(request: Request, after: int = 0, kind: str = "", ctx=Depends(requir
 
 @router.get("/qc/returned/next")
 def returned_next(request: Request, after: int = 0, back: str = "", ctx=Depends(require(*QC_ROLES)),
-                  db=Depends(get_db)):
+                  db=Depends(get_db, scope="function")):
     """დაბრუნებული პასუხის გადამოწმება: შემდეგი ოქმი **გადაწყვეტილების გარეშე** (2026-11-18). ოქმი არ იცვლება — მხოლოდ
     ნავიგაცია რიგით წინ (next_returned); წვდომა — scope.item_filter. გასავლელის „გამოტოვების აკრძალვა“ უცვლელია."""
     from urllib.parse import quote
@@ -377,7 +377,7 @@ def disputes_old():
 
 @router.get("/qc/disagreements")
 def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANAGER, D.ADMIN, D.QC_OPERATOR)),
-                  db=Depends(get_db)):
+                  db=Depends(get_db, scope="function")):
     """არ დათანხმებულები: ველმა „არ ვეთანხმები" გასცა და საველე მენეჯერმა დაადასტურა. QC ოპერატორი — მხოლოდ საკუთარი
     (scope.item_filter), ნახვით; გადაწყვეტა მხოლოდ QC მენეჯერისაა (available_actions)."""
     p = dict(request.query_params)
@@ -409,14 +409,14 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
 
 
 @router.get("/api/qc/returned-to-operator/count")
-def returned_to_operator_count(ctx=Depends(require(D.QC_OPERATOR)), db=Depends(get_db)):
+def returned_to_operator_count(ctx=Depends(require(D.QC_OPERATOR)), db=Depends(get_db, scope="function")):
     """QC ოპერატორის მენიუს badge: მისთვის დაბრუნებული, ჯერ დაუსრულებელი ოქმები (მიმდინარე მდგომარეობით)."""
     return {"returned": OR.returned_count(db, ctx)}
 
 
 @router.get("/qc/my-comments")
 def my_comments(request: Request, cat: str = "", page: int = 1, ctx=Depends(require(D.QC_MANAGER, D.ADMIN)),
-                db=Depends(get_db)):
+                db=Depends(get_db, scope="function")):
     """QC მენეჯერის „ჩემი კომენტარები“ — სრული ისტორია ყველა ოქმიდან, გვერდებად (services/qc_notes.qcm_page).
     მხოლოდ კითხვა; ადრესატის ფილტრი — მოვლენის სახეობით."""
     data = qc_notes.qcm_page(db, ctx, cat or None, page)
@@ -426,7 +426,7 @@ def my_comments(request: Request, cat: str = "", page: int = 1, ctx=Depends(requ
 
 @router.get("/qc/requests")
 def verdict_requests(request: Request, ctx=Depends(require(D.QC_MANAGER, D.ADMIN)),
-                     db=Depends(get_db)):
+                     db=Depends(get_db, scope="function")):
     """ოპერატორების მოთხოვნები გაგზავნილი სტატუსის შეცვლაზე."""
     pending = db.scalars(select(VerdictRequest).where(VerdictRequest.status == "pending")
                          .options(selectinload(VerdictRequest.item), selectinload(VerdictRequest.requested_by))
@@ -440,7 +440,7 @@ def verdict_requests(request: Request, ctx=Depends(require(D.QC_MANAGER, D.ADMIN
 
 @router.get("/checked")
 def checked(request: Request, page: int = 1,
-            ctx=Depends(require(D.COORDINATOR, D.QC_MANAGER, D.ADMIN)), db=Depends(get_db)):
+            ctx=Depends(require(D.COORDINATOR, D.QC_MANAGER, D.ADMIN)), db=Depends(get_db, scope="function")):
     """კოორდინატორი: კონტროლის გავლილი ოქმები — მხოლოდ ნახვით (რედაქტირების უფლება არ აქვს)."""
     p = dict(request.query_params)
     base = scope.items_query(ctx).where(QcItem.first_sent_at.is_not(None))

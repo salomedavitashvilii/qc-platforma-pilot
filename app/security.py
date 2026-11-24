@@ -53,8 +53,9 @@ def _default_role(user: User):
     return None
 
 
-def read_session(request: Request):
-    """(session, user) ან (None, None). DB სესია მოთხოვნის ბოლოს იხურება."""
+def read_session(request: Request, db=None):
+    """(session, user) ან (None, None). DB სესია მოთხოვნის ბოლოს იხურება. `db` — გამომძახებლის სესია (ერთი
+    checkout-ისთვის; security.current); მის გარეშე — საკუთარი, დახურვით (როგორც ადრე)."""
     raw = request.cookies.get(SESSION_COOKIE)
     if not raw:
         return None, None
@@ -62,7 +63,8 @@ def read_session(request: Request):
         sid = _signer.loads(raw)
     except BadSignature:
         return None, None
-    db = SessionLocal()
+    own = db is None
+    db = SessionLocal() if own else db
     try:
         s = db.get(Session, sid)
         if s is None or s.revoked_at or s.expires_at < dt.datetime.now():
@@ -74,7 +76,8 @@ def read_session(request: Request):
         db.expunge_all()
         return s, u
     finally:
-        db.close()
+        if own:
+            db.close()
 
 
 def revoke(db, request: Request):
@@ -156,13 +159,14 @@ def real_current(request: Request) -> Ctx:
     return Ctx(u, role)
 
 
-def _deputy(s, u):
+def _deputy(s, u, db=None):
     """მონაცვლის რეჟიმი (services/deputies): სესიის როლი მენეჯერისაა, მომხმარებელს ის საკუთარი არ აქვს, მაგრამ
     ახლა მოქმედი მონაცვლეობა აქვს → (როლი, მენეჯერი). ყოველ მოთხოვნაზე ბაზიდან — ვადა / გაუქმება მაშინვე მოქმედებს."""
     if s.active_role in u.role_set or s.active_role not in (D.FIELD_MANAGER, D.QC_MANAGER):
         return None
     from .services import deputies
-    db = SessionLocal()
+    own = db is None
+    db = SessionLocal() if own else db
     try:
         a = deputies.acting(db, u, s.active_role)
         if a is None:
@@ -172,21 +176,29 @@ def _deputy(s, u):
         db.expunge_all()
         return s.active_role, p
     finally:
-        db.close()
+        if own:
+            db.close()
 
 
 def current(request: Request) -> Ctx:
-    s, u = read_session(request)
-    if u is None:
-        raise LoginRequired()
-    dep = _deputy(s, u)
-    if dep is not None:                       # მონაცვლე: რეალური მომხმარებელი რჩება (ავტორი), scope — მენეჯრის
-        if dep[0] == D.FIELD_MANAGER:
-            u.acting_for_id = dep[1].id       # scope.item_filter / workflow.is_primary_manager — მენეჯრის ოქმები
-        return Ctx(u, dep[0], deputy_for=dep[1])
-    role = s.active_role if s.active_role in u.role_set else _default_role(u)
-    target = _view_as_target(request, s, u, role)
+    # ⚡ 2026-11-24 (QueuePool 3 + 2): სესია / მონაცვლე / View As — ერთი DB სესიით (ადრე — 1–3 ცალკე checkout);
+    #    წესები და შემოწმებები — უცვლელი
+    db = SessionLocal()
+    try:
+        s, u = read_session(request, db)
+        if u is None:
+            raise LoginRequired()
+        dep = _deputy(s, u, db)
+        if dep is not None:                   # მონაცვლე: რეალური მომხმარებელი რჩება (ავტორი), scope — მენეჯრის
+            if dep[0] == D.FIELD_MANAGER:
+                u.acting_for_id = dep[1].id   # scope.item_filter / workflow.is_primary_manager — მენეჯრის ოქმები
+            return Ctx(u, dep[0], deputy_for=dep[1])
+        role = s.active_role if s.active_role in u.role_set else _default_role(u)
+        target = _view_as_target(request, s, u, role, db)
+    finally:
+        db.close()
     if target is not None:
+        request.state.viewer_role = role      # templating.viewer_role — შაბლონში ხელახალი read_session-ის გარეშე
         return Ctx(target[0], target[1], viewer=u)
     return Ctx(u, role)
 
@@ -211,7 +223,7 @@ def view_as_token(request: Request, user_id: int, role: str, viewer_role: str = 
     return _view_as_signer.dumps({"s": _sid_tag(s.sid), "u": user_id, "r": role, "v": viewer_role})
 
 
-def _view_as_target(request: Request, s, u, role):
+def _view_as_target(request: Request, s, u, role, db=None):
     raw = request.cookies.get(VIEW_AS_COOKIE)
     if not raw or s is None or role not in VIEW_AS_VIEWERS:
         return None
@@ -224,7 +236,8 @@ def _view_as_target(request: Request, s, u, role):
     # ტოკენი მნახველის როლზეა მიბმული (ძველი, „v“-ს გარეშე — მხოლოდ ადმინისა): როლის შეცვლისას ხედი წყდება
     if data.get("v", D.ADMIN) != role:
         return None
-    db = SessionLocal()
+    own = db is None
+    db = SessionLocal() if own else db
     try:
         t = db.get(User, data.get("u"))
         if t is None or not t.active or data.get("r") == D.ADMIN or data.get("r") not in t.role_set:
@@ -232,7 +245,8 @@ def _view_as_target(request: Request, s, u, role):
         db.expunge_all()
         return t, data["r"]
     finally:
-        db.close()
+        if own:
+            db.close()
 
 
 def view_as_blocks(request: Request) -> bool:
