@@ -7,6 +7,7 @@ JSON API — სამომავლო ინტეგრაციების
 """
 import datetime as dt
 import logging
+import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, select
@@ -28,10 +29,17 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["API"])
 
 
+def _live_commit():
+    """Render-ის deploy commit (RENDER_GIT_COMMIT, Render თავად აყენებს) — Live SHA-ს შესამოწმებლად. მხოლოდ hex,
+    12 სიმბოლო; სხვა გარემოს ცვლადი / საიდუმლო არ ბრუნდება. ლოკალურად (ცვლადი არ არის) — None."""
+    v = os.environ.get("RENDER_GIT_COMMIT", "").strip().lower()
+    return v[:12] if len(v) >= 7 and all(c in "0123456789abcdef" for c in v) else None
+
+
 @router.get("/health")
 def health(db=Depends(get_db)):
     ok = db.scalar(select(QcItem.id).limit(1)) is not None
-    return {"status": "ok" if ok else "empty"}
+    return {"status": "ok" if ok else "empty", "commit": _live_commit()}
 
 
 @router.get("/me")
