@@ -22,6 +22,7 @@ from sqlalchemy.sql.elements import True_
 
 from .. import domain as D
 from .. import scope
+from . import list_cache
 from ..models import ItemPerson, QcItem, Team, TeamMember, User
 
 KEYS = ("protocol", "cad", "date_from", "date_to", "zone", "sector", "manager", "surveyor",
@@ -76,6 +77,8 @@ class ListFilter:
 
     def __init__(self, ctx, params, limited=False, show_status=True):
         self.field = ctx.role in D.FIELD_ROLES
+        self._viewer = list_cache.viewer_key(ctx)        # 🔐 ქეშის გასაღები (T-036): როლი / მომხმარებელი / View As / მონაცვლე
+        self._cacheable = list_cache.cacheable(ctx)       # 🔐 Codex Q3 P1: მხოლოდ „ყველა ოქმის“ როლები
         self.limited = limited
         self.show_status = show_status and not limited
         self.per = page_size(params.get("per"))
@@ -151,18 +154,19 @@ class ListFilter:
             stmt = stmt.where(QcItem.drawing_date < dt.datetime.combine(self.d_to, dt.time.min))
         return stmt
 
-    def context(self, db, base):
+    def context(self, db, base, names=True):
         """
         `flt` შაბლონისთვის. `base` — სიის საწყისი `select(QcItem)` (scope + სიის პირობა, მომხმარებლის
         ფილტრის გარეშე): არჩევანის სიებში მხოლოდ ის ხალხია, ვისი ოქმებიც ამ სიაში ჩანს.
+        `names=False` (T-036, HTMX — მხოლოდ ცხრილი) — იგივე კონტრაქტი, არჩევანის სიები ცარიელია (SQL არა).
         """
         managers, surveyors, operators = [], [], []
-        if not self.limited:
+        if names and not self.limited:
             where = base.whereclause if base.whereclause is not None else true()
-            managers = self._names(db, item_users(QcItem.field_manager_id, where))
-            surveyors = self._names(db, person_users(D.P_SURVEYOR, where), self._team(db))
+            managers = self._names(db, item_users(QcItem.field_manager_id, where), label="managers")
+            surveyors = self._names(db, person_users(D.P_SURVEYOR, where), self._team(db), label="surveyors")
             if not self.field:
-                operators = self._names(db, item_users(QcItem.operator_id, where))
+                operators = self._names(db, item_users(QcItem.operator_id, where), label="operators")
         return {"values": dict(self.values), "managers": managers, "surveyors": surveyors,
                 "operators": operators, "show_operator": not self.field,
                 "show_status": self.show_status, "limited": self.limited, "per": self.per,
@@ -178,12 +182,17 @@ class ListFilter:
             return None
         return team_members([int(m)] if m.isdigit() else _users_like(f"%{m}%"))
 
-    @staticmethod
-    def _names(db, cond, only=None):
+    def _names(self, db, cond, only=None, label=""):
+        """არჩევანის სია — 60 წმ ქეშით (`services/list_cache`): გასაღები = მნახველი + სია + საბოლოო SQL და მისი
+        პარამეტრები (scope, ჩანართი, kind, გუნდი, ფილტრი)."""
         q = select(User.id, User.full_name).where(cond)
         if only is not None:
             q = q.where(User.id.in_(only))
-        return [tuple(r) for r in db.execute(q.order_by(User.full_name)).all()]
+        q = q.order_by(User.full_name)
+        if not self._cacheable:                          # scope-ით შეზღუდული როლი — ყოველთვის ბაზიდან, ახლა
+            return [tuple(r) for r in db.execute(q).all()]
+        key = ("flt", label, self._viewer, self.field, self.limited, list_cache.sql_key(db, q))
+        return list_cache.get_or_compute(key, lambda: db.execute(q).all())
 
 
 def _all_items(where) -> bool:

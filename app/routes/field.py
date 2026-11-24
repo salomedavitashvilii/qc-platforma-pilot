@@ -101,6 +101,12 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
     rows = legacy_privacy.items_for(ctx.role, db, rows)    # 🔐 ისტორიული ოპერატორის სახელი ტექსტში — დაფარული
 
+    tpl = "field/_table.html" if request.headers.get("hx-request") else "field/list.html"
+    if tpl == "field/_table.html":
+        # ⚡ T-036: HTMX — მხოლოდ ცხრილი (field/_table.html): ჩანართების მრიცხველები და ჩამოსაშლელები არ სჭირდება
+        return render(request, ctx, tpl, active="field", rows=rows, total=total, page=page, pages=pages,
+                      tab=tab, p=p, RTYPES=RTYPES, qs=lambda **o: qs(p, **o),
+                      flt=f.context(db, base, names=False))
     primary = QcItem.field_manager_id == scope.manager_id(ctx.user) if ctx.role == D.FIELD_MANAGER else true()
     c = db.execute(select(
         func.sum(case(((QcItem.kind == D.SYSTEMATIC) & (QcItem.state == D.AWAITING_FIELD), 1), else_=0)),
@@ -118,7 +124,6 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
     flt = f.context(db, base)
     # ძველი context — მიმდინარე შაბლონისთვის, T-012 ბ-მდე
     surveyors = flt["surveyors"] if ctx.role in (D.FIELD_MANAGER, D.ADMIN) else []
-    tpl = "field/_table.html" if request.headers.get("hx-request") else "field/list.html"
     return render(request, ctx, tpl, active="field", rows=rows, total=total, page=page,
                   pages=pages, tab=tab, p=p, counts=counts, surveyors=surveyors, flt=flt, RTYPES=RTYPES,
                   qs=lambda **o: qs(p, **o))

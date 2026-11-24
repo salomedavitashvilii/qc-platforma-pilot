@@ -38,6 +38,7 @@ from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F
 from .services.preqc_map import PATH_RE as PREQC_MAP_PATH
 from .security import UNSAFE_METHODS, LoginRequired, same_origin, view_as_blocks
 from .templating import templates
+from .services import request_metrics
 
 app = FastAPI(
     title="NAPR — ხარისხის კონტროლის ერთიანი პლატფორმა (პროტოტიპი)",
@@ -110,26 +111,42 @@ app.add_middleware(CanonicalPathGuard)
 
 _perf_log = logging.getLogger("qcp.perf")
 SLOW_MS = 1500
+# 🗄 ერთი წლის ქეში (T-036 C3): მხოლოდ მაშინ, როცა URL-ის ?v= ამ პროცესის ASSET_V-ს ემთხვევა — deploy-ის
+#    გადაფარვისას ძველი პროცესი ახალი ?v=-ით ძველ ფაილს „სამუდამოდ“ არ დააქეშირებს. vendor/* — იგივე წესით
+#    (ბრიფის ვერსიონირებული ნაწილი); ?v=-ის გარეშე (მათ შორის CSS-ის @import, ფონტები) — როგორც ადრე, no-cache.
+IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+def _static_cache_control(request: Request) -> str:
+    v = request.query_params.get("v")
+    return IMMUTABLE if v and v == templates.env.globals.get("ASSET_V") else "no-cache"
 
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     t0 = time.perf_counter()
-    resp = await call_next(request)
-    # ⏱ გვერდის სერვერული დრო (წარმადობა, 2026-11-17): DevTools → Network → Timing → Server Timing; ნელი —
-    #    Render-ის ლოგში. მხოლოდ მეთოდი / გზა (query string-ის გარეშე) / სტატუსი / ms — პირის მონაცემი არა.
+    token, m = request_metrics.start()
+    try:
+        resp = await call_next(request)
+    finally:
+        request_metrics.stop(token)      # შეცდომაზეც — context არ „ჟონავს“ შემდეგ მოთხოვნაში
+    # ⏱ გვერდის სერვერული დრო (წარმადობა, 2026-11-17; T-036 — + db / sql): DevTools → Network → Timing →
+    #    Server Timing; ნელი — Render-ის ლოგში. მხოლოდ მეთოდი / გზა (query string-ის გარეშე) / სტატუსი / ms /
+    #    SQL-ის რაოდენობა — SQL ტექსტი, პარამეტრები, პირის მონაცემი არა.
     ms = (time.perf_counter() - t0) * 1000
-    resp.headers.setdefault("Server-Timing", f"app;dur={ms:.0f}")
+    resp.headers.setdefault("Server-Timing", f'app;dur={ms:.0f}, db;dur={m.db_ms:.0f}, sql;desc="{m.sql}"')
     if ms >= SLOW_MS and not request.url.path.startswith("/static/"):
-        _perf_log.warning("slow request %s %s %s %.0f ms", request.method, request.url.path, resp.status_code, ms)
+        _perf_log.warning("slow request %s %s %s %.0f ms db=%.0f ms sql=%d", request.method, request.url.path,
+                          resp.status_code, ms, m.db_ms, m.sql)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     if request.url.path == "/preqc" or request.url.path.startswith(("/api/", "/items/", "/preqc/")):
         resp.headers.setdefault("Cache-Control", "no-store")
     elif request.url.path.startswith("/static/"):
-        # ბრაუზერი ფაილს ყოველთვის გადაამოწმებს (ETag → 304) — ფონტები და CSS-ის @import-ებიც
-        resp.headers.setdefault("Cache-Control", "no-cache")
+        # ვერსიონირებული (?v= = ASSET_V) — ერთი წელი; სხვა — ბრაუზერი ყოველთვის გადაამოწმებს (ETag → 304)
+        resp.headers.setdefault("Cache-Control", _static_cache_control(request) if resp.status_code in (200, 304)
+                                else "no-cache")
     return resp
 
 
