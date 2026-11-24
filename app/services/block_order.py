@@ -17,6 +17,7 @@ QC ოპერატორის „გასავლელის“ ბლო
     რიგი იგივეა, რაც დღემდე (ზომით ↓ ყოველ ჯერზე); გვერდი არ ვარდება.
 """
 import logging
+import threading
 
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
@@ -48,19 +49,25 @@ def present(db) -> bool:
 #    commit არ ხდება; advisory lock, unique და rank-ის წესი — უცვლელი.
 AUX_TIMEOUT = 3
 _AUX = {}
+_AUX_LOCK = threading.Lock()       # Codex QA (2026-11-24): ერთდროული პირველი გამოძახება — ერთი engine (არა N)
 
 
 def _aux_engine(bind):
+    """დამხმარე engine — ერთი თითო ბაზაზე და worker-პროცესზე: pool 1 კავშირი, overflow 0, ლოდინი ≤ AUX_TIMEOUT."""
     key = bind.url.render_as_string(hide_password=False)
     eng = _AUX.get(key)
-    if eng is None:
-        from sqlalchemy import create_engine
-        args = {"pool_size": 1, "max_overflow": 0, "pool_timeout": AUX_TIMEOUT, "pool_pre_ping": True}
-        if bind.dialect.name == "sqlite":
-            args["connect_args"] = {"check_same_thread": False, "timeout": 30}
-        else:
-            args["connect_args"] = {"application_name": "qcp-pilot-block-order"}
-        eng = _AUX[key] = create_engine(bind.url, **args)
+    if eng is not None:
+        return eng
+    with _AUX_LOCK:
+        eng = _AUX.get(key)                      # ორმაგი შემოწმება lock-ის ქვეშ
+        if eng is None:
+            from sqlalchemy import create_engine
+            args = {"pool_size": 1, "max_overflow": 0, "pool_timeout": AUX_TIMEOUT, "pool_pre_ping": True}
+            if bind.dialect.name == "sqlite":
+                args["connect_args"] = {"check_same_thread": False, "timeout": 30}
+            else:
+                args["connect_args"] = {"application_name": "qcp-pilot-block-order"}
+            eng = _AUX[key] = create_engine(bind.url, **args)
     return eng
 
 

@@ -35,23 +35,34 @@ class Meter:
         self.commits += 1
 
 
-@pytest.fixture
-def meter():
-    m = Meter()
+def _listen(eng, m):
     pairs = (("checkout", m.out), ("checkin", m.back), ("before_cursor_execute", m.stmt), ("commit", m.commit))
     for name, fn in pairs:
-        event.listen(engine, name, fn)
+        event.listen(eng, name, fn)
+    return lambda: [event.remove(eng, name, fn) for name, fn in pairs]
+
+
+@pytest.fixture
+def meter():
+    """ძირითადი pool (m) + block_order-ის დამხმარე pool (m.aux) — ცალ-ცალკე."""
+    from app.services import block_order
+    m, aux = Meter(), Meter()
+    m.aux = aux
+    off = [_listen(engine, m), _listen(block_order._aux_engine(engine), aux)]
     yield m
-    for name, fn in pairs:
-        event.remove(engine, name, fn)
+    for f in off:
+        f()
 
 
 def measure(meter, fn):
+    from app.services import block_order
     meter.reset()
+    meter.aux.reset()
     r = fn()
     assert r.status_code in (200, 303), r.status_code
     return {"checkouts": meter.checkouts, "peak": meter.peak, "sql": meter.stmts, "commits": meter.commits,
-            "left": engine.pool.checkedout()}
+            "aux_checkouts": meter.aux.checkouts, "aux_peak": meter.aux.peak,
+            "left": engine.pool.checkedout() + block_order._aux_engine(engine).pool.checkedout()}
 
 
 def test_db_budget(db, people, meter):
@@ -75,11 +86,12 @@ def test_db_budget(db, people, meter):
         print(f"  {k:46s} {v}")
     for k, v in rows.items():
         assert v["left"] == 0, k                                # მოთხოვნის შემდეგ ყველა კავშირი დაბრუნებულია
-        assert v["peak"] == 1, (k, v)                           # ერთდროულად — მხოლოდ ერთი კავშირი (pool-ის ჩიხი არა)
+        assert v["peak"] == 1, (k, v)                           # ძირითადი pool — ერთდროულად ერთი (ჩიხი არა)
+        assert v["aux_peak"] <= 1, (k, v)                       # დამხმარე — მაქსიმუმ ერთი (მხოლოდ ახალ ბლოკზე)
     assert rows["POST /api/presence/{id}"]["commits"] <= 1
 
 
-def test_parallel_first_open_no_pool_deadlock_ranks_unique(db, people):
+def test_parallel_first_open_no_pool_deadlock_ranks_unique(db, people, meter):
     """რამდენიმე ოპერატორი ერთდროულად ხსნის „გასავლელს“ ახალი ბლოკებით: ყველა 200, ჩიხი არა, rank-ები უნიკალური
     და გაყინული (ხელახალ გახსნაზე — იგივე)."""
     import threading
@@ -109,7 +121,9 @@ def test_parallel_first_open_no_pool_deadlock_ranks_unique(db, people):
     [t.join(60) for t in th]
     took = time.monotonic() - t0
     assert res == [200] * len(clients) and took < 30, (res, took)
-    assert engine.pool.checkedout() == 0
+    aux = block_order._aux_engine(engine)
+    assert engine.pool.checkedout() == 0 and aux.pool.checkedout() == 0
+    assert meter.aux.peak <= 1 and len(block_order._AUX) == 1          # დამხმარე — ერთი engine, ერთდროულად ≤ 1
     db.expire_all()
     for op in ops:
         rows = db.execute(select(OBO.block_key, OBO.rank).where(OBO.operator_id == op.id)).all()
@@ -119,3 +133,36 @@ def test_parallel_first_open_no_pool_deadlock_ranks_unique(db, people):
     db.expire_all()
     after = dict(db.execute(select(OBO.block_key, OBO.rank).where(OBO.operator_id == ops[0].id)).all())
     assert after == before[ops[0].id]                                                    # გაყინული
+
+
+def test_aux_engine_single_under_8_threads(monkeypatch):
+    """Codex QA (2026-11-24): 8 ერთდროული პირველი გამოძახება → ერთი დამხმარე engine (pool 1, overflow 0)."""
+    import threading
+    import time
+
+    import sqlalchemy
+    from app.services import block_order
+    created = []
+    real = sqlalchemy.create_engine
+
+    def counting(*a, **k):
+        time.sleep(0.05)                                         # ფანჯარა race-ისთვის
+        e = real(*a, **k)
+        created.append(e)
+        return e
+    monkeypatch.setattr(sqlalchemy, "create_engine", counting)
+    monkeypatch.setattr(block_order, "_AUX", {})
+    gate, got = threading.Barrier(8), []
+
+    def go():
+        gate.wait()
+        got.append(block_order._aux_engine(engine))
+    th = [threading.Thread(target=go) for _ in range(8)]
+    [t.start() for t in th]
+    [t.join(10) for t in th]
+    n = len(created)
+    for e in created:
+        e.dispose()
+    assert n == 1 and len(got) == 8 and all(e is got[0] for e in got), n
+    pool = got[0].pool
+    assert pool.size() == 1 and pool._max_overflow == 0 and pool._timeout == block_order.AUX_TIMEOUT
