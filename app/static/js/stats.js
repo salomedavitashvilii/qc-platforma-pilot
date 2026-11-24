@@ -174,9 +174,24 @@
     const q = new URLSearchParams(p); q.set('by', opsBy);
     const my = ++opsSeq;
     let data;
+    clearTimeout(opsRetryT);
     try {
       data = (await getJSON('/api/stats/operators', q.toString(), fresh, () => my === opsSeq)).data;   // `by` — გასაღებში (q-ში)
-    } catch (e) { if (my === opsSeq) opsSec.hidden = true; return; }   // 403 — ამ როლს შედარება არ ეკუთვნის
+    } catch (e) {
+      if (my !== opsSeq) return;
+      if (e.status === 503) {                                      // T-040: დატვირთულია — სექცია რჩება, თავიდან ცდა
+        const sub = document.getElementById('ops-sub');
+        const again = opsRetryN < RETRY_MAX;
+        if (sub && !opsSec.hidden) sub.textContent = busyText(e, again);
+        if (again) {
+          opsRetryN += 1;
+          opsRetryT = setTimeout(() => { if (my === opsSeq) loadOps(p, fresh); }, e.retryAfter * 1000);
+        }
+        return;
+      }
+      opsSec.hidden = true; return;                                // 403 — ამ როლს შედარება არ ეკუთვნის
+    }
+    opsRetryN = 0;
     if (my !== opsSeq) return;                                     // დაგვიანებული პასუხი — უგულებელყოფა
     opsData = data;
     if (opsData.denied) { opsSec.hidden = true; return; }
@@ -299,16 +314,53 @@
     }
     const t = SC.take(api, qs);
     const r = await fetch(`${api}?${qs}`, { headers: { Accept: 'application/json' } });
-    if (!r.ok) { const e = new Error(r.status); e.status = r.status; throw e; }
+    if (!r.ok) {
+      const e = new Error(r.status); e.status = r.status;
+      if (r.status === 503) {                                      // T-040: დატვირთულია — Retry-After + სერვერის ტექსტი
+        e.retryAfter = retryAfterSec(r.headers.get('Retry-After'));
+        try { const b = await r.json(); if (b && typeof b.error === 'string') e.msg = b.error; } catch (x) { /* სხეული არ არის */ }
+      }
+      throw e;
+    }
     const data = await r.json();
     if (isCurrent() && SC.latest(api, qs, t)) SC.set(api, qs, data);
     return { data, at: Date.now(), cached: false };
   }
-  function showAsOf(at, cached) {
+
+  // ── T-040: სერვერის snapshot (≤ 10 წთ) ────────────────────────────────
+  //    computed_at — „YYYY-MM-DDTHH:MM:SS+04:00“, რიცხვების გამოთვლის დრო თბილისით. HH:MM სტრიქონიდან იკითხება —
+  //    ბრაუზერის სასაათო სარტყელი მას არ ცვლის. ველი არ არის (ძველი სერვერი) → ძველი „მონაცემი: HH:MM“ (მიღების დრო).
+  //    503 — Retry-After წამი (ან HTTP-თარიღი), 5–120 წმ-ის ფარგლებში, ნაგულისხმევი 15; ავტომატური ცდა ≤ 3-ჯერ ზედიზედ.
+  const SNAP_MIN = 10, RETRY_MAX = 3;
+  function retryAfterSec(v) {
+    let s = Number(v);
+    if (v === null || v === '' || !Number.isFinite(s)) { const t = Date.parse(v || ''); s = Number.isFinite(t) ? (t - Date.now()) / 1000 : 15; }
+    return Math.min(120, Math.max(5, Math.round(s)));
+  }
+  function computedHHMM(d) {
+    const m = d && typeof d.computed_at === 'string' ? /T(\d{2}):(\d{2})/.exec(d.computed_at) : null;
+    return m ? `${m[1]}:${m[2]}` : '';
+  }
+  function showAsOf(at, cached, data) {
     const el = document.getElementById('stats-asof');
     if (!el || !at) return;
-    const d = new Date(at);
-    el.textContent = `მონაცემი: ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}${cached ? ' (შენახული)' : ''}`;
+    const hm = computedHHMM(data);
+    const tail = cached ? ' (შენახული)' : '';
+    el.textContent = '';
+    if (!hm) {
+      const d = new Date(at);
+      el.textContent = `მონაცემი: ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}${tail}`;
+      el.removeAttribute('title');
+      return;
+    }
+    const main = document.createElement('span');
+    main.textContent = `განახლდა ${hm}${tail}`;
+    const hint = document.createElement('span');
+    hint.className = 'stats-asof-hint';
+    hint.textContent = ` · ახლდება ყოველ ${SNAP_MIN} წთ-ში`;
+    el.append(main, hint);
+    el.title = `სტატისტიკა სერვერზე ითვლება არაუმეტეს ${SNAP_MIN} წუთში ერთხელ. „განახლდა“ — რიცხვების გამოთვლის დრო; ` +
+      'ახლად შემოწმებული ოქმი სტატისტიკაში მომდევნო განახლებისას გამოჩნდება.';
   }
   const refreshBtn = document.getElementById('stats-refresh');
   if (refreshBtn) refreshBtn.addEventListener('click', async () => {
@@ -317,9 +369,23 @@
   });
 
   let loadSeq = 0, opsSeq = 0;                                     // ძველი / დაგვიანებული პასუხი ახალ ფილტრებს არ გადაეწერება
-  async function load(force) {                                    // force === true — მხოლოდ ამ ჩატვირთვისთვის: ორივე API სერვერიდან
+  let retryT = 0, retryN = 0, opsRetryT = 0, opsRetryN = 0;        // 503-ის ავტომატური ცდა (load / loadOps ცალ-ცალკე)
+  function setStatus(text) {                                       // #stats-status — 503-ის შეტყობინება (role=status)
+    const el = document.getElementById('stats-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+  function busyText(e, willRetry) {
+    const base = e.msg || 'სტატისტიკა ახლა დატვირთულია — სცადეთ ცოტა ხანში.';
+    return willRetry ? `${base} ავტომატურად ვცდით ${e.retryAfter} წამში.`
+      : `${base} ავტომატური ცდა შეჩერდა — დააჭირეთ „მონაცემების განახლებას“.`;
+  }
+  async function load(force, auto) {                              // force === true — მხოლოდ ამ ჩატვირთვისთვის: ორივე API სერვერიდან
     const my = ++loadSeq;
     const fresh = force === true;                                  // listener-ები Event-ს გადასცემენ — ის განახლება არ არის
+    clearTimeout(retryT); clearTimeout(opsRetryT);
+    if (auto !== true) { retryN = 0; opsRetryN = 0; setStatus(''); }   // მომხმარებლის ქმედება — მრიცხველი თავიდან
     if (fresh) SC.dropData();
     const p = params();
     history.replaceState(null, '', `?${p}`);
@@ -330,12 +396,23 @@
       const res = await getJSON('/api/stats', p, fresh, () => my === loadSeq);
       if (my !== loadSeq) return;                                  // ამასობაში ფილტრი შეიცვალა — ეს პასუხი აღარ ჩანს
       last = res.data;
-      showAsOf(res.at, res.cached);
+      retryN = 0; setStatus('');
+      showAsOf(res.at, res.cached, last);
       trendEnd = null;
       render(last);
       await loadOps(p, fresh);
     } catch (e) {
-      if (my === loadSeq) document.getElementById('kpis').innerHTML = `<div class="notice err">სტატისტიკა ვერ ჩაიტვირთა (${esc(e.message)}).</div>`;
+      if (my !== loadSeq) return;
+      if (e.status === 503) {                                      // წინა გამოსახულება რჩება; ვადაგასული snapshot არ ჩანს
+        const again = retryN < RETRY_MAX;
+        setStatus(busyText(e, again));
+        if (again) {
+          retryN += 1;
+          retryT = setTimeout(() => { if (my === loadSeq) load(fresh, true); }, e.retryAfter * 1000);
+        }
+        return;
+      }
+      document.getElementById('kpis').innerHTML = `<div class="notice err">სტატისტიკა ვერ ჩაიტვირთა (${esc(e.message)}).</div>`;
     } finally { if (my === loadSeq) root.style.opacity = '1'; }
   }
 

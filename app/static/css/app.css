@@ -2244,6 +2244,9 @@ table.rep td.r-sum { background: var(--sunk); }
 
 /* სტატისტიკა — მონაცემის დრო და „მონაცემების განახლება“ */
 .stats-asof { align-self: center; white-space: nowrap; }
+.stats-asof-hint { color: var(--muted); }
+.stats-status { margin: 0 0 12px; }
+@media (max-width: 720px) { .stats-asof { white-space: normal; } }   /* T-040: „განახლდა … · ახლდება …“ ტელეფონზე გადადის */
 
 /* სტატისტიკა — დროის ფანჯრის ნავიგაცია (30 დღე / 8 კვირა) */
 .trend-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
