@@ -2,7 +2,7 @@
 # QC Platforma - pre-push guard (Stage 1, 2026-10-30).
 # Blocks: any push to Luka's repository, non-branch refs (refs/codex, refs/remotes, tags),
 # branch deletion, force / non-fast-forward pushes, push to main without
-# QCP_ALLOW_MAIN_PUSH=1 (lead only), direct push to pilot/integration (Production, Render
+# QCP_ALLOW_MAIN_PUSH=1 (owner's consent only), direct push to pilot/integration (Production, Render
 # auto-deploy; changes go in only as a reviewed PR merged with the owner's consent; emergency:
 # QCP_ALLOW_PROD_PUSH=1 for one command), and commits that add real data or secrets.
 # Source: tools/git-hooks/pre-push. ASCII only. Do not bypass with --no-verify.
@@ -37,12 +37,13 @@ while read -r lref lsha rref rsha; do
     echo "pre-push: BLOCKED - deleting remote branch $rref is not allowed."; fail=1; continue
   fi
   if [ "$rref" = "refs/heads/main" ] && [ "$QCP_ALLOW_MAIN_PUSH" != "1" ]; then
-    echo "pre-push: BLOCKED - push to main is lead-only (set QCP_ALLOW_MAIN_PUSH=1 for that one command)."
+    echo "pre-push: BLOCKED - push to main needs the owner's consent (then QCP_ALLOW_MAIN_PUSH=1 for that one command)."
     fail=1; continue
   fi
   if [ "$rref" = "refs/heads/pilot/integration" ] && [ "$QCP_ALLOW_PROD_PUSH" != "1" ]; then
-    echo "pre-push: BLOCKED - pilot/integration is Production (Render auto-deploy). Open a PR; the lead merges it"
-    echo "  after the owner's consent (gh pr merge). Emergency only, with consent: QCP_ALLOW_PROD_PUSH=1 for one command."
+    echo "pre-push: BLOCKED - pilot/integration is Production (Render auto-deploy). Open a PR; after independent QA"
+    echo "  and the owner's consent the named agent merges it (gh pr merge). Emergency only, with consent:"
+    echo "  QCP_ALLOW_PROD_PUSH=1 for one command."
     fail=1; continue
   fi
   if [ "$rsha" != "$ZERO" ]; then
