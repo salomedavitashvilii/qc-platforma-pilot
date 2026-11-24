@@ -590,7 +590,12 @@ document.addEventListener('click', function (e) {
     if (verb === 'get') {
       if (!d.xhr || d.xhr.qcBusyBar) return;
       d.xhr.qcBusyBar = true;             // counted per request: two quick filter changes = two answers
-      if (d.target) d.target.setAttribute('aria-busy', 'true');
+      d.xhr.qcBusyForm = f;               // the same form / target are released when THIS request ends
+      d.xhr.qcBusyTarget = d.target || null;
+      if (d.target) {                     // the target stays busy until its last overlapping request ends
+        d.target.dataset.busyN = String(Number(d.target.dataset.busyN || 0) + 1);
+        d.target.setAttribute('aria-busy', 'true');
+      }
       f.dataset.busyGet = String(Number(f.dataset.busyGet || 0) + 1);
       f.setAttribute('aria-busy', 'true');
       disableSubmits(f);                  // htmx has already collected the parameters
@@ -604,10 +609,16 @@ document.addEventListener('click', function (e) {
   });
   function htmxDone(e) {
     const d = e.detail || {};
-    const f = formOf(d.elt);
-    if (d.xhr && d.xhr.qcBusyBar) {       // sendError / timeout are followed by afterRequest: count once
+    let f = formOf(d.elt);
+    if (d.xhr && d.xhr.qcBusyBar) {       // error / abort / timeout come with afterRequest: count once per request
       d.xhr.qcBusyBar = false;
-      if (d.target) d.target.removeAttribute('aria-busy');
+      f = d.xhr.qcBusyForm || f;
+      const t = d.xhr.qcBusyTarget;
+      if (t) {
+        const left = Number(t.dataset.busyN || 0) - 1;
+        if (left > 0) t.dataset.busyN = String(left);
+        else { delete t.dataset.busyN; t.removeAttribute('aria-busy'); }
+      }
       barOff();
       if (f && f.dataset.busyGet) {
         const n = Number(f.dataset.busyGet) - 1;
@@ -616,7 +627,7 @@ document.addEventListener('click', function (e) {
     }
     if (f && f.dataset.sent) unlock(f);
   }
-  ['htmx:afterRequest', 'htmx:sendError', 'htmx:timeout', 'htmx:abort'].forEach(function (n) {
+  ['htmx:afterRequest', 'htmx:sendError', 'htmx:sendAbort', 'htmx:timeout', 'htmx:abort'].forEach(function (n) {
     document.addEventListener(n, htmxDone);
   });
 
@@ -624,7 +635,9 @@ document.addEventListener('click', function (e) {
   window.addEventListener('pageshow', function (e) {
     if (!e.persisted) return;
     document.querySelectorAll('form[data-sent], form[aria-busy]').forEach(unlock);
-    document.querySelectorAll('[aria-busy="true"]').forEach(function (el) { el.removeAttribute('aria-busy'); });
+    document.querySelectorAll('[aria-busy="true"], [data-busy-n]').forEach(function (el) {
+      el.removeAttribute('aria-busy'); delete el.dataset.busyN;
+    });
     barOff(true);
   });
 })();
