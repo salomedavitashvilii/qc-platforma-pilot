@@ -31,7 +31,7 @@ def _dt(raw):
 
 
 @router.get("/deputies")
-def deputies_page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+def deputies_page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     kinds = list(DP.DEPUTY_ROLE) if ctx.role == D.ADMIN else [ctx.role]
     managers = {k: [u for u in DP.candidates_principal(db, k)] for k in kinds} if ctx.role == D.ADMIN else {}
     return render(request, ctx, "deputies.html", active="deputies", rows=DP.listing(db, ctx), kinds=kinds,
@@ -41,7 +41,7 @@ def deputies_page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
 
 
 @router.post("/deputies")
-async def deputies_create(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def deputies_create(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     kind = form.get("kind") if ctx.role == D.ADMIN else ctx.role
@@ -58,7 +58,7 @@ async def deputies_create(request: Request, ctx=Depends(require(*ROLES)), db=Dep
 
 
 @router.post("/deputies/{row_id}/revoke")
-async def deputies_revoke(row_id: int, request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def deputies_revoke(row_id: int, request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     try:
         DP.revoke(db, ctx.user, ctx.role, row_id, deputy_for=ctx.deputy_for)

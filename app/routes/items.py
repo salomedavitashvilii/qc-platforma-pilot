@@ -53,7 +53,7 @@ def _load(db, item_id, ctx):
 
 
 @router.get("/items/{item_id}")
-def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     return _detail(request, ctx, db, item_id)
 
 
@@ -230,7 +230,7 @@ FIELD_MESSAGES = {
 
 
 @router.post("/items/{item_id}/action")
-async def action(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db)):
+async def action(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     same_origin(request)
     item = _load(db, item_id, ctx)
     form = await request.form()
@@ -329,7 +329,7 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
 
 
 @router.get("/attachments/{att_id}")
-def attachment(att_id: int, ctx=Depends(current), db=Depends(get_db)):
+def attachment(att_id: int, ctx=Depends(current), db=Depends(get_db, scope="function")):
     a = db.get(Attachment, att_id)
     if a is None:
         raise HTTPException(404, "ფაილი ვერ მოიძებნა.")

@@ -57,7 +57,10 @@ def verify_database() -> None:
 
 
 def get_db(request: Request):
-    """მოთხოვნის ერთი სესია. request.state.db — იმავე სესიით კითხულობს მენიუს მრიცხველები (templating.nav_counts),
+    """მოთხოვნის ერთი სესია. 2026-11-24: მარშრუტებში — Depends(get_db, scope="function"): სესია (და კავშირი)
+    endpoint-ის დასრულებისთანავე იხურება და pool-ს უბრუნდება — არა კლიენტისთვის პასუხის გაგზავნის შემდეგ
+    (FastAPI-ის ნაგულისხმევი request scope ნელ კავშირზე კავშირს წამობით იკავებდა). შაბლონი endpoint-შივე იხატება
+    (TemplateResponse), Excel — წინასწარ BytesIO-ში, ფაილი — დისკიდან. request.state.db — იმავე სესიით კითხულობს მენიუს მრიცხველები (templating.nav_counts),
     რომ გვერდი მეორე კავშირს არ იკავებდეს (2026-11-18, pool-ის ამოწურვა)."""
     db = SessionLocal()
     request.state.db = db

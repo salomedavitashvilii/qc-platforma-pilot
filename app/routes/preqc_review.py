@@ -23,7 +23,7 @@ def _back(status):
 
 
 @router.get(BASE)
-def suspicious(request: Request, status: str = "pending", page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db)):
+def suspicious(request: Request, status: str = "pending", page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     data = R.suspicious(db, status, page)
     p = {"status": data["status"]}
     info = R.cutoff_info(db)
@@ -34,7 +34,7 @@ def suspicious(request: Request, status: str = "pending", page: int = 1, ctx=Dep
 
 
 @router.post(BASE + "/cutoff")
-def cutoff(request: Request, ctx=Depends(ADMIN), db=Depends(get_db)):
+def cutoff(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     """ერთჯერადი: ძველი რიგის არქივი (preqc_review.set_cutoff). მეორე მცდელობა → შეცდომის შეტყობინება, არაფერი იწერება."""
     same_origin(request)
     try:
@@ -57,24 +57,24 @@ def _decide(request, db, ctx, fid, op, version, status, text=None, reason=None):
 
 @router.post(BASE + "/{fid}/approve")
 def approve(fid: str, request: Request, version: str = Form(""), text: str = Form(""), status: str = Form("pending"),
-            ctx=Depends(ADMIN), db=Depends(get_db)):
+            ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     return _decide(request, db, ctx, fid, "approve", version, status, text=text)
 
 
 @router.post(BASE + "/{fid}/reject")
 def reject(fid: str, request: Request, version: str = Form(""), reason: str = Form(""), status: str = Form("pending"),
-           ctx=Depends(ADMIN), db=Depends(get_db)):
+           ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     return _decide(request, db, ctx, fid, "reject", version, status, reason=reason)
 
 
 # ── წესების დონე (TRUSTED / REVIEW / DISABLED) — ჯერ UI-ს გარეშე, JSON ──────────────────────────
 @router.get("/admin/preqc-rules.json")
-def rules_json(ctx=Depends(ADMIN), db=Depends(get_db)):
+def rules_json(ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     return JSONResponse({"rules": R.rules_json(db)}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/admin/preqc-rules/{code}")
 def rule_set(code: str, request: Request, tier: str = Form(""), expected: str = Form(""),
-             ctx=Depends(ADMIN), db=Depends(get_db)):
+             ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
     same_origin(request)
     return JSONResponse(R.set_rule(db, ctx.user, code, tier, expected, request), headers={"Cache-Control": "no-store"})

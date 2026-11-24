@@ -33,7 +33,7 @@ def _color_counts(db, cond):
 
 
 @router.get("/")
-def home(request: Request, ctx=Depends(current), db=Depends(get_db)):
+def home(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     r = ctx.role
     data = {}
     if r == D.QC_OPERATOR:
@@ -84,7 +84,7 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db)):
 
 
 @router.get("/about")
-def about(request: Request, ctx=Depends(current), db=Depends(get_db)):
+def about(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     imp = db.scalar(select(ImportRun).where(ImportRun.kind == "legacy_control").order_by(ImportRun.id.desc()))
     counts = {
         "items": db.scalar(select(func.count(QcItem.id))),

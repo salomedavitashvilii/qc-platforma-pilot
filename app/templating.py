@@ -416,6 +416,9 @@ env.globals["nav_counts"] = nav_counts
 
 def viewer_role(request):
     """„მომხმარებლის ხედში“ — მნახველის (რეალური სესიის) აქტიური როლი: ადმინი ან QC მენეჯერი (security.current-ის წესით)."""
+    v = getattr(getattr(request, "state", None), "viewer_role", None)
+    if v:                                   # security.current-მა უკვე დაადგინა (მეორე DB კავშირის გარეშე)
+        return v
     from .security import _default_role, read_session
     try:
         s, u = read_session(request)

@@ -80,7 +80,7 @@ def _compute(db, ctx, f):
 
 
 @router.get("/stats")
-def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db)):
+def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     opts = S.filter_options(db, ctx)
     missions = db.scalars(select(Mission).order_by(Mission.n)).all()
     codes = db.scalars(select(DefectCode).order_by(DefectCode.sort)).all()
@@ -105,14 +105,14 @@ def stats_tabler_preview(request: Request, ctx=Depends(current)):
 
 
 @router.get("/api/stats", dependencies=[Depends(stats_slot)])
-def stats_api(request: Request, ctx=Depends(current), db=Depends(get_db)):
+def stats_api(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     f = S.parse_filters(request.query_params)
     with heavy(db):                             # pool-ის დაცვა (services/heavy) — შედეგი უცვლელია
         return compute(db, ctx, f)
 
 
 @router.get("/api/stats/operators", dependencies=[Depends(stats_slot)])
-def operators_api(request: Request, by: str = "week", ctx=Depends(current), db=Depends(get_db)):
+def operators_api(request: Request, by: str = "week", ctx=Depends(current), db=Depends(get_db, scope="function")):
     """QC ოპერატორების სვეტოვანი შედარება (services/operator_stats — მეტრიკების განმარტება). QC მენეჯერი, ადმინი,
     კოორდინატორი, სამსახურის უფროსი; სხვა როლი → 403."""
     if not OS.allowed(ctx):
@@ -128,7 +128,7 @@ def _report_filters(request):
 
 
 @router.get("/api/stats/reports/{kind}", dependencies=[Depends(stats_slot)])
-def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     """რეპორტი A/B/C JSON-ად (UI-ის გადახედვისთვის) — იგივე მონაცემი, რაც Excel-ში (services/stat_reports)."""
     if not SR.allowed(ctx):
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
@@ -139,13 +139,13 @@ def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get
 
 
 @router.get("/stats/report.xlsx", dependencies=[Depends(stats_slot)])
-def report_xlsx_alias(request: Request, type: str = "daily", ctx=Depends(current), db=Depends(get_db)):
+def report_xlsx_alias(request: Request, type: str = "daily", ctx=Depends(current), db=Depends(get_db, scope="function")):
     """UI-ის შემოთავაზებული ფორმა (`?type=daily|weekly|decisions`) — იგივე რეპორტი."""
     return report_xlsx(type, request, ctx, db)
 
 
 @router.get("/stats/reports/{kind}.xlsx", dependencies=[Depends(stats_slot)])
-def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db)):
+def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     if not SR.allowed(ctx):
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
     if kind not in SR.KINDS:
@@ -162,7 +162,7 @@ def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(ge
 
 
 @router.get("/stats/full-report.xlsx", dependencies=[Depends(stats_slot)])
-def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db)):
+def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     """ერთიანი რეპორტი (2026-11-18): ერთი XLSX, სამი ფურცელი — services/stat_reports.full_report. ნაგულისხმევი:
     მიმდინარე კვირა (ორშ–პარ), ბოლო 4 კვირა, „სულ“ 1 ივლისიდან, წყარო — ყველა. გადამოწმებისთვის: date_to, since,
     source (new | legacy | all). უფლება — იგივე, რაც A/B/C რეპორტებზე (QC მენეჯერი, ადმინი, კოორდინატორი, უფროსი)."""
@@ -183,7 +183,7 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db))
 
 
 @router.get("/stats/export.xlsx", dependencies=[Depends(stats_slot)])
-def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db)):
+def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     f = S.parse_filters(request.query_params)
     with heavy(db):
         data = compute(db, ctx, f)

@@ -17,6 +17,7 @@ QC ოპერატორის „გასავლელის“ ბლო
     რიგი იგივეა, რაც დღემდე (ზომით ↓ ყოველ ჯერზე); გვერდი არ ვარდება.
 """
 import logging
+import threading
 
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
@@ -35,10 +36,39 @@ def present(db) -> bool:
     key = str(bind.url)
     if key in _PRESENT:
         return True
-    if inspect(bind).has_table(TABLES[0]):
+    if inspect(db.connection()).has_table(TABLES[0]):          # მოთხოვნის კავშირით — ახალი checkout-ის გარეშე
         _PRESENT.add(key)
         return True
     return False
+
+
+# ⚡ 2026-11-24 (QueuePool 3 + 2 ამოწურვა): ახალი ბლოკის rank იწერება საკუთარ ტრანზაქციაში, მაგრამ **ცალკე, პატარა
+#    pool-ით** (1 კავშირი, ლოდინი ≤ AUX_TIMEOUT წმ). ადრე — იმავე pool-იდან მეორე კავშირი, სანამ მოთხოვნას პირველი
+#    ეკავა: რამდენიმე ოპერატორის ერთდროული პირველი გახსნა pool-ს ჩიხში აგდებდა (ყველა 30 წმ ელოდა). ლოდინის
+#    ამოწურვისას — ჩაწერა გამოტოვდება, რიგი დროებითია (იგივე წესით) და შემდეგ მოთხოვნაზე ჩაიწერება. საერთო სესიაში
+#    commit არ ხდება; advisory lock, unique და rank-ის წესი — უცვლელი.
+AUX_TIMEOUT = 3
+_AUX = {}
+_AUX_LOCK = threading.Lock()       # Codex QA (2026-11-24): ერთდროული პირველი გამოძახება — ერთი engine (არა N)
+
+
+def _aux_engine(bind):
+    """დამხმარე engine — ერთი თითო ბაზაზე და worker-პროცესზე: pool 1 კავშირი, overflow 0, ლოდინი ≤ AUX_TIMEOUT."""
+    key = bind.url.render_as_string(hide_password=False)
+    eng = _AUX.get(key)
+    if eng is not None:
+        return eng
+    with _AUX_LOCK:
+        eng = _AUX.get(key)                      # ორმაგი შემოწმება lock-ის ქვეშ
+        if eng is None:
+            from sqlalchemy import create_engine
+            args = {"pool_size": 1, "max_overflow": 0, "pool_timeout": AUX_TIMEOUT, "pool_pre_ping": True}
+            if bind.dialect.name == "sqlite":
+                args["connect_args"] = {"check_same_thread": False, "timeout": 30}
+            else:
+                args["connect_args"] = {"application_name": "qcp-pilot-block-order"}
+            eng = _AUX[key] = create_engine(bind.url, **args)
+    return eng
 
 
 LOCK_NS = 7302                       # pg_advisory_xact_lock(LOCK_NS, operator_id) — ოპერატორის rank-ების სერიალიზაცია
@@ -65,7 +95,7 @@ def _assign(db, operator_id, sizes, blocks):
         from sqlalchemy.dialects.postgresql import insert
     else:
         from sqlalchemy.dialects.sqlite import insert
-    with Session(bind=bind) as s:
+    with Session(bind=_aux_engine(bind)) as s:
         with s.begin():
             if pg:
                 s.execute(text("SELECT pg_advisory_xact_lock(:ns, :op)"), {"ns": LOCK_NS, "op": int(operator_id)})
@@ -99,8 +129,11 @@ def ranks(db, operator_id, sizes, write=True) -> dict:
                     known = _read(db, operator_id)
                     if all(b in known for b in blocks):
                         return known
-        except Exception:                               # მაგ. ბაზა მხოლოდ კითხვაზეა — რიგი დროებითია, გვერდი არ ვარდება
-            log.exception("operator_block_order write failed")
+        except Exception as e:                          # მაგ. ბაზა მხოლოდ კითხვაზეა / დამხმარე კავშირი დაკავებულია —
+            if type(e).__name__ == "TimeoutError":      # რიგი დროებითია, გვერდი არ ვარდება
+                log.warning("operator_block_order: დამხმარე კავშირი დაკავებულია — rank შემდეგ მოთხოვნაზე")
+            else:
+                log.exception("operator_block_order write failed")
     # ჩაწერის გარეშე (მომხმარებლის ხედი / ცხრილი არ არის / შეცდომა) — დროებითი rank-ები იმავე წესით, არსებულების შემდეგ
     new = _new_order(sizes, [b for b in blocks if b not in known])
     start = max(known.values(), default=0) + 1

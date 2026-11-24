@@ -36,7 +36,7 @@ def _page_ctx(db, ctx):
 
 
 @router.get(BASE)
-def page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+def page(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     return render(request, ctx, "distribution/import.html", active="distribution", sub="import",
                   subnav=_subnav(), **_page_ctx(db, ctx))
 
@@ -46,7 +46,7 @@ def _preview_err(request, ctx, msg):
 
 
 @router.post(BASE + "/preview")
-async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     async with request.form() as form:
         return await _read_preview(request, ctx, db, form.get("file"))
@@ -78,7 +78,7 @@ async def _read_preview(request, ctx, db, up):
 
 
 @router.post(BASE + "/confirm")
-async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     try:
@@ -91,7 +91,7 @@ async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
 
 
 @router.get(BASE + "/runs/{run_id}")
-def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db)):
+def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     run = db.get(ImportRun, run_id)
     if run is None or run.kind != D.IMPORT_KIND_DISTRIBUTOR:
         raise HTTPException(404, "იმპორტი ვერ მოიძებნა.")
@@ -104,7 +104,7 @@ def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=D
 
 
 @router.post(BASE + "/runs/{run_id}/rollback")
-async def run_rollback(run_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db)):
+async def run_rollback(run_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
     """🔐 ადმინი · CSRF · აკრეფილი დასტური · იგივე გეგმა (hash) და რაოდენობა · ერთი ტრანზაქცია."""
     from ..services import import_rollback as R
     same_origin(request)
@@ -124,7 +124,7 @@ async def run_rollback(run_id: int, request: Request, ctx=Depends(require(D.ADMI
 
 
 @router.post(BASE + "/participants")
-async def save_participants(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db)):
+async def save_participants(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
     value = imp.save_participants(db, form.getlist("operators[]") or form.getlist("operators"),

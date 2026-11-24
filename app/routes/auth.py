@@ -42,7 +42,7 @@ def _pin_ok(request: Request) -> bool:
 
 
 @router.get("/login")
-def login_page(request: Request, next: str = "/", db=Depends(get_db)):
+def login_page(request: Request, next: str = "/", db=Depends(get_db, scope="function")):
     s, u = read_session(request)
     if u is not None:
         return RedirectResponse(safe_path(next), status_code=303)
@@ -68,7 +68,7 @@ def login_page(request: Request, next: str = "/", db=Depends(get_db)):
 
 @router.post("/login/demo")
 def login_demo(request: Request, user_id: int = Form(...), role: str = Form(""),
-               next: str = Form("/"), db=Depends(get_db)):
+               next: str = Form("/"), db=Depends(get_db, scope="function")):
     same_origin(request)
     if not DEMO_LOGIN:
         return RedirectResponse("/login?err=demo_off", status_code=303)
@@ -97,7 +97,7 @@ def login_pin(request: Request, pin: str = Form(""), next: str = Form("/")):
 
 
 @router.post("/logout")
-def logout(request: Request, db=Depends(get_db)):
+def logout(request: Request, db=Depends(get_db, scope="function")):
     same_origin(request)
     revoke(db, request)
     resp = RedirectResponse("/login", status_code=303)
@@ -107,7 +107,7 @@ def logout(request: Request, db=Depends(get_db)):
 
 
 @router.post("/role")
-def change_role(request: Request, role: str = Form(...), db=Depends(get_db)):
+def change_role(request: Request, role: str = Form(...), db=Depends(get_db, scope="function")):
     same_origin(request)
     switch_role(db, request, role)
     return RedirectResponse("/", status_code=303)
