@@ -491,9 +491,11 @@ document.addEventListener('click', function (e) {
    POST form (ordinary navigation): one submit only (double click / Enter twice). The submitter shows „ინახება…“
    (or its / the form's data-busy-label) and every submit button is disabled AFTER the browser has built the form
    data — so `version`, the T-019 `once` token and the button's own name/value are sent unchanged; the server's
-   checks stay the source of truth. Restore: back/forward cache (pageshow), htmx error/response, or a long wait
-   (45 s; never for form[data-once], which stays locked as before). Opt-out: data-busy="off" on the form or button.
-   GET form (search / filters) and htmx GET: a thin progress bar at the top and aria-busy on the target.
+   checks stay the source of truth. Restore: back/forward cache (pageshow) or the htmx answer / error. No timed
+   unlock for POST: while the first request may still be running, a second submit must stay impossible (a stopped
+   load -> reload the page). Opt-out: data-busy="off" on the form or button.
+   GET form (search / filters) and htmx GET: a thin progress bar at the top, aria-busy on the form and on the htmx
+   target (#results fades - app.css), the form's submit buttons disabled until the answer (GET: 45 s fallback).
    File downloads (….xlsx / .csv / .pdf) and target=_blank forms are left alone — the page does not navigate. */
 (function () {
   'use strict';
@@ -544,17 +546,13 @@ document.addEventListener('click', function (e) {
       by.innerHTML = '<span class="busy-spin" aria-hidden="true"></span><span class="busy-label"></span>';
       by.lastChild.textContent = label;
     }
-    setTimeout(function () {             // after the form data set is built: the submitter's value is still sent
-      submitsOf(f).forEach(function (b) { if (!b.disabled) { b.disabled = true; b.dataset.busyLocked = '1'; } });
-    }, 0);
-    if (!f.hasAttribute('data-once')) {
-      clearTimeout(Number(f.dataset.busyT || 0));
-      f.dataset.busyT = String(setTimeout(function () { unlock(f); }, WAIT_MS));
-    }
+    setTimeout(function () { disableSubmits(f); }, 0);   // after the form data set is built: the submitter's value is still sent
+  }
+  function disableSubmits(f) {
+    submitsOf(f).forEach(function (b) { if (!b.disabled) { b.disabled = true; b.dataset.busyLocked = '1'; } });
   }
   function unlock(f) {
-    clearTimeout(Number(f.dataset.busyT || 0));
-    delete f.dataset.busyT; delete f.dataset.sent;
+    delete f.dataset.sent; delete f.dataset.busyGet;
     f.removeAttribute('aria-busy');
     submitsOf(f).forEach(function (b) {
       if (b.dataset.busyLocked) { b.disabled = false; delete b.dataset.busyLocked; }
@@ -577,7 +575,8 @@ document.addEventListener('click', function (e) {
     if (methodOf(f, by) === 'post') lock(f, by);
     else {                                                 // the new page replaces the bar; a stopped load does not
       f.setAttribute('aria-busy', 'true'); barOn();
-      setTimeout(function () { f.removeAttribute('aria-busy'); barOff(); }, WAIT_MS);
+      setTimeout(function () { disableSubmits(f); }, 0);
+      setTimeout(function () { if (!f.dataset.sent) unlock(f); barOff(); }, WAIT_MS);   // GET only: safe to repeat
     }
   });
 
@@ -592,6 +591,9 @@ document.addEventListener('click', function (e) {
       if (!d.xhr || d.xhr.qcBusyBar) return;
       d.xhr.qcBusyBar = true;             // counted per request: two quick filter changes = two answers
       if (d.target) d.target.setAttribute('aria-busy', 'true');
+      f.dataset.busyGet = String(Number(f.dataset.busyGet || 0) + 1);
+      f.setAttribute('aria-busy', 'true');
+      disableSubmits(f);                  // htmx has already collected the parameters
       barOn();
       return;
     }
@@ -607,6 +609,10 @@ document.addEventListener('click', function (e) {
       d.xhr.qcBusyBar = false;
       if (d.target) d.target.removeAttribute('aria-busy');
       barOff();
+      if (f && f.dataset.busyGet) {
+        const n = Number(f.dataset.busyGet) - 1;
+        if (n > 0) f.dataset.busyGet = String(n); else if (!f.dataset.sent) unlock(f);
+      }
     }
     if (f && f.dataset.sent) unlock(f);
   }

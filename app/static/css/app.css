@@ -1163,7 +1163,8 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .arch marker path { fill: var(--muted); }
 
 /* htmx — განახლებისას სიის ოდნავ ჩაქრობა */
-.htmx-request #results, #results.htmx-request, .htmx-swapping { opacity: .55; transition: opacity var(--t-med); }
+.htmx-request #results, #results.htmx-request, #results[aria-busy="true"], .htmx-swapping { opacity: .55; transition: opacity var(--t-med); }
+#results[aria-busy="true"] { cursor: progress; }   /* T-038: ფილტრის ფორმა #results-ის გარეთაა — .htmx-request მას არ სწვდება */
 .htmx-indicator { display: none; }
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
 
