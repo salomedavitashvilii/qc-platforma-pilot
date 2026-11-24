@@ -74,6 +74,7 @@ CONTROL = {      # ახალი კოდის მოთხოვნებ�
                      "(SELECT 1 FROM qc_events e WHERE e.item_id = q.id AND e.action = 'review_saved') "
                      "ORDER BY q.assigned_at ASC NULLS LAST, q.block_key, q.cadcode, q.id LIMIT 1",
 }
+SAFE_KINDS = ("SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "OTHER")
 MAX_DB_BYTES = 800 * 1024 * 1024          # 1 GB დისკი — ამაზე დიდ ბაზაზე --apply არ ქმნის
 
 
@@ -166,16 +167,21 @@ def diag():
                              "WHERE datname = current_database() AND state = 'active' AND pid <> pg_backend_pid()")[0][0]
         print(f"  longest running query now: {float(longest):.1f} s")
         if _rows(cur, "SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements'")[0][0]:
-            print("== slowest statements (pg_stat_statements, normalized, mean ms) ==")
+            print("== slowest statements (pg_stat_statements: queryid, kind, calls, mean / total ms, rows) ==")
+            # 🔐 Codex Q3 P1: SQL-ის ტექსტი საერთოდ არ იკითხება და არ იბეჭდება (კომენტარში / literal-ში / utility-ში
+            #    შეიძლება საიდუმლო იყოს) — მხოლოდ მეტამონაცემი; ბრძანების ტიპი ბაზაშივე, ფიქსირებული სიიდან.
             try:
-                for calls, mean, q in _rows(cur, "SELECT calls, round(mean_exec_time::numeric, 0), "
-                                                 "left(regexp_replace(query, '\\s+', ' ', 'g'), 110) FROM pg_stat_statements "
-                                                 "WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) "
-                                                 # 🔐 T-036: მხოლოდ DML — utility ბრძანების (ALTER ROLE … PASSWORD
-                                                 #    და სხვ.) ტექსტი pg_stat_statements-ში ნორმალიზებული არ არის
-                                                 "AND query ~* '^\\s*(select|with|insert|update|delete)\\s' "
-                                                 "ORDER BY total_exec_time DESC LIMIT 10"):
-                    print(f"  {mean:>7} ms × {calls:<7} {q}")
+                for qid, kind, calls, mean, total, rows in _rows(
+                        cur, "SELECT queryid, CASE WHEN query ~* '^\\s*select\\s' THEN 'SELECT' "
+                             "WHEN query ~* '^\\s*with\\s' THEN 'WITH' WHEN query ~* '^\\s*insert\\s' THEN 'INSERT' "
+                             "WHEN query ~* '^\\s*update\\s' THEN 'UPDATE' WHEN query ~* '^\\s*delete\\s' THEN 'DELETE' "
+                             "ELSE 'OTHER' END, calls, round(mean_exec_time::numeric, 0), "
+                             "round(total_exec_time::numeric, 0), rows FROM pg_stat_statements "
+                             "WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) "
+                             "ORDER BY total_exec_time DESC LIMIT 10"):
+                    kind = kind if kind in SAFE_KINDS else "OTHER"
+                    print(f"  queryid={int(qid)} {kind:6s} {mean:>7} ms × {int(calls):<7} total={total} ms "
+                          f"rows={int(rows)}")
             except Exception:                   # noqa: BLE001 — უფლება შეიძლება არ იყოს
                 conn.rollback()
                 print("  (not readable with this role)")

@@ -54,6 +54,22 @@ def clear() -> None:
     stats.update(hit=0, miss=0)
 
 
+# 🔐 Codex Q3 P1 (2026-11-24): ქეში — მხოლოდ როლებზე, რომელთა scope = ყველა ოქმი (`scope.item_filter` → true()).
+#    მათი წვდომა მხოლოდ როლზეა დამოკიდებული, როლს კი `require` / `current` ყოველ მოთხოვნაზე ბაზიდან ამოწმებს (როლის
+#    მოხსნა / დეაქტივაცია / მონაცვლის გაუქმება / View As → სხვა ctx → სხვა გასაღები ან 401/403). ასეთ სიაში TTL მხოლოდ
+#    სახელების სიახლეა, არა წვდომა. ოპერატორი / საველე მენეჯერი / ამზომველი (და View As მათზე) — ქეშის გარეშე: მათი
+#    scope ოქმის მფლობელზეა დამოკიდებული, რომელიც სხვა პროცესიდან / პირდაპირ DB-ში შეიძლება შეიცვალოს — ORM-ის
+#    event-ები ამას ვერ ხედავს. ასეთ როლებს მოთხოვნა ინდექსით, საკუთარ scope-ზე სრულდება (იაფია).
+
+
+def cacheable(ctx) -> bool:
+    from .. import domain as D
+    from .. import scope
+    from sqlalchemy.sql.elements import True_
+    return (ctx.role in (D.ADMIN, D.QC_MANAGER, D.COORDINATOR, D.HEAD_OF_SERVICE)
+            and isinstance(scope.item_filter(ctx), True_))
+
+
 def viewer_key(ctx) -> tuple:
     u = ctx.user
     return (ctx.role, getattr(u, "id", None), getattr(getattr(ctx, "viewer", None), "id", None),

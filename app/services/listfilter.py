@@ -78,6 +78,7 @@ class ListFilter:
     def __init__(self, ctx, params, limited=False, show_status=True):
         self.field = ctx.role in D.FIELD_ROLES
         self._viewer = list_cache.viewer_key(ctx)        # 🔐 ქეშის გასაღები (T-036): როლი / მომხმარებელი / View As / მონაცვლე
+        self._cacheable = list_cache.cacheable(ctx)       # 🔐 Codex Q3 P1: მხოლოდ „ყველა ოქმის“ როლები
         self.limited = limited
         self.show_status = show_status and not limited
         self.per = page_size(params.get("per"))
@@ -188,6 +189,8 @@ class ListFilter:
         if only is not None:
             q = q.where(User.id.in_(only))
         q = q.order_by(User.full_name)
+        if not self._cacheable:                          # scope-ით შეზღუდული როლი — ყოველთვის ბაზიდან, ახლა
+            return [tuple(r) for r in db.execute(q).all()]
         key = ("flt", label, self._viewer, self.field, self.limited, list_cache.sql_key(db, q))
         return list_cache.get_or_compute(key, lambda: db.execute(q).all())
 

@@ -128,7 +128,7 @@ def test_two_field_managers_see_only_own_people(db, people):
         b = _field_flt(db, Ctx(people["mgr2"], D.FIELD_MANAGER))
         assert _names(a["surveyors"]) == {"ამზომველი F"} and _names(b["surveyors"]) == {"სხვა ამზომველი"}
         assert _names(a["managers"]) == {"საველე მენეჯერი"} and _names(b["managers"]) == {"სხვა მენეჯერი"}
-    assert list_cache.stats["hit"] >= 4
+    assert list_cache.stats["hit"] == 0 and not list_cache._data          # Codex Q3: საველე როლი — ქეშის გარეშე
 
 
 def test_qc_names_never_reach_field_roles(db, people):
@@ -155,9 +155,9 @@ def test_admin_qcm_and_view_as_do_not_share_entries(db, people):
     miss = list_cache.stats["miss"]
     va = Ctx(people["op"], D.QC_OPERATOR, viewer=people["qcm"])                  # View As: იგივე სამიზნე, სხვა მნახველი
     ListFilter(va, {}).context(db, select(QcItem).where(scope.item_filter(va)))
-    assert list_cache.stats["miss"] == miss + 3
+    assert list_cache.stats["miss"] == miss                                     # Codex Q3: ოპერატორი / View As მასზე — ქეშის გარეშე
     keys = list(list_cache._data)
-    assert len({k[2] for k in keys}) == 4                                       # 4 სხვადასხვა მნახველი
+    assert len({k[2] for k in keys}) == 2                                       # ადმინი და QCM — ცალ-ცალკე; ოპერატორი არა
     # HTTP: QC მენეჯერი → View As ოპერატორი — ოპერატორის სია (ოპერატორის ჩამოსაშლელი — მხოლოდ საკუთარი)
     q = login(people["qcm"], D.QC_MANAGER)
     assert q.post("/view-as/start", data={"user_id": str(people["op"].id), "role": D.QC_OPERATOR}, headers=ORIGIN,
@@ -206,14 +206,14 @@ def test_ttl_60s_shows_new_name(db, people, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(list_cache, "_now", lambda: clock[0])
     _field_item(db, people, "6930009", managers=("mgr",), surveyors=("sv",))
-    mgr = Ctx(people["mgr"], D.FIELD_MANAGER)
-    assert _names(_field_flt(db, mgr)["surveyors"]) == {"ამზომველი F"}
+    adm = Ctx(people["admin"], D.ADMIN)                                          # ქეში — მხოლოდ „ყველა ოქმის“ როლებზე
+    assert _names(ListFilter(adm, {}).context(db, select(QcItem))["surveyors"]) == {"ამზომველი F"}
     db.execute(text("UPDATE users SET full_name = 'ამზომველი F2' WHERE id = :i"), {"i": people["sv"].id})
     db.commit()
     clock[0] += 59
-    assert _names(_field_flt(db, mgr)["surveyors"]) == {"ამზომველი F"}           # ჯერ ქეშიდან
+    assert _names(ListFilter(adm, {}).context(db, select(QcItem))["surveyors"]) == {"ამზომველი F"}           # ჯერ ქეშიდან
     clock[0] += 2
-    assert _names(_field_flt(db, mgr)["surveyors"]) == {"ამზომველი F2"}
+    assert _names(ListFilter(adm, {}).context(db, select(QcItem))["surveyors"]) == {"ამზომველი F2"}
 
 
 def test_cache_bounded_lru_and_copies(monkeypatch):
@@ -365,3 +365,85 @@ def test_connection_budget_unchanged():
     if not DBM._is_sqlite:
         assert aux.pool.size() == 1 and aux.pool._max_overflow == 0
     assert set(block_order._AUX) and len(block_order._AUX) == 1
+
+
+# ── 6. Codex Q3 P1: ცვლილება ORM-ის გვერდის ავლით (სხვა პროცესი / პირდაპირ DB) ─────────────────────────────────
+
+def _raw(sql, **kw):
+    with engine.begin() as conn:                         # Connection + text(): Session-ის event-ები არ ეშვება
+        conn.execute(text(sql), kw)
+
+
+def test_external_reassignment_field_dropdown_never_stale(db, people):
+    it = _field_item(db, people, "6960001", managers=("mgr",), surveyors=("sv",))
+    _field_item(db, people, "6960002", managers=("mgr",), surveyors=("sv2",))
+    c = login(people["mgr"], D.FIELD_MANAGER)
+    assert "ამზომველი F" in c.get("/field").text
+    gen = list_cache.generation()
+    _raw("UPDATE qc_items SET field_manager_id = :m WHERE id = :i", m=people["mgr2"].id, i=it.id)
+    _raw("UPDATE item_people SET user_id = :m WHERE item_id = :i AND kind = :k", m=people["mgr2"].id, i=it.id,
+         k=D.P_MANAGER)
+    assert list_cache.generation() == gen                                   # აპლიკაციამ ვერ „დაინახა“
+    html = c.get("/field").text
+    sel = re.findall(r'<select\b[^>]*name="surveyor"[^>]*>.*?</select>', html, re.S)
+    assert sel and not any("ამზომველი F" in s for s in sel) and "ამზომველი G" in sel[0]
+    for who, role in (("sv", D.SURVEYOR), ("op", D.QC_OPERATOR), ("mgr", D.FIELD_MANAGER)):
+        assert not list_cache.cacheable(Ctx(people[who], role))
+    assert not list_cache.cacheable(Ctx(people["mgr"], D.FIELD_MANAGER, viewer=people["admin"]))   # View As
+    for who, role in (("admin", D.ADMIN), ("qcm", D.QC_MANAGER), ("coord", D.COORDINATOR), ("head", D.HEAD_OF_SERVICE)):
+        assert list_cache.cacheable(Ctx(people[who], role))
+
+
+def test_external_role_revoke_global_role(db, people):
+    _field_item(db, people, "6960003")
+    c = login(people["qcm"], D.QC_MANAGER)
+    assert c.get("/qc?tab=all").status_code == 200 and list_cache._data            # ქეში „გათბა“
+    _raw("DELETE FROM user_roles WHERE user_id = :u", u=people["qcm"].id)
+    r = c.get("/qc?tab=all", follow_redirects=False)
+    assert r.status_code != 200 and "ოპერატორი ერთი" not in r.text                  # როლი — ბაზიდან, ყოველ მოთხოვნაზე
+
+
+def test_perf_indexes_never_prints_sql_text(monkeypatch, capsys):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import perf_indexes as P
+    secret = "SYNTHETIC_SECRET_T036_q3"
+    seen = []
+
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def cursor(self):
+            return self
+
+        def rollback(self):
+            pass
+
+    def rows(cur, q, args=None):
+        seen.append(q)
+        if "FROM pg_stat_statements" in q:                  # „ბაზა“: კომენტარში საიდუმლოიანი SELECT და utility
+            return [(111, "SELECT", 3, 12, 36, 9), (222, f"/* {secret} */ ALTER", 1, 1, 1, 0)]
+        if "pg_extension" in q:
+            return [[1]]
+        if "version()" in q or "pg_size_pretty(pg_database_size" in q:
+            return [["synthetic"]]
+        if "pg_statio_user_tables" in q:
+            return [[99.0]]
+        if q.startswith("SHOW"):
+            return [["x"]]
+        if "pg_stat_user_tables" in q or "pg_stat_user_indexes" in q or "GROUP BY 1" in q:
+            return []
+        return [[0]]
+    monkeypatch.setattr(P, "_connect", lambda **k: Conn())
+    monkeypatch.setattr(P, "_rows", rows)
+    monkeypatch.setattr(P, "_plan", lambda cur, sql: [])
+    P.diag()
+    out = capsys.readouterr().out
+    assert secret not in out and "queryid=111 SELECT" in out and "queryid=222 OTHER" in out
+    q = next(x for x in seen if "FROM pg_stat_statements" in x)
+    assert "left(" not in q and "regexp_replace(query" not in q              # ტექსტი საერთოდ არ იკითხება
