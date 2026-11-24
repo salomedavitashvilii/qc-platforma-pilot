@@ -340,7 +340,7 @@
   // წყარო: /static/geo/zones.geojson (იგივე, რასაც სტატისტიკის რუკა იყენებს).
   function drawZoneMap(el) {
     const zone = el.dataset.zone;
-    fetch('/static/geo/zones.geojson').then(function (r) { return r.json(); }).then(function (g) {
+    fetch('/static/geo/zones.geojson' + (document.documentElement.dataset.assetV ? '?v=' + encodeURIComponent(document.documentElement.dataset.assetV) : '')).then(function (r) { return r.json(); }).then(function (g) {
       let x0 = 180, x1 = -180, y0 = 90, y1 = -90;
       const each = function (geom, fn) {
         const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
@@ -487,24 +487,139 @@ document.addEventListener('click', function (e) {
     p.then(function () { done(true); }, function () { fallback(text).then(function () { done(true); }, function () { done(false); }); });
   });
 })();
-/* form[data-once]: one submit only (double click / Enter twice). The button is disabled after the browser has built the
-   form data, so its own value is still sent; a back/forward cache restore re-enables it. */
+/* T-038 — busy states (2026-11-24).
+   POST form (ordinary navigation): one submit only (double click / Enter twice). The submitter shows „ინახება…“
+   (or its / the form's data-busy-label) and every submit button is disabled AFTER the browser has built the form
+   data — so `version`, the T-019 `once` token and the button's own name/value are sent unchanged; the server's
+   checks stay the source of truth. Restore: back/forward cache (pageshow), htmx error/response, or a long wait
+   (45 s; never for form[data-once], which stays locked as before). Opt-out: data-busy="off" on the form or button.
+   GET form (search / filters) and htmx GET: a thin progress bar at the top and aria-busy on the target.
+   File downloads (….xlsx / .csv / .pdf) and target=_blank forms are left alone — the page does not navigate. */
 (function () {
   'use strict';
-  document.addEventListener('submit', function (e) {
-    const f = e.target;
-    if (!(f instanceof HTMLFormElement) || !f.hasAttribute('data-once') || e.defaultPrevented) return;
-    if (f.dataset.sent) { e.preventDefault(); return; }
+  const SUBMITS = 'button:not([type]), button[type=submit], input[type=submit]';
+  const FILE = /\.(xlsx|xls|csv|pdf|zip)(\?|#|$)/i;
+  const WAIT_MS = 45000;
+  let bar = null, pending = 0, showT = 0;
+
+  function barEl() {
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'busy-bar';
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-label', 'იტვირთება');
+      bar.hidden = true;
+      document.body.appendChild(bar);
+    }
+    return bar;
+  }
+  function barOn() {
+    pending += 1;
+    if (pending === 1) { clearTimeout(showT); showT = setTimeout(function () { barEl().hidden = false; }, 150); }
+  }
+  function barOff(all) {
+    pending = all ? 0 : Math.max(0, pending - 1);
+    if (!pending) { clearTimeout(showT); if (bar) bar.hidden = true; }
+  }
+  function submitsOf(f) {
+    return Array.prototype.filter.call(f.elements, function (el) { return el.matches(SUBMITS); });
+  }
+  function navigates(f, by) {
+    const target = (by && by.getAttribute('formtarget')) || f.getAttribute('target') || '';
+    if (target && target !== '_self') return false;
+    const action = (by && by.getAttribute('formaction')) || f.getAttribute('action') || '';
+    return !FILE.test(action);
+  }
+  function methodOf(f, by) {
+    return ((by && by.getAttribute('formmethod')) || f.getAttribute('method') || 'get').toLowerCase();
+  }
+  function lock(f, by) {
     f.dataset.sent = '1';
     f.setAttribute('aria-busy', 'true');
-    setTimeout(function () { f.querySelectorAll('button[type=submit]').forEach(function (b) { b.disabled = true; }); }, 0);
+    if (by && by.tagName === 'BUTTON' && by.dataset.busy !== 'off' && !by.dataset.busyHtml) {
+      const label = by.dataset.busyLabel || f.dataset.busyLabel || 'ინახება…';
+      by.dataset.busyHtml = by.innerHTML;
+      by.style.minWidth = by.offsetWidth + 'px';
+      by.setAttribute('data-busy', '');
+      by.innerHTML = '<span class="busy-spin" aria-hidden="true"></span><span class="busy-label"></span>';
+      by.lastChild.textContent = label;
+    }
+    setTimeout(function () {             // after the form data set is built: the submitter's value is still sent
+      submitsOf(f).forEach(function (b) { if (!b.disabled) { b.disabled = true; b.dataset.busyLocked = '1'; } });
+    }, 0);
+    if (!f.hasAttribute('data-once')) {
+      clearTimeout(Number(f.dataset.busyT || 0));
+      f.dataset.busyT = String(setTimeout(function () { unlock(f); }, WAIT_MS));
+    }
+  }
+  function unlock(f) {
+    clearTimeout(Number(f.dataset.busyT || 0));
+    delete f.dataset.busyT; delete f.dataset.sent;
+    f.removeAttribute('aria-busy');
+    submitsOf(f).forEach(function (b) {
+      if (b.dataset.busyLocked) { b.disabled = false; delete b.dataset.busyLocked; }
+      if (b.dataset.busyHtml !== undefined) {
+        b.innerHTML = b.dataset.busyHtml;
+        delete b.dataset.busyHtml; b.removeAttribute('data-busy'); b.style.minWidth = '';
+      }
+    });
+  }
+
+  // Ordinary navigation. Registered on document: form-level validators (which call preventDefault) run first.
+  document.addEventListener('submit', function (e) {
+    const f = e.target;
+    if (!(f instanceof HTMLFormElement) || f.dataset.busy === 'off') return;
+    if (f.dataset.sent) { e.preventDefault(); return; }   // second click / Enter while the first is on its way
+    if (e.defaultPrevented) return;                        // validation failed, or JS / htmx sends it itself
+    const by = e.submitter || null;
+    if (by && by.dataset.busy === 'off') return;
+    if (!navigates(f, by)) return;
+    if (methodOf(f, by) === 'post') lock(f, by);
+    else {                                                 // the new page replaces the bar; a stopped load does not
+      f.setAttribute('aria-busy', 'true'); barOn();
+      setTimeout(function () { f.removeAttribute('aria-busy'); barOff(); }, WAIT_MS);
+    }
   });
+
+  // htmx: POST forms — the same lock until the answer (success or error); GET — the bar and aria-busy on the target.
+  function formOf(elt) { return elt && (elt.tagName === 'FORM' ? elt : elt.closest && elt.closest('form')); }
+  document.addEventListener('htmx:beforeRequest', function (e) {
+    const d = e.detail || {};
+    const f = formOf(d.elt);
+    if (!f || f.dataset.busy === 'off') return;
+    const verb = ((d.requestConfig && d.requestConfig.verb) || 'get').toLowerCase();
+    if (verb === 'get') {
+      if (!d.xhr || d.xhr.qcBusyBar) return;
+      d.xhr.qcBusyBar = true;             // counted per request: two quick filter changes = two answers
+      if (d.target) d.target.setAttribute('aria-busy', 'true');
+      barOn();
+      return;
+    }
+    if (f.dataset.sent) { e.preventDefault(); return; }
+    const by = d.elt.tagName === 'BUTTON' ? d.elt : (document.activeElement && document.activeElement.form === f &&
+      document.activeElement.matches(SUBMITS) ? document.activeElement : null);
+    lock(f, by);
+  });
+  function htmxDone(e) {
+    const d = e.detail || {};
+    const f = formOf(d.elt);
+    if (d.xhr && d.xhr.qcBusyBar) {       // sendError / timeout are followed by afterRequest: count once
+      d.xhr.qcBusyBar = false;
+      if (d.target) d.target.removeAttribute('aria-busy');
+      barOff();
+    }
+    if (f && f.dataset.sent) unlock(f);
+  }
+  ['htmx:afterRequest', 'htmx:sendError', 'htmx:timeout', 'htmx:abort'].forEach(function (n) {
+    document.addEventListener(n, htmxDone);
+  });
+
+  // Back / forward cache: the page comes back exactly as it was left — „ინახება…“ must not stay.
   window.addEventListener('pageshow', function (e) {
     if (!e.persisted) return;
-    document.querySelectorAll('form[data-once]').forEach(function (f) {
-      delete f.dataset.sent; f.removeAttribute('aria-busy');
-      f.querySelectorAll('button[type=submit]').forEach(function (b) { b.disabled = false; });
-    });
+    document.querySelectorAll('form[data-sent], form[aria-busy]').forEach(unlock);
+    document.querySelectorAll('[aria-busy="true"]').forEach(function (el) { el.removeAttribute('aria-busy'); });
+    barOff(true);
   });
 })();
 

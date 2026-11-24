@@ -1,6 +1,6 @@
 {% set env_local = request and request.url.hostname in ('127.0.0.1', 'localhost', '::1') %}{% set env_label = 'ლოკალური გარემო' if env_local else 'საპილოტო ვერსია' %}{% set env_note = env_label ~ ' — ცვლილებები Google ცხრილებში არ იწერება' %}
 <!doctype html>
-<html lang="ka">
+<html lang="ka" data-asset-v="{{ ASSET_V }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -66,14 +66,14 @@
   <button class="icon-btn theme-toggle" type="button" id="theme-toggle" aria-label="თემის შეცვლა (ღია / მუქი)" title="თემის შეცვლა"><span class="i-moon">{{ icon('moon', 18) }}</span><span class="i-sun">{{ icon('sun', 18) }}</span></button>
   {% if ctx %}
   <span class="user-chip" title="{{ ctx.user.full_name }} · {{ ROLE_LABELS[ctx.role] }}"><span class="avatar">{{ ctx.user.full_name[:1] }}</span><span class="uname">{{ ctx.user.full_name }}</span></span>
-  <form method="post" action="/logout"><button class="btn-logout" type="submit" title="გასვლა">{{ icon('logout', 16) }}<span>გასვლა</span></button></form>
+  <form method="post" action="/logout" data-busy-label="გასვლა…"><button class="btn-logout" type="submit" title="გასვლა">{{ icon('logout', 16) }}<span>გასვლა</span></button></form>
   {% endif %}
 </header>
 <main class="page" id="main" tabindex="-1"{% if ctx and ns is defined and ns.eyebrow %} style="--eyebrow: '{{ ns.eyebrow }}'"{% endif %}>
   {% if ctx and ctx.viewer %}
   <div class="notice warn view-as-bar" role="status">
     <span>👁 <b>მომხმარებლის ხედი:</b> {{ ctx.user.full_name }} · {{ ROLE_LABELS[ctx.role] }} — მხოლოდ ნახვა, ცვლილება დაბლოკილია.</span>
-    <form method="post" action="/view-as/stop"><button class="btn btn-sm" type="submit">{{ 'ადმინისტრატორის ხედზე დაბრუნება' if viewer_role(request) == D.ADMIN else 'საკუთარ ხედზე დაბრუნება' }}</button></form>
+    <form method="post" action="/view-as/stop" data-busy-label="იტვირთება…"><button class="btn btn-sm" type="submit">{{ 'ადმინისტრატორის ხედზე დაბრუნება' if viewer_role(request) == D.ADMIN else 'საკუთარ ხედზე დაბრუნება' }}</button></form>
   </div>
   {% endif %}
   {% if ok %}<div class="notice ok" role="status">✓ {{ ok }}</div>{% endif %}
@@ -86,7 +86,7 @@
 </footer>
 </div>
 </div>
-<script src="/static/vendor/htmx.min.js"></script>
+<script src="/static/vendor/htmx.min.js?v={{ ASSET_V }}"></script>
 <script src="/static/js/app.js?v={{ ASSET_V }}"></script>
 {% block scripts %}{% endblock %}
 </body>

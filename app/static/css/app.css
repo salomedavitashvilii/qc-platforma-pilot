@@ -1166,6 +1166,31 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .htmx-request #results, #results.htmx-request, .htmx-swapping { opacity: .55; transition: opacity var(--t-med); }
 .htmx-indicator { display: none; }
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
+
+/* T-038 — busy states: „ინახება…“ ღილაკზე (app.js) და თხელი ზოლი ძებნა / ფილტრებზე. ფერი — token-ებიდან (ორივე თემა). */
+.busy-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 1400; height: 3px; overflow: hidden; pointer-events: none;
+  background: var(--accent-soft);
+}
+.busy-bar[hidden] { display: none; }
+.busy-bar::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%;
+  background: var(--accent); animation: busy-slide 1.1s var(--ease) infinite;
+}
+@keyframes busy-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+button[data-busy] { display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: progress; }
+button[data-busy][disabled] { opacity: .85; cursor: progress; }   /* .btn[disabled]-ის .5 — „ინახება…“ უნდა იკითხებოდეს */
+button[data-busy] > .busy-spin { display: inline-block; }   /* ხატულა-ღილაკზე (ტელეფონი) span-ები იმალება — spinner არა */
+.busy-spin {
+  width: 12px; height: 12px; flex: none; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: busy-spin .7s linear infinite;
+}
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .busy-bar::before { animation: none; width: 100%; opacity: .6; }
+  .busy-spin { animation: none; border-right-color: currentColor; opacity: .5; }
+}
+form[aria-busy="true"] button { cursor: progress; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* Distributor-ის იმპორტი (T-035) — შედეგის ჯგუფი ფერით + წარწერით (ფერი მარტო არ ატარებს აზრს) */
