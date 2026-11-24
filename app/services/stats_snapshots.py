@@ -99,25 +99,21 @@ def _norm(f) -> tuple:
     return tuple(sorted((k, tuple(v) if isinstance(v, (list, tuple)) else v) for k, v in f.items()))
 
 
-def key(endpoint, ctx, f, extra=(), fp=()) -> tuple:
-    return (endpoint, viewer_key(ctx), _norm(f), tuple(extra), _wall().date().isoformat(), tuple(fp))
+def key(endpoint, ctx, f, extra=()) -> tuple:
+    return (endpoint, viewer_key(ctx), _norm(f), tuple(extra), _wall().date().isoformat())
 
 
-def scope_fingerprint(db, ctx) -> tuple:
-    """🔐 scope-ის ანაბეჭდი — ყოველ მოთხოვნაზე, ბაზიდან (T-040, წვდომის გაუქმება სხვა პროცესიდან / პირდაპირ DB-ში).
-    ოპერატორი / საველე მენეჯერი (მონაცვლის ჩათვლით) / ამზომველი: ოქმები, რომლებსაც ახლა ხედავს (`scope.item_filter`) —
-    count, sum(id), sum(id²). ოქმის ჩამორთმევა / მიცემა → სხვა ანაბეჭდი → სხვა გასაღები: ძველი snapshot აღარ ბრუნდება,
-    მიუხედავად იმისა, ვინ და როგორ შეცვალა ბაზა. ერთი ინდექსიანი აგრეგატი (ix_*_id, ix_people_user_kind); მონაცემი არ
-    იკითხება. სხვა როლებს scope = ყველა ოქმი (როლი თავად — `current`-ით, ყოველ მოთხოვნაზე) → ()."""
-    from sqlalchemy import func, select
+def cacheable(ctx) -> bool:
+    """🔐 Codex Q3 (PR #7, 2026-11-24): snapshot — მხოლოდ როლებზე, რომელთა scope = ყველა ოქმი
+    (`scope.item_filter` → true(): ადმინი, QC მენეჯერი, კოორდინატორი, სამსახურის უფროსი; მათ შორის მონაცვლე / View As
+    ასეთ როლზე). მათი წვდომა მხოლოდ როლზეა დამოკიდებული, როლს კი `current` ყოველ მოთხოვნაზე ბაზიდან ამოწმებს — ძველი
+    snapshot გაუქმებული წვდომით ვერ დაბრუნდება. ოპერატორი / საველე მენეჯერი / ამზომველი — scope ოქმის მფლობელზეა
+    დამოკიდებული (შეიძლება სხვა პროცესიდან / პირდაპირ DB-ში შეიცვალოს): ყოველთვის პირდაპირი გამოთვლა, ქეშისა და
+    შენახვის გარეშე (ანაბეჭდი აღარ გამოიყენება — ის scope-ს ცალსახად ვერ ადგენდა)."""
+    from sqlalchemy.sql.elements import True_
     from .. import domain as D
-    from ..models import QcItem
-    if ctx.role not in (D.QC_OPERATOR, D.FIELD_MANAGER, D.SURVEYOR):
-        return ()
-    row = db.execute(select(func.count(QcItem.id), func.coalesce(func.sum(QcItem.id), 0),
-                            func.coalesce(func.sum(QcItem.id * QcItem.id), 0))
-                     .where(scope.item_filter(ctx))).one()
-    return tuple(int(x) for x in row)
+    return (ctx.role in (D.ADMIN, D.QC_MANAGER, D.COORDINATOR, D.HEAD_OF_SERVICE)
+            and isinstance(scope.item_filter(ctx), True_))
 
 
 def default_filters() -> dict:
@@ -242,7 +238,7 @@ def store(k, payload, gen, computed_at=None):
 
 def note_use(k, endpoint, ctx, f, extra):
     """ფონური განახლების სია: მხოლოდ ფილტრის გარეშე ნაგულისხმევი ხედი, ჩვეულებრივი მომხმარებელი (არა View As / მონაცვლე)."""
-    if not (_plain(ctx) and _is_default(f)):
+    if not (_plain(ctx) and _is_default(f) and cacheable(ctx)):
         return
     with _lock:
         _recent[k] = {"spec": {"endpoint": endpoint, "user_id": ctx.user.id, "role": ctx.role,
@@ -259,7 +255,7 @@ def _compute_with(db, endpoint, ctx, f, extra):
         return _computers[endpoint](db, ctx, f, extra)
 
 
-def _job(k, endpoint, ctx, f, extra, gen):
+def _job(k, endpoint, ctx, f, extra, gen, keep=True):
     """executor-ის ნაკადში: heavy slot (≤ WAIT_S, შემდეგ 503) → ერთი სესია → heavy() → შენახვა."""
     from ..db import SessionLocal
     if not H._slots.acquire(timeout=H.WAIT_S):
@@ -278,6 +274,8 @@ def _job(k, endpoint, ctx, f, extra, gen):
         H._slots.release()
     _count("computed")
     log.info("stats snapshot %s computed in %.0f ms", endpoint, (time.perf_counter() - t0) * 1000)
+    if not keep:                                    # scope-ით შეზღუდული როლი — არ ინახება
+        return {"payload": payload, "computed_at": _wall().isoformat(timespec="seconds"), "born": _now(), "size": 0}
     return store(k, payload, gen)
 
 
@@ -296,10 +294,12 @@ def _finish(k, fut):
             del _inflight[k]
 
 
-async def get(endpoint, ctx, f, extra=(), fp=()):
+async def get(endpoint, ctx, f, extra=()):
     """→ (ჩანაწერი, "hit" | "miss" | "joined"). 503 / სხვა შეცდომა — უცვლელად (ყველა მომლოდინეს)."""
     import asyncio
-    k = key(endpoint, ctx, f, extra, fp)
+    if not cacheable(ctx):                          # 🔐 პირდაპირი გამოთვლა (იგივე slot / heavy), ქეში — არა
+        return await asyncio.wrap_future(_pool().submit(_job, None, endpoint, ctx, f, extra, None, False)), "bypass"
+    k = key(endpoint, ctx, f, extra)
     note_use(k, endpoint, ctx, f, extra)
     e = lookup(k)
     if e is not None:
@@ -378,9 +378,8 @@ def refresh_one(k, spec):
         db = SessionLocal()
         try:
             ctx = _bg_ctx(db, spec)
-            reason = "access" if ctx is None else (                  # წვდომა აღარ არის / დღე ან უფლება შეიცვალა
-                "key" if key(spec["endpoint"], ctx, spec["f"], spec["extra"], scope_fingerprint(db, ctx)) != k
-                else None)
+            reason = "access" if ctx is None or not cacheable(ctx) else (   # წვდომა აღარ არის / დღე ან უფლება შეიცვალა
+                "key" if key(spec["endpoint"], ctx, spec["f"], spec["extra"]) != k else None)
             if reason:
                 with _lock:
                     _recent.pop(k, None)

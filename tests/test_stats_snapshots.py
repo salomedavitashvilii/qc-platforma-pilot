@@ -80,7 +80,11 @@ def test_snapshot_equals_direct_compute_per_role(db, world, who, role):
     r1 = c.get("/api/stats?source=all")
     r2 = c.get("/api/stats?source=all")
     assert r1.status_code == r2.status_code == 200
-    assert r1.headers["x-stats-snapshot"] == "miss" and r2.headers["x-stats-snapshot"] == "hit"
+    if role in (D.QC_OPERATOR, D.FIELD_MANAGER, D.SURVEYOR):                 # Codex Q3: scope-ით შეზღუდული — ქეშის გარეშე
+        assert r1.headers["x-stats-snapshot"] == r2.headers["x-stats-snapshot"] == "bypass"
+        assert not SNAP._data and not SNAP._recent
+    else:
+        assert r1.headers["x-stats-snapshot"] == "miss" and r2.headers["x-stats-snapshot"] == "hit"
     b1, b2 = body(r1), body(r2)
     assert b1 == b2 == direct(Ctx(world[who], role), S.parse_filters({"source": "all"}))
 
@@ -116,7 +120,7 @@ def test_field_managers_isolated_and_filters_separate(db, world):
     assert body(b.get("/api/stats?source=all"))["kpi"]["checked"] == 3            # hit — საკუთარი
     jn = body(a.get("/api/stats?source=all&verdict=negative"))
     assert jn["kpi"]["checked"] == 2
-    assert SNAP.memory()["entries"] == 3
+    assert SNAP.memory()["entries"] == 0                                          # საველე — არ ინახება
 
 
 def test_view_as_and_deputy_keys_never_shared():
@@ -140,10 +144,10 @@ def test_view_as_result_equals_direct_and_is_separate(db, world):
     assert q.post("/view-as/start", data={"user_id": str(world["op"].id), "role": D.QC_OPERATOR}, headers=ORIGIN,
                   follow_redirects=False).status_code in (302, 303)
     r = q.get("/api/stats?source=all")
-    assert r.headers["x-stats-snapshot"] == "miss"                                         # QCM-ის ჩანაწერი არა
+    assert r.headers["x-stats-snapshot"] == "bypass"                                       # View As ოპერატორზე — ქეშის გარეშე
     assert body(r) == direct(Ctx(world["op"], D.QC_OPERATOR, viewer=world["qcm"]), S.parse_filters({"source": "all"}))
     o = login(world["op"], D.QC_OPERATOR).get("/api/stats?source=all")
-    assert o.headers["x-stats-snapshot"] == "miss"                                         # View As-ის ჩანაწერი არა
+    assert o.headers["x-stats-snapshot"] == "bypass"
 
 
 # ── 3. წვდომის ცვლილება → ძველი snapshot მიუწვდომელია ───────────────────────────────────────────────────────────
@@ -161,7 +165,7 @@ def test_reassignment_invalidates_and_no_stale_leak(db, world):
     db.commit()
     assert SNAP.generation() > gen and SNAP.memory()["entries"] == 0
     r = a.get("/api/stats?source=all")
-    assert r.headers["x-stats-snapshot"] == "miss" and body(r)["kpi"]["checked"] == 3
+    assert r.headers["x-stats-snapshot"] == "bypass" and body(r)["kpi"]["checked"] == 3
 
 
 def test_role_removed_old_snapshot_not_served(db, world):
@@ -443,7 +447,7 @@ def _first_item(db, **where):
 def test_external_reassignment_never_serves_old_snapshot(db, world, who, role, col, kind, to):
     c = login(world[who], role)
     before = body(c.get("/api/stats?source=all"))["kpi"]["checked"]
-    assert c.get("/api/stats?source=all").headers["x-stats-snapshot"] == "hit"
+    assert c.get("/api/stats?source=all").headers["x-stats-snapshot"] == "bypass"
     iid = _first_item(db, **{col: world[who].id})
     gen = SNAP.generation()
     _raw(f"UPDATE qc_items SET {col} = :to WHERE id = :i", to=world[to].id, i=iid)
@@ -451,7 +455,7 @@ def test_external_reassignment_never_serves_old_snapshot(db, world, who, role, c
         _raw("UPDATE item_people SET user_id = :to WHERE item_id = :i AND kind = :k", to=world[to].id, i=iid, k=kind)
     assert SNAP.generation() == gen                                   # აპლიკაციამ ცვლილება ვერ „დაინახა“
     r = c.get("/api/stats?source=all")
-    assert r.headers["x-stats-snapshot"] == "miss"                    # ანაბეჭდი შეიცვალა → სხვა გასაღები
+    assert r.headers["x-stats-snapshot"] == "bypass"                  # ყოველთვის ბაზიდან, ახლა
     assert body(r)["kpi"]["checked"] == before - 1
 
 
@@ -482,25 +486,50 @@ def test_external_deputy_revoke(db, world):
     assert as_role(c, D.FIELD_MANAGER).status_code == 303
     j = body(c.get("/api/stats?source=all"))
     assert j["role"] == D.FIELD_MANAGER and j["kpi"]["checked"] == 4           # მენეჯრის ოქმები
-    assert c.get("/api/stats?source=all").headers["x-stats-snapshot"] == "hit"
+    assert c.get("/api/stats?source=all").headers["x-stats-snapshot"] == "bypass"
     _raw("UPDATE manager_deputies SET revoked_at = :t", t=dt.datetime.now() - dt.timedelta(minutes=1))
     r = c.get("/api/stats?source=all")
     assert r.headers.get("x-stats-snapshot") != "hit"
     assert r.status_code != 200 or not (r.json().get("role") == D.FIELD_MANAGER and r.json()["kpi"]["checked"] == 4)
 
 
-def test_field_manager_hit_reads_only_scope_fingerprint(db, world):
-    c = login(world["mgr"], D.FIELD_MANAGER)
-    c.get("/api/stats?source=all")
-    stmts = []
+def test_scoped_roles_never_cached_global_roles_are(db, world):
+    """Codex Q3 (PR #7): ანაბეჭდი აღარ არის — scope-ით შეზღუდული როლი (და View As / მონაცვლე მასზე) არასოდეს
+    ინახება, ფონურ სიაშიც არ ხვდება; ყოველი პასუხი — პირდაპირი გამოთვლა, ერთი და იგივე ფორმით (computed_at)."""
+    for who, role in (("op", D.QC_OPERATOR), ("mgr", D.FIELD_MANAGER), ("sv", D.SURVEYOR)):
+        assert not SNAP.cacheable(Ctx(world[who], role))
+        assert not SNAP.cacheable(Ctx(world[who], role, viewer=world["admin"]))
+        c = login(world[who], role)
+        for _ in range(2):
+            r = c.get("/api/stats")
+            assert r.status_code == 200 and r.headers["x-stats-snapshot"] == "bypass" and "computed_at" in r.json()
+    assert SNAP.memory()["entries"] == 0 and SNAP.memory()["recent"] == 0 and SNAP.memory()["inflight"] == 0
+    for who, role in (("admin", D.ADMIN), ("qcm", D.QC_MANAGER), ("coord", D.COORDINATOR), ("head", D.HEAD_OF_SERVICE)):
+        assert SNAP.cacheable(Ctx(world[who], role))
+    assert not hasattr(SNAP, "scope_fingerprint")
 
-    def cap(conn, cursor, statement, *a):
-        stmts.append(statement.lower())
-    event.listen(engine, "before_cursor_execute", cap)
-    try:
-        assert c.get("/api/stats?source=all").headers["x-stats-snapshot"] == "hit"
-    finally:
-        event.remove(engine, "before_cursor_execute", cap)
-    qc = [s for s in stmts if re.search(r"\bfrom\s+qc_items\b", s)]
-    assert len(qc) == 1 and "count(" in qc[0], qc                             # მხოლოდ ანაბეჭდის აგრეგატი
-    print(f"\n  FM hit: {len(stmts)} SQL (auth + 1 scope fingerprint)")
+
+def test_scoped_role_store_race_impossible(db, world, monkeypatch):
+    """scope იცვლება გამოთვლის დროს → შედეგი მხოლოდ ამ პასუხშია, არსად ინახება (არასწორ გასაღებზე შენახვა — 0)."""
+    real = SNAP._computers["stats"]
+
+    def changing(db_, ctx, f, extra):
+        _raw("UPDATE qc_items SET field_manager_id = :m WHERE field_manager_id = :o", m=world["mgr2"].id,
+             o=world["mgr"].id)
+        return real(db_, ctx, f, extra)
+    monkeypatch.setitem(SNAP._computers, "stats", changing)
+    c = login(world["mgr"], D.FIELD_MANAGER)
+    assert c.get("/api/stats?source=all").headers["x-stats-snapshot"] == "bypass"
+    assert SNAP.counters["stored"] == 0 and not SNAP._data
+
+
+def test_global_role_busy_and_bypass_busy_same_503(db, world, monkeypatch):
+    import threading as th
+    slots = th.BoundedSemaphore(1)
+    slots.acquire()
+    monkeypatch.setattr(H, "_slots", slots)
+    monkeypatch.setattr(H, "WAIT_S", 0.05)
+    for who, role in (("admin", D.ADMIN), ("mgr", D.FIELD_MANAGER)):
+        r = login(world[who], role).get("/api/stats")
+        assert r.status_code == 503 and r.headers["retry-after"] == str(H.RETRY_AFTER_S)
+    slots.release()
