@@ -189,7 +189,9 @@
         }
         return;
       }
-      opsSec.hidden = true; return;                                // 403 — ამ როლს შედარება არ ეკუთვნის
+      if (e.status === 401) { wipeAll(401); return; }              // T-040: სესია დასრულდა — ყველაფერი იშლება
+      if (e.status === 403) { wipeOps(); return; }                 // ამ როლს შედარება (აღარ) ეკუთვნის — მისი მონაცემი იშლება
+      opsSec.hidden = true; return;
     }
     opsRetryN = 0;
     if (my !== opsSeq) return;                                     // დაგვიანებული პასუხი — უგულებელყოფა
@@ -301,30 +303,42 @@
       // F5 / „განახლება“: განახლებამდე შენახული ყველა ჩანაწერი ძველია — ვშლით (ნიშანი რჩება), რომ პარალელურმა
       // ჩვეულებრივმა ჩატვირთვამ (სხვა ფილტრი / `by`) ძველი მონაცემი აღარ აიღოს
       dropData() { if (!on) return; try { keys().filter((k) => k !== PFX + 'scope').forEach((k) => sessionStorage.removeItem(k)); } catch (e) { /* უგულებელყოფა */ } },
+      // T-040: 403 მხოლოდ ერთ API-ზე (მაგ. ოპერატორების შედარება) — იშლება მხოლოდ მისი ჩანაწერები
+      dropApi(api) { if (!on) return; try { keys().filter((k) => k.startsWith(`${PFX}${scopeV}|${api}?`)).forEach((k) => sessionStorage.removeItem(k)); } catch (e) { /* უგულებელყოფა */ } },
       take(api, qs) { const t = ++nTicket; ticket.set(key(api, qs), t); return t; },
       latest(api, qs, t) { return ticket.get(key(api, qs)) === t; },
     };
   })();
   // cache → ან სერვერი. cache-ში იწერება მხოლოდ აქტუალური პასუხი: isCurrent() — მოთხოვნა ჯერ კიდევ ბოლოა ეკრანისთვის
   // (ფილტრი არ შეცვლილა) და იმავე გასაღებზე მის შემდეგ ახალი მოთხოვნა არ გაგზავნილა (გადაფარული მოთხოვნები).
+  // T-040: მიმდინარე მოთხოვნები (AbortController → API) — 401 / 403-ზე უქმდება (abortRequests); დაგვიანებული პასუხი
+  // cache-ში მაინც ვერ ჩაიწერება: isCurrent() ამ დროს უკვე false-ია (loadSeq / opsSeq გაიზარდა).
+  const inflight = new Map();
+  function abortRequests(api) {
+    inflight.forEach((a, ac) => { if (!api || a === api) { try { ac.abort(); } catch (x) { /* უგულებელყოფა */ } inflight.delete(ac); } });
+  }
   async function getJSON(api, qs, fresh, isCurrent) {
     if (!fresh) {
       const hit = SC.get(api, qs);
       if (hit && hit.data !== undefined) return { data: hit.data, at: hit.at, cached: true };
     }
     const t = SC.take(api, qs);
-    const r = await fetch(`${api}?${qs}`, { headers: { Accept: 'application/json' } });
-    if (!r.ok) {
-      const e = new Error(r.status); e.status = r.status;
-      if (r.status === 503) {                                      // T-040: დატვირთულია — Retry-After + სერვერის ტექსტი
-        e.retryAfter = retryAfterSec(r.headers.get('Retry-After'));
-        try { const b = await r.json(); if (b && typeof b.error === 'string') e.msg = b.error; } catch (x) { /* სხეული არ არის */ }
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ac) inflight.set(ac, api);
+    try {
+      const r = await fetch(`${api}?${qs}`, ac ? { headers: { Accept: 'application/json' }, signal: ac.signal } : { headers: { Accept: 'application/json' } });
+      if (!r.ok) {
+        const e = new Error(r.status); e.status = r.status;
+        if (r.status === 503) {                                    // T-040: დატვირთულია — Retry-After + სერვერის ტექსტი
+          e.retryAfter = retryAfterSec(r.headers.get('Retry-After'));
+          try { const b = await r.json(); if (b && typeof b.error === 'string') e.msg = b.error; } catch (x) { /* სხეული არ არის */ }
+        }
+        throw e;
       }
-      throw e;
-    }
-    const data = await r.json();
-    if (isCurrent() && SC.latest(api, qs, t)) SC.set(api, qs, data);
-    return { data, at: Date.now(), cached: false };
+      const data = await r.json();
+      if (isCurrent() && SC.latest(api, qs, t)) SC.set(api, qs, data);
+      return { data, at: Date.now(), cached: false };
+    } finally { if (ac) inflight.delete(ac); }
   }
 
   // ── T-040: სერვერის snapshot (≤ 10 წთ) ────────────────────────────────
@@ -361,6 +375,49 @@
     el.append(main, hint);
     el.title = `სტატისტიკა სერვერზე ითვლება არაუმეტეს ${SNAP_MIN} წუთში ერთხელ. „განახლდა“ — რიცხვების გამოთვლის დრო; ` +
       'ახლად შემოწმებული ოქმი სტატისტიკაში მომდევნო განახლებისას გამოჩნდება.';
+  }
+  // ── T-040: 401 / 403 — ძველი მონაცემი ეკრანზე, მეხსიერებაში და Session Cache-ში აღარ რჩება ────────────────
+  //    wipeOps — ოპერატორების შედარება (403 მხოლოდ მასზე: ამ როლს აღარ ეკუთვნის); wipeAll — სესია დასრულდა (401) ან
+  //    სტატისტიკაზე წვდომა აღარ არის (403 /api/stats-ზე). მიმდინარე მოთხოვნები უქმდება, retry-ები ჩერდება, seq
+  //    იზრდება — დაგვიანებული პასუხი არც ეკრანზე ჩნდება, არც cache-ში იწერება. ახალი ჩატვირთვა (ფილტრი / განახლება) —
+  //    ჩვეულებრივად, სერვერის თავიდან შემოწმებით.
+  function dropChart(id) {
+    const c = charts[id];
+    if (c) { try { c.dispose(); } catch (x) { /* უგულებელყოფა */ } delete charts[id]; }
+  }
+  function wipeOps() {
+    ++opsSeq;
+    clearTimeout(opsRetryT); opsRetryN = 0;
+    abortRequests('/api/stats/operators');
+    SC.dropApi('/api/stats/operators');
+    opsData = null;
+    dropChart('ch-ops');
+    if (opsSec) {
+      opsSec.hidden = true;
+      const sub = document.getElementById('ops-sub'); if (sub) sub.textContent = '';
+      const mbox = document.getElementById('ops-metric'); if (mbox) mbox.innerHTML = '';
+    }
+  }
+  function wipeAll(status) {
+    ++loadSeq;
+    wipeOps();
+    clearTimeout(retryT); retryN = 0;
+    abortRequests();
+    SC.dropData();
+    last = null; trendEnd = null; codeRows = []; TM.data = null;
+    Object.keys(charts).forEach(dropChart);
+    const root = document.getElementById('stats-root');
+    if (root) {
+      root.querySelectorAll('[data-sec], #reports, #teams').forEach((el) => { el.hidden = true; });
+      root.querySelectorAll('.table-wrap, .chart, #tm-list, #codes-sum, #ops-sub').forEach((el) => { el.innerHTML = ''; });
+      root.style.opacity = '1';
+    }
+    setStatus('');
+    const asof = document.getElementById('stats-asof'); if (asof) { asof.textContent = ''; asof.removeAttribute('title'); }
+    const kpis = document.getElementById('kpis');
+    if (kpis) kpis.innerHTML = status === 401
+      ? '<div class="notice err" role="alert">სესია დასრულდა — სტატისტიკა აღარ ჩანს. <a href="/login?next=/stats">შესვლა თავიდან</a></div>'
+      : '<div class="notice err" role="alert">სტატისტიკის ნახვის უფლება აღარ გაქვთ — მონაცემი ეკრანიდან წაიშალა.</div>';
   }
   const refreshBtn = document.getElementById('stats-refresh');
   if (refreshBtn) refreshBtn.addEventListener('click', async () => {
@@ -412,6 +469,7 @@
         }
         return;
       }
+      if (e.status === 401 || e.status === 403) { wipeAll(e.status); return; }   // T-040: ძველი მონაცემი არ რჩება
       document.getElementById('kpis').innerHTML = `<div class="notice err">სტატისტიკა ვერ ჩაიტვირთა (${esc(e.message)}).</div>`;
     } finally { if (my === loadSeq) root.style.opacity = '1'; }
   }
