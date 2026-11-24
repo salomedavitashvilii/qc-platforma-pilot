@@ -16,7 +16,7 @@ git switch -c qa/T-NNN-<სახელი> origin/pilot/integration      # უ�
 git add docs/tasks/T-NNN-*.md
 git commit -m "T-NNN: პრომპტი"          # ან "T-NNN: ტესტის ოქმი"
 git push -u origin qa/T-NNN-<სახელი>
-gh pr create --base pilot/integration     # merge — დამოუკიდებელი QA-ს და სალომეს თანხმობის შემდეგ (AGENTS.md)
+gh pr create --base pilot/integration     # merge — QA, ლუკასა და სალომეს შეთანხმება, სალომეს ავტორიზაცია (AGENTS.md)
 ```
 ტესტის ოქმი სხვის PR-ზე — PR-ის review-ში (`gh pr review <N> --comment` / `--request-changes`), ავტორის ბრენჩზე push-ის გარეშე.
 
@@ -40,7 +40,8 @@ gh pr create --base pilot/integration     # merge — დამოუკიდ�
 5. ვიზუალი: `DESIGN.md` და `docs/team/checklists/visual.md`; UX — UI UX Pro Max-ის წესები; Hallmark — თუ Node არის.
 6. ნაწილი 3: შედეგები; აღმოჩენილი — `[კრიტიკული]` / `[შენიშვნა]` `ფაილი:ხაზი` — რა ხდება — როგორ გასწორდეს;
    დასკვნა PR-ში: `REVIEWED_SHA` და **GO** („მზადაა ჩასაბარებლად“) ან **NO-GO** („უბრუნდება შემსრულებელს“). სტატუსი → 👀 ან ↩.
-7. სერვერის გაჩერება. merge — მხოლოდ სალომეს ცალსახა თანხმობით კონკრეტულ PR-ზე, SHA-ზე და შემსრულებელზე.
+7. სერვერის გაჩერება. merge — მხოლოდ ლუკასა და სალომეს შეთანხმებით და სალომეს ცალსახა ავტორიზაციით კონკრეტულ PR-ზე,
+   SHA-ზე და შემსრულებელზე.
 
 ## ტესტების წერა
 

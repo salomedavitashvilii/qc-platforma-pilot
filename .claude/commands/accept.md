@@ -1,5 +1,5 @@
 ---
-description: დამოუკიდებელი QA და შეთანხმებული merge — უსაფრთხოება, ვიზუალი, სალომეს თანხმობა
+description: დამოუკიდებელი QA და შეთანხმებული merge — უსაფრთხოება, ვიზუალი, ლუკასა და სალომეს შეთანხმება, სალომეს ავტორიზაცია
 argument-hint: <PR#|T-NNN>
 ---
 ჩასაბარებელია: **$ARGUMENTS** (PR-ის ნომერი; თუ T-NNN — PR მოძებნე: `gh pr list --search "T-NNN"`).
@@ -21,8 +21,8 @@ argument-hint: <PR#|T-NNN>
    ღია და მუქი თემა, კონსოლი. Hallmark — `DESIGN.md` → ინსტრუმენტები.
 6. დასკვნა PR-ში (`gh pr review <N> --comment` ან `--request-changes`, რეალური მონაცემის გარეშე): `REVIEWED_SHA`, ტესტები,
    P0–P3, migration კი/არა, **GO / NO-GO**. კოორდინატორს და სალომეს მოკლედ აცნობე.
-7. **merge — მხოლოდ სალომეს ცალსახა თანხმობით** („ვადასტურებ merge: PR #N @ <SHA>“ ან GitHub Approve), რომელშიც შენ ხარ
-   დასახელებული შემსრულებელი. head = `REVIEWED_SHA` და base QA-ს შემდეგ არ შეცვლილა — წინააღმდეგ შემთხვევაში STOP.
+7. **merge — მხოლოდ ლუკასა და სალომეს შეთანხმების შემდეგ, სალომეს ცალსახა ავტორიზაციით** („ვადასტურებ merge: PR #N @ <SHA>“
+   ან GitHub Approve), რომელშიც შენ ხარ დასახელებული შემსრულებელი. head = `REVIEWED_SHA` და base QA-ს შემდეგ არ შეცვლილა — წინააღმდეგ შემთხვევაში STOP.
    `gh pr merge <N> --merge --match-head-commit <REVIEWED_SHA>` — squash / rebase / `--admin` / `--delete-branch` არა;
    ბრენჩს არ შლი; `main`-ში და `pilot/integration`-ში პირდაპირ push არ ხდება.
 8. Render ავტომატურად აკეთებს deploy-ს: Live SHA — `/api/health` → `"commit"` (≤15 წთ, ~1 წთ-ში ერთხელ), smoke (მხოლოდ GET),

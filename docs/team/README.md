@@ -8,8 +8,8 @@
 | სალომესი | სალომე | სალომეს Codex | **qa** — დამოუკიდებელი QA და პრომპტები | `qc-platforma-qa` | 8203 |
 
 ორ კომპიუტერს GitHub-ის პრივატული რეპო აკავშირებს: https://github.com/salomedavitashvilii/qc-platforma-pilot
-(Production — `pilot/integration`, Render Auto-Deploy). გუნდი თანაბარია; merge — მხოლოდ PR-ით, დამოუკიდებელი QA-თი და
-სალომეს თანხმობით (`AGENTS.md` → „გუნდი და თანამშრომლობა“).
+(Production — `pilot/integration`, Render Auto-Deploy). გუნდი თანაბარია; merge — მხოლოდ PR-ით, დამოუკიდებელი QA-თი,
+ლუკასა და სალომეს შეთანხმებით და სალომეს ავტორიზაციით (`AGENTS.md` → „გუნდი და თანამშრომლობა“).
 სალომეს კომპიუტერზე სამი აგენტი ერთ clone-ს იყენებს, მაგრამ თითოეულს ცალკე საქაღალდე აქვს (git worktree).
 
 - ვინ რას ცვლის და ამოცანის ციკლი — `AGENTS.md`
