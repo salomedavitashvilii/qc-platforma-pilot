@@ -322,6 +322,13 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     rows, total, page, pages = (paginate_operator_queue(db, stmt, page, f.per, ctx) if operator_queue
                                 else paginate_items(db, stmt, page, f.per))
 
+    tpl = "qc/_table.html" if request.headers.get("hx-request") else "qc/list.html"
+    if tpl == "qc/_table.html":
+        # ⚡ T-036: HTMX-ის პასუხი მხოლოდ ცხრილს ხატავს (qc/_table.html, OOB swap არ არის) — ჩანართების მრიცხველები,
+        #    ჩამოსაშლელები და ოპერატორის დღის რაოდენობა მას არ სჭირდება (2 + 3 SQL მთელ qc_items-ზე).
+        return render(request, ctx, tpl, active="qc", rows=rows, total=total, page=page, pages=pages,
+                      tab=tab, tabs=TABS, p=p, qs=lambda **o: qs(p, **o), draft=draft, sub_state=sub_state,
+                      states=states, flt=f.context(db, None, names=False), limited=limited)
     kind_cond = QcItem.kind == p["kind"] if p.get("kind") in (D.SYSTEMATIC, D.SPORADIC) else true()
     vals = db.execute(select(*[func.sum(case((TABS[t][1](), 1), else_=0)) for t in TABS])
                       .where(own, kind_cond)).one()
@@ -335,7 +342,6 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     # ძველი context — მიმდინარე შაბლონებისთვის, T-012 ბ-მდე
     operators = flt["operators"] if ctx.role in (D.QC_MANAGER, D.ADMIN) else []
     daily = S.operator_daily(db, ctx.user.id) if ctx.role == D.QC_OPERATOR else None
-    tpl = "qc/_table.html" if request.headers.get("hx-request") else "qc/list.html"
     return render(request, ctx, tpl, active="qc", rows=rows, total=total, page=page, pages=pages,
                   tab=tab, tabs=TABS, p=p, counts=counts, operators=operators, managers=flt["managers"],
                   limited=limited, daily=daily, flt=flt, qs=lambda **o: qs(p, **o), draft=draft,

@@ -171,6 +171,9 @@ def diag():
                 for calls, mean, q in _rows(cur, "SELECT calls, round(mean_exec_time::numeric, 0), "
                                                  "left(regexp_replace(query, '\\s+', ' ', 'g'), 110) FROM pg_stat_statements "
                                                  "WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) "
+                                                 # 🔐 T-036: მხოლოდ DML — utility ბრძანების (ALTER ROLE … PASSWORD
+                                                 #    და სხვ.) ტექსტი pg_stat_statements-ში ნორმალიზებული არ არის
+                                                 "AND query ~* '^\\s*(select|with|insert|update|delete)\\s' "
                                                  "ORDER BY total_exec_time DESC LIMIT 10"):
                     print(f"  {mean:>7} ms × {calls:<7} {q}")
             except Exception:                   # noqa: BLE001 — უფლება შეიძლება არ იყოს
