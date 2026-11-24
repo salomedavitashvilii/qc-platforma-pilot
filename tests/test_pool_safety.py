@@ -198,9 +198,13 @@ def test_waiting_for_slot_does_not_occupy_a_threadpool_worker(monkeypatch):
 def test_slot_wait_runs_before_db_and_busy_has_retry_after(db, people, monkeypatch):
     from app.routes import stats as R
     routes = {r.path: r for r in R.router.routes}
-    for path in ("/api/stats", "/api/stats/operators", "/api/stats/reports/{kind}", "/stats/report.xlsx",
-                 "/stats/reports/{kind}.xlsx", "/stats/full-report.xlsx", "/stats/export.xlsx"):
+    for path in ("/stats/report.xlsx", "/stats/reports/{kind}.xlsx", "/stats/full-report.xlsx", "/stats/export.xlsx"):
         assert any(d.dependency is H.stats_slot for d in routes[path].dependencies), path
+    # T-040: JSON — snapshot-ები; slot მხოლოდ გამოთვლის ნაკადში (services/stats_snapshots._job), მომლოდინე არ იკავებს
+    for path in ("/api/stats", "/api/stats/operators", "/api/stats/reports/{kind}"):
+        assert not any(d.dependency is H.stats_slot for d in routes[path].dependencies), path
+    from app.services import stats_snapshots as SNAP
+    SNAP.clear()
     c = login(people["qcm"], D.QC_MANAGER)
     slots = threading.BoundedSemaphore(1)
     slots.acquire()

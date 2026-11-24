@@ -59,6 +59,27 @@ from .services.block_order import TABLES as _BLOCK_ORDER_TABLES  # noqa: E402  (
 _MIGRATION_ONLY = _ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES + _BLOCK_ORDER_TABLES
 Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name not in _MIGRATION_ONLY])
 
+# 📊 T-040: სტატისტიკის snapshot-ების ფონური განახლება — სერვერის სიცოცხლის განმავლობაში (lifespan); გაჩერებისას
+#    ნაკადი სუფთად ჩერდება. TestClient კონტექსტის გარეშე lifespan-ს არ უშვებს — ტესტები refresh_due()-ს პირდაპირ იძახებს.
+import contextlib  # noqa: E402
+
+from .services import stats_snapshots as _snap  # noqa: E402
+
+_base_lifespan = app.router.lifespan_context
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(a):
+    async with _base_lifespan(a) as state:
+        _snap.background.start()
+        try:
+            yield state
+        finally:
+            _snap.background.shutdown()
+
+
+app.router.lifespan_context = _lifespan
+
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
 for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_import, stats, preqc, admin, api, help):
     app.include_router(r.router)

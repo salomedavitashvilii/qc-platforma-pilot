@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """სტატისტიკა — როლის მიხედვით განსხვავებული განყოფილებები, ერთიანი გამოთვლით."""
+import copy
 import datetime as dt
 import io
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
@@ -21,6 +22,7 @@ from ..services import code_decisions as CD
 from ..services import operator_stats as OS
 from ..services import stat_reports as SR
 from ..services import stats as S
+from ..services import stats_snapshots as SNAP
 from .common import render
 from .items import zone_names
 
@@ -104,21 +106,39 @@ def stats_tabler_preview(request: Request, ctx=Depends(current)):
     return render(request, ctx, "stats/tabler_preview.html")
 
 
-@router.get("/api/stats", dependencies=[Depends(stats_slot)])
-def stats_api(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
+# ── T-040: snapshot-ები (services/stats_snapshots) ─────────────────────────────────────────────────────────────
+# JSON endpoint-ები — async: ავტორიზაცია (`current`) — როგორც ადრე, ყოველ მოთხოვნაზე; მერე მზა შედეგი (≤ 10 წთ) ან
+# ერთი გამოთვლა გასაღებზე (single-flight). მომლოდინე DB კავშირს / threadpool-ს / heavy slot-ს არ იკავებს.
+# slot (heavy._slots) — მხოლოდ გამოთვლის ნაკადში, იგივე WAIT_S → 503 + Retry-After.
+SNAP.register("stats", lambda db, ctx, f, extra: compute(db, ctx, f))
+SNAP.register("operators", lambda db, ctx, f, extra: OS.series(db, ctx, f, extra[0]))
+SNAP.register("reports", lambda db, ctx, f, extra: SR.build(db, ctx, f, extra[0]))
+
+
+def _by(by) -> str:
+    return by if by in OS.BY else "week"           # OS.series-ის იგივე ნორმალიზაცია — ერთი გასაღები
+
+
+async def _snapshot(response: Response, endpoint, ctx, f, extra=()):
+    e, how = await SNAP.get(endpoint, ctx, f, extra)
+    response.headers["X-Stats-Snapshot"] = how     # hit | miss | joined | bypass (დიაგნოსტიკა; მონაცემი არა)
+    response.headers["Cache-Control"] = "no-store"
+    return SNAP.with_computed_at(e)
+
+
+@router.get("/api/stats")
+async def stats_api(request: Request, response: Response, ctx=Depends(current)):
     f = S.parse_filters(request.query_params)
-    with heavy(db):                             # pool-ის დაცვა (services/heavy) — შედეგი უცვლელია
-        return compute(db, ctx, f)
+    return await _snapshot(response, "stats", ctx, f)
 
 
-@router.get("/api/stats/operators", dependencies=[Depends(stats_slot)])
-def operators_api(request: Request, by: str = "week", ctx=Depends(current), db=Depends(get_db, scope="function")):
+@router.get("/api/stats/operators")
+async def operators_api(request: Request, response: Response, by: str = "week", ctx=Depends(current)):
     """QC ოპერატორების სვეტოვანი შედარება (services/operator_stats — მეტრიკების განმარტება). QC მენეჯერი, ადმინი,
     კოორდინატორი, სამსახურის უფროსი; სხვა როლი → 403."""
     if not OS.allowed(ctx):
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
-    with heavy(db):
-        return OS.series(db, ctx, S.parse_filters(request.query_params), by)
+    return await _snapshot(response, "operators", ctx, S.parse_filters(request.query_params), (_by(by),))
 
 
 def _report_filters(request):
@@ -127,15 +147,31 @@ def _report_filters(request):
     return f
 
 
-@router.get("/api/stats/reports/{kind}", dependencies=[Depends(stats_slot)])
-def report_api(kind: str, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
+@router.get("/api/stats/reports/{kind}")
+async def report_api(kind: str, request: Request, response: Response, ctx=Depends(current)):
     """რეპორტი A/B/C JSON-ად (UI-ის გადახედვისთვის) — იგივე მონაცემი, რაც Excel-ში (services/stat_reports)."""
     if not SR.allowed(ctx):
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
     if kind not in SR.KINDS:
         raise HTTPException(404, "უცნობი რეპორტი.")
+    return await _snapshot(response, "reports", ctx, _report_filters(request), (kind,))
+
+
+def _cached_or(endpoint, ctx, f, extra, db, fn):
+    """Excel: მზა snapshot მხოლოდ ზუსტად იმავე გასაღებზე (endpoint, მნახველი, ფილტრები, პარამეტრები, დღე) —
+    ასლი; სხვა შემთხვევაში fn() — არსებული heavy() ქცევა, შედეგი ინახება (იგივე სემანტიკა)."""
+    if not SNAP.cacheable(ctx):                     # scope-ით შეზღუდული როლი — ყოველთვის პირდაპირ (როგორც ადრე)
+        with heavy(db):
+            return fn()
+    k = SNAP.key(endpoint, ctx, f, extra)
+    hit = SNAP.peek_payload(k)
+    if hit is not None:
+        return hit
+    gen = SNAP.generation()
     with heavy(db):
-        return SR.build(db, ctx, _report_filters(request), kind)
+        data = fn()
+    SNAP.store(k, data, gen)
+    return copy.deepcopy(data)
 
 
 @router.get("/stats/report.xlsx", dependencies=[Depends(stats_slot)])
@@ -150,8 +186,8 @@ def report_xlsx(kind: str, request: Request, ctx=Depends(current), db=Depends(ge
         raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
     if kind not in SR.KINDS:
         raise HTTPException(404, "უცნობი რეპორტი.")
-    with heavy(db):
-        data = SR.build(db, ctx, _report_filters(request), kind)
+    f = _report_filters(request)
+    data = _cached_or("reports", ctx, f, (kind,), db, lambda: SR.build(db, ctx, f, kind))
     buf = io.BytesIO()
     SR.workbook(data).save(buf)
     buf.seek(0)
@@ -185,8 +221,7 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db, 
 @router.get("/stats/export.xlsx", dependencies=[Depends(stats_slot)])
 def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     f = S.parse_filters(request.query_params)
-    with heavy(db):
-        data = compute(db, ctx, f)
+    data = _cached_or("stats", ctx, f, (), db, lambda: compute(db, ctx, f))
     wb = Workbook()
     ws = wb.active
     ws.title = "ჯამური"
@@ -223,7 +258,9 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db, scop
         for i, c in enumerate([c for c in data["codes"] if c["count"]], 1):
             w.append([i, c["code"], c["name"], c["group"], c["severity"], c["count"], c["share"], c["recommendation"]])
     if OS.allowed(ctx):          # ოპერატორების შედარება — იგივე ფილტრები და იგივე რიცხვები, რაც /api/stats/operators
-        sr = OS.series(db, ctx, f, request.query_params.get("by") or "week")
+        by = _by(request.query_params.get("by") or "week")
+        sr = (SNAP.peek_payload(SNAP.key("operators", ctx, f, (by,))) if SNAP.cacheable(ctx) else None) \
+            or OS.series(db, ctx, f, by)   # ადრე — heavy()-ის გარეთ
         w = wb.create_sheet("ოპერატორები (შედარება)")
         w.append(["ოპერატორი"] + [f'{OS.METRICS[m]["label"]} ({OS.METRICS[m]["unit"]})' for m in OS.METRICS]
                  + ["აქტიური დღეები"])
