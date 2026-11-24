@@ -43,8 +43,12 @@ item_qcm = db.scalar(select(QcItem.id).where(QcItem.state == D.AWAITING_QCM))
 item_ret = db.scalar(select(QcItem.id).where(QcItem.state == D.RETURNED_TO_MANAGER))
 preqc_surveyor = db.scalar(select(User).join(PreqcCheck, PreqcCheck.surveyor_id == User.id)
                           .where(User.active.is_(True)).order_by(User.id))
-if any(x is None for x in (fm, sv, preqc_surveyor, item_op, item_fm, item_qcm, item_ret)):
+if any(x is None for x in (fm, sv, preqc_surveyor, item_op, item_fm, item_qcm)):
     raise SystemExit("Missing users/items for smoke scenarios")
+if item_ret is None:
+    # Current demo workflow no longer creates this historical state. Do not
+    # fabricate a protocol or silently replace it with an unrelated state.
+    print("SKIP: historical RETURNED_TO_MANAGER detail (no matching demo item)")
 db.close()
 
 PAGES = {
@@ -53,7 +57,7 @@ PAGES = {
               "/distribution", "/distribution/sporadic", "/distribution/unsorted", "/admin",
               f"/admin/users/{admin.id}", "/admin/teams", "/admin/codes", "/admin/settings",
               "/admin/import", "/admin/emails", "/admin/audit", "/about", f"/items/{item_op}",
-              f"/items/{item_qcm}", f"/items/{item_ret}", "/api/me", "/api/items", "/docs"],
+              f"/items/{item_qcm}", "/api/me", "/api/items", "/docs"],
     D.QC_OPERATOR: ["/", "/qc", "/qc?tab=returned", "/qc/next", "/stats", "/api/stats",
                     f"/items/{item_op}", "/preqc", "/field", "/admin"],
     D.QC_MANAGER: ["/", "/qc", "/qc/disagreements", "/qc/requests", f"/items/{item_qcm}",
@@ -66,6 +70,8 @@ PAGES = {
 }
 WHO = {D.ADMIN: admin, D.QC_OPERATOR: operator, D.QC_MANAGER: qcm, D.COORDINATOR: coord,
        D.HEAD_OF_SERVICE: head, D.FIELD_MANAGER: fm, D.SURVEYOR: sv}
+if item_ret is not None:
+    PAGES[D.ADMIN].append(f"/items/{item_ret}")
 
 DENIED = {
     D.ADMIN: {},
