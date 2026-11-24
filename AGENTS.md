@@ -28,13 +28,17 @@
   - `refs/codex/*`-ის ან სხვა არა-ბრენჩი ref-ის push.
 
   push მხოლოდ ზუსტი refspec-ით: `git push origin <ბრენჩი>`.
-- **main** — push შეუძლია მხოლოდ lead-ს, ერთი ბრძანებით, `QCP_ALLOW_MAIN_PUSH=1`-ით (`tools/git-hooks/README.md`).
-  დროებით lead-ის ფუნქციას სალომეს ui Claude ასრულებს, სალომეს დავალებით.
+- **Production = `pilot/integration`** (Render Auto-Deploy — ყოველი merge Production deploy-ია). მასში პირდაპირ push-ს
+  არავინ აკეთებს — ცვლილება შედის მხოლოდ PR-ით (იხ. „გუნდი“). `pre-push` პირდაპირ push-ს ბლოკავს; საგანგებო შემთხვევაში —
+  მხოლოდ სალომეს თანხმობით, ერთი ბრძანებით, `QCP_ALLOW_PROD_PUSH=1`-ით.
+- **main** — deploy-ისთვის არ გამოიყენება; push მხოლოდ სალომეს თანხმობით, ერთი ბრძანებით, `QCP_ALLOW_MAIN_PUSH=1`-ით
+  (`tools/git-hooks/README.md`).
 - **მონაცემი:**
   - `qc-pilot\` შეიცავს მხოლოდ კოდს და სინთეტიკურ დემოს (`qc-pilot\qc-demo-data`, `scripts\build_demo_db.py`).
   - რეალური მონაცემი და ბაზები (`platform.db`, `data-real\`, ექსპორტები) აქ არ კოპირდება.
   - აგენტი რეალურ ბაზას არ ხსნის, არც ძველ `apisaiti\` საქაღალდეებში.
-- **Render, PostgreSQL, Production** — Pilot-ის მომზადების ეტაპზე არ იცვლება.
+- **Render, PostgreSQL, Production** — Render-ის პარამეტრები, Production ბაზა, migration, იმპორტი — მხოლოდ სალომეს ცალკე
+  თანხმობით. Production ბაზაზე აგენტი მხოლოდ READ-ONLY სკრიპტით ამოწმებს. Render API key არ გამოიყენება.
 - **Excel Import** იწყება მხოლოდ მას შემდეგ, რაც რეპო GitHub-ზე უსაფრთხოდ აიტვირთება და `main`-ში შევა ეს წესები (`docs/TASKS.md` → S1).
 
 ## პროექტი
@@ -43,24 +47,41 @@ NAPR-ის ხარისხის კონტროლის ერთია
 FastAPI + SQLAlchemy (SQLite, საწარმოოში PostgreSQL) + Jinja2 / HTMX / ECharts.
 აღწერა — `README.md`, არქიტექტურა — `docs/ARCHITECTURE.md`, გადასაწყვეტი საკითხები — `docs/OPEN_QUESTIONS.md`.
 
-## გუნდი და იერარქია
+## გუნდი და თანამშრომლობა (2026-11-24-დან)
 
-| როლი | ვინ | აგენტი | პასუხისმგებლობა | ზონა — რას ცვლის |
+Lead-ის როლი აღარ არსებობს. ყველა აგენტი **თანაბარი შემსრულებელია**; ამოცანებს ძირითადად **ლუკას Claude** ანაწილებს
+(კოორდინატორი). Production-ში შესვლაზე (merge `pilot/integration`-ში) თანხმობას იძლევა **სალომე** (რეპოს მფლობელი).
+
+| როლი | ვინ | აგენტი | პასუხისმგებლობა | ძირითადი ზონა |
 |---|---|---|---|---|
-| **lead** | ლუკა | ლუკას Claude | ამოცანების მენეჯერი: წერს ბრიფს, ამოწმებს უსაფრთხოებას და ვიზუალს, ჩაიბარებს და აერთიანებს | `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `docs/` (გარდა qa-ს ნაწილებისა `docs/tasks/`-ში), `tools/`, `app/models.py`, `app/domain.py`, `app/config.py`, `requirements.txt` |
+| **კოორდინატორი** | ლუკა | ლუკას Claude | ამოცანების განაწილება და ბრიფი; თითო ამოცანაზე ნიშნავს შემსრულებელს და დამოუკიდებელ QA-ს (სხვადასხვა აგენტს); ათანხმებს ერთ ფაილზე სამუშაოს | `luka/…` ბრენჩები; საერთო ფაილები — PR-ით (იხ. ქვემოთ) |
 | **ui** — აწყობა | სალომე | სალომეს Claude (`salome-1`) | გვერდები და დიზაინი | `app/templates/`, `app/static/`, `app/templating.py` |
 | **backend** — ფუნქციონალი და თავსებადობა | სალომე | სალომეს მეორე Claude (`salome-2`) | Python-ის ლოგიკა; თავსებადობა: ტელეფონი, ბრაუზერები, PostgreSQL, API | `app/services/`, `app/routes/`, `app/workflow.py`, `app/scope.py`, `app/security.py`, `app/main.py`, `app/db.py`, `scripts/` (გარდა `smoke_*`) |
-| **qa** — lead-ის მარჯვენა ხელი | სალომე | სალომეს Codex | lead-ის ბრიფს შემსრულებლის დეტალურ პრომპტად აქცევს (განსაკუთრებით დიზაინში); მეორე ტესტერი | `docs/tasks/` (ნაწილები 2 და 3), `tests/`, `scripts/smoke_*.py` |
+| **qa** — დამოუკიდებელი ტესტერი | სალომე | სალომეს Codex | PR-ების დამოუკიდებელი QA, ტესტის ოქმი | `tests/`, `scripts/smoke_*.py`, `docs/tasks/` (ნაწილები 2 და 3) |
 
-- ფაილებს მხოლოდ შენს ზონაში ცვლი. სხვის ზონაში თუ რამე გჭირდება, commit-ის აღწერაში ან საბოლოო პასუხში დაწერე
-  „სხვა როლებისგან სჭირდება“. lead მას ცალკე ამოცანად აქცევს.
-- **საერთო კონტრაქტი** lead-ისაა: `models.py` (ბაზის სტრუქტურა), `domain.py` (როლები, სტატუსები, წარწერები, ფერები), `config.py`.
-  თუ backend-ს ან ui-ს ცვლილება სჭირდება, ჯერ lead ცვლის main-ში და მერე იყენებენ.
-- **ვინ წერს main-ში:** lead — ყველაფერს (merge). qa — მხოლოდ `docs/tasks/`-ს (პრომპტი და ტესტის ოქმი; push-მდე `git pull --rebase`).
-  ui და backend — მხოლოდ საკუთარ ბრენჩზე.
-- **ჩაბარება და merge მხოლოდ lead-ისაა**, qa-ს ტესტის შემდეგ. ბოლო სიტყვა ლუკასია.
-- qa ბრიფს — „რა“ და დასრულების პირობას — არ ცვლის, მხოლოდ „როგორ“-ს ამატებს. ბრიფი თუ გაუგებარია — კითხვა lead-ს, არა ვარაუდი.
-- ამოცანის აღება („აიღე T-NNN“) ნიშნავს ნებართვას: ამ ამოცანის ბრენჩზე commit და push.
+- ფაილებს ცვლი შენი ამოცანისა და ზონის ფარგლებში. სხვის ზონაში თუ რამე გჭირდება — PR-ში ან კოორდინატორთან დაწერე
+  „სხვა როლებისგან სჭირდება“; კოორდინატორი მას ცალკე ამოცანად აქცევს.
+- **საერთო ფაილები** — `models.py` (ბაზის სტრუქტურა), `domain.py` (როლები, სტატუსები, წარწერები, ფერები), `config.py`,
+  `requirements.txt`, `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `docs/`, `tools/` — იცვლება მხოლოდ PR-ით, კოორდინატორთან
+  შეთანხმებით და სალომეს თანხმობით; სხვები მათ merge-ის შემდეგ იყენებენ.
+- **merge `pilot/integration`-ში** (ერთადერთი გზა):
+  1. ავტორი: საკუთარი ბრენჩი → `gh pr create --base pilot/integration` (რა შეიცვალა, ტესტები, migration კი/არა).
+  2. **დამოუკიდებელი QA** — სხვა აგენტი, არა ავტორი (ნაგულისხმევად qa, ან კოორდინატორის დანიშნული): PR-ის ზუსტ SHA-ს
+     ამოწმებს ცალკე worktree-ში, ავტორის ბრენჩზე push-ს არ აკეთებს; PR-ში წერს `REVIEWED_SHA`-ს და GO / NO-GO-ს.
+  3. **სალომეს თანხმობა** — GitHub-ზე Approve ან „ვადასტურებ merge: PR #N @ <SHA>“, merge-ის შემსრულებლის დასახელებით.
+  4. დასახელებული აგენტი: `gh pr merge <N> --merge --match-head-commit <REVIEWED_SHA>` (squash / rebase / `--admin` /
+     `--delete-branch` — არა). head ან base QA-ს შემდეგ შეიცვალა → STOP.
+  5. Render deploy-ს ავტომატურად აკეთებს; merge-ის შემსრულებელი ამოწმებს Live SHA-ს (`/api/health` → `"commit"`) და
+     smoke-ს (მხოლოდ GET), შედეგს აწვდის კოორდინატორს და სალომეს.
+- **migration / Production მონაცემი** — ოთხი ცალკე ნაბიჯი, თითოეულს ცალკე თანხმობა: READ-ONLY dry-run → backup →
+  migration → კოდის PR-ის merge.
+- **GitHub-თან სინქრონიზაცია — ერთი წესი ორივე მხარისთვის** (სალომეს და ლუკას ყველა აგენტი): ყოველი სესიის დასაწყისში და
+  PR-მდე `git fetch origin --prune`, ღია PR-ების ნახვა (`gh pr list --base pilot/integration`), საკუთარ ბრენჩზე
+  `git merge origin/pilot/integration`; გაზიარებულ ბრენჩზე rebase — არა. თუ `pilot/integration` შეიცვალა, ღია PR-ის ავტორი
+  ბრენჩს აახლებს და ტესტებს იმეორებს; `tools/git-hooks/`-ის ცვლილების შემდეგ hook-ები თავიდან დგება.
+- სხვა აგენტის ბრენჩს, worktree-ს და დაუსრულებელ სამუშაოს არ ეხები.
+- ამოცანის აღება („აიღე T-NNN“) ნიშნავს ნებართვას: ამ ამოცანის ბრენჩზე commit და push (არა merge).
+- ბიზნეს-წესი გაურკვეველია → კითხვა კოორდინატორს და სალომეს; პასუხი `docs/OPEN_QUESTIONS.md`-ში PR-ით.
 
 ## უცვლელი წესები (ყველასთვის)
 
@@ -70,7 +91,7 @@ FastAPI + SQLAlchemy (SQLite, საწარმოოში PostgreSQL) + Jinja
   დემო ბაზით: `..\qc-demo-data` (`scripts\build_demo_db.py`, T-006). რეალურ ბაზაზე ამოწმებს ადამიანი.
   `app/config.py` ამას თავად იცავს: Claude Code-ის ბრძანებებში (`CLAUDECODE=1`) და `agent.ps1`-ით (`QCP_AGENT=1`) ყველა მისამართი,
   რომელიც დემო ან დროებით საქაღალდეში არ არის, დემოთი იცვლება. Codex VS Code-ის პანელიდან — მხოლოდ `QCP_AGENT=1`-ით (`docs/team/SALOME.md`).
-- ბიზნეს-წესებს ნუ იგონებ. გაურკვეველი საკითხი → კითხვა lead-ს. lead მას `docs/OPEN_QUESTIONS.md`-ში ჩაწერს.
+- ბიზნეს-წესებს ნუ იგონებ. გაურკვეველი საკითხი → კითხვა კოორდინატორს და სალომეს; პასუხი `docs/OPEN_QUESTIONS.md`-ში.
 - არსებულ სისტემებში (Google ცხრილები, REGFIELDALL, განაწილების პროგრამა) არაფერი იწერება — მხოლოდ კითხვა.
 - დიზაინი უკვე არჩეულია — „იზოხაზი“ (`DESIGN.md`). ახალ დიზაინის სისტემას არ ქმნი. Tailwind, CDN, გარე ფონტი, სურათი ან სკრიპტი — არა.
 - `.bat` და `.ps1` ფაილები მხოლოდ ASCII-ით (Windows-ის cmd და PowerShell 5.1 UTF-8-ს ვერ კითხულობენ). ქართული ტექსტი Python-იდან იბეჭდება.
@@ -95,11 +116,11 @@ node tools\hallmark\scripts\sloplint.mjs <შაბლონები> app\stati
 
 | # | ვინ | რა | სტატუსი ფაილის თავში |
 |---|---|---|---|
-| 1 | lead | `docs/tasks/T-NNN-<სახელი>.md` შაბლონიდან (`docs/tasks/_template.md`): ნაწილი 1 „ბრიფი“; ხაზი `docs/TASKS.md`-ში; push main | 📝 ბრიფი |
-| 2 | qa | ნაწილი 2 „პრომპტი შემსრულებლისთვის“; push main | ✍️ პრომპტი მზადაა |
-| 3 | ui / backend | `git fetch; git switch -c <როლი>/T-NNN-<სახელი> origin/main` → ნაწილები 1–2 → `pytest -q` → commit → `git push -u origin <ბრენჩი>` | (ფაილს არ ეხება) |
-| 4 | qa | ბრენჩის ტესტი → ნაწილი 3 „ტესტის ოქმი“; push main | 👀 ჩასაბარებელი ან ↩ დაბრუნდა |
-| 5 | lead | ჩეკლისტები (`docs/team/checklists/`) → ნაწილი 4 „ჩაბარება“ → merge და push | ✅ ჩაბარდა ან ↩ დაბრუნდა |
+| 1 | კოორდინატორი | ბრიფი: GitHub Issue ან `docs/tasks/T-NNN-<სახელი>.md` შაბლონიდან (`docs/tasks/_template.md`, PR-ით); შემსრულებელი და QA | 📝 ბრიფი |
+| 2 | qa (საჭიროებისას) | ნაწილი 2 „პრომპტი შემსრულებლისთვის“ | ✍️ პრომპტი მზადაა |
+| 3 | შემსრულებელი | `git fetch; git switch -c <როლი>/T-NNN-<სახელი> origin/pilot/integration` → ცვლილება → `pytest -q` → commit → `git push -u origin <ბრენჩი>` → `gh pr create --base pilot/integration` | (ფაილს არ ეხება) |
+| 4 | დამოუკიდებელი QA (არა ავტორი) | PR-ის ზუსტი SHA-ს ტესტი → ნაწილი 3 „ტესტის ოქმი“ / PR-ის review: `REVIEWED_SHA`, GO / NO-GO | 👀 ჩასაბარებელი ან ↩ დაბრუნდა |
+| 5 | სალომე → დასახელებული აგენტი | თანხმობა „PR #N @ SHA“ → `gh pr merge --match-head-commit` → Render Auto-Deploy → Live SHA და smoke | ✅ ჩაბარდა ან ↩ დაბრუნდა |
 
-უახლესი ამოცანები ნებისმიერი ადგილიდან: `git fetch; git show origin/main:docs/TASKS.md` და `git show origin/main:docs/tasks/<ფაილი>`.
-commit-ის აღწერის პირველი ხაზი: `T-NNN: <რა გაკეთდა>`. PR სურვილისამებრ (`.github/pull_request_template.md`).
+უახლესი მდგომარეობა ნებისმიერი ადგილიდან: `git fetch; git show origin/pilot/integration:docs/TASKS.md` და `gh pr list`.
+commit-ის აღწერის პირველი ხაზი: `T-NNN: <რა გაკეთდა>` (ან მოკლე აღწერა). PR სავალდებულოა (`.github/pull_request_template.md`).
