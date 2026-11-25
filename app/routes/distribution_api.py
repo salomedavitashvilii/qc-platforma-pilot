@@ -101,6 +101,7 @@ async def put_run(run_key: str, request: Request, db=Depends(get_db, scope="func
     if not S.RUN_KEY_RE.fullmatch(run_key):
         raise S.ApiError(404, {"error": "not_found"})
     token, user = S.authenticate(request, db)
+    S.gate_pid()                                # T-045: PID-ის საცავი მზად არ არის → 503 (fail-closed)
     # v1.2 §7.7 — სხეულის წაკითხვამდე: ზომა (Content-Length) → Content-Type → ერთი აქტიური run (503)
     cl = _content_length(request)
     if cl is not None and cl > S.RUN_BODY:

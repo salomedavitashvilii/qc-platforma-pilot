@@ -1,0 +1,78 @@
+{
+  "schema": "qc.distribution.pool.v1",
+  "upload_key": "6f1c2b9e-0d4a-4c3b-9a51-7e2f00000101",
+  "decided_by": "manager@example.com",
+  "decided_at": "2026-11-25T12:30:00+04:00",
+  "source": {
+    "system": "REGFIELDALL",
+    "snapshot": "REGFIELDALL_2026-11-25_01-00_00.gdb",
+    "snapshot_at": "2026-11-25T01:00:00+04:00",
+    "rule": "first_protocol.v3"
+  },
+  "params": {
+    "ranges": [
+      [
+        "2026-11-17",
+        "2026-11-18"
+      ]
+    ]
+  },
+  "items": [
+    {
+      "cadcode": "202.99.01.01.001.001",
+      "protocol_number": "9000001",
+      "block_key": "202.99.01.01.001",
+      "drawing_created_at": "2026-11-17T10:15:00+04:00",
+      "protocol_created_at": "2026-11-17T10:02:00+04:00",
+      "field_status": "დასრულებულია საველე წარმოება",
+      "protocol_count": 1,
+      "drawing_author": "ამზომველი ა",
+      "protocol_author": "ამზომველი ა",
+      "manager_id": 5,
+      "performers": [
+        {
+          "name": "ამზომველი ა",
+          "personal_id": "00000000001",
+          "role": "field_executor"
+        }
+      ]
+    },
+    {
+      "cadcode": "202.99.01.01.001.002",
+      "protocol_number": "9000002",
+      "block_key": "202.99.01.01.001",
+      "drawing_created_at": "2026-11-18T09:40:00+04:00",
+      "protocol_created_at": "2026-11-18T09:31:00+04:00",
+      "field_status": null,
+      "protocol_count": 2,
+      "drawing_author": "ამზომველი ბ",
+      "protocol_author": "ამზომველი ბ",
+      "manager_id": 7,
+      "performers": [
+        {
+          "name": "ამზომველი ბ",
+          "personal_id": null,
+          "role": "field_executor"
+        },
+        {
+          "name": "ამზომველი ა",
+          "personal_id": "00000000001",
+          "role": "field_executor"
+        }
+      ]
+    },
+    {
+      "cadcode": "202.99.02.01.004.017",
+      "protocol_number": "9000003",
+      "block_key": null,
+      "drawing_created_at": "2026-11-18T06:05:00Z",
+      "protocol_created_at": "2026-11-18T05:58:00Z",
+      "field_status": "დასრულებულია საველე წარმოება",
+      "protocol_count": 1,
+      "drawing_author": "ამზომველი გ",
+      "protocol_author": "ამზომველი გ",
+      "manager_id": 5,
+      "performers": []
+    }
+  ]
+}

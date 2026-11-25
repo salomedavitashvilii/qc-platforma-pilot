@@ -1,0 +1,18 @@
+{
+  "existing": [
+    {
+      "cadcode": "202.99.01.01.001.001",
+      "protocol_number": "9000001",
+      "kind": "systematic",
+      "state": "pool",
+      "match": "both"
+    },
+    {
+      "cadcode": "202.99.01.01.001.009",
+      "protocol_number": "9000009",
+      "kind": "systematic",
+      "state": "pending",
+      "match": "cadcode"
+    }
+  ]
+}

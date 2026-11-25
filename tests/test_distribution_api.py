@@ -267,6 +267,8 @@ def _people(db, iid):
 @pytest.mark.parametrize("store", [False, True])
 def test_run_success(w, db, monkeypatch, store):
     monkeypatch.setattr(config, "DIST_STORE_PID", store)
+    from pid_test_keys import use_test_keys
+    use_test_keys(monkeypatch)                                                # T-045: სინთეტიკური გასაღებები
     db.add(CadProtocolCount(cadcode="202.99.01.01.001.002", count=1))
     db.commit()
     r = put(w, _ok_body(w))
@@ -317,8 +319,12 @@ def test_run_success(w, db, monkeypatch, store):
     assert au.actor_id == w["admin"].id and au.detail["operators"] == {str(w["op"].id): 4}
     dar = db.get(DistApiRun, RK)
     assert dar.response == j
-    pids = {x.personal_id for x in db.scalars(select(ItemPersonPid))}
+    from app.services import pid_vault
+    rows = list(db.scalars(select(ItemPersonPid)))
+    pids = {pid_vault.decrypt(x.pid_idx, x.pid_enc, x.enc_key_id) for x in rows}     # T-045: მხოლოდ დაშიფრული
     assert pids == ({PID_A, PID_T2, PID_X} if store else set())
+    assert all(x.pid_idx.startswith("pv1-") and len(x.pid_idx) == 68 for x in rows)
+    assert not any(p in (x.pid_idx + x.pid_enc) for x in rows for p in (PID_A, PID_T2, PID_X))
     for blob in (json.dumps(dar.response), json.dumps(au.detail), json.dumps(si), json.dumps(run.summary),
                  json.dumps([e.data for e in evs]), r.text):
         for pid in (PID_A, PID_T2, PID_X):
@@ -423,6 +429,8 @@ def _login(user, role):
 
 def test_pid_nowhere(w, db, monkeypatch, caplog):
     monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    from pid_test_keys import use_test_keys
+    use_test_keys(monkeypatch)                                                # T-045: სინთეტიკური გასაღებები
     caplog.set_level(logging.DEBUG)
     b = body(w, [item(w, "202.99.01.01.001.001", "9000001",
                       performers=[perf("ამზომველი ა", PID_A), perf("უცნობი ამზომველი", PID_X)])])
@@ -490,6 +498,8 @@ def test_four_performers_kept_manual_limit_unchanged(w, db):
 def test_rollback_untouched_then_touched(w, db, monkeypatch):
     from app.workflow import apply
     monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    from pid_test_keys import use_test_keys
+    use_test_keys(monkeypatch)                                                # T-045: სინთეტიკური გასაღებები
     r = put(w, body(w, [item(w, "202.99.01.01.001.001", "9000001", performers=[perf("ამზომველი ა", PID_A)])]))
     run_id = r.json()["run_id"]
     adm = _login(w["admin"], D.ADMIN)
@@ -554,7 +564,7 @@ def test_migration_script(tmp_path):
     M.apply(eng)                                                                  # მეორედ — შეცდომის გარეშე
     assert M.status(eng) == {t: 0 for t in S.TABLES}
     cols = {c["name"] for c in inspect(eng).get_columns("item_person_pids")}
-    assert cols == {"item_person_id", "personal_id"}
+    assert cols == {"item_person_id", "pid_idx", "idx_key_id", "pid_enc", "enc_key_id", "created_at"}   # T-045: ღია PID არა
 
 
 def test_migration_on_app_engine_idempotent(db, monkeypatch):
