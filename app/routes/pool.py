@@ -71,7 +71,7 @@ async def qc_pool_refill(request: Request, ctx=Depends(require(D.QC_OPERATOR)), 
         return _json(403, {"error": "forbidden", "reason": "view_as"})
     if ctx.role != D.QC_OPERATOR or ctx.user.id not in P.participant_ids(db):
         return _json(403, {"error": "forbidden"})
-    r = await run_in_threadpool(P.refill, db, ctx.user.id, None, 2.0, True)
+    r = await run_in_threadpool(P.refill, db, ctx.user.id, None, 2.0, True, "poll")
     return _json(200, {"visible": r["visible"], "min_visible": r["min_visible"], "filling": r["filling"],
                        "retry_after": r["retry_after"]})
 
@@ -85,7 +85,7 @@ def list_context(db, ctx, request) -> dict:
     if ctx.user.id not in P.participant_ids(db):
         return {}
     try:
-        r = P.refill(db, ctx.user.id, None, 2.0)
+        r = P.refill(db, ctx.user.id, None, 2.0, trigger="page_open")
     except Exception as e:                                           # noqa: BLE001 — სია მაინც იხსნება
         db.rollback()
         log.error("pool refill (list) failed: %s", type(e).__name__)
@@ -101,7 +101,7 @@ def after_send(db, ctx):
         return
     try:
         if ctx.user.id in P.participant_ids(db):
-            P.refill(db, ctx.user.id, None, 2.0)
+            P.refill(db, ctx.user.id, None, 2.0, trigger="first_send")
     except Exception as e:                                           # noqa: BLE001
         db.rollback()
         log.error("pool refill (send) failed: %s", type(e).__name__)

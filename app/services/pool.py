@@ -8,8 +8,10 @@ P1-3 View As — ავტომატური განაწილება �
 P1-4 give → GiveResult(given, removed); credit / need / coverage — რეალური შედეგით.
 P1-5 block_key — სერვერის canonical; შეუსაბამობა → 422 block_key_mismatch."""
 import datetime as dt
+import logging
 import math
 import random
+import time
 from collections import Counter, defaultdict, namedtuple
 
 from sqlalchemy import delete, func, insert, inspect, select
@@ -25,6 +27,25 @@ from . import distribution_api as S
 from . import pid_store
 from .distribution import algo
 from .people import clean_name, name_key
+
+log = logging.getLogger("qcp.pool")
+TRIGGERS = ("page_open", "first_send", "poll", "admin")
+
+
+def _log_refill(db, trigger, t0, lock_wait_ms, given, filling):
+    """🔐 პილოტის მონიტორინგი (Render-ის ლოგი, WARNING — როგორც qcp.perf): ერთი ხაზი თითო refill-ზე (საკეტის აღების
+    ცდით). მხოლოდ რიცხვები და trigger — PID, საკადასტრო კოდი, სახელი, ID არასოდეს. შეცდომა ლოგირებისას refill-ს არ აგდებს."""
+    duration_ms = (time.perf_counter() - t0) * 1000
+    try:
+        counts = dict(db.execute(select(DistPoolItem.status, func.count()).where(
+            DistPoolItem.status.in_(("open", "assigned"))).group_by(DistPoolItem.status)).all())
+        counts = {k: counts.get(k, 0) for k in ("open", "assigned")}       # ჯგუფი არ არის → 0
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        counts = {}                                                       # დათვლა ვერ მოხერხდა → "?"
+    log.warning("pool refill trigger=%s duration_ms=%.0f lock_wait_ms=%.0f open_count=%s assigned_count=%s given=%d "
+                "filling=%s", trigger if trigger in TRIGGERS else "other", duration_ms, lock_wait_ms,
+                counts.get("open", "?"), counts.get("assigned", "?"), given, str(bool(filling)).lower())
 
 TABLES = ("dist_pool_uploads", "dist_pool_items", "dist_pool_pids", "dist_pool_missions", "dist_pool_rules",
           "dist_operator_state")
@@ -558,7 +579,7 @@ def on_reassign(db, qc_item_id, new_op):
                    .values(assigned_to_id=new_op))
 
 
-def refill(db, op, actor=None, wait_s=2.0, throttle=False) -> dict:
+def refill(db, op, actor=None, wait_s=2.0, throttle=False, trigger="other") -> dict:
     """§4.5 / D-8: → {"given", "filling", "visible", "min_visible"}. საკეტი ≤ wait_s; ვერ აიღო → filling=True, არაფერი
     იწერება. throttle — polling: ბოლო ცდიდან THROTTLE_S-მდე ახალი ცდა არ ხდება."""
     st0 = settings(db)
@@ -573,9 +594,13 @@ def refill(db, op, actor=None, wait_s=2.0, throttle=False) -> dict:
         if age is not None and 0 <= age < THROTTLE_S:
             return {**base, "retry_after": max(1, math.ceil(THROTTLE_S - age))}
     db.rollback()                                          # წაკითხვის ტრანზაქცია → BEGIN IMMEDIATE / advisory lock
+    t0 = time.perf_counter()
     if not G.begin_locked(db, "pool_refill", wait_s=wait_s):
+        _log_refill(db, trigger, t0, (time.perf_counter() - t0) * 1000, 0, True)
         return {**base, "filling": True}
+    lock_wait_ms = (db.info.get("cad_lock") or (None, None, 0.0))[2]
     r = _refill_locked(db, op, actor)
+    _log_refill(db, trigger, t0, lock_wait_ms, r["given"], False)
     return {**r, "min_visible": st0["min_visible"], "retry_after": RETRY_AFTER_S}
 
 
@@ -604,8 +629,11 @@ def _refill_locked(db, op, actor):
 
 def refill_all(db, actor, request=None) -> dict:
     """D-5: რაუნდებად, თითო რაუნდში თითო ბლოკი ოპერატორზე, ჯერ ყველაზე დიდი დეფიციტი (ტოლობისას შემთხვევით)."""
+    t0 = time.perf_counter()
     if not G.begin_locked(db, "pool_refill_all", wait_s=30):      # P1-1: საკეტი ვერ აიღო → უარი, არაფერი იწერება
+        _log_refill(db, "admin", t0, (time.perf_counter() - t0) * 1000, 0, True)
         raise PoolBusy("pool_refill_all")
+    lock_wait_ms = (db.info.get("cad_lock") or (None, None, 0.0))[2]
     try:
         st = settings(db)
         ops = participant_ids(db)
@@ -629,6 +657,7 @@ def refill_all(db, actor, request=None) -> dict:
                 break
         _audit(db, actor, "pool_refill_all", "dist_pool", None, {str(k): v for k, v in result.items()}, request)
         db.commit()
+        _log_refill(db, "admin", t0, lock_wait_ms, sum(result.values()), False)
         return dict(result)
     except Exception:
         db.rollback()
