@@ -2,6 +2,7 @@
 
 **სტატუსი:** 📝 კონტრაქტი, იმპლემენტაციამდე (2026-11-25). ლუკას D-1–D-8 გადაწყვეტილებები ასახულია.
 **v1.3.1 (2026-11-25):** Codex-ის ხუთი P1-ის შესწორება (§14) + UI-სთან შეთანხმებული ინტერფეისი (§7, UI `4600238`).
+**v1.3.2 (2026-11-25):** ოთხი P2-ის გადაწყვეტა (§15; ბიზნესქცევაზე საბოლოო თანხმობა — ლუკა); UI `a8a59bd` (View As).
 **ავტორი:** Backend Claude (salome-2). **საფუძველი:** T-042 `3a988b6` (v1.2), T-043 `b9ef317` (QA მიმდინარეობს —
 იმპლემენტაციის საწყისი HEAD საბოლოო QA-ის შემდეგ დაფიქსირდება). **დამოკიდებულება:** T-045 (`pid-vault-v1.md`) — go-live-მდე.
 **არ იცვლება:** v1.2 (`PUT /runs`, `context`, Idempotency-Key, ლიმიტები, `role` enum, worker guard) — `distribution-v1.md`.
@@ -46,8 +47,8 @@ Desktop ტვირთავს დიაპაზონის ოქმებ�
 2. **საერთო საკეტი** — `cad_guard.begin_locked(db, "pool_upload")` (420042 / SQLite `BEGIN IMMEDIATE`).
 3. `dist_pool_uploads.upload_key`: იგივე Idempotency-Key → **200** შენახული პასუხით; სხვა → 409 `run_key_reused`;
    გაუქმებული → 409 `run_key_rolled_back` (კოდები იგივე, რაც `/runs`-ზე — Desktop ერთნაირად ამუშავებს).
-4. **კოდით არსებობა** (`cad_guard.existing_by_code`, whitespace-ის გარეშე): `qc_items` **ან** `dist_pool_items` (ნებისმიერი
-   სტატუსი) → 409 `{"error":"conflict","conflicts":[{"cadcode","protocol_number","reason":"exists"}]}` — არაფერი იწერება.
+4. **კოდით არსებობა** (`cad_guard.existing_by_code`, whitespace-ის გარეშე): `qc_items` (ნებისმიერი kind / state) **ან**
+   `dist_pool_items` **აქტიური** სტატუსით (`open` / `assigned`; P2-2 — `removed` / `withdrawn` ისტორიაა და არ ბლოკავს) → 409 `{"error":"conflict","conflicts":[{"cadcode","protocol_number","reason":"exists"}]}` — არაფერი იწერება.
    ერთი კოდი სხეულში ორჯერ → 422 `duplicate` (v1.2).
 5. `distribution_runs` — ერთი ჩანაწერი ატვირთვაზე: `created_by_id` = ტოკენის მფლობელი, `params` = `{"ranges": …}`,
    `seed` = 0, `item_count` = ოქმები, `source_info` = `{"source": "desktop_pool", "upload_key", "token_label",
@@ -95,7 +96,7 @@ Desktop (უცვლელი): `match ∈ {cadcode, both}` → არ ტვ�
 | ცხრილი | სვეტები / ინდექსები |
 |---|---|
 | `dist_pool_uploads` | `id` PK · `upload_key` String(36) **UNIQUE** · `idempotency_key` String(64) · `token_id` FK dist_api_tokens · `created_by_id` FK users · `distribution_run_id` FK distribution_runs · `ranges` JSON · `snapshot` String(200) · `item_count` · `response` JSON (PID-ის გარეშე) · `created_at` · `rolled_back_at` |
-| `dist_pool_items` | `id` PK · `upload_id` FK (index) · `cadcode` String(64) · `cad_key` String(64) **UNIQUE** · `protocol_number` String(32) · `block_key` String(64) · `zone` String(8) · `sector` String(16) · `drawing_date` DateTime · `manager_id` FK users · `record` JSON · `status` (`open` / `assigned` / `removed`, CHECK) · `removed_reason` String(32) · `qc_item_id` FK qc_items **UNIQUE NULL** · `assigned_to_id` FK users · `assigned_at` · `returned_count` · `created_at` · ინდექსები: `(status, block_key)`, `(block_key, status)`, `(status, zone)`, `(status, manager_id)`, `(status, drawing_date)`, `(assigned_to_id, status)` |
+| `dist_pool_items` | `id` PK · `upload_id` FK (index) · `cadcode` String(64) · `cad_key` String(64) — **partial UNIQUE** `WHERE status IN ('open','assigned')` (P2-2; PostgreSQL / SQLite partial index) · `protocol_number` String(32) · `block_key` String(64) · `zone` String(8) · `sector` String(16) · `drawing_date` DateTime · `manager_id` FK users · `record` JSON · `status` (`open` / `assigned` / `removed` / `withdrawn`, CHECK) · `removed_reason` String(32) · `qc_item_id` FK qc_items **UNIQUE NULL** · `assigned_to_id` FK users · `assigned_at` · `returned_count` · `created_at` · ინდექსები: `(status, block_key)`, `(block_key, status)`, `(status, zone)`, `(status, manager_id)`, `(status, drawing_date)`, `(assigned_to_id, status)` |
 | `dist_pool_pids` | T-045 §4 (`pool_item_id` FK CASCADE + `position` PK, `pid_idx`, `idx_key_id`, `pid_enc`, `enc_key_id`) |
 | `dist_pool_missions` | `id` · `name` String(120) · `date_from` Date · `date_to` Date · `coverage_pct` 0–100 (CHECK) · `active` · `created_by_id` · `created_at` · `updated_at` |
 | `dist_pool_rules` | `id` · `kind` (`zone` / `sector` / `manager`, CHECK) · `value` String(32) · `level` (`priority` / `paused`, CHECK) · `created_by_id` · `created_at` · UNIQUE(`kind`, `value`) |
@@ -164,8 +165,9 @@ Desktop (უცვლელი): `match ∈ {cadcode, both}` → არ ტვ�
 begin_locked(db, "pool_refill", wait_s)        # 420042 — ოპერატორის მოთხოვნაზე wait_s = 2 (D-8); ვერ აიღო → None
 need = deficit(op);  if need <= 0 or op არ არის აქტიური მონაწილე: commit; return
 credit = dist_operator_state.singles_credit
-# (ა) D-3 — „მიბმული“ ახალი კოდები: ღია ჩანაწერები ბლოკებში, რომლებიდანაც op-ს აუზიდან მიცემული აქვს და ჯერ გაუვლელი
-#     (first_sent_at IS NULL) ოქმი; ბლოკი არ არის შეჩერებული და ფენა დასაშვებია
+# (ა) D-3 / P2-3 — „მიბმული“ ახალი კოდები: ღია ჩანაწერები ბლოკებში, რომელთა აუზიდან მიცემული გაუვლელი
+#     (first_sent_at IS NULL) ოქმების **მიმდინარე** ოპერატორი (`qc_items.operator_id`) არის **ზუსტად ერთი** — op;
+#     op აქტიური მონაწილეა; ბლოკი არ არის შეჩერებული და ფენა დასაშვებია. რამდენიმე ოპერატორი → არცერთი (ჩვეულებრივი აუზი)
 for b in such_blocks(op):
     r = give(b.open, op)                       # P1-4: რეალური შედეგი
     credit += len(r.given) * singles_ratio_pct;  need -= len(r.given)
@@ -366,6 +368,60 @@ events, `record`, `response`, ლოგი).
 5. ერთობლივი ლოკალური ტესტი — §13 + `migrate_dist_pool.py --apply`, `QCP_DIST_POOL=1`, სინთეტიკური გასაღებები (T-045).
 6. Go-live — მხოლოდ ლუკასა და სალომეს თანხმობით (merge-ების რიგი: T-042 → T-043 → T-045 → T-044; migration-ები;
    env: `QCP_DIST_API`, `QCP_DIST_POOL`, `QCP_DIST_STORE_PID=1` + T-045 გასაღებები; ერთი worker; Render-ის წარმადობა).
+
+## 15. v1.3.2 — P2-ების გადაწყვეტა (2026-11-25; ბიზნესქცევა — ლუკას საბოლოო თანხმობით)
+
+### P2-1 — AAD-ის გარანტია
+
+AAD = `"qcp-pid-v1|" + pid_idx + "|" + enc_key_id` (T-045 §5). **გარანტია:** ciphertext მიბმულია **ანაბეჭდსა და გასაღებზე**,
+**არა** კონკრეტულ DB რიგზე. ამიტომ: (ა) ciphertext-ის დაზიანება → `InvalidTag`; (ბ) სხვა ანაბეჭდთან / სხვა `enc_key_id`-თან
+შეერთება → `InvalidTag`; (გ) **სრული პაკეტის** (`pid_idx`, `idx_key_id`, `pid_enc`, `enc_key_id`) გადატანა `dist_pool_pids` ↔
+`item_person_pids` — **ნებადართულია** და გაშიფვრას არ საჭიროებს. სხვა ადამიანის სრული პაკეტის სხვა რიგში ჩასმას
+კრიპტოგრაფია ვერ აღმოაჩენს — ამას იცავს DB-ზე წვდომის კონტროლი და ტრანზაქციული ლოგიკა (გადატანა მხოლოდ
+`give` / `return`-ში, საერთო საკეტით). ტესტები: დაზიანება; არასწორი ანაბეჭდი / გასაღები; ნებადართული გადატანა pool ↔ item.
+
+### P2-2 — გაუქმებული ატვირთვა / removed
+
+| სიტუაცია | ქცევა |
+|---|---|
+| ატვირთვის გაუქმება | ღია (`open`) ჩანაწერები იშლება; **მიცემული** (`assigned`) ოქმები ოპერატორებთან რჩება, ისტორია — უცვლელი |
+| გაუქმებული ატვირთვის მიცემული ოქმის შემდგომი დაბრუნება (§4.8) | QC ოქმი იშლება (P1-2-ის რიგით), აუზის ჩანაწერი → **`withdrawn`** (არა `open`) — **ხელახალი განაწილება გაუქმებული აუზიდან არ ხდება**; PID-ის პაკეტი `dist_pool_pids`-ში რჩება (ისტორია / P2-4); audit `pool_returned` (`withdrawn: n`) |
+| `removed` (D-1 კონფლიქტი) | რჩება **ისტორიულ მტკიცებულებად**; ავტომატურად **არ** აღდგება |
+| კონფლიქტური QC ოქმი მოგვიანებით წაიშალა და აქტიური დაკავება აღარ არის | **ახალი** `upload_key`-ით ხელახალი ატვირთვა დასაშვებია → **ახალი** `dist_pool_items` რიგი; ძველი `removed` / `withdrawn` უცვლელი |
+
+**uniqueness:** `cad_key` — partial UNIQUE მხოლოდ `open` / `assigned`-ზე. **cad_guard:** ბლოკავს `qc_items` (ნებისმიერი) +
+`dist_pool_items` (`open` / `assigned`); `removed` / `withdrawn` — არა. **lookup:** `state = "pool"` მხოლოდ `open`;
+`assigned` — `qc_items`-ით; `removed` / `withdrawn` — არ ჩანს (თუ `qc_items`-ში კოდი არის — ის ჩანს).
+
+### P2-3 — გადანაწილება (reassign)
+
+- მიმდინარე მფლობელობის **ავტორიტეტული წყარო** — `qc_items.operator_id` (არა თავდაპირველი `assigned_to_id`). ძრავა,
+  return-plan და დაბრუნება მფლობელს `qc_items`-ით ადგენენ (JOIN `dist_pool_items.qc_item_id`).
+- `dist_pool_items.assigned_to_id` **სინქრონულია**: არსებული `reassign` მოქმედება (workflow) იმავე ტრანზაქციაში ანახლებს
+  `assigned_to_id`-ს, თუ ოქმი აუზიდანაა (ცხრილი არსებობს — სხვაგვარად არაფერი).
+- D-3 (§4.5 (ა)): ბლოკის აუზიდან მიცემული **გაუვლელი** ოქმების მიმდინარე ოპერატორი **ზუსტად ერთია** და აქტიური მონაწილეა →
+  ახალი კოდები მას (დანარჩენი D-3 პირობებით); **რამდენიმე** ოპერატორი → არცერთს, ახალი კოდები ჩვეულებრივ აუზში.
+- დაბრუნება (§4.8) — ოპერატორის **მიმდინარე** ოქმები; გადანაწილებული ოქმი ისედაც „შეხებულია“ (`events`) და არ ბრუნდება.
+
+### P2-4 — `QCP_DIST_STORE_PID=0`
+
+`0` = **ახალი** PID-ის შენახვის გამორთვა (`/runs`, `/pool` PID-ს აღარ წერს), **არა** არსებულის წაშლა. არსებული დაშიფრული
+პაკეტები **ინარჩუნება** და `give` / `return`-ისას **გადადის** (გადატანა გაშიფვრას არ საჭიროებს — P2-1 (გ)). გადატანა ვერ
+მოხერხდა → **fail-closed**: მთელი ტრანზაქცია rollback (წყაროს პაკეტი არასოდეს იშლება ასლის გარეშე); ჩუმი დაკარგვა —
+არა. გასაღებები არ არის (`pid_vault` არ არის მზად) → გადატანა მაინც მუშაობს; PID-ით ხელახალი მიბმა (D-7) — გამოტოვება
+(სახელის წესი), PID-ის დაკარგვის გარეშე.
+
+### UI (a8a59bd) და View As
+
+UI-ის ინტერფეისი — §7 (უცვლელი); View As-ში UI ქმედებებს / ბანერს / polling-ს არ ხატავს. **სერვერი:** View As-ში ყველა
+POST / PUT / PATCH / DELETE ცენტრალურად იბლოკება (`main.csrf_guard` → `security.view_as_blocks`, დაშვებულია მხოლოდ
+`/view-as/stop`, `/logout`) — ანუ `/qc/pool/refill`, `/distribution/pool/*` POST-ები ავტომატურად; GET-ზე refill — **არა**
+(`ctx.viewer` → მხოლოდ კითხვა, P1-3). ხელით განაწილების არცერთი write View As-ში არ დაიშვება.
+
+**დამატებითი მიღების ტესტები:** P2-1 (სამი შემთხვევა); P2-2 (გაუქმების შემდეგ დაბრუნება → `withdrawn`, ხელახლა არ იცემა;
+`removed` რჩება; კონფლიქტის წაშლის შემდეგ ახალი ატვირთვა → ახალი რიგი; lookup / cad_guard); P2-3 (reassign → `assigned_to_id`
+სინქრონი; ერთი / რამდენიმე მიმდინარე ოპერატორი D-3-ში); P2-4 (STORE_PID=0-ზე give / return პაკეტს გადაიტანს; გადატანის
+შეცდომა → rollback, წყარო უცვლელი); View As (GET არაფერს წერს; POST-ები 403/blocked).
 
 ## 14. v1.3.1 — Codex-ის P1-ების შესწორება (2026-11-25)
 
