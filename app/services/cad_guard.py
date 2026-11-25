@@ -19,7 +19,7 @@ import logging
 import threading
 import time
 
-from sqlalchemy import event, func, literal, select, text
+from sqlalchemy import Index, event, func, literal, select, text
 from sqlalchemy.orm import Session
 
 from ..models import QcItem
@@ -41,10 +41,17 @@ def norm_code(s) -> str:
 
 
 def norm_code_sql(col):
+    # იგივე 29 replace (ნორმალიზაცია უცვლელია); სიმბოლოები — SQL-ის კონსტანტებად (literal_execute), არა bind-პარამეტრებად,
+    # რომ PostgreSQL / SQLite-მა expression index (ix_qc_items_cad_norm) გამოიყენოს (T-044 §9 წარმადობა)
     e = col
     for c in WS:
-        e = func.replace(e, literal(c), literal(""))
+        e = func.replace(e, literal(c, literal_execute=True), literal("", literal_execute=True))
     return e
+
+
+# T-044 §9: `existing_by_code`-ის ფილტრი `norm_code_sql(qc_items.cadcode) IN (...)` — index-ის გარეშე ყოველ `give`-ზე
+# qc_items-ის სრული scan. ახალ ბაზაზე create_all ქმნის; არსებულზე — მხოლოდ migration (scripts/migrate_dist_pool.py).
+CAD_NORM_INDEX = Index("ix_qc_items_cad_norm", norm_code_sql(QcItem.cadcode))
 
 
 def begin_locked(db, path="?", wait_s=None) -> bool:

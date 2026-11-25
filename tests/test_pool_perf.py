@@ -68,10 +68,34 @@ def test_refill_10k_open_50k_given_under_300ms(pw, db):
     n_given = len(db.scalars(select(DistPoolItem.id).where(DistPoolItem.status == "assigned")).all())
     assert n_open >= 10000 and n_given >= 50000
     db.expire_all()
-    t0 = time.perf_counter()
-    r = P.refill(db, pw["op"].id)
-    took = time.perf_counter() - t0
-    _report(f"T-044 perf: refill {took * 1000:.0f} ms, given {r['given']}, open {n_open}, assigned {n_given}, "
+    if db.get_bind().dialect.name == "postgresql":                   # EXPLAIN ANALYZE — existing_by_code-ის ფილტრი
+        from sqlalchemy import text as _t
+        db.execute(_t("ANALYZE qc_items")); db.execute(_t("ANALYZE dist_pool_items")); db.commit()
+        q = select(QcItem.id).where(G.norm_code_sql(QcItem.cadcode).in_(["202.93000001001.001"]))
+        sql = str(q.compile(dialect=db.get_bind().dialect, compile_kwargs={"literal_binds": True}))
+        plan = "\n".join(r_[0] for r_ in db.execute(_t("EXPLAIN ANALYZE " + sql)))
+        db.rollback()
+        _report("T-044 perf EXPLAIN existing_by_code:\n" + plan)
+    parts = {"existing_by_code": 0.0, "block_facts": 0.0}
+    real_e, real_b = G.existing_by_code, P.block_facts
+
+    def timed(name, fn):
+        def w_(*a, **k):
+            t = time.perf_counter()
+            try:
+                return fn(*a, **k)
+            finally:
+                parts[name] += time.perf_counter() - t
+        return w_
+    G.existing_by_code, P.block_facts = timed("existing_by_code", real_e), timed("block_facts", real_b)
+    try:
+        t0 = time.perf_counter()
+        r = P.refill(db, pw["op"].id)
+        took = time.perf_counter() - t0
+    finally:
+        G.existing_by_code, P.block_facts = real_e, real_b
+    _report(f"T-044 perf: refill {took * 1000:.0f} ms (existing_by_code {parts['existing_by_code'] * 1000:.0f} ms, "
+            f"block_facts {parts['block_facts'] * 1000:.0f} ms), given {r['given']}, open {n_open}, assigned {n_given}, "
             f"dialect {db.get_bind().dialect.name}")
     assert r["given"] >= 10 and not r["filling"]
     assert took < 0.3
