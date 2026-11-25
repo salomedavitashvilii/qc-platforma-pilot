@@ -23,13 +23,13 @@
         {% if b.touched|length > 20 %}<li class="muted small">… და კიდევ {{ (b.touched|length - 20)|num }}</li>{% endif %}</ul>{% else %}<span class="muted">—</span>{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  {% if ok_b %}
+  {% if ok_b and not (ctx is defined and ctx and ctx.viewer) %}
   <form method="post" action="/distribution/pool/operators/{{ rp.operator.id }}/return" class="pool-form rb-form">
     <p>აუზში დაბრუნდება <b>{{ ok_n|num }}</b> ოქმი ({{ ok_b|length|num }} ბლოკი); ოპერატორის სიიდან გაქრება. შეხებული ბლოკები ოპერატორთან რჩება.</p>
     <label class="label" for="rpc-{{ rp.operator.id }}">დასადასტურებლად ჩაწერეთ: <b>დაბრუნება #{{ rp.operator.id }}</b></label>
     <input id="rpc-{{ rp.operator.id }}" name="confirm" autocomplete="off" required placeholder="დაბრუნება #{{ rp.operator.id }}" data-confirm-exact="დაბრუნება #{{ rp.operator.id }}">
     <button class="btn btn-danger btn-sm" type="submit">დაბრუნება აუზში</button>
   </form>
-  {% else %}<p class="notice info">დასაბრუნებელი ბლოკი არ არის — ყველა ბლოკში ერთი ოქმი მაინც შეხებულია.</p>{% endif %}
+  {% elif not ok_b %}<p class="notice info">დასაბრუნებელი ბლოკი არ არის — ყველა ბლოკში ერთი ოქმი მაინც შეხებულია.</p>{% endif %}
   {% endif %}
 </div>

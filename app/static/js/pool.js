@@ -7,7 +7,9 @@
   'use strict';
 
   // ── 1. ოპერატორის polling ─────────────────────────────────────────
-  const banner = document.getElementById('pool-banner');
+  // View As („მომხმარებლის ხედი“, base.html → .view-as-bar): შაბლონი ბანერს არ ხატავს; აქ — მეორე დაცვა
+  const viewAs = !!document.querySelector('.view-as-bar');
+  const banner = viewAs ? null : document.getElementById('pool-banner');
   if (banner) {
     const url = banner.dataset.poolUrl;
     const text = banner.querySelector('.pool-banner-text');
@@ -16,7 +18,12 @@
     const me = Math.random().toString(36).slice(2);
     let timer = 0, stopped = false, wasFilling = banner.dataset.poolFilling === '1', base = null;
 
-    const clamp = (s) => Math.min(60, Math.max(30, Number(s) || 45));
+    // ინტერვალი ყოველთვის [30, 60] წმ, jitter-ის ჩათვლით: max(30, retry_after) + 0–15 წმ, შემდეგ ზედა ზღვარი 60
+    const MIN_S = 30, MAX_S = 60, JITTER_S = 15;
+    const delayMs = (s) => {
+      const base = Math.max(MIN_S, Number(s) || 0);
+      return Math.round(Math.min(MAX_S, base + Math.random() * JITTER_S) * 1000);
+    };
     const lead = () => {               // ერთი ჩანართი აკეთებს polling-ს; საცავი მიუწვდომელია → ყველა თავისთვის
       try {
         const now = Date.now(), cur = JSON.parse(localStorage.getItem(LEAD) || 'null');
@@ -33,7 +40,7 @@
       banner.classList.toggle('is-filling', !withReload && wasFilling);
     };
     const stop = () => { stopped = true; clearTimeout(timer); release(); };
-    const schedule = (sec) => { clearTimeout(timer); if (!stopped) timer = setTimeout(tick, clamp(sec) * 1000 + Math.random() * 15000); };
+    const schedule = (sec) => { clearTimeout(timer); if (!stopped) timer = setTimeout(tick, delayMs(sec)); };
 
     async function tick() {
       if (stopped) return;
