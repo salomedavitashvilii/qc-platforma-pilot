@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "qc.distribution.run.v1",
+  "title": "qc.distribution.run.v1 (contract v1.2)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -216,7 +216,9 @@
                 },
                 "role": {
                   "type": "string",
-                  "maxLength": 200
+                  "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                  "maxLength": 32,
+                  "description": "role code (v1.2); allowed values to be agreed with Desktop - only the format is checked"
                 }
               }
             }
@@ -225,5 +227,5 @@
       }
     }
   },
-  "x-limits": "items > 5000 or body > 4 MB → 413; all optional fields are always sent (null), see §7.2"
+  "x-limits": "items > 5000 or body > 25165824 bytes (24 MiB, UTF-8) -> 413 - independent limits; a schema-valid body can still be 413. All optional fields are always sent (null), see section 7.2"
 }
