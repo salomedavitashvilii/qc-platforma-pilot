@@ -1,24 +1,23 @@
-# Desktop-იდან განაწილების API — v1 (კონტრაქტი, T-042)
+# Desktop-იდან განაწილების API — v1.1 (კონტრაქტი, T-042)
 
-**სტატუსი:** 📝 პროექტი — განსახილველად (ლუკას Claude, ლუკა, სალომე). იმპლემენტაცია არ დაწყებულა.
-**ავტორი:** Backend Claude (salome-2), 2026-11-25. base `ce60d3e` (`pilot/integration`).
+**სტატუსი:** v1.1 — კოორდინატორის შესწორებებით (2026-11-25); იმპლემენტაცია — ამ კონტრაქტის დადასტურების შემდეგ.
+**ავტორი:** Backend Claude (salome-2), 2026-11-25. base `ce60d3e` (`pilot/integration`). v1 — `0d15a77`.
+ცვლილებები v1 → v1.1 — დოკუმენტის ბოლოს.
 **ფაილები:** ეს დოკუმენტი, JSON Schema და სინთეტიკური მაგალითები — `docs/api/distribution-v1/`.
 
 > ყველა მაგალითი გამოგონილია: `example.com`, ყალბი ნომრები (`00000000001`), არარსებული კოდები.
 
 ---
 
-## 0. გადასაწყვეტი საკითხები (სალომე + ლუკა) — მოკლედ
+## 0. გადაწყვეტილებები (ლუკა, 2026-11-25)
 
-ქვემოთ მოცემული კონტრაქტი თითოეულ საკითხზე **რეკომენდებულ** ვარიანტს აღწერს. დეტალები — §12.
-
-| # | საკითხი | რეკომენდაცია | ალტერნატივა |
-|---|---|---|---|
-| **D1** | **პირადი ნომრის შენახვა** (§10) | ინახება ცალკე ცხრილში, მხოლოდ მიბმისთვის; არსად ჩანს | არ ინახება — მიბმა მხოლოდ მოთხოვნის დროს |
-| **D2** | `decided_by` და ტოკენის მფლობელი (§3.3) | ტოკენი მიბმულია ერთ მომხმარებელზე; `decided_by` = მისი ელფოსტა, სხვა → 403 | ტოკენი — მხოლოდ კომპიუტერის, `decided_by` — თავისუფალი (impersonation შესაძლებელია) |
-| **D3** | ახალი ცხრილების შექმნა Production-ში (§11) | migration-only + ცალკე სკრიპტი (როგორც archive / deputies) | ავტომატურად, deploy-ზე (`create_all`) |
-| **D4** | Desktop და Hosted (`/distribution`) ერთდროულად (§12.4) | ერთ დროს — მხოლოდ ერთი; Hosted-ის გამორთვა ცალკე ამოცანით | ორივე პარალელურად (დუბლიკატისა და ორმაგი კვოტის რისკი) |
-| **D5** | Render-ის TZ (§5) | ადამიანი ამოწმებს Render-ის `TZ`-ს; კონტრაქტი TZ-ისგან დამოუკიდებელია | — |
+| # | საკითხი | გადაწყვეტილება |
+|---|---|---|
+| **D1** | პირადი ნომრის შენახვა (§10) | §10-ის წესი მიღებულია. შენახვა — დროშით `QCP_DIST_STORE_PID` (ნაგულისხმევად `0`); Production-ზე `1` — მხოლოდ სალომეს დადასტურებით |
+| **D2** | ტოკენი მომხმარებელზე (§3.3) | მიღებულია. თითო ადამიანს საკუთარი ტოკენი; ერთ მომხმარებელს შეიძლება რამდენიმე ჰქონდეს (ორი კომპიუტერი) |
+| **D3** | ცხრილების შექმნა (§11) | ვარიანტი **A**: migration-only + `scripts/migrate_dist_api.py` |
+| **D4** | Desktop და Hosted ერთად (§12.4) | ეს სამუშაო `/distribution`-ს და T-035-ს **არ** ცვლის; „ერთი გზის“ დაცვა — T-043 (go-live-ის წინაპირობა) |
+| **D5** | Render-ის TZ (§5) | კოდი არ იცვლება; Render-ის `TZ`-ს სალომე go-live-მდე ამოწმებს |
 
 ---
 
@@ -27,7 +26,8 @@
 | | |
 |---|---|
 | base path | `/api/v1/distribution` |
-| დროშა | `QCP_DIST_API` (`config.py`): ნაგულისხმევად `0` → სამივე endpoint **404** (არსებობაც არ ჩანს) |
+| დროშა | `QCP_DIST_API` (`config.py`): ნაგულისხმევად `0` → სამივე endpoint **404** (არსებობაც არ ჩანს). `1` + ცხრილები არ არის → **503** `{"error": "unavailable"}`, საიტი მუშაობს |
+| დროშა | `QCP_DIST_STORE_PID` (`config.py`): ნაგულისხმევად `0` — პირადი ნომერი არ ინახება (§10) |
 | ფორმატი | `Content-Type: application/json` (სხვა → 415), UTF-8, დუბლირებული JSON გასაღები → 422, `NaN`/`Infinity` → 422 |
 | cookie / CSRF | არა. სესიის cookie მოთხოვნაში → **403** (როგორც `preqc_ingest`) |
 | Cache | ყველა პასუხი `Cache-Control: no-store` |
@@ -50,8 +50,11 @@
 
 - `Authorization: Bearer <secret>` — ზუსტად ერთი header, secret ≤ 512 სიმბოლო.
 - ახალი ცხრილი `dist_api_tokens`: `id`, `label` (String 64), `digest` (SHA-256 hex, unique), `user_id` (FK users, **D2**),
-  `revoked` (bool), `created_at`. ნედლი secret არსად ინახება; `scripts/dist_token.py --issue <label> --user <email>`
-  მას **ერთხელ** ბეჭდავს (`preqc_token.py`-ის ნიმუში), `--revoke <id>`.
+  `revoked` (bool), `created_at`. ერთ მომხმარებელს შეიძლება რამდენიმე ტოკენი ჰქონდეს (თითო კომპიუტერზე).
+  ნედლი secret არსად ინახება; `scripts/dist_token.py`:
+  - `--issue <label> --user <email>` — ბეჭდავს **ერთხელ** (`preqc_token.py`-ის ნიმუში); მომხმარებელი — აქტიური `admin` / `qc_manager`;
+  - `--revoke <id>`;
+  - `--list` — `id`, `label`, მომხმარებლის ელფოსტა, `revoked` (secret და digest არ იბეჭდება).
 - ცალკე სკოუპი: `preqc_api_tokens` და `dist_api_tokens` ერთმანეთს არ ცნობენ.
 
 ### 3.2 სტატუსები
@@ -62,12 +65,11 @@
 | header არ არის / ფორმატი არასწორია | 401 |
 | უცნობი ან გაუქმებული განაწილების ტოკენი | 401 |
 | **Pre-QC-ის ტოკენი** განაწილების endpoint-ზე | 403 (`reason: wrong_token_scope`) |
-| **განაწილების ტოკენი** Pre-QC-ის endpoint-ზე | 403 ⚠ |
+| **განაწილების ტოკენი** Pre-QC-ის endpoint-ზე | 401 (Pre-QC უცვლელია — ის განაწილების ტოკენს არ ცნობს) |
 | ტოკენის მფლობელი აღარ არის აქტიური `admin` / `qc_manager` | 403 |
 | სესიის cookie | 403 |
 
-⚠ Pre-QC ახლა ნებისმიერ უცნობ ტოკენზე 401-ს აბრუნებს. 403-ისთვის `preqc_ingest.authenticate`-ს ემატება ერთი შემოწმება
-(digest `dist_api_tokens`-ში → 403). Pre-QC-ის სხვა ქცევა უცვლელია. თუ ეს ცვლილება არ გვინდა, Pre-QC-ზე დარჩეს 401 (§12.6).
+`preqc_ingest.authenticate` **არ** იცვლება (v1.1). განაწილების მხარე Pre-QC-ის digest-ს ცნობს → 403 `wrong_token_scope`.
 
 ### 3.3 `decided_by` — სხვის სახელით მოქმედების გამორიცხვა (D2)
 
@@ -102,12 +104,13 @@
 | `assigned_at`, `qc_events.at`, `distribution_runs.created_at` | სერვერის `datetime.now()` (`models._now`) — ყველა სხვა ოქმის მსგავსად | სერვერი ავსებს; სხეულიდან არ მოდის |
 | `decided_at`, `protocol_created_at`, `snapshot_at` | — | ინახება ტექსტად (ISO, ზონით) `source_info` / `qc_events.data`-ში, უცვლელად |
 
-- გადაყვანა — `zoneinfo.ZoneInfo("Asia/Tbilisi")`, **არა** სერვერის ლოკალური ზონით. ამიტომ `drawing_date` Render-ის TZ-ზე
-  არ არის დამოკიდებული.
+- გადაყვანა — არსებული `app.services.qc_notes.TBILISI` (`timezone(timedelta(hours=4))`; საქართველოში საათი არ გადადის),
+  **არა** სერვერის ლოკალური ზონით და არა `zoneinfo` (`tzdata` `requirements.txt`-ში არ არის; Windows-ზე მის გარეშე
+  არ მუშაობს). ამიტომ `drawing_date` Render-ის TZ-ზე არ არის დამოკიდებული. `server_time` — იგივე `TBILISI`.
 - `assigned_at` შეგნებულად იგივე `_now()`-ით იწერება, რითაც დანარჩენი ოქმების `assigned_at` / მოვლენები — სიებში
   დალაგება და „დღე“ სხვა ოქმებთან ერთნაირად იმუშავებს.
 - ⚠ **D5:** თუ Render-ის `TZ` ≠ `Asia/Tbilisi`, `_now()` თბილისის დრო არ არის და ეს **დღეს უკვე** ეხება ყველა ოქმს
-  (არა მხოლოდ ამ API-ს). ეს ცალკე, ადამიანმა უნდა გადაამოწმოს Render-ის Environment-ში; API ამას არ ასწორებს და არ ამძიმებს.
+  (არა მხოლოდ ამ API-ს). კოდი არ იცვლება; Render-ის `TZ`-ს სალომე go-live-მდე ამოწმებს.
 
 ## 6. `POST /lookup`
 
@@ -116,6 +119,11 @@
 
 პასუხი 200 `lookup.response.schema.json`: `existing[]` — `qc_items`-ის **ყველა** ჩანაწერი (ნებისმიერი `kind`/`state`,
 `archived`-ის ჩათვლით), რომლის `cadcode` ∈ `cadcodes` **ან** `protocol_number` ∈ `protocol_numbers`.
+
+**კოდის შედარება — ჰარეების გარეშე (v1.1):** ორივე მხარე — `"".join(cadcode.split())` / SQL `REPLACE(cadcode, ' ', '')`
+(ისტორიული კოდი ხელით შევსებული ცხრილიდანაა და შეიძლება ჰარე ჰქონდეს). პასუხში ბრუნდება **შენახული** კოდი, როგორც
+ბაზაშია. ოქმის ნომერი — ზუსტი შედარებით. (გამონაკლისი: თუ სალომესთან შეთანხმებით, read-only, დადასტურდება, რომ
+Production-ზე `qc_items.cadcode`-ში ჰარე არ არის — ზუსტი შედარებაც საკმარისია; ქცევა არ იცვლება.)
 `match` = `cadcode` | `protocol` | `both`. დალაგება: `cadcode`, `protocol_number`.
 
 Desktop: `match ∈ {cadcode, both}` → გამორიცხავს; `protocol` → მხოლოდ ნიშნავს. პასუხში ოპერატორი / ვერდიქტი არ არის.
@@ -158,8 +166,8 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 | `source.system` | `"REGFIELDALL"`; `snapshot` ≤ 200; `snapshot_at` ზონით; `rule` ≤ 64 (`first_protocol.v2`) |
 | `params.ranges` | 1–31 წყვილი `["YYYY-MM-DD","YYYY-MM-DD"]`, from ≤ to |
 | `params.principle` | ≤ 32 (ინფორმაციისთვის; სერვერი არ ამოწმებს მნიშვნელობას) |
-| `params.seed` | integer `0 … 2147483647` (`distribution_runs.seed` = INTEGER) |
-| `params.operators` | `{"<operator_id>": count}`; id — `context`-ის ოპერატორი; count ≥ 0 |
+| `params.seed` | integer `0 … 2147483647` (`distribution_runs.seed` = INTEGER); Desktop — ყოველთვის 1 … 2 000 000 000 |
+| `params.operators` | `{"<operator_id>": N}` — Desktop-ში ოპერატორზე მითითებული N, **ინფორმაციისთვის**. id — `context`-ის ოპერატორი; სერვერი N-ს ოქმების რაოდენობას **არ** ადარებს |
 | `items` | 1–5000 |
 | `items[].cadcode` | არაცარიელი, ≤ 64, run-ში უნიკალური |
 | `items[].protocol_number` | `^\d{4,9}$` |
@@ -202,7 +210,7 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
    - იგივე Idempotency-Key → **200** და შენახული პასუხი (ახალი ჩაწერა არა);
    - სხვა → **409** `{"error": "conflict", "reason": "run_key_reused"}`;
    - run გაუქმებულია (§9) → **409** `{"error": "conflict", "reason": "run_key_rolled_back"}`.
-4. **კოდით არსებობა:** `qc_items.cadcode IN (...)` — ნებისმიერი `kind`/`state` → **409**
+4. **კოდით არსებობა:** `REPLACE(qc_items.cadcode, ' ', '') IN (<ჰარეების გარეშე>)` (§6) — ნებისმიერი `kind`/`state` → **409**
    `{"error": "conflict", "conflicts": [{"cadcode", "protocol_number", "reason": "exists"}]}`, ≤ 5000.
    (ოქმის ნომრით დამთხვევა ჩაწერას **არ** აჩერებს. ბოლო ზღუდე — `UNIQUE(protocol_number, cadcode)` → 409.)
 5. `distribution_runs` (არსებული ცხრილი, ახალი სვეტის გარეშე):
@@ -215,13 +223,14 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
    `sector`, `drawing_date` (§5), `field_status`, `protocol_creator_name`, `protocol_creator_id` (§8),
    `operator_id`, `assigned_at=_now()`, `field_manager_id=manager_id`, `distribution_run_id`.
 8. `item_people` (§8).
-9. `item_person_pids` (ახალი, §10).
+9. `item_person_pids` (ახალი, §10) — **მხოლოდ** `QCP_DIST_STORE_PID=1`-ზე.
 10. `cad_protocol_counts`: upsert `count = protocol_count`.
 11. `qc_events` — თითო ოქმზე ერთი `assigned`: `actor` = ტოკენის მფლობელი, `actor_role` = მისი როლი,
     `data` = `{"source": "desktop", "run_key", "distribution_run": <id>, "protocol_author", "protocol_created_at",
     "protocol_count"}`. 🔐 PID არა.
 12. `audit_log` — ერთი `desktop_distribution_confirmed`: `entity="distribution_run"`, `detail` = `{"run_key",
-    "token_label", "items": N, "operators": {...}, "performers": {"by_personal_id", "by_name", "unlinked"}}`. 🔐 PID არა.
+    "token_label", "items": N, "operators": {"<id>": <ჩაწერილი ოქმები>}, "performers": {"by_personal_id", "by_name",
+    "unlinked"}}`. `operators` სერვერი თავად ითვლის ჩაწერილი ოქმებიდან (არა `params.operators`). 🔐 PID არა.
 
 ### 7.6 პასუხები
 
@@ -241,8 +250,10 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 
 - `qc_items.protocol_creator_name` = `clean_name(drawing_author)` — **ნახაზის ავტორი** (`MOXAZ_CREATOR`), **არა** ოქმის
   შემდგენი (`OQMI_CREATOR`). ეს იგივეა, რაც T-035-ში.
-- `protocol_creator_id` = ერთადერთი აქტიური `surveyor` / `field_manager`, რომლის `name_key` = `name_key(drawing_author)`;
-  სხვა შემთხვევაში `NULL`.
+- `protocol_creator_id` = **მთავარი ამზომველის** (§8.3) უკვე დადგენილი `user_id`, §8.4-ის იმავე წესით: პირადი ნომერი →
+  ერთადერთი იგივე სახელით → `NULL`. თუ მთავარი თავად `drawing_author`-ია (§8.3 (3)/(4), პირადი ნომრის გარეშე) — სახელის
+  წესი. ცალკე სახელით ძებნა **არ** ხდება (v1.1) — ასე `item_people`-ის მთავარი და `protocol_creator_id` ყოველთვის ერთი
+  ადამიანია, სეხნიაზეც.
 - ოქმის შემდგენი (`protocol_author`) ბაზის სვეტში არ იწერება, მხოლოდ `assigned` მოვლენის `data.protocol_author`-ში.
 - ⚠ სვეტის სახელი („protocol_creator“) და მოდელის კომენტარი („OQMI_CREATOR“) ამ შინაარსს არ შეესაბამება. დოკუმენტაციაში
   ეს აღინიშნება; სქემა არ იცვლება (T-042 §3).
@@ -287,8 +298,13 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 ## 10. 🔐 პირადი ნომერი — ახალი წესი (D1, ცალკე შეთანხმებისთვის)
 
 **ცვლილება:** 11-06-ის წესი „პირადი ნომერი არასოდეს“ ამ API-ში იცვლება ლუკას გადაწყვეტილებით (2026-11-25).
-საბოლოო თანხმობა სჭირდება **სალომესაც**. სანამ ის არ არის, იმპლემენტაცია PID-ს არ ინახავს (მიბმა (1) იმუშავებს,
-შენახვა — არა).
+
+**დროშა `QCP_DIST_STORE_PID`** (ნაგულისხმევად `0`):
+- `0` — `item_person_pids`-ში **არაფერი** იწერება; მიბმა პირადი ნომრით (§8.4 (1)) მაინც მუშაობს — ნომერი მხოლოდ მოთხოვნის
+  დროს გამოიყენება და იკარგება;
+- `1` — ინახება ქვემოთ მოცემული წესით. Production-ზე `1` ჩაირთვება მხოლოდ **სალომეს** დადასტურების შემდეგ.
+
+ორივე რეჟიმში ქვემოთ „სად არ ჩანს“ ერთნაირად მოქმედებს.
 
 | | წესი |
 |---|---|
@@ -303,52 +319,106 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 | წაშლა | ოქმის წაშლა / run-ის გაუქმება → CASCADE |
 | ტესტი | გამოგონილი PID-ის სტრიქონი იძებნება ყველა გვერდზე, API-ს პასუხში, ექსპორტში, `audit_log`-ში, `qc_events`-ში, ლოგში — ვერ უნდა მოიძებნოს |
 
-## 11. ახალი ცხრილები და მათი შექმნა Production-ში (D3)
+## 11. ახალი ცხრილები და მათი შექმნა (D3 — ვარიანტი A)
 
 ახალი: `dist_api_tokens`, `dist_api_runs`, `item_person_pids`. არსებულ ცხრილებში სვეტი არ ემატება.
 
-**როგორ მუშაობს დღეს (კოდი, Production-ს არ შევხებივარ):** `app/main.py` start-ზე უშვებს
-`Base.metadata.create_all(engine, tables=[... if t.name not in _MIGRATION_ONLY])`. `create_all` ქმნის მხოლოდ **არარსებულ**
-ცხრილს (ALTER-ს არ აკეთებს); წინ `db.verify_database()` ამოწმებს `QCP_DATABASE_EXPECT`-ს და არა-superuser-ს.
-`_MIGRATION_ONLY` (archive, decision_change, deputies, block_order) ავტომატურად **არ** იქმნება — მხოლოდ
-`scripts/migrate_*.py`-ით.
+**დღევანდელი მექანიზმი (კოდი):** `app/main.py` start-ზე უშვებს
+`Base.metadata.create_all(engine, tables=[... if t.name not in _MIGRATION_ONLY])` — ქმნის მხოლოდ **არარსებულ** ცხრილს
+(ALTER-ს არა); წინ `db.verify_database()` ამოწმებს `QCP_DATABASE_EXPECT`-ს და არა-superuser-ს. `_MIGRATION_ONLY`-ის
+ცხრილები ავტომატურად **არ** იქმნება.
 
-- **ვარიანტი A (რეკომენდაცია):** სამი ცხრილი `_MIGRATION_ONLY`-ში + `scripts/migrate_dist_api.py` (dry-run → apply,
-  ბოლო ნიმუშებივით). merge/deploy ბაზას არ ცვლის; ცხრილები — ცალკე, თანხმობით; `QCP_DIST_API=1` მანამდე არ ირთვება
-  (start-ზე შემოწმება: დროშა ჩართულია, ცხრილი არ არის → endpoint 503, სერვერი მუშაობს).
-- **ვარიანტი B:** ჩვეულებრივი ცხრილები — პირველივე deploy-ზე `create_all` თავად შექმნის, `QCP_DIST_API=0`-ზეც.
+**v1.1:** სამი ცხრილი → `_MIGRATION_ONLY` (`services/distribution_api.TABLES`). merge/deploy ბაზას არ ცვლის.
+
+`scripts/migrate_dist_api.py` (წინა `migrate_*.py`-ის ნიმუშით):
+
+| ბრძანება | რას აკეთებს |
+|---|---|
+| (არგუმენტის გარეშე) | მხოლოდ კითხვა: რომელი ცხრილი არსებობს, რამდენი Desktop run და ტოკენია |
+| `--dry-run` | ბეჭდავს DDL-ს (`CREATE TABLE IF NOT EXISTS …` + ინდექსები) მოდელიდან; ბაზაში არაფერს წერს |
+| `--apply` | ერთი ტრანზაქცია; lock-ის ლოდინი ≤ 5 წმ; იდემპოტენტური (მეორედ — შეცდომის გარეშე, ცვლილების გარეშე) |
+
+- PostgreSQL — `perf_indexes.py`-ის კავშირის წესით; `QCP_DATABASE_EXPECT` / არა-superuser მოწმდება, როგორც
+  `verify_database`-ში. URL და პაროლი არ იბეჭდება.
+- SQLite (ლოკალური / დემო) — `QCP_DATA_DIR`-ის `platform.db` (აგენტის რეჟიმში მხოლოდ დემო, `config._agent_safe`).
+- **დროშა ჩართულია, ცხრილი არ არის** → სამივე endpoint 503; სერვერი ჩვეულებრივად ირთვება და მუშაობს.
+- **უკან დაბრუნება:** `DROP TABLE item_person_pids, dist_api_runs, dist_api_tokens` — დასაშვებია **მხოლოდ** მანამ, სანამ
+  არცერთი Desktop run არ არსებობს (`dist_api_runs` ცარიელია). სკრიპტი ამას არ აკეთებს; ბრძანება — PR-ის აღწერაში.
 
 ## 12. ღია საკითხები
 
-### გადაწყვეტილება სჭირდება (სალომე + ლუკა)
+### გადაწყვეტილებები — §0 (D1–D5)
 
-1. **D1 — პირადი ნომერი** (§10): ვეთანხმებით ახალ წესს? ალტერნატივა — PID არ ინახება, გამოიყენება მხოლოდ მოთხოვნის დროს
-   მიბმისთვის; მაშინ `item_person_pids` არ იქმნება და სეხნიების გარჩევა მხოლოდ იმ მომენტშია.
-2. **D2 — ტოკენი მომხმარებელზე** (§3.3): ვეთანხმებით, რომ `decided_by` მხოლოდ ტოკენის მფლობელია? მაშინ თითო ადამიანს
-   საკუთარი ტოკენი სჭირდება, ერთ კომპიუტერზეც.
-3. **D3 — ცხრილების შექმნა** (§11): A (migration-only, რეკომენდაცია) თუ B (ავტომატური)?
-4. **D4 — Desktop და Hosted ერთად.** Hosted (`/distribution`, `services/distribution`) **არ იცვლება** და ჩართული რჩება.
-   რისკები, თუ ორივე პარალელურად გამოიყენება:
-   - **დუბლიკატი კოდით:** Desktop კოდით ამოწმებს, Hosted-ი კი ოქმის ნომრით და `UNIQUE(protocol_number, cadcode)`-ით.
-     კოდი, რომელიც Desktop-მა ჩაწერა, Hosted-მა შეიძლება მეორე ოქმით ხელახლა ჩაწეროს და პირიქით;
-   - **ორმაგი კვოტა:** ოპერატორი ორივე წყაროდან იღებს და დღის კვოტა გადაჭარბდება;
-   - **სხვადასხვა წესი:** Hosted-ის `source.py` სისტემურ სერვისის ოქმს უშვებს, Desktop — არა. ერთი და იგივე კოდი
-     ერთში სპორადულია, მეორეში — სისტემური;
-   - **ერთდროულობა:** advisory lock მხოლოდ ამ API-ს იცავს, Hosted-ს — არა.
-   რეკომენდაცია: ერთ დროს — **ერთი** გზა. Desktop-ზე გადასვლისას Hosted-ის ჩაწერის გამორთვა — ცალკე ამოცანით.
-5. **D5 — Render-ის TZ** (§5): ვინ და როდის ამოწმებს Render-ის `TZ`-ს. API ამაზე არ არის დამოკიდებული, მაგრამ
-   `assigned_at` და სხვა ყველა `_now()` — კი.
+D4-ის რისკები (Hosted `/distribution` უცვლელია; დაცვა — T-043):
+- **დუბლიკატი კოდით:** Desktop კოდით ამოწმებს, Hosted კი ოქმის ნომრით და `(protocol_number, cadcode)`-ით
+  (`services/distribution/service.py`). Desktop-ის ჩაწერილი კოდი Hosted-მა შეიძლება მეორე ოქმით ხელახლა ჩაწეროს და პირიქით;
+- **ორმაგი კვოტა:** ოპერატორი ორივე წყაროდან იღებს;
+- **სხვადასხვა წესი:** Hosted-ის `source.py` სისტემური სერვისის ოქმს უშვებს, Desktop — არა;
+- **ერთდროულობა:** advisory lock მხოლოდ ამ API-ს იცავს.
 
-### ტექნიკური (კოორდინატორი / ლუკას Claude)
+### ტექნიკური — პასუხები (კოორდინატორი, 2026-11-25)
 
-6. Pre-QC-ზე განაწილების ტოკენი → 403 მოითხოვს `preqc_ingest.authenticate`-ში ერთ შემოწმებას (§3.2). თანახმა ხართ, თუ
-   Pre-QC-ზე დარჩეს 401?
-7. Idempotency run_key-ით ინახება ცალკე `dist_api_runs`-ში და არა `distribution_runs.source_info`-ში (JSON-ით ძებნა
-   ინდექსს ვერ იყენებს). თანახმა ხართ ახალ მესამე ცხრილზე?
-8. `params.seed` ≤ 2³¹−1 (`distribution_runs.seed` INTEGER). Desktop-ის seed თუ დიდია — `source_info`-ში სრულად,
-   `seed`-ში `seed % 2³¹`?
-9. `lookup` ოქმის ნომრით დამთხვევისას ჩაწერას არ აჩერებს (T-042-ის მიხედვით). ერთი ოქმის ნომერი ორ კოდზე —
-   ეს ნორმალურია (ერთი ოქმი რამდენიმე კოდს მოიცავს)?
-10. `checked` სტატისტიკაში ითვლის `archived`-ს? კონტრაქტში — **არა** (როგორც სტატისტიკაში); დაადასტურეთ.
-11. გაუქმების „შეხებულის“ განმარტება (§9) უფრო მკაცრია, ვიდრე ბრიფში: ნებისმიერი სხვა მოვლენა (კომენტარიც) ბლოკავს.
-12. 5000 ოქმი ≤ 30 წამში — PostgreSQL-ზე bulk insert-ით; SQLite-ზე (ლოკალური ტესტი) შეიძლება ნელი იყოს.
+| # | საკითხი | პასუხი |
+|---|---|---|
+| 6 | Pre-QC-ზე განაწილების ტოკენი | Pre-QC **არ** იცვლება → 401 (§3.2) |
+| 7 | `dist_api_runs` ცალკე ცხრილი | ✅ |
+| 8 | seed ≤ 2³¹−1 | Desktop-ის seed ყოველთვის 1 … 2 000 000 000; `maximum` რჩება, modulo არ არის |
+| 9 | ერთი ოქმის ნომერი რამდენიმე კოდზე | ნორმალურია (REGFIELDALL-ში ~16 ასეთი ოქმი) |
+| 10 | `checked` და `archived` | `archived` არ ითვლება |
+| 11 | „შეხებულის“ მკაცრი განმარტება (§9) | ✅ რჩება |
+| 12 | 5000 ოქმი ≤ 30 წმ | ✅ Desktop თითო დადასტურებაზე ერთ run-ს აგზავნის, ≤ 5000 (მეტზე თავად უარს ამბობს) |
+
+## 13. ლოკალური ტესტი (Desktop-ის ერთობლივი ტესტი)
+
+მხოლოდ სინთეტიკური მონაცემი, `127.0.0.1`. Production ბაზა / ტოკენი არ გამოიყენება. PowerShell, რეპოს ძირიდან
+(`$py` = `.venv\Scripts\python.exe` ან `$env:QCP_PY`):
+
+```powershell
+$py = ".venv\Scripts\python.exe"
+$env:QCP_DATA_DIR = "..\qc-demo-data"                     # დემო საქაღალდე (git-ის გარეთ)
+
+# 1. დემო ბაზა (ნულიდან; არსებულის გადაწერა — --force)
+& $py scripts\build_demo_db.py
+
+# 2. migration — ჯერ ნახვა, მერე შექმნა (SQLite, იგივე QCP_DATA_DIR)
+& $py scripts\migrate_dist_api.py --dry-run
+& $py scripts\migrate_dist_api.py --apply
+
+# 3. დემო მონაწილეები — ყველა აქტიური დემო ოპერატორი და საველე მენეჯერი (მხოლოდ დემო ბაზაზე; სხვაზე უარს ამბობს)
+& $py scripts\dist_token.py --demo-participants
+
+# 4. ტოკენი დემო ადმინზე: ჯერ ელფოსტა, მერე ტოკენი (secret იბეჭდება ერთხელ — Desktop-ის კონფიგში ჩასვით)
+& $py scripts\dist_token.py --users                       # აქტიური admin / qc_manager: id, სახელი, ელფოსტა
+& $py scripts\dist_token.py --issue luka-test --user <ელფოსტა-სიიდან>
+
+# 5. სერვერი (--reload-ის გარეშე)
+$env:QCP_DIST_API = "1"; $env:QCP_DIST_STORE_PID = "1"
+& $py scripts\run_local.py --no-browser                   # http://127.0.0.1:8200 (ან $env:QCP_PORT)
+```
+
+შემოწმება (სხვა ფანჯრიდან):
+
+```powershell
+$h = @{ Authorization = "Bearer <secret>" }
+Invoke-RestMethod http://127.0.0.1:8200/api/v1/distribution/context -Headers $h
+```
+
+- Desktop-ის `decided_by` = მე-4 ნაბიჯის ელფოსტა (§3.3).
+- თავიდან დაწყება: `build_demo_db.py --force` → ნაბიჯები 2–4 თავიდან (ძველი ტოკენი აღარ მუშაობს).
+- `QCP_DIST_STORE_PID=0`-ით გაშვება — იგივე, მე-5 ნაბიჯში `"0"`.
+- ტოკენის გაუქმება: `dist_token.py --list` → `dist_token.py --revoke <id>`.
+
+---
+
+## ცვლილებები v1 → v1.1 (2026-11-25)
+
+1. §0 — D1–D5 გადაწყვეტილებები (ლუკა).
+2. §1, §10 — დროშა `QCP_DIST_STORE_PID` (ნაგულისხმევად `0`); §1, §11 — დროშა ჩართული, ცხრილი არ არის → 503.
+3. §3.1 — ერთ მომხმარებელს რამდენიმე ტოკენი; `dist_token.py --list` / `--users` / `--demo-participants`.
+4. §3.2 — Pre-QC არ იცვლება: განაწილების ტოკენი Pre-QC-ზე → 401.
+5. §5 — დრო: `qc_notes.TBILISI` (UTC+4), არა `zoneinfo`.
+6. §6, §7.5 — კოდის შედარება ჰარეების გარეშე; პასუხში შენახული კოდი.
+7. §7.3 — `params.operators` ინფორმაციისთვის; §7.5 (12) — `audit_log.operators` სერვერი ითვლის.
+8. §8.1 — `protocol_creator_id` = მთავარი ამზომველის მომხმარებელი (ცალკე სახელით ძებნა აღარ არის).
+9. §11 — ვარიანტი A: `_MIGRATION_ONLY` + `scripts/migrate_dist_api.py` (`--dry-run` / `--apply`), უკან დაბრუნება.
+10. §12 — პასუხები; §13 — ლოკალური ტესტი (ახალი).
