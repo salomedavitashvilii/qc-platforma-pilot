@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .. import domain as D
+from . import cad_guard as G
 from ..models import ImportRun, ItemPerson, PersonAlias, QcEvent, QcItem, Setting, User, UserRole
 from ..security import audit
 from .distribution import algo
@@ -210,14 +211,15 @@ def _ambiguous_names(db) -> set:
 
 
 def _existing(db, keys) -> dict:
-    """{(protocol, cadcode): QcItem} — ოქმის ნომრებით ნაწილ-ნაწილ (IN ≤ 900)."""
+    """{(protocol, ნორმალიზებული cadcode): QcItem} — ოქმის ნომრებით ნაწილ-ნაწილ (IN ≤ 900). T-043: კოდი
+    whitespace-ის გარეშე (cad_guard.norm_code) — „202.1 .2“ და „202.1.2“ ერთი კოდია."""
     protos = sorted({p for p, _ in keys})
     found = {}
     for i in range(0, len(protos), 900):
         for it in db.scalars(select(QcItem).where(QcItem.protocol_number.in_(protos[i:i + 900]))):
-            k = (it.protocol_number, it.cadcode)
+            k = (it.protocol_number, G.norm_code(it.cadcode))
             if k in keys:
-                found[k] = it
+                found.setdefault(k, it)
     return found
 
 
@@ -293,7 +295,7 @@ def classify(db, rows, parts=None) -> dict:
     # 2. ფაილის შიდა დუბლიკატი
     groups = defaultdict(list)
     for r in valid:
-        groups[(r["protocol"], r["cadcode"])].append(r)
+        groups[(r["protocol"], G.norm_code(r["cadcode"]))].append(r)
     candidates_ = []
     for key, rs in groups.items():
         if len(rs) == 1:
@@ -308,13 +310,30 @@ def classify(db, rows, parts=None) -> dict:
             for x in rs[1:]:
                 note("dup_in_file", x, f"იგივეა, რაც ხაზი {rs[0]['row']}")
 
+    # 2ბ. T-043: ერთი (ნორმალიზებული) კოდი ფაილში რამდენიმე ოქმით → ორაზროვანია, არცერთი შემოდის
+    by_nc = defaultdict(list)
+    for r in candidates_:
+        by_nc[G.norm_code(r["cadcode"])].append(r)
+    multi = {nc for nc, rs in by_nc.items() if len({x["protocol"] for x in rs}) > 1}
+    for nc in multi:
+        lines = ", ".join(str(x["row"]) for x in by_nc[nc])
+        for x in by_nc[nc]:
+            note("dup_in_file_conflict", x, f"ერთი საკადასტრო კოდი სხვადასხვა ოქმით — ხაზები {lines}")
+    candidates_ = [r for r in candidates_ if G.norm_code(r["cadcode"]) not in multi]
+
     # 3. ბაზასთან შედარება
-    existing = _existing(db, {(r["protocol"], r["cadcode"]) for r in candidates_})
+    existing = _existing(db, {(r["protocol"], G.norm_code(r["cadcode"])) for r in candidates_})
+    by_code = G.existing_by_code(db, [r["cadcode"] for r in candidates_])      # T-043: ერთი ჯგუფური მოთხოვნა
     matrix = defaultdict(lambda: {"new": 0, "same": 0})
     new_rows = []
     for r in candidates_:
-        it = existing.get((r["protocol"], r["cadcode"]))
-        if it is None:
+        it = existing.get((r["protocol"], G.norm_code(r["cadcode"])))
+        if it is None and G.norm_code(r["cadcode"]) in by_code:
+            # T-043: კოდი უკვე განაწილებულია სხვა ოქმით (ნებისმიერი kind / state) — გამოტოვება, არა შეცდომა
+            x = by_code[G.norm_code(r["cadcode"])][0]
+            note("exists_other_protocol", r, f"ბაზაში: ოქმი {x.protocol_number} — "
+                                             f"{D.STATE_LABELS.get(x.state, x.state)}")
+        elif it is None:
             note("new", r)
             new_rows.append(r)
             matrix[(r["operator_id"], r["manager_id"])]["new"] += 1
@@ -468,6 +487,8 @@ def confirm(db, token, user, role, final_confirmed: bool, request=None) -> Impor
                 return run
         if not final_confirmed:
             raise ValueError("მონიშნეთ, რომ ფაილი საბოლოოდ შესრულებულ განაწილებას შეესაბამება.")
+        # 🔐 T-043: საერთო საკეტი (ოთხივე გზა) — ხელახალ კლასიფიკაციამდე (preview ძველია), commit-მდე
+        G.begin_locked(db, "t035")
         res = classify(db, pv["_rows"])
         now = dt.datetime.now()
         source = {"filename": pv["filename"], "size": pv["size"], "sha256": pv["sha256"], "sheet": pv["sheet"],

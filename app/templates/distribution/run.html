@@ -20,6 +20,7 @@
       <dt>წყარო</dt><dd class="mono small">{{ run.source_info.gdb_name if run.source_info else '—' }}</dd>
       {% if s.carried_over %}<dt>ნაშთი</dt><dd>{{ s.carried_over }} ოქმი ვერ ჩაეტია — შემდეგ განაწილებაზე პირველი შევა</dd>{% endif %}
       {% if s.skipped %}<dt>გამოტოვებული</dt><dd>{{ s.skipped }} (ამასობაში სხვამ უკვე განაწილა)</dd>{% endif %}
+      {% if s.skipped_cadcode %}<dt>კოდი უკვე განაწილებულია</dt><dd>{{ s.skipped_cadcode }} (სხვა ოქმით ან სხვა გზით — არ შეიქმნა)</dd>{% endif %}
     </dl></div></div>
   <div class="card"><div class="card-head"><h2>ოპერატორები</h2></div><div class="card-body flush">
     <table class="data compact"><thead><tr><th>ოპერატორი</th><th class="num">მაქსიმუმი</th><th class="num">ოქმი</th><th class="num">ბლოკი</th></tr></thead><tbody>
