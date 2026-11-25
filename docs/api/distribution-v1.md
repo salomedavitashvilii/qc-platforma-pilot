@@ -28,7 +28,7 @@
 | base path | `/api/v1/distribution` |
 | დროშა | `QCP_DIST_API` (`config.py`): ნაგულისხმევად `0` → სამივე endpoint **404** (არსებობაც არ ჩანს). `1` + ცხრილები არ არის → **503** `{"error": "unavailable"}`, საიტი მუშაობს |
 | დროშა | `QCP_DIST_STORE_PID` (`config.py`): ნაგულისხმევად `0` — პირადი ნომერი არ ინახება (§10) |
-| ფორმატი | `Content-Type: application/json` (სხვა → 415), UTF-8, დუბლირებული JSON გასაღები → 422, `NaN`/`Infinity` → 422 |
+| ფორმატი | სხეულიანი მოთხოვნა (POST / PUT): `Content-Type: application/json` (სხვა → 415), UTF-8, დუბლირებული JSON გასაღები → 422, `NaN`/`Infinity` → 422. `GET /context` — Content-Type-ის გარეშე |
 | cookie / CSRF | არა. სესიის cookie მოთხოვნაში → **403** (როგორც `preqc_ingest`) |
 | Cache | ყველა პასუხი `Cache-Control: no-store` |
 | დრო | ISO 8601 **ზონით** (`+04:00` ან `Z`); ზონის გარეშე → 422 |
@@ -120,8 +120,12 @@
 პასუხი 200 `lookup.response.schema.json`: `existing[]` — `qc_items`-ის **ყველა** ჩანაწერი (ნებისმიერი `kind`/`state`,
 `archived`-ის ჩათვლით), რომლის `cadcode` ∈ `cadcodes` **ან** `protocol_number` ∈ `protocol_numbers`.
 
-**კოდის შედარება — ჰარეების გარეშე (v1.1):** ორივე მხარე — `"".join(cadcode.split())` / SQL `REPLACE(cadcode, ' ', '')`
-(ისტორიული კოდი ხელით შევსებული ცხრილიდანაა და შეიძლება ჰარე ჰქონდეს). პასუხში ბრუნდება **შენახული** კოდი, როგორც
+**კოდის შედარება — whitespace-ის გარეშე (v1.1):** ორივე მხარე იშლის **ერთსა და იმავე** სიმბოლოებს — ზუსტად იმას,
+რასაც Python-ის `str.split()` ჭრის (`str.isspace()`, 29 სიმბოლო: ჰარე, ტაბი, CR/LF, VT/FF, U+001C–U+001F, U+0085,
+NBSP U+00A0, U+1680, U+2000–U+200A, U+2028/U+2029, U+202F, U+205F, U+3000). Python — `str.translate` ამ სიმრავლით
+(= `"".join(s.split())`); SQL — `REPLACE(…)` თითოეულ სიმბოლოზე (`services/distribution_api.WS` / `norm_code_sql`).
+ტესტი ამოწმებს, რომ სიმრავლე = ყველა `isspace()` სიმბოლო და რომ ჰარით / NBSP-ით / ტაბით შენახული კოდი მოიძებნება
+(ისტორიული კოდი ხელით შევსებული ცხრილიდანაა და შეიძლება ასეთი სიმბოლო ჰქონდეს). პასუხში ბრუნდება **შენახული** კოდი, როგორც
 ბაზაშია. ოქმის ნომერი — ზუსტი შედარებით. (გამონაკლისი: თუ სალომესთან შეთანხმებით, read-only, დადასტურდება, რომ
 Production-ზე `qc_items.cadcode`-ში ჰარე არ არის — ზუსტი შედარებაც საკმარისია; ქცევა არ იცვლება.)
 `match` = `cadcode` | `protocol` | `both`. დალაგება: `cadcode`, `protocol_number`.
@@ -352,7 +356,9 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 D4-ის რისკები (Hosted `/distribution` უცვლელია; დაცვა — T-043):
 - **დუბლიკატი კოდით:** Desktop კოდით ამოწმებს, Hosted კი ოქმის ნომრით და `(protocol_number, cadcode)`-ით
   (`services/distribution/service.py`). Desktop-ის ჩაწერილი კოდი Hosted-მა შეიძლება მეორე ოქმით ხელახლა ჩაწეროს და პირიქით;
-- **ორმაგი კვოტა:** ოპერატორი ორივე წყაროდან იღებს;
+- **T-035 (Excel-ის იმპორტი, `/distribution/import`):** იგივე რისკი — ის კოდით არ ამოწმებს Desktop-ის ჩაწერილ ოქმებს
+  და პირიქით; რჩება სარეზერვოდ, უცვლელად. ფარავს T-043;
+- **ორმაგი კვოტა:** ოპერატორი რამდენიმე წყაროდან იღებს;
 - **სხვადასხვა წესი:** Hosted-ის `source.py` სისტემური სერვისის ოქმს უშვებს, Desktop — არა;
 - **ერთდროულობა:** advisory lock მხოლოდ ამ API-ს იცავს.
 
@@ -422,3 +428,5 @@ Invoke-RestMethod http://127.0.0.1:8200/api/v1/distribution/context -Headers $h
 8. §8.1 — `protocol_creator_id` = მთავარი ამზომველის მომხმარებელი (ცალკე სახელით ძებნა აღარ არის).
 9. §11 — ვარიანტი A: `_MIGRATION_ONLY` + `scripts/migrate_dist_api.py` (`--dry-run` / `--apply`), უკან დაბრუნება.
 10. §12 — პასუხები; §13 — ლოკალური ტესტი (ახალი).
+11. (იმპლემენტაციისას, კოორდინატორის დაზუსტებით) §6 — whitespace-ის ზუსტი სიმრავლე Python / SQL-ში; §1 — 415 მხოლოდ
+    POST / PUT-ზე, `GET /context` Content-Type-ის გარეშე; §12 D4 — T-035-ის რისკი.

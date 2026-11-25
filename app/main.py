@@ -33,6 +33,7 @@ from .routes import archive as archive_routes
 from .routes import deputies as deputies_routes
 from .routes import decision_change as decision_change_routes
 from .routes import report_adjustments as report_adjustments_routes
+from .routes import distribution_api as distribution_api_routes
 from .services.preqc_ingest import ENDPOINT as PREQC_ENDPOINT, authenticate as preqc_authenticate
 from .services.preqc_f2 import PATH_RE as PREQC_F2_PATH, VIEW_PATH_RE as PREQC_F2_VIEW_PATH
 from .services.preqc_map import PATH_RE as PREQC_MAP_PATH
@@ -56,7 +57,8 @@ from .services.archive import TABLES as _ARCHIVE_TABLES  # noqa: E402
 from .services.decision_change import TABLES as _DECISION_TABLES  # noqa: E402  (scripts/migrate_decision_change.py)
 from .services.deputies import TABLES as _DEPUTY_TABLES  # noqa: E402  (scripts/migrate_deputies.py)
 from .services.block_order import TABLES as _BLOCK_ORDER_TABLES  # noqa: E402  (scripts/migrate_operator_block_order.py)
-_MIGRATION_ONLY = _ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES + _BLOCK_ORDER_TABLES
+from .services.distribution_api import TABLES as _DIST_API_TABLES  # noqa: E402  (scripts/migrate_dist_api.py)
+_MIGRATION_ONLY = _ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES + _BLOCK_ORDER_TABLES + _DIST_API_TABLES
 Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name not in _MIGRATION_ONLY])
 
 # 📊 T-040: სტატისტიკის snapshot-ების ფონური განახლება — სერვერის სიცოცხლის განმავლობაში (lifespan); გაჩერებისას
@@ -91,6 +93,7 @@ app.include_router(archive_routes.router)
 app.include_router(deputies_routes.router)
 app.include_router(decision_change_routes.router)
 app.include_router(report_adjustments_routes.router)
+app.include_router(distribution_api_routes.router)
 
 
 @app.middleware("http")

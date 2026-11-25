@@ -950,3 +950,42 @@ class FeedbackNote(Base):
         CheckConstraint(_in("kind", ("bug", "wrong_check", "idea", "other")), name="ck_feedback_kind"),
         CheckConstraint(_in("status", ("new", "in_review", "done", "declined")), name="ck_feedback_status"),
     )
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  T-042 — Desktop-იდან განაწილების API (docs/api/distribution-v1.md). 🔐 migration-only (scripts/migrate_dist_api.py)
+# ══════════════════════════════════════════════════════════════════════
+class DistApiToken(Base):
+    """მანქანური ტოკენი, მიბმული ერთ მომხმარებელზე (admin / qc_manager). ნედლი secret არ ინახება — მხოლოდ SHA-256."""
+    __tablename__ = "dist_api_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    label: Mapped[str] = mapped_column(String(64))
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+
+class DistApiRun(Base):
+    """Desktop-ის ერთი run (Idempotency). 🔐 მოთხოვნის სხეული არ ინახება — მხოლოდ მისი SHA-256 და 201-ის პასუხი (PID-ის გარეშე)."""
+    __tablename__ = "dist_api_runs"
+
+    run_key: Mapped[str] = mapped_column(String(36), primary_key=True)
+    idempotency_key: Mapped[str] = mapped_column(String(64))
+    distribution_run_id: Mapped[int | None] = mapped_column(ForeignKey("distribution_runs.id"), index=True)
+    token_id: Mapped[int | None] = mapped_column(ForeignKey("dist_api_tokens.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    response: Mapped[dict | None] = mapped_column(JSON)
+    rolled_back_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+
+
+class ItemPersonPid(Base):
+    """🔐 შემსრულებლის პირადი ნომერი (მხოლოდ QCP_DIST_STORE_PID=1). არსად ჩანს: HTML, JSON, ექსპორტი, ლოგი, audit."""
+    __tablename__ = "item_person_pids"
+
+    item_person_id: Mapped[int] = mapped_column(ForeignKey("item_people.id", ondelete="CASCADE"), primary_key=True)
+    personal_id: Mapped[str] = mapped_column(String(32))
+
+    def __repr__(self):  # 🔐 personal_id არ იბეჭდება
+        return f"<ItemPersonPid {self.item_person_id}>"
