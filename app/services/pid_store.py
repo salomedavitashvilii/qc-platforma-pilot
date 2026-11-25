@@ -33,6 +33,19 @@ def owners_by_pid(db) -> dict:
     return {p: next(iter(ids)) for p, ids in owners.items() if len(ids) == 1}
 
 
+def same_pid_owners(db, pid) -> list:
+    """D-7 კრიტერიუმი (ერთი ადგილი): აქტიური surveyor / field_manager, რომლის normalize(personal_id) = normalize(pid)."""
+    from sqlalchemy import select
+
+    from .. import domain as D
+    from ..models import User
+    p = normalize(pid)
+    if p is None:
+        return []
+    return [u for u in db.scalars(select(User).where(User.active.is_(True), User.personal_id.is_not(None)))
+            if normalize(u.personal_id) == p and u.has_role(D.SURVEYOR, D.FIELD_MANAGER)]
+
+
 def link_by_pid(db, user, actor=None, request=None) -> dict:
     """D-7 (ანგარიშის შექმნისას / personal_id-ის ცვლილებისას): normalize(PID) = normalize(users.personal_id), ზუსტად ერთი
     აქტიური surveyor / field_manager → მიბმა. მხოლოდ ცარიელი `item_people.user_id` (kind=surveyor) ივსება; არსებული
@@ -41,14 +54,13 @@ def link_by_pid(db, user, actor=None, request=None) -> dict:
     from sqlalchemy import select
 
     from .. import domain as D
-    from ..models import AuditLog, ItemPerson, ItemPersonPid, QcItem, User
+    from ..models import AuditLog, ItemPerson, ItemPersonPid, QcItem
     pid = normalize(user.personal_id)
     if pid is None:
         return {"linked": 0, "reason": "no_pid"}
     actor_id = actor.id if actor is not None else None
     ip = request.client.host if request is not None and request.client else None
-    same = [u for u in db.scalars(select(User).where(User.active.is_(True), User.personal_id.is_not(None)))
-            if normalize(u.personal_id) == pid and u.has_role(D.SURVEYOR, D.FIELD_MANAGER)]
+    same = same_pid_owners(db, pid)
     if len(same) > 1:
         db.add(AuditLog(actor_id=actor_id, action="pid_link_ambiguous", entity="user", entity_id=user.id,
                         detail={"user_id": user.id, "accounts": len(same)}, ip=ip))

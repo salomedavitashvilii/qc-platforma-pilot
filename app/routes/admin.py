@@ -75,13 +75,12 @@ def user_edit(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get
 
 
 def _pid_dupes(db, u, pid) -> int:
-    """რამდენ სხვა ანგარიშს აქვს იგივე (ნორმალიზებული) პირადი ნომერი. 🔐 მნიშვნელობა არსად ბრუნდება."""
+    """რამდენ სხვა აქტიურ surveyor / field_manager-ს აქვს იგივე ნომერი — D-7-ის კრიტერიუმი (pid_store.same_pid_owners).
+    არააქტიური ან სხვა როლის ანგარიში მიბმას არ ბლოკავს (Codex P2). 🔐 მნიშვნელობა არსად ბრუნდება."""
     from ..services import pid_store
     if not pid:
         return 0
-    return sum(1 for uid, p in db.execute(select(User.id, User.personal_id).where(User.personal_id.is_not(None),
-                                                                                 User.id != u.id))
-               if pid_store.normalize(p) == pid)
+    return sum(1 for x in pid_store.same_pid_owners(db, pid) if x.id != u.id)
 
 
 def _pid_edit(db, u) -> dict:

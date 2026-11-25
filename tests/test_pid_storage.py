@@ -163,3 +163,28 @@ def test_admin_personal_id_edit(w, db, monkeypatch):
     # არა-ადმინი → 403
     q = _login(w["qcm"], D.QC_MANAGER)
     assert q.post(f"/admin/users/{u.id}/personal-id", data={"personal_id": PID_U}, headers=h).status_code == 403
+
+
+def test_admin_dupes_use_d7_criterion(w, db, monkeypatch):
+    """Codex P2: არააქტიური / სხვა როლის ანგარიში დუბლიკატად არ ითვლება და D-7 მიბმას არ ბლოკავს."""
+    from app.routes.admin import _pid_dupes
+    from test_distribution_api import _login
+    monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    assert put(w, body(w, [item(w, "202.86.01.01.001.001", "8600001", author="უცნობი Z",
+                                performers=[perf("უცნობი Z", PID_D)])])).status_code == 201
+    off = make_user(db, "წასული ამზომველი Z", D.SURVEYOR)
+    qc = make_user(db, "ოპერატორი Z", D.QC_OPERATOR)
+    off.personal_id = qc.personal_id = PID_D
+    off.active = False
+    u = make_user(db, "ახალი ამზომველი Z", D.SURVEYOR)
+    db.commit()
+    assert _pid_dupes(db, u, PID_D) == 0
+    r = _login(w["admin"], D.ADMIN).post(f"/admin/users/{u.id}/personal-id", data={"personal_id": PID_D},
+                                         headers={"origin": "http://testserver"}, follow_redirects=False)
+    assert "ok=" in r.headers["location"] and PID_D not in r.headers["location"]
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(ItemPerson).where(ItemPerson.user_id == u.id)) == 1
+    other = make_user(db, "აქტიური ორეული Z", D.FIELD_MANAGER)                            # აქტიური დუბლიკატი → ბლოკავს
+    other.personal_id = PID_D
+    db.commit()
+    assert _pid_dupes(db, u, PID_D) == 1
