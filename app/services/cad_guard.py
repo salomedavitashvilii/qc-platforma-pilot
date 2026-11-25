@@ -77,15 +77,18 @@ def _released(session, outcome):
 
 # QA P2 (2026-11-25): after_commit / after_rollback SAVEPOINT-ზეც (begin_nested) ირთვება — ისინი მხოლოდ შედეგს
 # ინიშნავენ; მეტრიკა იხურება მხოლოდ **გარე** ტრანზაქციის დასრულებაზე (საკეტი სწორედ მაშინ თავისუფლდება).
+# QA P2 (2026-11-25, მეორე): SAVEPOINT-ის commit-ზე `after_commit` ირთვება და `in_nested_transaction()` = True —
+# ასეთი შედეგი არ ითვლება. `Session.close()` / გარე rollback-ი `after_rollback`-ს ყოველთვის არ რთავს — ამიტომ
+# ნაგულისხმევი შედეგი „rollback“-ია და „commit“ მხოლოდ გარე ტრანზაქციის commit-ზე იწერება.
 @event.listens_for(Session, "after_commit")
 def _after_commit(session):
-    if "cad_lock" in session.info:
+    if "cad_lock" in session.info and not session.in_nested_transaction():
         session.info["cad_lock_outcome"] = "commit"
 
 
 @event.listens_for(Session, "after_rollback")
 def _after_rollback(session):
-    if "cad_lock" in session.info:
+    if "cad_lock" in session.info and not session.in_nested_transaction():
         session.info["cad_lock_outcome"] = "rollback"
 
 

@@ -524,7 +524,12 @@ def test_build_db_refuses_before_any_destructive_step(tmp_path, monkeypatch):
     assert "--force" not in open(B.__file__, encoding="utf-8").read()
 
 
-def test_stale_backlog_hidden_from_list_and_counter(g, db):
+def test_stale_backlog_hidden_from_list_and_counter(g, db, monkeypatch):
+    """თვითკმარი: განაწილების გარე წყარო (distributor.sqlite) არ იკითხება — სინთეტიკური source_info."""
+    import app.routes.distribution as RD
+    monkeypatch.setattr(RD.source, "source_info", lambda *a, **k: {
+        "ok": True, "gdb_name": "SYNTHETIC_TEST.gdb", "imported_at": "2026-11-25T01:00:00", "rows": 0,
+        "max_date": "2026-11-24", "path": "synthetic"})
     _seed_existing(db, g, D.SYSTEMATIC, D.CLOSED, False, "202.87.01.01 .001.001")      # სხვა გზით განაწილდა
     db.add(DistributionBacklog(protocol_number="4700001", cadcode="202.87.01.01.001.001", block_key="202.87.01.01.001",
                                record={"cadcode": "202.87.01.01.001.001"}, status="open"))
@@ -551,3 +556,47 @@ def test_build_demo_db_default_follows_qcp_data_dir(monkeypatch, tmp_path):
     (f / m.DB_NAME).write_bytes(b"x")
     with pytest.raises(m.Refused):                                            # არსებული ბაზა — --force-ის გარეშე არა
         m.prepare_target(f, force=False)
+
+
+# ── QA P2 (მეორე): საკეტის მეტრიკის შედეგი — მხოლოდ გარე ტრანზაქციის მიხედვით ──────────────────────
+def _outcome_case(case):
+    """→ საკეტის მეტრიკის ჩანაწერები ამ სცენარისთვის (path = case)."""
+    from sqlalchemy import text as sqltext
+    s = SessionLocal()
+    G.begin_locked(s, case)
+    if case.startswith("sp_commit"):
+        with s.begin_nested():
+            s.execute(sqltext("SELECT 1"))
+    elif case.startswith("sp_rollback"):
+        try:
+            with s.begin_nested():
+                s.execute(sqltext("SELECT 1"))
+                raise ValueError("synthetic")
+        except ValueError:
+            pass
+    if case.endswith("outer_commit"):
+        s.commit()
+    elif case.endswith("outer_rollback"):
+        s.rollback()
+    s.close()                                                                 # close() ყოველ სცენარში — ბოლოს
+    return [x for x in G.STATS if x["path"] == case]
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("sp_commit_outer_commit", "commit"),
+    ("sp_commit_outer_rollback", "rollback"),
+    ("sp_commit_close", "rollback"),                                          # Session.close() commit-ის გარეშე
+    ("sp_rollback_outer_commit", "commit"),
+    ("plain_outer_commit", "commit"),
+    ("plain_outer_rollback", "rollback"),
+    ("plain_close", "rollback"),
+])
+def test_lock_metric_outcome_follows_outer_transaction(g, db, case, expected):
+    G.STATS.clear()
+    rec = _outcome_case(case)
+    assert len(rec) == 1, rec                                                 # ერთი ჩანაწერი — გარე ტრანზაქციაზე
+    assert rec[0]["outcome"] == expected
+    other = SessionLocal()                                                    # საკეტი მართლა გათავისუფლდა
+    G.begin_locked(other, "after-" + case)
+    other.rollback()
+    other.close()
