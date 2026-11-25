@@ -285,3 +285,43 @@ def test_full_package_transfer_allowed_without_decryption(w, db, monkeypatch, ke
     db.expire_all()
     moved = db.get(ItemPersonPid, b.item_person_id)
     assert V.decrypt(moved.pid_idx, moved.pid_enc, moved.enc_key_id) == "00000000101"
+
+
+# ── 6. personal_id-ის ადმინისტრაციული რედაქტირება (§8.1) ─────────────────────
+def test_admin_personal_id_edit(w, db, monkeypatch, keys):
+    from test_distribution_api import _login
+    monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    assert put(w, body(w, [item(w, "202.85.01.01.001.001", "8500001", author="უცნობი Y",
+                                performers=[perf("უცნობი Y", PID_U)])])).status_code == 201
+    u = make_user(db, "ახალი ამზომველი Y", D.SURVEYOR)
+    db.commit()
+    adm = _login(w["admin"], D.ADMIN)
+    h = {"origin": "http://testserver"}
+    r = adm.post(f"/admin/users/{u.id}/personal-id", data={"personal_id": "12ab"}, headers=h, follow_redirects=False)
+    assert r.status_code == 303 and "err=" in r.headers["location"] and "12ab" not in r.headers["location"]
+    r = adm.post(f"/admin/users/{u.id}/personal-id", data={"personal_id": " " + PID_U}, headers=h, follow_redirects=False)
+    assert r.status_code == 303 and "ok=" in r.headers["location"] and PID_U not in r.headers["location"]
+    db.expire_all()
+    assert db.get(User, u.id).personal_id == PID_U
+    assert db.scalar(select(func.count()).select_from(ItemPerson).where(ItemPerson.user_id == u.id)) == 1
+    au = db.scalars(select(AuditLog).where(AuditLog.action.in_(["user_personal_id_set", "pid_linked"]))).all()
+    assert {a.action for a in au} == {"user_personal_id_set", "pid_linked"}
+    assert all(PID_U not in json.dumps(a.detail) for a in au)
+    # GET — pid_edit კონტექსტი (ნიღბით); გვერდზე სრული ნომერი არა
+    page = adm.get(f"/admin/users/{u.id}")
+    assert page.status_code == 200 and PID_U not in page.text
+    from app.routes.admin import _pid_edit
+    pe = _pid_edit(db, db.get(User, u.id))
+    assert pe == {"url": f"/admin/users/{u.id}/personal-id", "has_pid": True, "masked": "•••••••0077",
+                  "duplicate": 0, "err": None}
+    # დუბლიკატი → გაფრთხილება, მიბმა არა
+    other = make_user(db, "სხვა ანგარიში Y", D.SURVEYOR)
+    db.commit()
+    r = adm.post(f"/admin/users/{other.id}/personal-id", data={"personal_id": PID_U}, headers=h, follow_redirects=False)
+    assert "err=" in r.headers["location"] and PID_U not in r.headers["location"]
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(ItemPerson).where(ItemPerson.user_id == other.id)) == 0
+    assert _pid_edit(db, db.get(User, other.id))["duplicate"] == 1
+    # არა-ადმინი → 403
+    q = _login(w["qcm"], D.QC_MANAGER)
+    assert q.post(f"/admin/users/{u.id}/personal-id", data={"personal_id": PID_U}, headers=h).status_code == 403

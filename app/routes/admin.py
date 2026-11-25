@@ -71,7 +71,54 @@ def user_edit(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get
     current_team = db.scalar(select(TeamMember).where(TeamMember.user_id == u.id,
                                                       TeamMember.valid_to.is_(None)))
     return render(request, ctx, "admin/user_edit.html", active="admin", u=u, teams=teams,
-                  current_team=current_team)
+                  current_team=current_team, pid_edit=_pid_edit(db, u))
+
+
+def _pid_dupes(db, u, pid) -> int:
+    """რამდენ სხვა ანგარიშს აქვს იგივე (ნორმალიზებული) პირადი ნომერი. 🔐 მნიშვნელობა არსად ბრუნდება."""
+    from ..services import pid_vault
+    if not pid:
+        return 0
+    return sum(1 for uid, p in db.execute(select(User.id, User.personal_id).where(User.personal_id.is_not(None),
+                                                                                 User.id != u.id))
+               if pid_vault.normalize(p) == pid)
+
+
+def _pid_edit(db, u) -> dict:
+    """T-045 §8.1 — UI (admin/_pid_edit.html): {url, has_pid, masked, duplicate, err}. სრული ნომერი — არა."""
+    from ..services import pid_vault
+    from ..templating import mask_pid
+    pid = pid_vault.normalize(u.personal_id)
+    return {"url": f"/admin/users/{u.id}/personal-id", "has_pid": bool(pid), "masked": mask_pid(pid) if pid else "",
+            "duplicate": _pid_dupes(db, u, pid), "err": None}
+
+
+@router.post("/admin/users/{user_id}/personal-id")
+async def user_personal_id(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
+    """🔐 T-045 §8.1: მხოლოდ admin (View As-ში — ცენტრალურად დაბლოკილი); audit PID-ის გარეშე; D-7 მიბმა მხოლოდ ცარიელ
+    user_id-ზე და მხოლოდ თუ ნომერი ერთ ანგარიშზეა. მნიშვნელობა შეცდომაშიც / redirect-შიც არ ბრუნდება."""
+    from ..services import pid_vault
+    same_origin(request)
+    u = db.get(User, user_id)
+    if u is None:
+        raise HTTPException(404, "მომხმარებელი ვერ მოიძებნა.")
+    form = await request.form()
+    pid = pid_vault.normalize(form.get("personal_id"))
+    back = f"/admin/users/{user_id}"
+    if pid is None:
+        return redirect(back, err="პირადი ნომერი უნდა იყოს 9–11 ციფრი.")
+    had = bool(pid_vault.normalize(u.personal_id))
+    u.personal_id = pid
+    audit(db, ctx.user, "user_personal_id_set", "user", u.id, {"user_id": u.id, "had_pid": had}, request)
+    dupes = _pid_dupes(db, u, pid)
+    if dupes:
+        db.commit()
+        return redirect(back, err=f"პირადი ნომერი შენახულია, მაგრამ იგივე ნომერი აქვს კიდევ {dupes} ანგარიშს — "
+                                  "ოქმები ავტომატურად არ მიება. გადაამოწმეთ ანგარიშები.")
+    res = pid_vault.link_by_pid(db, u, actor=ctx.user, request=request)
+    db.commit()
+    note = f" ძველ ოქმებს მიება: {res['linked']}." if res.get("linked") else ""
+    return redirect(back, ok="პირადი ნომერი შენახულია." + note)
 
 
 @router.post("/admin/users/{user_id}")
