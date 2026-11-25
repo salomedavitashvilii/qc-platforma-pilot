@@ -14,6 +14,7 @@
 უკან დაბრუნება (მხოლოდ მანამ, სანამ dist_pool_uploads ცარიელია, QCP_DIST_POOL=0-ით):
     DROP TABLE dist_pool_pids; DROP TABLE dist_pool_items; DROP TABLE dist_pool_uploads;
     DROP TABLE dist_pool_missions; DROP TABLE dist_pool_rules; DROP TABLE dist_operator_state;
+    DROP INDEX IF EXISTS ix_qc_items_cad_norm;   -- T-044 §9 (qc_items-ის მონაცემს არ ეხება)
 სკრიპტი ამას არ აკეთებს."""
 import argparse
 import sys
@@ -43,6 +44,9 @@ def ddl(engine) -> list[str]:
         out.append(str(CreateTable(t, if_not_exists=True).compile(dialect=engine.dialect)).strip())
         for ix in sorted(t.indexes, key=lambda i: i.name):
             out.append(str(CreateIndex(ix, if_not_exists=True).compile(dialect=engine.dialect)).strip())
+    from app.services.cad_guard import CAD_NORM_INDEX          # T-044 §9: qc_items-ის expression index (migration-only)
+    out.append(str(CreateIndex(CAD_NORM_INDEX, if_not_exists=True).compile(
+        dialect=engine.dialect, compile_kwargs={"literal_binds": True})).strip())
     return out
 
 

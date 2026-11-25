@@ -520,7 +520,8 @@ def _fill_one(db, op, need, blocks, strata, paused, prio, ratio, actor, people, 
             break
         tier = [b for b in E if _priority(b, prio)] or [b for b in E if not _priority(b, prio)]
         S1 = [b for b in tier if len(b["open"]) == 1 and b["total"] == 1]
-        M = [b for b in tier if b not in S1]
+        # T-044 §9: იგივე დაყოფა O(n)-ით (ადრე `b not in S1` — სიაში dict-ების შედარება, O(n²)); შედეგი და რიგი უცვლელია
+        M = [b for b in tier if not (len(b["open"]) == 1 and b["total"] == 1)]
         if credit >= 100 and S1:
             b, kind = RNG.choice(S1), "single_paid"
         elif M:
