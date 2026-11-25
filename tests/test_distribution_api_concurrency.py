@@ -226,7 +226,8 @@ def test_overlapping_runs_db_lock_only(w, db, nolock):
 
 
 # ── 5000 ოქმი (PostgreSQL / ლოკალური გაზომვა; ნაგულისხმევად გამოტოვებულია) ───────
-@pytest.mark.skipif("os.environ.get('QCP_TEST_PERF') != '1'", reason="QCP_TEST_PERF=1 — 5000-ოქმიანი გაზომვა")
+@pytest.mark.skipif("os.environ.get('QCP_TEST_PERF') != '1' and os.environ.get('QCP_TEST_FULL_PG') != '1'",
+                    reason="5000-ოქმიანი გაზომვა: QCP_TEST_PERF=1 ან PostgreSQL CI (QCP_TEST_FULL_PG=1)")
 def test_run_5000_items_within_30s(w, db):
     from test_distribution_api import perf
     from conftest import make_user
@@ -251,6 +252,70 @@ def test_run_5000_items_within_30s(w, db):
         r = put(w, b)
         status, res = r.status_code, r.json()
     took = time.perf_counter() - t0
-    print(f"\n5000 items: {took:.2f}s, body {len(raw)} bytes, dialect {db.get_bind().dialect.name}")
+    msg = f"T-042 perf: 5000 items {took:.2f}s, body {len(raw)} bytes, dialect {db.get_bind().dialect.name}"
+    print("\n" + msg)
+    import warnings
+    warnings.warn(msg)                                   # CI-ის ლოგში (warnings summary) ჩანს -s-ის გარეშეც
     assert status == 201 and res["created"] == 5000
     assert took <= 30
+
+
+# ── HTTP: გაუქმების შემდეგ QC ჩაწერა — კონტროლირებადი უარი (არა 500) ───────────
+@pytest.mark.parametrize("kind", ["comment", "draft", "verdict"])
+def test_http_qc_write_racing_rollback_is_controlled(w, db, nolock, monkeypatch, kind):
+    from test_distribution_api import _login
+    run_id, ids = _run(w)
+    c = _login(w["op"], D.QC_OPERATOR)                               # შესვლა — საკეტამდე
+    v = db.get(QcItem, ids[1]).version
+    data = {"comment": {"action": "comment", "comment": "კომენტარი", "once": secrets.token_urlsafe(24)},
+            "draft": {"action": "save_review", "version": v, "verdict": D.NEGATIVE, "qc_comment": "შუალედური"},
+            "verdict": {"action": "send", "version": v, "verdict": D.NEGATIVE, "qc_comment": "ხარვეზი"}}[kind]
+    data["back"] = "/qc?tab=all"
+    locked, go = threading.Event(), threading.Event()
+    real = S.rollback_plan
+
+    def paused(db_, rid):
+        locked.set()
+        assert go.wait(DONE)
+        return real(db_, rid)
+    monkeypatch.setattr(S, "rollback_plan", paused)
+    out, res = {}, {}
+    t = _rollback_thread(run_id, w, out)
+    t.start()
+    assert locked.wait(DONE)
+
+    def post():
+        try:
+            res["r"] = c.post(f"/items/{ids[1]}/action", data=data, headers={"origin": "http://testserver"},
+                              follow_redirects=False)
+        except Exception as e:  # noqa: BLE001 — 500 → TestClient-ი აქ აგდებს
+            res["e"] = e
+    tw = threading.Thread(target=post)
+    tw.start()
+    assert _alive_after(tw), "QC request must wait for the rollback lock"
+    go.set()
+    t.join(DONE)
+    tw.join(DONE)
+    assert out.get("res") == {"deleted": 2}
+    assert "e" not in res, repr(res.get("e"))
+    r = res["r"]
+    assert r.status_code == 303
+    loc = r.headers["location"]
+    assert loc.startswith("/qc?tab=all") and "err=" in loc and f"/items/{ids[1]}" not in loc
+    assert _count(QcItem, QcItem.id, ids) == 0 and _count(QcEvent, QcEvent.item_id, ids) == 0
+
+
+def test_http_real_integrity_error_is_not_hidden(w, db, monkeypatch):
+    """ოქმი არსებობს → IntegrityError არ ინიღბება (იგივე შეცდომა ზემოთ მიდის)."""
+    from sqlalchemy.exc import IntegrityError
+    from test_distribution_api import _login
+    import app.routes.items as R
+    run_id, ids = _run(w)
+
+    def boom(*a, **k):
+        raise IntegrityError("INSERT …", {}, Exception("synthetic"))
+    monkeypatch.setattr(R, "apply", boom)
+    c = _login(w["op"], D.QC_OPERATOR)
+    with pytest.raises(IntegrityError):
+        c.post(f"/items/{ids[1]}/action", data={"action": "comment", "comment": "x", "once": "t" * 20},
+               headers={"origin": "http://testserver"})
