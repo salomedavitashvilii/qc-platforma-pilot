@@ -195,7 +195,7 @@ def available_actions(db, item, user, role) -> list[str]:
             if item.verdict == D.CLARIFICATION:              # ძველი დაზუსტება — დასრულება ყოველთვის შეიძლება
                 acts += ["resolve_clarification"] + (["clarify_again"] if CLARIFICATION_ENABLED else [])
             else:
-                acts += ["qc_confirm", "qc_return"]
+                acts += ["qc_confirm", "qc_return", "save_returned"]   # save_returned — შუალედური შენახვა (2026-11-25)
                 if can_close_no_fix(item):                 # მესამე შედეგი (2026-11-19) — მხოლოდ „გავითვალისწინებთ“-ზე
                     acts.append("qc_close_no_fix")
     if qcm:
@@ -429,6 +429,20 @@ def _apply_verdict(item, verdict, now):
 
 def _flag(form, key):
     return str(form.get(key) or "").lower() in ("on", "1", "true", "yes")
+
+
+def returned_draft(db, item) -> dict | None:
+    """უკან მობრუნებულის (AWAITING_QC) შენახული სამუშაო ვერსია (save_returned, 2026-11-25): ბოლო `review_saved`
+    მოვლენის data["returned_draft"], თუ ის ოქმის ბოლო ჩამოსვლის (→ AWAITING_QC) შემდეგაა. ძველი ციკლის დრაფტი — არა."""
+    if item.state != D.AWAITING_QC:
+        return None
+    arrived = db.scalar(select(QcEvent.id).where(QcEvent.item_id == item.id, QcEvent.to_state == D.AWAITING_QC,
+                                                 QcEvent.from_state != D.AWAITING_QC)
+                        .order_by(QcEvent.id.desc()).limit(1)) or 0
+    ev = db.scalars(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action == "review_saved",
+                                          QcEvent.id > arrived).order_by(QcEvent.id.desc())).first()
+    d = ev.data if ev is not None and isinstance(ev.data, dict) else {}
+    return d.get("returned_draft") if isinstance(d.get("returned_draft"), dict) else None
 
 
 def _form_version(form):
@@ -788,6 +802,17 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             item.qcm_decision = D.QCM_BOTH_RIGHT
             _close(item, D.CR_BOTH_RIGHT)
         ev_action, to = action, item.state
+
+    elif action == "save_returned":
+        # უკან მობრუნებულის შუალედური შენახვა (სალომე, 2026-11-25) — გასავლელის save_review-ის ანალოგი: იგივე
+        # `review_saved` მოვლენა (QC-ის შიდა, ველს არ უჩანს), სტატუსი / ველის პასუხი / ოქმის ველები — უცვლელი.
+        # შენახული: გადამოწმების კომენტარი და დროშები (returned_draft → ფორმა ხელახლა გახსნისას).
+        if files:
+            raise WorkflowError("ფაილი შუალედურ შენახვაზე არ ინახება — მიამაგრეთ დადასტურებისას ან დაბრუნებისას.")
+        data = {"returned_draft": {"comment": comment, "manager_required": _flag(form, "manager_required"),
+                                   "notify": _flag(form, "notify")}}
+        comment = None                                         # ისტორიაში ტექსტი არ ჩანს — მხოლოდ ფორმაში აღდგება
+        ev_action, to = "review_saved", frm
 
     elif action == "qc_confirm":
         item.corrected_confirmed = True
