@@ -16,7 +16,6 @@ from app.services import distribution_api as S
 from app.services import distributor_import as imp
 from app.services import pool as P
 from conftest import make_user
-from pid_test_keys import use_test_keys
 from test_distribution_api import H, URL, perf, w  # noqa: F401  (fixture)
 from test_workflow_2026_11 import ORIGIN, login
 
@@ -112,13 +111,12 @@ def test_block_key_mismatch_422(pw):                                            
     assert r.json()["errors"][0]["reason"] == "block_key_mismatch"
 
 
-def test_pid_sealed_never_in_response(pw, db, monkeypatch):
+def test_pid_stored_plain_never_in_response(pw, db, monkeypatch):
     monkeypatch.setattr(config, "DIST_STORE_PID", True)
-    use_test_keys(monkeypatch)
     r = pput(pw, pbody([it(pw, "202.99.01.01.001.001", "9000001", performers=[perf("ამზომველი ა", PID_A)])]))
     assert r.status_code == 201 and PID_A not in r.text
     pk = db.scalars(select(DistPoolPid)).all()
-    assert len(pk) == 1 and pk[0].pid_idx.startswith("pv1-") and PID_A not in pk[0].pid_enc
+    assert len(pk) == 1 and pk[0].personal_id == PID_A                                  # T-045 (საბოლოო): ღია ტექსტი
     rec = json.dumps([p.record for p in pool_rows(db)], ensure_ascii=False)
     au = json.dumps([a.detail for a in db.scalars(select(AuditLog))], ensure_ascii=False)
     assert PID_A not in rec and PID_A not in au
@@ -229,7 +227,6 @@ def give_block(db, bk, op):
 
 def test_return_untouched_block_copies_pid_then_regives(pw, db, monkeypatch):
     monkeypatch.setattr(config, "DIST_STORE_PID", True)
-    use_test_keys(monkeypatch)
     A, B = "202.99.01.01.001", "202.99.01.01.002"
     upload(pw, block(pw, A, 3, performers=[perf("ამზომველი ა", PID_A)]))
     upload(pw, block(pw, B, 3, proto0=9100000))
@@ -278,7 +275,6 @@ def test_return_from_cancelled_upload_deletes_both(pw, db):                     
 
 def test_store_pid_off_give_moves_packages(pw, db, monkeypatch):                         # P2-4
     monkeypatch.setattr(config, "DIST_STORE_PID", True)
-    use_test_keys(monkeypatch)
     upload(pw, block(pw, "202.99.01.01.001", 3, performers=[perf("ამზომველი ა", PID_A)]))
     monkeypatch.setattr(config, "DIST_STORE_PID", False)
     P.refill(db, pw["op"].id)

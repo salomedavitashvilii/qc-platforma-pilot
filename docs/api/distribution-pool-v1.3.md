@@ -4,7 +4,7 @@
 **v1.3.1 (2026-11-25):** Codex-ის ხუთი P1-ის შესწორება (§14) + UI-სთან შეთანხმებული ინტერფეისი (§7, UI `4600238`).
 **v1.3.2 (2026-11-25):** ოთხი P2-ის გადაწყვეტა (§15) — **ლუკამ დაამტკიცა, საბოლოო დაზუსტებებით** (§15, „საბოლოო“); UI `a8a59bd` (View As).
 **ავტორი:** Backend Claude (salome-2). **საფუძველი:** T-042 `3a988b6` (v1.2), T-043 `b9ef317` (QA მიმდინარეობს —
-იმპლემენტაციის საწყისი HEAD საბოლოო QA-ის შემდეგ დაფიქსირდება). **დამოკიდებულება:** T-045 (`pid-vault-v1.md`) — go-live-მდე.
+იმპლემენტაციის საწყისი HEAD საბოლოო QA-ის შემდეგ დაფიქსირდება). **დამოკიდებულება:** T-045 (`pid-storage-v1.md`, საბოლოო).
 **არ იცვლება:** v1.2 (`PUT /runs`, `context`, Idempotency-Key, ლიმიტები, `role` enum, worker guard) — `distribution-v1.md`.
 Desktop-ის `luka/distribution-v2` ფორმატი (T-044 დოკუმენტის §2.1) — **უცვლელად** მიღებულია.
 სინთეტიკური fixture-ები: `docs/api/distribution-v1/pool.*`.
@@ -38,12 +38,11 @@ Desktop ტვირთავს დიაპაზონის ოქმებ�
 | `items[].manager_id` | `context.managers[].id` — სხვა → 422 `unknown_manager` |
 | `items[].block_key` | **სერვერი დამოუკიდებლად ითვლის** (P1-5): `canonical = algo.block_key(norm_code(cadcode))`. კლიენტის მნიშვნელობა `null` → canonical; არა-`null` და ≠ canonical → **422** `block_key_mismatch` (ველი `items[i].block_key`), **არაფერი იწერება**. Desktop-ის payload უცვლელია (ის იგივე `algo.block_key`-ს აგზავნის) |
 | `items[].performers[].role` | `enum: ["field_executor"]` (v1.2 §7.3.1) |
-| `items[].performers[].personal_id` | `^\d{9,11}$` ან `null` (v1.2); ინახება მხოლოდ T-045-ით |
+| `items[].performers[].personal_id` | `^\d{9,11}$` ან `null` (v1.2); ინახება მხოლოდ `QCP_DIST_STORE_PID=1`-ზე, ღია ტექსტად (`pid-storage-v1.md`) |
 
 ### 2.2 ჩაწერა — ერთი ტრანზაქცია
 
 1. დროშები (§10) → ავტორიზაცია → `Content-Length` → 415 → semaphore → JSON → Idempotency-Key → schema → ბიზნეს-ვალიდაცია.
-   T-045 fail-closed (`QCP_DIST_STORE_PID=1`, საცავი არ არის მზად) → 503 `pid_vault`.
 2. **საერთო საკეტი** — `cad_guard.begin_locked(db, "pool_upload")` (420042 / SQLite `BEGIN IMMEDIATE`).
 3. `dist_pool_uploads.upload_key`: იგივე Idempotency-Key → **200** შენახული პასუხით; სხვა → 409 `run_key_reused`;
    გაუქმებული → 409 `run_key_rolled_back` (კოდები იგივე, რაც `/runs`-ზე — Desktop ერთნაირად ამუშავებს).
@@ -58,7 +57,7 @@ Desktop ტვირთავს დიაპაზონის ოქმებ�
    `block_key` = **canonical** (P1-5, §2.1), `zone` / `sector` (`algo`), `drawing_date` (v1.2 §5, თბილისი, naive),
    `manager_id`, `record` (§3.2), `upload_id`.
 7. **შემსრულებლების მიბმა** — v1.2 §8.3–§8.4-ის წესით (PID → სახელი → მიუბმელი); შედეგი `record.performers`-ში
-   (**PID-ის გარეშე**). PID → `dist_pool_pids` (T-045; მხოლოდ `QCP_DIST_STORE_PID=1`).
+   (**PID-ის გარეშე**). PID → `dist_pool_pids.personal_id` (ღია ტექსტი; მხოლოდ `QCP_DIST_STORE_PID=1`).
 8. `audit_log` `desktop_pool_uploaded`: `{upload_key, token_label, items, blocks, singles, performers}` — PID არა.
 
 ### 2.3 პასუხი 201 (`pool.response.schema.json`, `pool.response.201.json`)
@@ -69,7 +68,7 @@ Desktop ტვირთავს დიაპაზონის ოქმებ�
 ```
 
 `blocks` / `singles` — ამ ატვირთვის ოქმების დაჯგუფება `block_key`-ით (ატვირთვის მომენტში, ამ ატვირთვის შიგნით).
-200 — შენახული 201-ის პასუხი. შეცდომები — v1.2 §7.6 (+ 503 `pid_vault`).
+200 — შენახული 201-ის პასუხი. შეცდომები — v1.2 §7.6.
 
 ### 2.4 `POST /lookup` (v1.3)
 
@@ -97,7 +96,7 @@ Desktop (უცვლელი): `match ∈ {cadcode, both}` → არ ტვ�
 |---|---|
 | `dist_pool_uploads` | `id` PK · `upload_key` String(36) **UNIQUE** · `idempotency_key` String(64) · `token_id` FK dist_api_tokens · `created_by_id` FK users · `distribution_run_id` FK distribution_runs · `ranges` JSON · `snapshot` String(200) · `item_count` · `response` JSON (PID-ის გარეშე) · `created_at` · `rolled_back_at` |
 | `dist_pool_items` | `id` PK · `upload_id` FK (index) · `cadcode` String(64) · `cad_key` String(64) — **partial UNIQUE** `WHERE status != 'removed'` (PostgreSQL / SQLite partial index; აქტიური დუბლიკატი დაუშვებელია, `removed` ისტორია რჩება) · `protocol_number` String(32) · `block_key` String(64) · `zone` String(8) · `sector` String(16) · `drawing_date` DateTime · `manager_id` FK users · `record` JSON · `status` (`open` / `assigned` / `removed`, CHECK) · `removed_reason` String(32) · `qc_item_id` FK qc_items **UNIQUE NULL** · `assigned_to_id` FK users · `assigned_at` · `returned_count` · `created_at` · ინდექსები: `(status, block_key)`, `(block_key, status)`, `(status, zone)`, `(status, manager_id)`, `(status, drawing_date)`, `(assigned_to_id, status)` |
-| `dist_pool_pids` | T-045 §4 (`pool_item_id` FK CASCADE + `position` PK, `pid_idx`, `idx_key_id`, `pid_enc`, `enc_key_id`) |
+| `dist_pool_pids` | (`pool_item_id`, `position`) PK · `pool_item_id` FK CASCADE · `personal_id` String(11) NOT NULL, index · `created_at` (`pid-storage-v1.md`) |
 | `dist_pool_missions` | `id` · `name` String(120) · `date_from` Date · `date_to` Date · `coverage_pct` 0–100 (CHECK) · `active` · `created_by_id` · `created_at` · `updated_at` |
 | `dist_pool_rules` | `id` · `kind` (`zone` / `sector` / `manager`, CHECK) · `value` String(32) · `level` (`priority` / `paused`, CHECK) · `created_by_id` · `created_at` · UNIQUE(`kind`, `value`) |
 | `dist_operator_state` | `operator_id` PK FK users · `singles_credit` INTEGER (ასედები: 100 = 1 ცალკეული) · `last_refill_at` · `last_refill_try_at` |
@@ -230,8 +229,8 @@ while need > 0:
    მოთხოვნა. ერთი შეხებულიც → ბლოკი ოპერატორთან რჩება; ადმინი ხედავს ბლოკს და მიზეზს (ოქმი + მიზეზების კოდები).
 4. დაბრუნება — **ერთ ჩაკეტილ ტრანზაქციაში, ზუსტად ამ რიგით** (P1-2; ნებისმიერი შეცდომა → სრული rollback, არაფერი
    იცვლება):
-   1. PID-ის **კოპირება** `item_person_pids` → `dist_pool_pids` (pool_item_id + position; `pid_idx` / `pid_enc` / key_id
-      უცვლელად — AAD item-ზე არ არის მიბმული);
+   1. PID-ის **კოპირება** `item_person_pids` → `dist_pool_pids` (pool_item_id + position; `personal_id` უცვლელად,
+      ღია ტექსტი — `pid-storage-v1.md`);
    2. აუზის ჩანაწერი: `qc_item_id = NULL` (**FK-ის გათავისუფლება**), `status = open`, `assigned_to_id = NULL`,
       `assigned_at = NULL`, `returned_count + 1`;
    3. `qc_items`-ის წაშლა (`presence`, `qc_events`, `item_people` → CASCADE `item_person_pids`);
@@ -314,11 +313,9 @@ retry_after: int} | None` — კონტექსტში **მხოლო�
 "/admin/users/{id}/personal-id", has_pid: bool, masked: mask_pid(...), duplicate: int, err: str|None}`; POST → redirect
 `/admin/users/{id}?ok=…` / `?err=…`.
 
-## 8. 🔐 PID — T-045
+## 8. 🔐 PID — T-045 (საბოლოო: `pid-storage-v1.md`)
 
-ყველაფერი `pid-vault-v1.md`-ის მიხედვით: `dist_pool_pids` (HMAC + AES-GCM), მიცემისას → `item_person_pids`, დაბრუნებისას →
-უკან CASCADE-მდე, გაუქმებისას CASCADE. `record` / `response` / audit / events / UI / ექსპორტი / ლოგი — PID არასოდეს.
-`QCP_DIST_STORE_PID=1` + საცავი მზად არ არის → `/pool` და `/runs` 503 `pid_vault`.
+`dist_pool_pids.personal_id` / `item_person_pids.personal_id` — ღია ტექსტი, String(11). მიცემისას `dist_pool_pids` → `item_person_pids` (გადატანა), დაბრუნებისას → უკან (CASCADE-მდე), გაუქმებისას — CASCADE; ეს წესი `QCP_DIST_STORE_PID`-ისგან დამოუკიდებელია. D-7 ხელახალი მიბმა — `normalize(PID) = normalize(users.personal_id)`, ზუსტად ერთი აქტიური surveyor / field_manager. `record` / `response` / audit / events / UI / ექსპორტი / ლოგი — PID არასოდეს; PID-ით ძებნა არ არსებობს.
 
 ## 9. წარმადობა
 
@@ -333,13 +330,13 @@ retry_after: int} | None` — კონტექსტში **მხოლო�
 |---|---|---|
 | `QCP_DIST_API` | 0 | 0 → `/runs`, `/pool`, `context`, `lookup` — 404 |
 | `QCP_DIST_POOL` | 0 | 0 → `/pool` 404, ადმინის გვერდი / polling 404, ძრავა არ მუშაობს. 1 + ცხრილები არ არის → 503 |
-| `QCP_DIST_STORE_PID` | 0 | 1 → T-045 სავალდებულოა (fail-closed) |
+| `QCP_DIST_STORE_PID` | 0 | 1 → PID ინახება ღია ტექსტად; 0 → ახალი არ ინახება, არსებული რჩება |
 
 ## 11. მიღების ტესტები (T-044 დოკუმენტის §8-ის 20 ტესტი + ქვემოთ)
 
 **API / lookup:** v1.3 fixture-ის ჰეში (`pool.request.idempotency-key.txt`); 201 / 200 / 409 reused / 409 rolled_back;
 კოდი `qc_items`-ში ან აუზში (NBSP / ტაბი / ჰარე) → 409; lookup-ის 5 მდგომარეობა (§2.4); საერთო semaphore `/runs`-თან (503);
-`QCP_DIST_POOL=0` → 404; ცხრილები არ არის → 503; `pid_vault` → 503.
+`QCP_DIST_POOL=0` → 404; ცხრილები არ არის → 503.
 **ბლოკის განუყოფლობა (D-1, D-2, D-3):** კონფლიქტური კოდი → `removed` + audit + `total`-იდან ამოვარდნა, დანარჩენი ერთად;
 დაბრუნება — მხოლოდ მთლიანი ბლოკი, შეხებული → უარი მიზეზით; მოგვიანებით ატვირთული კოდი → იმავე ოპერატორს (მხოლოდ
 პირობებით), credit იზრდება; სხვა შემთხვევაში — ჩვეულებრივ აუზში.
@@ -352,7 +349,7 @@ CSRF / როლი / მონაწილე; ფონური ნაკა�
 თითო კოდზე ერთი ჩანაწერი; დაბრუნება ↔ QC (დრაფტი / კომენტარი / ვერდიქტი / `first_sent_at` / გადანაწილება) ორივე
 თანმიმდევრობით.
 **საკუთარი ჩანაწერი:** აუზიდან მიცემისას საკუთარი აუზის ჩანაწერი კონფლიქტად არ ითვლება.
-**🔐 PID:** T-045 §10 + აუზის ჯაჭვი; გამოგონილი PID არსად (გვერდები, polling-ის პასუხი, ადმინის გვერდი, ექსპორტი, audit,
+**🔐 PID:** `pid-storage-v1.md` §6 + აუზის ჯაჭვი; STORE_PID 0 / 1; გამოგონილი PID არსად (გვერდები, polling-ის პასუხი, ადმინის გვერდი, ექსპორტი, audit,
 events, `record`, `response`, ლოგი).
 **regression:** v1.2-ის ყველა ტესტი (Desktop v1.2 თავსებადობა); T-043; არსებული სუიტა (SQLite + PostgreSQL).
 **წარმადობა:** §9.
@@ -360,8 +357,8 @@ events, `record`, `response`, ლოგი).
 ## 12. ეტაპები და დამოკიდებულებები
 
 1. T-043 — საბოლოო QA → იმპლემენტაციის საწყისი HEAD.
-2. **T-045** — PID-ის საცავი (lead: `requirements.txt` `cryptography`, `config.py` გასაღებები; Backend: `pid_vault`,
-   `item_person_pids`-ის სვეტები, `link_by_pid`, `pid_rotate`) → QA. **T-042-ის go-live-ის წინაპირობაც** (STORE_PID=1).
+2. **T-045** — PID ღია ტექსტად (`pid-storage-v1.md`, საბოლოო 2026-11-25: vault / გასაღებები / `pid_rotate` გაუქმებულია;
+   `item_person_pids` / `dist_pool_pids.personal_id`, `link_by_pid`) → QA. **T-042-ის go-live-ის წინაპირობაც** (STORE_PID=1).
 3. **T-044 Backend A** — ცხრილები + migration, `/pool`, lookup, `cad_guard`-ის აუზი, ატვირთვის გაუქმება → QA.
 4. **T-044 Backend B** — ძრავა (§4), გამოძახების წერტილები (§5), polling endpoint, ადმინის POST-ები, წარმადობა; **UI**
    (`pool.html`, ოპერატორის ბანერი + polling) — პარალელურად, §7-ის კონტრაქტით → QA (SQLite + PostgreSQL CI).
@@ -371,14 +368,7 @@ events, `record`, `response`, ლოგი).
 
 ## 15. v1.3.2 — P2-ების გადაწყვეტა (2026-11-25; ბიზნესქცევა — ლუკას საბოლოო თანხმობით)
 
-### P2-1 — AAD-ის გარანტია
-
-AAD = `"qcp-pid-v1|" + pid_idx + "|" + enc_key_id` (T-045 §5). **გარანტია:** ciphertext მიბმულია **ანაბეჭდსა და გასაღებზე**,
-**არა** კონკრეტულ DB რიგზე. ამიტომ: (ა) ciphertext-ის დაზიანება → `InvalidTag`; (ბ) სხვა ანაბეჭდთან / სხვა `enc_key_id`-თან
-შეერთება → `InvalidTag`; (გ) **სრული პაკეტის** (`pid_idx`, `idx_key_id`, `pid_enc`, `enc_key_id`) გადატანა `dist_pool_pids` ↔
-`item_person_pids` — **ნებადართულია** და გაშიფვრას არ საჭიროებს. სხვა ადამიანის სრული პაკეტის სხვა რიგში ჩასმას
-კრიპტოგრაფია ვერ აღმოაჩენს — ამას იცავს DB-ზე წვდომის კონტროლი და ტრანზაქციული ლოგიკა (გადატანა მხოლოდ
-`give` / `return`-ში, საერთო საკეტით). ტესტები: დაზიანება; არასწორი ანაბეჭდი / გასაღები; ნებადართული გადატანა pool ↔ item.
+### P2-1 — AAD-ის გარანტია — **გაუქმებულია** (T-045 საბოლოო: დაშიფვრა არ არის; `personal_id` pool ↔ item უცვლელად გადადის, `give` / `return`-ში, საერთო საკეტით)
 
 ### P2-2 — გაუქმებული ატვირთვა / removed
 
@@ -409,7 +399,7 @@ AAD = `"qcp-pid-v1|" + pid_idx + "|" + enc_key_id` (T-045 §5). **გარა�
 მონაცემის წაშლა — **მხოლოდ** ცალკე ავტორიზებული სკრიპტით და ლუკა + სალომეს თანხმობით (საბოლოო). არსებული დაშიფრული
 პაკეტები **ინარჩუნება** და `give` / `return`-ისას **გადადის** (გადატანა გაშიფვრას არ საჭიროებს — P2-1 (გ)). გადატანა ვერ
 მოხერხდა → **fail-closed**: მთელი ტრანზაქცია rollback (წყაროს პაკეტი არასოდეს იშლება ასლის გარეშე); ჩუმი დაკარგვა —
-არა. გასაღებები არ არის (`pid_vault` არ არის მზად) → გადატანა მაინც მუშაობს; PID-ით ხელახალი მიბმა (D-7) — გამოტოვება
+არა. (T-045 საბოლოო: გასაღებები აღარ არის) → გადატანა მაინც მუშაობს; PID-ით ხელახალი მიბმა (D-7) — გამოტოვება
 (სახელის წესი), PID-ის დაკარგვის გარეშე.
 
 ### UI (a8a59bd) და View As

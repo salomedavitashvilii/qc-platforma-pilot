@@ -2,7 +2,7 @@
 """T-044 — განაწილების აუზი (კონტრაქტი: docs/api/distribution-pool-v1.3.md, v1.3.2 + ლუკას საბოლოო დაზუსტებები).
 
 🔐 ყველა ჩაწერა (ატვირთვა, შევსება, მიცემა, დაბრუნება, გაუქმება, refill-all) — საერთო საკეტი 420042 (cad_guard), პირველ
-   ნაბიჯად; PID — მხოლოდ T-045-ის პაკეტებით (pid_vault), არასოდეს record / response / audit / events / ლოგში.
+   ნაბიჯად; PID — მხოლოდ T-045-ის პაკეტებით (pid_store, ღია ტექსტი), არასოდეს record / response / audit / events / ლოგში.
 P1-2 დაბრუნება: PID-ის კოპირება → qc_item_id FK-ის გათავისუფლება → QC ოქმის წაშლა, ერთ ჩაკეტილ ტრანზაქციაში.
 P1-3 View As — ავტომატური განაწილება არა (გამომძახებელი ამოწმებს ctx.viewer-ს; POST-ები ცენტრალურად იბლოკება).
 P1-4 give → GiveResult(given, removed); credit / need / coverage — რეალური შედეგით.
@@ -22,7 +22,7 @@ from ..models import (AuditLog, CadProtocolCount, DistApiRun, DistOperatorState,
                       Presence, QcEvent, QcItem, Setting, User)
 from . import cad_guard as G
 from . import distribution_api as S
-from . import pid_vault
+from . import pid_store
 from .distribution import algo
 from .people import clean_name, name_key
 
@@ -196,7 +196,6 @@ def _write_upload(db, token, user, upload_key, body, key):
     db.add(up)
     db.flush()
     stats = Counter({"by_personal_id": 0, "by_name": 0, "unlinked": 0})
-    keys = pid_vault.load_keys() if config.DIST_STORE_PID else None
     pid_rows, blocks = [], Counter()
     for it in body["items"]:
         sv = S._surveyors(it, people)
@@ -217,11 +216,11 @@ def _write_upload(db, token, user, upload_key, body, key):
                           manager_id=it["manager_id"], record=rec, status="open", created_at=now)
         db.add(pi)
         db.flush()
-        if keys is not None:
+        if config.DIST_STORE_PID:                         # 🔐 T-045 (საბოლოო): ღია ტექსტი; =0 → ახალი არ ინახება
             for pos, (uid, name, pid, how) in enumerate(sv):
-                sealed = pid_vault.seal(pid, keys) if pid else None
-                if sealed:
-                    pid_rows.append({"pool_item_id": pi.id, "position": pos, **sealed})
+                pn = pid_store.normalize(pid)
+                if pn:
+                    pid_rows.append({"pool_item_id": pi.id, "position": pos, "personal_id": pn})
     if pid_rows:
         db.execute(insert(DistPoolPid), pid_rows)
     res = {"schema": "qc.distribution.pool-result.v1", "upload_key": upload_key, "pool_upload_id": up.id,
@@ -402,24 +401,9 @@ def _apply(strata, b, r):
 
 # ── მიცემა ──────────────────────────────────────────────────────────────
 def _owner_by_fp(db):
-    """D-7 ხელახალი მიბმა: {pid_idx: user_id} აქტიური surveyor / field_manager-ების users.personal_id-იდან (ერთი PID — ერთი
-    ანგარიში; დუბლიკატი → არა)."""
-    if not pid_vault.ready():
-        return {}
-    keys = pid_vault.load_keys()
-    owners = defaultdict(set)
-    for uid, pid in db.execute(select(User.id, User.personal_id).where(User.active.is_(True),
-                                                                       User.personal_id.is_not(None))):
-        p = pid_vault.normalize(pid)
-        if p:
-            owners[p].add(uid)
-    roles = {u.id for u in db.scalars(select(User).where(User.active.is_(True))) if u.has_role(D.SURVEYOR, D.FIELD_MANAGER)}
-    out = {}
-    for p, uids in owners.items():
-        if len(uids) == 1 and next(iter(uids)) in roles:
-            for fp in pid_vault.fingerprints(p, keys).values():
-                out[fp] = next(iter(uids))
-    return out
+    """D-7 ხელახალი მიბმა: {personal_id: user_id} აქტიური surveyor / field_manager-ების users.personal_id-იდან (ერთი PID —
+    ერთი ანგარიში; დუბლიკატი → არა, სახელის წესი)."""
+    return pid_store.owners_by_pid(db)               # T-045 (საბოლოო): {personal_id: user_id}, დუბლიკატი → არა
 
 
 def give(db, pool_ids, op, actor=None, people=None, fp_owner=None) -> GiveResult:
@@ -461,7 +445,7 @@ def give(db, pool_ids, op, actor=None, people=None, fp_owner=None) -> GiveResult
             uid = x.get("user_id")
             if uid is None:
                 pk = pkgs[p.id].get(x["position"])
-                uid = fp_owner.get(pk.pid_idx) if pk is not None else None
+                uid = fp_owner.get(pk.personal_id) if pk is not None else None
                 if uid is None and x.get("name"):
                     cand, how = people.resolve(x["name"], None)
                     uid = cand
@@ -488,8 +472,7 @@ def give(db, pool_ids, op, actor=None, people=None, fp_owner=None) -> GiveResult
         by_pos = {ip.position: ip for ip in it.people if ip.kind == D.P_SURVEYOR}
         for pos, pk in pkgs[p.id].items():               # T-045 / P2-4: პაკეტის გადატანა (STORE_PID-ის მიუხედავად)
             if pos in by_pos:
-                db.add(ItemPersonPid(item_person_id=by_pos[pos].id, pid_idx=pk.pid_idx, idx_key_id=pk.idx_key_id,
-                                     pid_enc=pk.pid_enc, enc_key_id=pk.enc_key_id))
+                db.add(ItemPersonPid(item_person_id=by_pos[pos].id, personal_id=pk.personal_id))
                 db.delete(pk)
         cpc = db.get(CadProtocolCount, p.cadcode)
         n = rec.get("protocol_count") or 1
@@ -742,8 +725,8 @@ def return_operator(db, op, actor, request=None) -> dict:
                     deleted += 1
                 else:
                     for x in pk:                          # (1) PID-ის კოპირება
-                        db.add(DistPoolPid(pool_item_id=p.id, position=persons[x.item_person_id], pid_idx=x.pid_idx,
-                                           idx_key_id=x.idx_key_id, pid_enc=x.pid_enc, enc_key_id=x.enc_key_id))
+                        db.add(DistPoolPid(pool_item_id=p.id, position=persons[x.item_person_id],
+                                           personal_id=x.personal_id))
                     p.qc_item_id, p.status = None, "open"  # (2) FK-ის გათავისუფლება
                     p.assigned_to_id = p.assigned_at = None
                     p.returned_count = (p.returned_count or 0) + 1

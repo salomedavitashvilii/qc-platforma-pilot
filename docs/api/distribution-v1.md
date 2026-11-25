@@ -357,10 +357,7 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 
 ## 10. 🔐 პირადი ნომერი — ახალი წესი (D1, ცალკე შეთანხმებისთვის)
 
-> **v1.3 / T-045 (D-6, 2026-11-25):** სამიზნე Production კონფიგურაცია — `QCP_DIST_STORE_PID=1`. `item_person_pids` ღია
-> `personal_id`-ის ნაცვლად ინახავს HMAC-ის ანაბეჭდს + AES-256-GCM-ით დაშიფრულ მნიშვნელობას (`pid-vault-v1.md` §4–§5);
-> საცავი მზად არ არის → `/runs` და `/pool` 503 `pid_vault`. ქვემოთ — v1.2-ის წესი, რომელსაც T-045 ცვლის შენახვის ფორმაში
-> („სად არ ჩანს“ — უცვლელი).
+> **T-045 საბოლოო (2026-11-25, ლუკა + სალომე) — `pid-storage-v1.md`:** `item_person_pids.personal_id` — String(11) NOT NULL, index, **ღია ტექსტი** (ნორმალიზებული, 9–11 ციფრი); `QCP_DIST_STORE_PID=1` → ინახება, `0` → ახალი არ ინახება, არსებული რჩება. vault (HMAC / AES-GCM / 503 `pid_vault`) გაუქმებულია. „სად არ ჩანს“ — უცვლელი; PID-ით ძებნა არ არსებობს.
 
 **ცვლილება:** 11-06-ის წესი „პირადი ნომერი არასოდეს“ ამ API-ში იცვლება ლუკას გადაწყვეტილებით (2026-11-25).
 
@@ -373,7 +370,7 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 
 | | წესი |
 |---|---|
-| რა ინახება | შემსრულებლის `personal_id` — მხოლოდ ახალ ცხრილში `item_person_pids` (`item_person_id` PK/FK → `item_people.id` ON DELETE CASCADE, `personal_id` String(32)) |
+| რა ინახება | შემსრულებლის `personal_id` — მხოლოდ ახალ ცხრილში `item_person_pids` (`item_person_id` PK/FK → `item_people.id` ON DELETE CASCADE, `personal_id` String(11) NOT NULL, index, ღია ტექსტი — `pid-storage-v1.md`) |
 | რისთვის | სეხნიების გარჩევა და მომავალი მიბმა. სხვა გამოყენება — ცალკე თანხმობით |
 | სად **არ** ჩანს | HTML (ბარათი, სიები, ძებნა, ადმინის გვერდები), ნებისმიერი JSON პასუხი (ამ API-ს ჩათვლით), Excel / CSV ექსპორტი, ლოგი, `audit_log`, `qc_events.data`, `distribution_runs.source_info/summary`, `dist_api_runs.response`, 422-ის შეცდომა |
 | მოთხოვნის სხეული | **არ ინახება**. ინახება მხოლოდ Idempotency-Key (SHA-256 მთელ სხეულზე — PID-ის აღდგენა მისგან შეუძლებელია) |

@@ -41,7 +41,6 @@ async def put_pool(upload_key: str, request: Request, db=Depends(get_db, scope="
     if not S.RUN_KEY_RE.fullmatch(upload_key):
         raise S.ApiError(404, {"error": "not_found"})
     token, user = S.authenticate(request, db)
-    S.gate_pid()
     cl = _content_length(request)
     if cl is not None and cl > S.RUN_BODY:
         raise S.ApiError(413, {"error": "too_large"})

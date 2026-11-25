@@ -981,16 +981,12 @@ class DistApiRun(Base):
 
 
 class ItemPersonPid(Base):
-    """🔐 შემსრულებლის პირადი ნომერი (მხოლოდ QCP_DIST_STORE_PID=1) — T-045: ღია ტექსტი არა. `pid_idx` — HMAC ანაბეჭდი
-    (ძებნა / მიბმა), `pid_enc` — AES-256-GCM (აღდგენა მხოლოდ სერვერის შიგნით); `*_key_id` — როტაცია (services/pid_vault).
-    არსად ჩანს: HTML, JSON, ექსპორტი, ლოგი, audit."""
+    """🔐 შემსრულებლის პირადი ნომერი (მხოლოდ QCP_DIST_STORE_PID=1) — T-045 (საბოლოო): ღია ტექსტი, ნორმალიზებული
+    (services/pid_store). მხოლოდ შიდა მიბმისთვის (D-7); არსად ჩანს: HTML, JSON, ექსპორტი, ლოგი, audit, events."""
     __tablename__ = "item_person_pids"
 
     item_person_id: Mapped[int] = mapped_column(ForeignKey("item_people.id", ondelete="CASCADE"), primary_key=True)
-    pid_idx: Mapped[str] = mapped_column(String(68), index=True)
-    idx_key_id: Mapped[str] = mapped_column(String(16))
-    pid_enc: Mapped[str] = mapped_column(Text)
-    enc_key_id: Mapped[str] = mapped_column(String(16))
+    personal_id: Mapped[str] = mapped_column(String(11), nullable=False, index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
     def __repr__(self):  # 🔐 PID / ანაბეჭდი არ იბეჭდება
@@ -1056,15 +1052,12 @@ class DistPoolItem(Base):
 
 
 class DistPoolPid(Base):
-    """🔐 T-045 — აუზის შემსრულებლის PID (HMAC + AES-GCM), position = record.performers[].position."""
+    """🔐 T-045 (საბოლოო) — აუზის შემსრულებლის PID, ღია ტექსტი; position = record.performers[].position."""
     __tablename__ = "dist_pool_pids"
 
     pool_item_id: Mapped[int] = mapped_column(ForeignKey("dist_pool_items.id", ondelete="CASCADE"), primary_key=True)
     position: Mapped[int] = mapped_column(Integer, primary_key=True)
-    pid_idx: Mapped[str] = mapped_column(String(68), index=True)
-    idx_key_id: Mapped[str] = mapped_column(String(16))
-    pid_enc: Mapped[str] = mapped_column(Text)
-    enc_key_id: Mapped[str] = mapped_column(String(16))
+    personal_id: Mapped[str] = mapped_column(String(11), nullable=False, index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
     def __repr__(self):  # 🔐
