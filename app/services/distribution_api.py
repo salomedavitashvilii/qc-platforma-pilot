@@ -38,7 +38,9 @@ TABLES = ("dist_api_tokens", "dist_api_runs", "item_person_pids")
 BASE = "/api/v1/distribution"
 SOURCE = "desktop"
 LOOKUP_MAX, LOOKUP_BODY = 5000, 1024 * 1024
-RUN_MAX, RUN_BODY = 5000, 4 * 1024 * 1024
+RUN_MAX = 5000                          # ოქმი run-ში
+RUN_BODY = 24 * 1024 * 1024             # 25 165 824 ბაიტი — run-ის სხეული (v1.2, P1-02); 5000-ისგან დამოუკიდებელი ლიმიტი
+RETRY_AFTER_S = 15                      # 503 (სხვა run მუშავდება) → Retry-After
 ERRORS_MAX = 200
 CHUNK = 500
 LOCK_KEY = 420042                       # pg_advisory_xact_lock — მხოლოდ ამ API-ს
@@ -53,6 +55,24 @@ WS = ("\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0          "
 _WS_TABLE = {ord(c): None for c in WS}
 
 _lock = threading.Lock()
+# 🔐 v1.2 §7.7: ერთი აქტიური run-ის მოთხოვნა სერვისზე (პროცესზე) — non-blocking, სხეულის წაკითხვამდე.
+#    მხოლოდ PUT /runs; სხვა endpoint-ები და QC ამას არ ეხება. ერთი worker — deployment-ის მოთხოვნა.
+run_guard = threading.BoundedSemaphore(1)
+
+
+def worker_warning(env=None):
+    """QCP_DIST_API=1 და WEB_CONCURRENCY > 1 → გაფრთხილების ტექსტი (uvicorn ამ ცვლადს worker-ების რაოდენობად კითხულობს)."""
+    import os
+    env = os.environ if env is None else env
+    raw = str(env.get("WEB_CONCURRENCY", "") or "").strip()
+    if not (str(env.get("QCP_DIST_API", "0")) == "1" and raw.isdigit() and int(raw) > 1):
+        return None
+    return (f"T-042: QCP_DIST_API=1 with WEB_CONCURRENCY={raw} - the one-active-run guard is per process; "
+            "run the service with a single worker (docs/api/distribution-v1.md section 7.7)")
+
+
+if worker_warning():
+    log.warning(worker_warning())
 _present = False
 
 

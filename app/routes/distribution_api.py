@@ -38,10 +38,22 @@ def _no_float(_):
     raise ValueError("float")
 
 
-async def _body(request, limit):
-    """Content-Type (POST / PUT) → 415; ზომა → 413; JSON (დუბლირებული გასაღები, NaN, float) → 422."""
+def _content_length(request):
+    """ზუსტად ერთი, სწორი Content-Length → int; სხვა შემთხვევაში None (ნაკადის ლიმიტი მაინც მოქმედებს)."""
+    vals = request.headers.getlist("content-length")
+    if len(vals) != 1 or not vals[0].strip().isdigit():
+        return None
+    return int(vals[0].strip())
+
+
+def _check_content_type(request):
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise S.ApiError(415, {"error": "unsupported_media_type"})
+
+
+async def _body(request, limit):
+    """Content-Type (POST / PUT) → 415; ზომა → 413; JSON (დუბლირებული გასაღები, NaN, float) → 422."""
+    _check_content_type(request)
     buf = bytearray()
     async for chunk in request.stream():
         buf.extend(chunk)
@@ -89,13 +101,24 @@ async def put_run(run_key: str, request: Request, db=Depends(get_db, scope="func
     if not S.RUN_KEY_RE.fullmatch(run_key):
         raise S.ApiError(404, {"error": "not_found"})
     token, user = S.authenticate(request, db)
-    body = await _body(request, S.RUN_BODY)
-    keys = request.headers.getlist("idempotency-key")
-    if len(keys) != 1:
-        raise S.ApiError(422, {"error": "idempotency_key_mismatch"})
-    key = await run_in_threadpool(S.validate_run, db, run_key, body, keys[0].strip().lower(), user)
-    status, res = await run_in_threadpool(S.put_run, db, token, user, run_key, body, key)
-    return _json(status, res)
+    # v1.2 §7.7 — სხეულის წაკითხვამდე: ზომა (Content-Length) → Content-Type → ერთი აქტიური run (503)
+    cl = _content_length(request)
+    if cl is not None and cl > S.RUN_BODY:
+        raise S.ApiError(413, {"error": "too_large"})
+    _check_content_type(request)
+    if not S.run_guard.acquire(blocking=False):
+        raise S.ApiError(503, {"error": "unavailable", "reason": "busy"}, {"Retry-After": str(S.RETRY_AFTER_S)})
+    try:                                        # 🔐 თავისუფლდება ნებისმიერ შედეგზე (შეცდომა, კავშირის გაწყვეტა, გაუქმება)
+        body = await _body(request, S.RUN_BODY)
+        keys = request.headers.getlist("idempotency-key")
+        if len(keys) != 1:
+            raise S.ApiError(422, {"error": "idempotency_key_mismatch"})
+        key = await run_in_threadpool(S.validate_run, db, run_key, body, keys[0].strip().lower(), user)
+        # run_in_threadpool (anyio) გაუქმებისას ნაკადის დასრულებას ელოდება — guard ჩაწერის ბოლომდე დაკავებულია
+        status, res = await run_in_threadpool(S.put_run, db, token, user, run_key, body, key)
+        return _json(status, res)
+    finally:
+        S.run_guard.release()
 
 
 # ── ადმინი: Desktop run-ის გაუქმება (§9) ──────────────────────────────────

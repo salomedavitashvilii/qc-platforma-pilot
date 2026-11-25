@@ -31,7 +31,7 @@ EX = ROOT / "docs" / "api" / "distribution-v1"
 RK = "6f1c2b9e-0d4a-4c3b-9a51-7e2f00000001"
 RK2 = "6f1c2b9e-0d4a-4c3b-9a51-7e2f00000002"
 PID_A, PID_T1, PID_T2, PID_X = "00000000001", "00000000003", "00000000004", "00000000009"
-ROLE = "საველე სამუშაოების შესრულებაზე უფლებამოსილი პირი"
+ROLE = "field_executor"                     # v1.2 §7.3.1 — კოდი (სია შესათანხმებელია Desktop-თან)
 URL = "/api/v1/distribution"
 
 
