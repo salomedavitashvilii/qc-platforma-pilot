@@ -1,6 +1,7 @@
 # T-044 — განაწილების აუზი — კონტრაქტი v1.3
 
 **სტატუსი:** 📝 კონტრაქტი, იმპლემენტაციამდე (2026-11-25). ლუკას D-1–D-8 გადაწყვეტილებები ასახულია.
+**v1.3.1 (2026-11-25):** Codex-ის ხუთი P1-ის შესწორება (§14) + UI-სთან შეთანხმებული ინტერფეისი (§7, UI `4600238`).
 **ავტორი:** Backend Claude (salome-2). **საფუძველი:** T-042 `3a988b6` (v1.2), T-043 `b9ef317` (QA მიმდინარეობს —
 იმპლემენტაციის საწყისი HEAD საბოლოო QA-ის შემდეგ დაფიქსირდება). **დამოკიდებულება:** T-045 (`pid-vault-v1.md`) — go-live-მდე.
 **არ იცვლება:** v1.2 (`PUT /runs`, `context`, Idempotency-Key, ლიმიტები, `role` enum, worker guard) — `distribution-v1.md`.
@@ -34,6 +35,7 @@ Desktop ტვირთავს დიაპაზონის ოქმებ�
 | `params` | **მხოლოდ** `ranges` (1–31 წყვილი, from ≤ to) |
 | `items[]` | v1.2 §7.3-ის ველები **`operator_id`-ის გარეშე**; ყველა სავალდებულო (ცარიელი — `null`); 1–5000 |
 | `items[].manager_id` | `context.managers[].id` — სხვა → 422 `unknown_manager` |
+| `items[].block_key` | **სერვერი დამოუკიდებლად ითვლის** (P1-5): `canonical = algo.block_key(norm_code(cadcode))`. კლიენტის მნიშვნელობა `null` → canonical; არა-`null` და ≠ canonical → **422** `block_key_mismatch` (ველი `items[i].block_key`), **არაფერი იწერება**. Desktop-ის payload უცვლელია (ის იგივე `algo.block_key`-ს აგზავნის) |
 | `items[].performers[].role` | `enum: ["field_executor"]` (v1.2 §7.3.1) |
 | `items[].performers[].personal_id` | `^\d{9,11}$` ან `null` (v1.2); ინახება მხოლოდ T-045-ით |
 
@@ -52,7 +54,7 @@ Desktop ტვირთავს დიაპაზონის ოქმებ�
    "idempotency_key", "system", "snapshot", "snapshot_at", "rule", "decided_at"}`. მიცემულ ოქმებს `distribution_run_id`
    ამ ჩანაწერზე ექნებათ (რეპორტები — ჩვეულებრივად; `params.operators` არ არის).
 6. თითო ოქმი → `dist_pool_items` (`status = open`): `cadcode`, `cad_key` = `norm_code(cadcode)`, `protocol_number`,
-   `block_key` (ცარიელი → `algo.block_key`), `zone` / `sector` (`algo`), `drawing_date` (v1.2 §5, თბილისი, naive),
+   `block_key` = **canonical** (P1-5, §2.1), `zone` / `sector` (`algo`), `drawing_date` (v1.2 §5, თბილისი, naive),
    `manager_id`, `record` (§3.2), `upload_id`.
 7. **შემსრულებლების მიბმა** — v1.2 §8.3–§8.4-ის წესით (PID → სახელი → მიუბმელი); შედეგი `record.performers`-ში
    (**PID-ის გარეშე**). PID → `dist_pool_pids` (T-045; მხოლოდ `QCP_DIST_STORE_PID=1`).
@@ -164,25 +166,35 @@ need = deficit(op);  if need <= 0 or op არ არის აქტიურ�
 credit = dist_operator_state.singles_credit
 # (ა) D-3 — „მიბმული“ ახალი კოდები: ღია ჩანაწერები ბლოკებში, რომლებიდანაც op-ს აუზიდან მიცემული აქვს და ჯერ გაუვლელი
 #     (first_sent_at IS NULL) ოქმი; ბლოკი არ არის შეჩერებული და ფენა დასაშვებია
-for b in such_blocks(op): give(b.open, op); credit += n * singles_ratio_pct; need -= n
+for b in such_blocks(op):
+    r = give(b.open, op)                       # P1-4: რეალური შედეგი
+    credit += len(r.given) * singles_ratio_pct;  need -= len(r.given)
 # (ბ) ჩვეულებრივი — P1–P3, P9
 while need > 0:
     E = დასაშვები ღია ბლოკები (არა შეჩერებული, ფენა < target, არც სხვა ოპერატორის „მიბმული“ ბლოკი)
     tier = E-ს პრიორიტეტული ნაწილი, თუ არ არის ცარიელი, სხვაგვარად — ჩვეულებრივი;  tier ცარიელია → break
     S = tier-ის 1-კოდიანი;  M = tier-ის 2+-კოდიანი
-    if credit >= 100 and S:  b = random(S);  credit -= 100
-    elif M:                  b = უდიდესი(M), ტოლობისას random;  credit += n(b) * singles_ratio_pct
-    elif S:                  b = random(S);  credit = max(0, credit − 100)
-    give(b, op);  need −= n(b)
+    if credit >= 100 and S:  b = random(S);  kind = "single_paid"
+    elif M:                  b = უდიდესი(M), ტოლობისას random;  kind = "block"
+    elif S:                  b = random(S);  kind = "single_free"
+    r = give(b, op)                            # P1-4: {given: [...], removed: [...]} — რეალური
+    candidates.discard(b)                      # ბლოკი აღარ არის კანდიდატი, მიუხედავად შედეგისა
+    if not r.given: continue                   # ყველა removed → credit / need არ იცვლება
+    if kind == "single_paid":  credit -= 100
+    elif kind == "block":      credit += len(r.given) * singles_ratio_pct
+    else:                      credit = max(0, credit − 100)
+    need −= len(r.given);  coverage.apply(r)   # ფენის given += len(given), total −= len(removed)
 შენახვა credit, last_refill_at;  commit
 ```
 
 - „მიბმული“ ბლოკი (D-3) სხვა ოპერატორის შევსებაში **არ** მონაწილეობს, სანამ მფლობელს ამ ბლოკიდან გაუვლელი ოქმი აქვს და
   ის აქტიური მონაწილეა; სხვაგვარად — ჩვეულებრივ აუზშია (ბლოკად / ცალკეულად).
+- **P1-4:** credit, need (deficit), coverage (`given` / `total`) და კანდიდატების მდგომარეობა იცვლება **`give`-ის რეალური
+  შედეგით** (`len(given)`, `len(removed)`), არა საწყისი `n(b)`-ით. `removed` ჩანაწერი `total`-იდან მაშინვე გამოდის (D-1).
 - random — `random.SystemRandom` (ტესტში — seed-ის ინექცია `pool_engine.RNG`-ით).
 - ერთი SQL აგრეგატი (`block_facts` + `coverage`) თითო შევსებაზე; არჩევა — მეხსიერებაში; ბლოკზე მოთხოვნა არ არის.
 
-### 4.6 მიცემა — `give(block_items, op)` (D-1)
+### 4.6 მიცემა — `give(block_items, op) → GiveResult(given: list[pool_item_id], removed: list[pool_item_id])` (D-1, P1-4)
 
 1. საკეტის ქვეშ ბლოკის **ყველა** ღია ჩანაწერი ერთად: `cad_guard.existing_by_code(codes, exclude_pool_ids=ამ ბლოკის
    ჩანაწერები)` — **საკუთარი აუზის ჩანაწერი კონფლიქტად არ ითვლება**; `qc_items`-ში უკვე არსებული კოდი → ჩანაწერი
@@ -195,6 +207,7 @@ while need > 0:
    T-045 §7), `cad_protocol_counts`, `qc_events` `assigned` (`data = {"source": "pool", "pool_item_id", "upload_key",
    "protocol_author", "protocol_created_at", "protocol_count"}`).
 3. აუზის ჩანაწერი → `assigned`, `qc_item_id`, `assigned_to_id`, `assigned_at`.
+3ა. დაბრუნება: `GiveResult(given, removed)` — გამომძახებელი (§4.5, §4.7) **მხოლოდ** ამით ანახლებს credit / need / coverage-ს.
 4. „გასავლელის“ რიგი — `services/block_order`, **თუ** მისი ცხრილი არსებობს (`block_order.present`); სხვაგვარად — ჩვეულებრივი
    დალაგება (შეცდომა არა).
 
@@ -213,9 +226,14 @@ while need > 0:
    `state = pending`, `verdict IS NULL`, `draft_saved_at IS NULL`, `first_sent_at IS NULL`, მოვლენებში მხოლოდ `assigned`
    (`source = pool`), არც კოდი / ფაილი / მეილი / შეფასება / მოთხოვნა / Pre-QC / შენიშვნა / წაშლის-არქივის-გადაწყვეტილების
    მოთხოვნა. ერთი შეხებულიც → ბლოკი ოპერატორთან რჩება; ადმინი ხედავს ბლოკს და მიზეზს (ოქმი + მიზეზების კოდები).
-4. დაბრუნება, იმავე ტრანზაქციაში: PID `item_person_pids` → `dist_pool_pids` (**CASCADE-მდე**, T-045 §7) → `qc_items` (და
-   `item_people`, `qc_events`, `presence`) იშლება → აუზის ჩანაწერი `open`, `qc_item_id = NULL`, `assigned_to_id = NULL`,
-   `returned_count + 1` → audit `pool_returned` (`{operator_id, blocks, items}`). `singles_credit` — უცვლელი.
+4. დაბრუნება — **ერთ ჩაკეტილ ტრანზაქციაში, ზუსტად ამ რიგით** (P1-2; ნებისმიერი შეცდომა → სრული rollback, არაფერი
+   იცვლება):
+   1. PID-ის **კოპირება** `item_person_pids` → `dist_pool_pids` (pool_item_id + position; `pid_idx` / `pid_enc` / key_id
+      უცვლელად — AAD item-ზე არ არის მიბმული);
+   2. აუზის ჩანაწერი: `qc_item_id = NULL` (**FK-ის გათავისუფლება**), `status = open`, `assigned_to_id = NULL`,
+      `assigned_at = NULL`, `returned_count + 1`;
+   3. `qc_items`-ის წაშლა (`presence`, `qc_events`, `item_people` → CASCADE `item_person_pids`);
+   4. audit `pool_returned` (`{operator_id, blocks, items}`). `singles_credit` — უცვლელი.
 5. QC ჩაწერა, რომელიც დაბრუნებას ემთხვევა: P1-01-ის წესით — QC პირველია → დაბრუნება ელოდება და ბლოკს ტოვებს; დაბრუნება
    პირველია → QC ჩაწერა 0 მწკრივი / FK → კონტროლირებადი „ოქმი წაიშალა“ (303), არაფერი ინახება.
 6. არსებული „გადანაწილება“ (`reassign`) — უცვლელი (ის სხვა ფუნქციაა; გადანაწილებული ოქმი „შეხებულია“ და არ ბრუნდება).
@@ -227,6 +245,11 @@ while need > 0:
 | ოპერატორი ხსნის „გასავლელს“ (სიის GET, სიის აგებამდე) | `refill(op, wait_s=2)` | ≤ 2 წმ; ვერ აიღო → გვერდი ჩვეულებრივ იხსნება, ბანერი „რიგი ივსება…“ + polling |
 | პირველი გაგზავნის შემდეგ (action route, commit-ის შემდეგ) | ცალკე მოკლე ტრანზაქცია, `wait_s=2` | ვერ აიღო / შეცდომა → ლოგი (PID-ის გარეშე), გაგზავნა არ ვარდება |
 | polling (მხოლოდ თუ `visible < min_visible`) | `POST /qc/pool/refill` | ≤ 2 წმ |
+
+**🔐 View As (P1-3):** მნახველის რეჟიმში (`ctx.viewer` — ადმინი სხვის სახელით) **არანაირი** ავტომატური განაწილება:
+სიის GET → მხოლოდ კითხვა (refill არ ეშვება, `pool_filling = False`, `pool_poll = None`); `POST /qc/pool/refill` → **403**
+`{"error": "forbidden", "reason": "view_as"}`, არაფერი იწერება; გაგზავნის შემდეგი refill — არა (View As-ში გაგზავნა ისედაც
+არსებული წესით იზღუდება). ეს მოწმდება სერვერზე, `ctx.viewer`-ით (`security.current`), UI-ზე დამოკიდებულების გარეშე.
 | ადმინის „შევსება ახლა“ | `refill_all` | ≤ 30 წმ |
 
 - **PostgreSQL:** `pg_try_advisory_xact_lock(420042)` მცირე ინტერვალებით ≤ `wait_s` (ან `SET LOCAL lock_timeout`); SQLite —
@@ -240,7 +263,7 @@ while need > 0:
   - **კლიენტი (UI):** polling 30–60 წმ-ში ერთხელ (`retry_after`-ის მიხედვით, + შემთხვევითი 0–15 წმ), **მხოლოდ** თუ
     `visible < min_visible`; წყდება, როცა `visible ≥ min_visible` ან გვერდი დამალულია (`document.hidden`); ერთი ჩანართი
     ლიდერია (`BroadcastChannel` / `localStorage` lock), დანარჩენი polling-ს არ აკეთებს.
-  - სხვა როლი / არა-მონაწილე → 403; `QCP_DIST_POOL=0` → 404.
+  - სხვა როლი / არა-მონაწილე → 403; View As → 403 (P1-3); `QCP_DIST_POOL=0` → 404.
 
 ## 6. დაცვა ყველა გზაზე (T-043-ის გაფართოება)
 
@@ -265,7 +288,7 @@ redirect `?ok=` / `?err=`, audit.
 | `POST /distribution/pool/missions` (create) · `/missions/{id}` (update) · `/missions/{id}/toggle` | სია + ფორმა, გადაფარვის გაფრთხილება |
 | `POST /distribution/pool/rules` (`kind`, `value` — არჩევით, `level`) · `/rules/{id}/delete` | სია + ფორმა, „მოქმედებს შემდეგ დამატებებზე“ |
 | `POST /distribution/pool/refill-all` | ღილაკი + შედეგი |
-| `GET /distribution/pool/operators/{id}/return-plan` → HTML ფრაგმენტი (HTMX) | ბლოკები, „შესაძლებელია / არა“ + მიზეზები |
+| `GET /distribution/pool/operators/{id}/return-plan` → `distribution/_pool_return_plan.html` (HTMX) — კონტექსტი `rp` (ქვემოთ) | ბლოკები, „შესაძლებელია / არა“ + მიზეზები |
 | `POST /distribution/pool/operators/{id}/return` (აკრეფილი დასტური `დაბრუნება #id`) | ღილაკი |
 | `POST /distribution/pool/uploads/{id}/rollback` (აკრეფილი დასტური `წაშლა #id`) | ღილაკი |
 
@@ -276,7 +299,18 @@ redirect `?ok=` / `?err=`, audit.
 `operators` = `[{id, name, visible, deficit, sent_today, credit, last_refill_at}]` ·
 `uploads` = `[{id, created_at, created_by, ranges, item_count, open_left, rolled_back_at}]` · `balance` =
 `{singles_share_pct, singles_ratio_pct}` (T-044 §4.3-ის ⚠).
-**ოპერატორის სია:** კონტექსტში `pool_filling: bool` და `pool_poll: {url, retry_after}` — UI-ს ბანერი და polling (§5).
+**options** — `(value, label)` წყვილების სიები: `zone_options` = `[("43", "<ზონის სახელი>")]`, `sector_options` =
+`[("43.12", "43.12 — …")]`, `manager_options` = `[(manager_id, "<სახელი>")]` (წესის `value` მენეჯერზე = id სტრიქონად).
+**`rp`** (return plan, §4.8) = `{"operator": {"id", "name"}, "blocks": [{"block_key", "items": int, "returnable": bool,
+"touched": [{"item_id", "protocol_number", "cadcode", "why": ["state"|"verdict"|"draft"|"events"|"codes"|"attachment"|
+"email"|"review"|"verdict_request"|"preqc"|"feedback"|"delete_request"|"archive"|"decision_change"]}]}]}` — `why` = T-042
+`rollback_plan`-ის კოდები (+ `"sent"` — `first_sent_at`).
+**შეტყობინება** — არსებული `?ok=` / `?err=` (`common.render` აწვდის `ok` / `err`-ს).
+**ოპერატორის სია** (`qc/list.html` → `qc/_pool_banner.html`): `pool_filling: bool`, `pool_poll: {url: "/qc/pool/refill",
+retry_after: int} | None` — კონტექსტში **მხოლოდ** `QCP_DIST_POOL=1`-ზე და არა View As-ში (P1-3); polling — `static/js/pool.js`.
+**PID-ის რედაქტირება** (T-045 §8, `admin/_pid_edit.html`, `admin/user_edit.html`-ში): `pid_edit = {url:
+"/admin/users/{id}/personal-id", has_pid: bool, masked: mask_pid(...), duplicate: int, err: str|None}`; POST → redirect
+`/admin/users/{id}?ok=…` / `?err=…`.
 
 ## 8. 🔐 PID — T-045
 
@@ -332,6 +366,21 @@ events, `record`, `response`, ლოგი).
 5. ერთობლივი ლოკალური ტესტი — §13 + `migrate_dist_pool.py --apply`, `QCP_DIST_POOL=1`, სინთეტიკური გასაღებები (T-045).
 6. Go-live — მხოლოდ ლუკასა და სალომეს თანხმობით (merge-ების რიგი: T-042 → T-043 → T-045 → T-044; migration-ები;
    env: `QCP_DIST_API`, `QCP_DIST_POOL`, `QCP_DIST_STORE_PID=1` + T-045 გასაღებები; ერთი worker; Render-ის წარმადობა).
+
+## 14. v1.3.1 — Codex-ის P1-ების შესწორება (2026-11-25)
+
+| # | შესწორება | სად |
+|---|---|---|
+| P1-1 | PID-ის ანაბეჭდი — `"pv1-"` + SHA-256 hex = **68** სიმბოლო; ორივე საცავში `String(68)` (model, migration, validation) | T-045 §4 |
+| P1-2 | დაბრუნება: PID-ის კოპირება → `qc_item_id`-ის FK-ის გათავისუფლება → QC ოქმის წაშლა; ერთი ჩაკეტილი ტრანზაქცია, სრული rollback | §4.8.4 |
+| P1-3 | View As: auto-refill, polling-ის ჩაწერა და ნებისმიერი ავტომატური განაწილება აკრძალულია სერვერზე; GET — მხოლოდ კითხვა | §5 |
+| P1-4 | `give` → `GiveResult(given, removed)`; credit / deficit / coverage / კანდიდატები — რეალური შედეგით | §4.5, §4.6 |
+| P1-5 | `block_key` — სერვერის canonical (`algo.block_key(norm_code(cadcode))`); შეუსაბამობა → 422 `block_key_mismatch`, ჩაწერის გარეშე | §2.1, §2.2.6 |
+
+მიღების ტესტები (§11-ს ემატება): P1-1 — 68-სიმბოლოიანი ანაბეჭდი ორივე ცხრილში ინახება / იძებნება; P1-2 — დაბრუნების ყოველ
+ნაბიჯზე შეცდომის ინექცია → სრული rollback (PID / აუზი / ოქმი უცვლელი); P1-3 — View As-ში GET არაფერს წერს, POST 403;
+P1-4 — ბლოკი, რომლის ნაწილი `removed`-ია → credit / need / coverage = რეალური `given`; P1-5 — არასწორი `block_key` → 422,
+ცხრილები უცვლელი; `null` → canonical.
 
 ## 13. ცვლილებები v1.2 → v1.3
 

@@ -1,6 +1,7 @@
 # T-045 — პირადი ნომრის დაცული საცავი (PID vault) — ტექნიკური კონტრაქტი v1
 
-**სტატუსი:** 📝 კონტრაქტი, იმპლემენტაციამდე (2026-11-25). **go-live-ის სავალდებულო წინაპირობა** T-042-ისა და T-044-ისთვის,
+**სტატუსი:** 📝 კონტრაქტი, იმპლემენტაციამდე (2026-11-25). **v1.1:** Codex P1-1 / P1-2, ვარიანტი B დამტკიცებულია,
+`personal_id`-ის ადმინისტრაციული რედაქტირება (§8.1). **go-live-ის სავალდებულო წინაპირობა** T-042-ისა და T-044-ისთვის,
 თუ `QCP_DIST_STORE_PID=1` (სამიზნე Production კონფიგურაცია, D1 / D-6).
 **ავტორი:** Backend Claude (salome-2). **საფუძველი:** T-042 `3a988b6`, T-043 `348c427` (QA მიმდინარეობს — იმპლემენტაციის
 საწყისი HEAD საბოლოო QA-ის შემდეგ დაფიქსირდება).
@@ -70,7 +71,7 @@ T-042-ის `item_person_pids` Production-ში ჯერ არ არის 
 
 | ცხრილი | სვეტები |
 |---|---|
-| `item_person_pids` (T-042, განსაზღვრება იცვლება) | `item_person_id` PK/FK CASCADE · `pid_idx` String(64) **index** · `idx_key_id` String(16) · `pid_enc` Text (base64: nonce‖ciphertext‖tag) · `enc_key_id` String(16) · `created_at` |
+| `item_person_pids` (T-042, განსაზღვრება იცვლება) | `item_person_id` PK/FK CASCADE · `pid_idx` **String(68)** **index** (P1-1: `"pv1-"` + 64 hex) · `idx_key_id` String(16) · `pid_enc` Text (base64: nonce‖ciphertext‖tag) · `enc_key_id` String(16) · `created_at` |
 | `dist_pool_pids` (T-044) | `pool_item_id` FK CASCADE + `position` (PK ორივე) · იგივე 4 სვეტი · `created_at` |
 
 `personal_id` (ღია) სვეტი **არ არსებობს**. `users.personal_id` — **არ იცვლება** (ამ ამოცანის გარეთ; იხ. §11 ღია საკითხი 2).
@@ -133,7 +134,7 @@ B-ზე **გავლენა არ აქვს** საცავზე. Pr
 | `PUT /runs` (T-042) | მოთხოვნიდან → `normalize` → მიბმა (§8) → `item_person_pids` (`pid_idx`, `pid_enc`) |
 | `PUT /pool` (T-044) | → `dist_pool_pids` (pool_item_id, position) |
 | აუზიდან გაცემა | `dist_pool_pids` → `item_person_pids` (ახალი nonce-ით ხელახლა დაშიფვრა არ სჭირდება — AAD = pid_idx + key_id, item-ზე არ არის მიბმული; ასლი იმავე ტრანზაქციაში) → წყაროს რიგი იშლება |
-| აუზში დაბრუნება | `item_person_pids` → `dist_pool_pids` **ოქმის წაშლამდე** (CASCADE-მდე), იმავე ტრანზაქციაში |
+| აუზში დაბრუნება | P1-2: (1) კოპირება `item_person_pids` → `dist_pool_pids`; (2) `dist_pool_items.qc_item_id = NULL`; (3) ოქმის წაშლა (CASCADE) — ერთ ჩაკეტილ ტრანზაქციაში, შეცდომაზე სრული rollback |
 | ატვირთვის / run-ის გაუქმება | CASCADE (ღია / შეუხებელი ჩანაწერები) |
 | `QCP_DIST_STORE_PID=0` | არაფერი ინახება (ორივე ცხრილი ცარიელი) |
 
@@ -150,8 +151,18 @@ B-ზე **გავლენა არ აქვს** საცავზე. Pr
   5. audit `pid_linked` თითო ჩანაწერზე: `{item_id, item_person_id, user_id}` — PID / ანაბეჭდი არა.
 - ხილვადობა — არსებული `scope` (ამზომველი ხედავს ოქმს, სადაც ის `item_people`-შია; მენეჯერი — `field_manager_id` / გუნდი).
   Pre-QC-ის წვდომა **არ** იცვლება (ის `preqc_surveyor_refs` + Pre-QC გასაღებით რჩება იზოლირებული).
-- **ჩართვის წერტილები:** დღეს `users.personal_id` მხოლოდ `legacy_import` წერს → `link_by_pid` იქაც. რედაქტირების UI / API
-  არ არსებობს (იხ. §11 ღია საკითხი 3).
+- **ჩართვის წერტილები:** `legacy_import` (ბაზის აწყობა) და ადმინისტრაციული რედაქტირება (§8.1).
+
+### 8.1 `personal_id`-ის ადმინისტრაციული რედაქტირება (დამტკიცებულია, ცალკე მცირე სამუშაო)
+
+- `POST /admin/users/{id}/personal-id` — **მხოლოდ admin** (`require(ADMIN)`, `same_origin`); ველი `personal_id` →
+  `normalize` (9–11 ციფრი, სხვა → `?err=`, მნიშვნელობის გარეშე).
+- ჩაწერა `users.personal_id`-ში (ამჟამინდელი ფორმით — მისი დაშიფვრა ცალკე უსაფრთხოების ამოცანაა, Production-ის
+  წინაპირობა); audit `user_personal_id_set` (`{user_id, had_pid: bool}`) — **PID-ის გარეშე**.
+- იმავე ტრანზაქციაში `link_by_pid` (მხოლოდ ცარიელი `user_id`). **დუბლიკატი PID** (> 1 ანგარიში) → შენახვა, მაგრამ
+  მიბმა **არა** + გაფრთხილება (`?err=` / `pid_edit.duplicate`).
+- UI (`admin/_pid_edit.html`): `pid_edit = {url, has_pid, masked: mask_pid(users.personal_id), duplicate: int, err}`;
+  სრული ნომერი გვერდზე არასოდეს ბრუნდება.
 
 ## 9. სად PID არასოდეს ჩანს
 
@@ -181,8 +192,8 @@ UI (ყველა გვერდი, ძებნა), API პასუხე
 
 ## 11. ღია საკითხები (სალომე + ლუკა)
 
-1. **HMAC: B (ცალკე სერვერის გასაღები, რეკომენდაცია) თუ A (`hs1` ხელახლა)** — §2.
-2. **`users.personal_id` ღია ტექსტად რჩება** (ყველაზე დიდი PID-ის წყარო). ამ ამოცანაში არ იცვლება (არსებული სქემა); მისი
-   დაშიფვრა ცალკე ამოცანაა (Pre-QC-ის `visible_refs` / `resolve_refs` მას წაკითხვისას იყენებს).
-3. **`personal_id`-ის რედაქტირება:** UI / API დღეს არ არსებობს; D-7-ის „რედაქტირებისას მიბმა“ ჩართვის წერტილს საჭიროებს —
-   ადმინის ფორმა (UI + Backend, ნიღბიანი ჩვენებით) ცალკე, თუ საჭიროა.
+1. ~~HMAC: B თუ A~~ — **B დამტკიცებულია** (ლუკა, 2026-11-25).
+2. **`users.personal_id`-ის დაშიფვრა** — ცალკე უსაფრთხოების ამოცანა, **Production-ის სავალდებულო წინაპირობა**; ინტერფეისი
+   T-045-თან თავსებადი (იგივე `normalize`, `fingerprints`, `seal`; Pre-QC-ის `visible_refs` / `resolve_refs` — გაშიფვრით
+   სერვერის შიგნით).
+3. ~~`personal_id`-ის რედაქტირება~~ — **დამტკიცებულია**, §8.1 (ცალკე მცირე სამუშაო).
