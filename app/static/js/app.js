@@ -658,11 +658,11 @@ document.addEventListener('click', function (e) {
   });
 })();
 
-/* ოქმის ამზომველები: მაქსიმუმ 2, ნაგულისხმევად — ოქმის მენეჯერის გუნდი, „ყველა ამზომველის ჩვენება“ (2026-11-17).
+/* ოქმის ამზომველები: მაქსიმუმ data-max (3, 2026-11-25), ნაგულისხმევად — ოქმის მენეჯერის გუნდი, „ყველა ამზომველის ჩვენება“ (2026-11-17).
    JS-ის გარეშე: ჩვეულებრივი სია (ყველა), ერთი დამატება შენახვაზე; ზღვარს სერვერი ამოწმებს. */
 (function () {
   document.querySelectorAll('.sv-picker').forEach(function (box) {
-    var max = parseInt(box.dataset.max, 10) || 2;
+    var max = parseInt(box.dataset.max, 10) || 3;
     var sel = box.querySelector('.sv-select'), all = box.querySelector('.sv-all');
     var chosen = box.querySelector('.sv-chosen'), note = box.querySelector('.sv-note'), full = box.querySelector('.sv-full');
     if (!sel || !all || !chosen) return;

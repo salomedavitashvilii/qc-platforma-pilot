@@ -4,8 +4,8 @@
         {%- set sv_extra = [] -%}{%- if frs is not none -%}{%- for i, n, t in surveyor_options if (i|string) in frs and (i|string) not in sv_have -%}{%- set _ = sv_extra.append((i, n)) -%}{%- endfor -%}{%- endif -%}
         {%- set sv_n = (sv_have|select('in', frs)|list|length + sv_extra|length) if frs is not none else sv_have|length -%}
         {%- set sv_team = surveyor_options|selectattr(2)|list|length -%}
-        <div class="form-row sv-picker" data-max="2">
-          <span class="label">ოქმის ამზომველები <span class="muted small">— მაქსიმუმ 2; ორივე ხედავს შემთხვევას და შეუძლია პასუხი. მოხსენით, ვინც არ მონაწილეობდა</span></span>
+        <div class="form-row sv-picker" data-max="{{ sv_max }}">
+          <span class="label">ოქმის ამზომველები <span class="muted small">— მაქსიმუმ {{ sv_max }}; ყველა არჩეული ხედავს შემთხვევას და შეუძლია პასუხი. მოხსენით, ვინც არ მონაწილეობდა</span></span>
           <input type="hidden" name="surveyors_present" value="1">
           <div class="people-box sv-chosen">
             {% for p in item.surveyors if p.user_id %}
@@ -15,7 +15,7 @@
             {% for p in item.surveyors if not p.user_id %}<span class="pchip off" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">{{ p.display_name }} ?</span>{% endfor %}
           </div>
           <div class="sv-add">
-            <select name="surveyors" class="sv-select" aria-label="ამზომველის დამატება"{% if sv_n >= 2 %} disabled{% endif %}>
+            <select name="surveyors" class="sv-select" aria-label="ამზომველის დამატება"{% if sv_n >= sv_max %} disabled{% endif %}>
               <option value="">+ ამზომველის დამატება…</option>
               {% for i, n, in_team in surveyor_options %}<option value="{{ i }}"{% if in_team %} data-team="1"{% endif %}>{{ n }}</option>{% endfor %}
             </select>
@@ -26,5 +26,5 @@
           {% else %}
           <p class="hint sv-note"{% if sv_team %} hidden{% endif %}>ოქმის მენეჯერის გუნდში დასამატებელი ამზომველი არ არის — ნაჩვენებია ყველა აქტიური ამზომველი.</p>
           {% endif %}
-          <p class="hint sv-full"{% if sv_n < 2 %} hidden{% endif %}>არჩეულია 2 ამზომველი — სხვის დასამატებლად ჯერ ერთი მოხსენით.</p>
+          <p class="hint sv-full"{% if sv_n < sv_max %} hidden{% endif %}>არჩეულია {{ sv_max }} ამზომველი — სხვის დასამატებლად ჯერ ერთი მოხსენით.</p>
         </div>
