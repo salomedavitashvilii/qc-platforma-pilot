@@ -384,3 +384,170 @@ def test_t035_confirm_metric_single_record(g, db, tmp_path):
     run(lambda s: T35.confirm(s, pv["token"], s.get(User, g["admin"].id), D.ADMIN, final_confirmed=True))
     rec = [x for x in G.STATS if x["path"] == "t035"]
     assert len(rec) == 1 and rec[0]["outcome"] == "commit"
+
+
+# ══ T-043 საბოლოო შესწორებები (2026-11-25): legacy_write, build_db.py, stale backlog, §13 ══════════════════
+def _legacy_env(db):
+    from app.models import DefectCode
+    from test_legacy_review import MGR, OP, SV
+    p = {"mgr": make_user(db, MGR, D.FIELD_MANAGER), "sv": make_user(db, SV, D.SURVEYOR),
+         "op": make_user(db, OP, D.QC_OPERATOR), "admin": make_user(db, "ტესტის ადმინი L", D.ADMIN)}
+    db.add(DefectCode(code="GEO-01", name="ტესტი", group="ტესტი", severity="Major"))
+    db.commit()
+    return p
+
+
+def _legacy_book(rows):
+    import io
+
+    import openpyxl
+    from test_legacy_review import HEAD, MGR
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = MGR
+    ws.append(HEAD)
+    for r in rows:
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _legacy_import(s, admin_id, content):
+    import hashlib
+
+    from app.services import legacy_write as W
+    from test_legacy_review import MGR
+    return W.run_import(s, content, [MGR], s.get(User, admin_id), expected_sha=hashlib.sha256(content).hexdigest())
+
+
+def test_legacy_write_skips_existing_code_and_reports(db, monkeypatch):
+    from app.services import legacy_review as LR
+    from test_legacy_review import row
+    from test_legacy_write import decide_all
+    monkeypatch.setattr(LR, "IMPORT_ENABLED", True)
+    p = _legacy_env(db)
+    # 1: იგივე კოდი სხვა ოქმით; 2: იგივე ოქმი, კოდი ჰარით (სპორადული, დასრულებული); 3: ახალი კოდი
+    db.add(QcItem(protocol_number="6999991", cadcode="999.01.01.01.001.001", kind=D.SYSTEMATIC, state=D.PENDING))
+    db.add(QcItem(protocol_number="7000002", cadcode="999.01.01.01 .001.002", kind=D.SPORADIC, state=D.CLOSED))
+    db.commit()
+    before = {i.id: (i.protocol_number, i.cadcode, i.state, i.kind) for i in db.scalars(select(QcItem))}
+    content = _legacy_book([row(1), row(2), row(3)])
+    decide_all(db, p["admin"], content)
+    rep = _legacy_import(db, p["admin"].id, content).report
+    assert rep["created"] == 1 and rep["skipped_cadcode"] == 2
+    got = {(x["cadcode"], x["protocol"]): x["reason"] for x in rep["skipped_cadcode_rows"]}
+    assert got[("999.01.01.01.001.001", "7000001")] == "საკადასტრო კოდი პლატფორმაში უკვე არსებობს სხვა ოქმით"
+    assert got[("999.01.01.01.001.002", "7000002")].startswith("საკადასტრო კოდი პლატფორმაში უკვე არსებობს")
+    assert all(x["rows"] for x in rep["skipped_cadcode_rows"])
+    db.expire_all()
+    assert [len(_items(f"999.01.01.01.001.00{n}")) for n in (1, 2, 3)] == [1, 1, 1]
+    after = {i.id: (i.protocol_number, i.cadcode, i.state, i.kind) for i in db.scalars(select(QcItem)) if i.id in before}
+    assert after == before                                                    # არსებული მონაცემი — უცვლელი
+
+
+def test_legacy_write_waits_for_shared_lock_then_skips(db, monkeypatch):
+    """legacy_write საერთო საკეტს იღებს: სხვა გზას საკეტი აქვს → ელოდება; ის კოდს წერს → legacy გამოტოვებს."""
+    from app.services import legacy_review as LR
+    from test_legacy_review import row
+    from test_legacy_write import decide_all
+    monkeypatch.setattr(LR, "IMPORT_ENABLED", True)
+    p = _legacy_env(db)
+    content = _legacy_book([row(4)])
+    decide_all(db, p["admin"], content)
+    db.commit()
+    holder = SessionLocal()
+    G.begin_locked(holder, "other-path")
+    out = {}
+
+    def legacy():
+        s = SessionLocal()
+        try:
+            out["r"] = _legacy_import(s, p["admin"].id, content).report
+        except Exception as e:  # noqa: BLE001
+            out["r"] = e
+        finally:
+            s.close()
+    t = threading.Thread(target=legacy)
+    t.start()
+    t.join(0.8)
+    assert t.is_alive(), "legacy_write must wait for the shared lock"
+    holder.add(QcItem(protocol_number="6999994", cadcode="999.01.01.01.001.004", kind=D.SYSTEMATIC, state=D.PENDING))
+    holder.commit()
+    holder.close()
+    t.join(DONE)
+    assert not t.is_alive() and not isinstance(out["r"], Exception), out
+    assert out["r"]["created"] == 0 and out["r"]["skipped_cadcode"] == 1
+    assert [i.protocol_number for i in _items("999.01.01.01.001.004")] == ["6999994"]
+
+
+def _script_module(name, file):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "scripts" / file)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_build_db_refuses_before_any_destructive_step(tmp_path, monkeypatch):
+    import sqlite3
+    B = _script_module("build_db_t043", "build_db.py")
+    f = tmp_path / "platform.db"
+    url = "sqlite:///" + f.as_posix()
+    assert B.refuse_reason(url, "", tmp_path) is None                         # ცარიელი ადგილი — დასაშვებია
+    assert "SQLite" in B.refuse_reason("postgresql+psycopg://u@localhost/qcp_test", "", tmp_path)
+    assert "RENDER" in B.refuse_reason(url, "true", tmp_path)
+    other = tmp_path / "x"
+    other.mkdir()
+    assert "DATA_DIR" in B.refuse_reason(url, "", other)
+    con = sqlite3.connect(f)
+    con.execute("CREATE TABLE qc_items (id INTEGER PRIMARY KEY)")
+    con.commit()
+    assert B.refuse_reason(url, "", tmp_path) is None                         # ცხრილი ცარიელია
+    con.execute("INSERT INTO qc_items VALUES (1)")
+    con.commit()
+    con.close()
+    assert "already contains 1 items" in B.refuse_reason(url, "", tmp_path)
+    bad = tmp_path / "b"
+    bad.mkdir()
+    (bad / "platform.db").write_bytes(b"not a sqlite database at all" * 10)
+    assert "cannot be read" in B.refuse_reason("sqlite:///" + (bad / "platform.db").as_posix(), "", bad)
+    # main(): უარი — წაშლა / შექმნა არ იწყება
+    monkeypatch.setattr(B, "refuse_reason", lambda *a, **k: "refused: synthetic")
+    touched = []
+    monkeypatch.setattr(B.Path, "unlink", lambda self, *a, **k: touched.append(self))
+    monkeypatch.setattr(B.Base.metadata, "create_all", lambda *a, **k: touched.append("create_all"))
+    with pytest.raises(SystemExit) as e:
+        B.main()
+    assert "refused" in str(e.value) and touched == []
+    assert "--force" not in open(B.__file__, encoding="utf-8").read()
+
+
+def test_stale_backlog_hidden_from_list_and_counter(g, db):
+    _seed_existing(db, g, D.SYSTEMATIC, D.CLOSED, False, "202.87.01.01 .001.001")      # სხვა გზით განაწილდა
+    db.add(DistributionBacklog(protocol_number="4700001", cadcode="202.87.01.01.001.001", block_key="202.87.01.01.001",
+                               record={"cadcode": "202.87.01.01.001.001"}, status="open"))
+    db.add(DistributionBacklog(protocol_number="4700002", cadcode="202.87.01.01.001.002", block_key="202.87.01.01.001",
+                               record={"cadcode": "202.87.01.01.001.002"}, status="open"))
+    db.commit()
+    assert [b.protocol_number for b in HS.open_backlog(db)] == ["4700002"]
+    assert [r["backlog_id"] for r in HS._backlog_records(db)] == [HS.open_backlog(db)[0].id]
+    assert {b.protocol_number: b.status for b in db.scalars(select(DistributionBacklog))} == \
+        {"4700001": "open", "4700002": "open"}                                # status — უცვლელი (T-033)
+    from test_distribution_api import _login
+    page = _login(g["qcm"], D.QC_MANAGER).get("/distribution").text
+    assert "წინა განაწილების ნაშთი" in page and "<b>1</b> ოქმი" in page
+
+
+def test_build_demo_db_default_follows_qcp_data_dir(monkeypatch, tmp_path):
+    m = _script_module("bdd_t043", "build_demo_db.py")
+    monkeypatch.setenv("QCP_DATA_DIR", str(tmp_path / "demo-x"))
+    assert m.default_out() == tmp_path / "demo-x"
+    monkeypatch.delenv("QCP_DATA_DIR")
+    assert m.default_out().name == "qc-demo-data"
+    f = tmp_path / "demo-y"
+    f.mkdir()
+    (f / m.DB_NAME).write_bytes(b"x")
+    with pytest.raises(m.Refused):                                            # არსებული ბაზა — --force-ის გარეშე არა
+        m.prepare_target(f, force=False)

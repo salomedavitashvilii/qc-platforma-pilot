@@ -59,9 +59,18 @@ def resolve_records(records, directory):
     return ok, not_field, unsorted
 
 
+def open_backlog(db) -> list:
+    """ღია backlog (status=open), **გარდა** კოდებისა, რომლებიც სხვა გზით უკვე განაწილდა (qc_items-ში ნებისმიერი
+    kind / state). T-043 QA P2: ასეთი ჩანაწერი აღარ ნაწილდება და ნაშთში აღარ ითვლება; status **არ იცვლება**
+    (T-033-ის ლოგიკა უცვლელია)."""
+    rows = list(db.scalars(select(DistributionBacklog).where(DistributionBacklog.status == "open")))
+    taken = G.existing_by_code(db, [b.cadcode for b in rows]) if rows else {}
+    return [b for b in rows if G.norm_code(b.cadcode) not in taken]
+
+
 def _backlog_records(db):
     out = []
-    for b in db.scalars(select(DistributionBacklog).where(DistributionBacklog.status == "open")):
+    for b in open_backlog(db):
         r = dict(b.record)
         r["backlog"] = True
         r["backlog_id"] = b.id

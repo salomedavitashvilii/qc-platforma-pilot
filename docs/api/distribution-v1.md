@@ -436,12 +436,19 @@ D4-ის რისკები (Hosted `/distribution` უცვლელია
 მხოლოდ სინთეტიკური მონაცემი, `127.0.0.1`. Production ბაზა / ტოკენი არ გამოიყენება. PowerShell, რეპოს ძირიდან
 (`$py` = `.venv\Scripts\python.exe` ან `$env:QCP_PY`):
 
+⚠ ყველა ნაბიჯი — **ერთსა და იმავე** PowerShell ფანჯარაში (`$env:` ცვლადი მხოლოდ ამ ფანჯარაში მოქმედებს). დემო
+საქაღალდე — **აბსოლუტური** გზა და **ახალი, ცარიელი** ქვესაქაღალდე: ასე build_demo_db, migrate, dist_token და run_local
+ერთსა და იმავე `platform.db`-ს იყენებენ, worktree-შიც (T-043, 2026-11-25). არსებული დემო ბაზა არ გადაიწერება:
+build_demo_db მას `--force`-ის გარეშე არ ეხება და `--force`-ითაც მხოლოდ დემოდ მონიშნულს გადაწერს.
+
 ```powershell
 $py = ".venv\Scripts\python.exe"
-$env:QCP_DATA_DIR = "..\qc-demo-data"                     # დემო საქაღალდე (git-ის გარეთ)
+$demo = Join-Path (Split-Path (Get-Location) -Parent) "qc-demo-data\t042-desktop"   # აბსოლუტური, git-ის გარეთ
+$env:QCP_DATA_DIR = $demo
+"დემო საქაღალდე: $demo"
 
-# 1. დემო ბაზა (ნულიდან; არსებულის გადაწერა — --force)
-& $py scripts\build_demo_db.py
+# 1. დემო ბაზა (ნულიდან) — იგივე საქაღალდე პირდაპირ (--out); უკვე არსებობს → უარი (გადაწერა — მხოლოდ --force)
+& $py scripts\build_demo_db.py --out $demo
 
 # 2. migration — ჯერ ნახვა, მერე შექმნა (SQLite, იგივე QCP_DATA_DIR)
 & $py scripts\migrate_dist_api.py --dry-run
@@ -467,7 +474,9 @@ Invoke-RestMethod http://127.0.0.1:8200/api/v1/distribution/context -Headers $h
 ```
 
 - Desktop-ის `decided_by` = მე-4 ნაბიჯის ელფოსტა (§3.3).
-- თავიდან დაწყება: `build_demo_db.py --force` → ნაბიჯები 2–4 თავიდან (ძველი ტოკენი აღარ მუშაობს).
+- თავიდან დაწყება: `& $py scripts\build_demo_db.py --out $demo --force` (მხოლოდ დემოდ მონიშნულ ბაზას გადაწერს) →
+  ნაბიჯები 2–4 თავიდან (ძველი ტოკენი აღარ მუშაობს).
+- `build_demo_db.py` `--out`-ის გარეშეც `QCP_DATA_DIR`-ს იყენებს, თუ ის დაყენებულია (T-043).
 - `QCP_DIST_STORE_PID=0`-ით გაშვება — იგივე, მე-5 ნაბიჯში `"0"`.
 - Desktop-ის PUT (v1.2): სხეული — `json.dumps(body, ensure_ascii=False).encode("utf-8")`, `Content-Type:
   application/json`, ზომა ≤ 25 165 824 ბაიტი (§7.7); Idempotency-Key — §7.2 (უცვლელი). `role` — §7.3.1-ის კოდი.
@@ -508,3 +517,5 @@ Invoke-RestMethod http://127.0.0.1:8200/api/v1/distribution/context -Headers $h
 6. §7.2 — Idempotency-Key-ის ალგორითმი უცვლელი; §13 — განახლდა; ახალი მაგალითი `run.request.v1_2.json`.
 7. (Desktop-თან შეთანხმების შემდეგ) §7.3.1 — `role`: `enum: ["field_executor"]`, სხვა კოდი → 422; §7.7 — worker-ების
    მდგომარეობა გაშვების ლოგში ყოველთვის (`QCP_DIST_API=1`), დაუდასტურებელი რაოდენობის გარეშე.
+8. (T-043, 2026-11-25) §13 — ერთი აბსოლუტური დემო საქაღალდე ოთხივე ბრძანებისთვის (`--out $demo`, ერთ ფანჯარაში);
+   `build_demo_db.py` `--out`-ის გარეშე `QCP_DATA_DIR`-ს იყენებს. API-ს კონტრაქტი არ იცვლება.

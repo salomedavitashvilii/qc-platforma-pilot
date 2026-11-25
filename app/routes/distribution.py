@@ -114,7 +114,7 @@ def page(request: Request, preset: int | None = None, ctx=Depends(require(*ROLES
             form.update({k: v for k, v in pr.params.items() if v is not None})
     runs = db.scalars(select(DistributionRun).options(selectinload(DistributionRun.created_by))
                       .order_by(DistributionRun.id.desc()).limit(12)).all()
-    backlog = db.query(DistributionBacklog).filter(DistributionBacklog.status == "open").count()
+    backlog = len(service.open_backlog(db))          # T-043: სხვა გზით უკვე განაწილებული კოდი ნაშთში არ ითვლება
     return render(request, ctx, "distribution/index.html", active="distribution", sub="system",
                   subnav=_subnav(), form=form, operators=_operators(db), managers=_managers(db),
                   zones=sorted(zone_names().items()), sectors=sector_options(), source=src,
