@@ -101,7 +101,7 @@ def load_keys() -> dict:
     for p in preqc:                                            # Pre-QC-ის გასაღები სტრიქონია: ბაიტები utf-8 / latin-1 ფორმით
         for codec in ("utf-8", "latin-1"):
             try:
-                pre.add(p.strip().encode(codec))
+                pre.update({p.encode(codec), p.strip().encode(codec)})
             except UnicodeEncodeError:
                 pass
     for v in (*idx_all.values(), *enc_all.values()):
