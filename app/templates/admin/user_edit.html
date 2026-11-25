@@ -10,7 +10,7 @@
     <div class="card-body">
       <div class="form-row"><label class="label" for="fn">სახელი, გვარი</label><input id="fn" type="text" name="full_name" value="{{ u.full_name }}"></div>
       <div class="form-row"><label class="label" for="em">ელფოსტა — Google ანგარიში, რომლითაც შევა</label><input id="em" type="email" name="email" value="{{ u.email or '' }}" placeholder="name@gmail.com"><span class="hint">ელფოსტის გარეშე შესვლა შეუძლებელია (საწარმოო ვერსიაში).</span></div>
-      <div class="form-row"><span class="label">პირადი ნომერი</span><span class="mono">{{ u.personal_id|mask_pid or '—' }}</span><span class="hint">ინახება მხოლოდ ვინაობის შესადარებლად (Pre-QC ხელმოწერა ↔ მომხმარებელი); სრულად არსად ჩანს.</span></div>
+      {% if not pid_edit %}<div class="form-row"><span class="label">პირადი ნომერი</span><span class="mono">{{ u.personal_id|mask_pid or '—' }}</span><span class="hint">ინახება მხოლოდ ვინაობის შესადარებლად (Pre-QC ხელმოწერა ↔ მომხმარებელი); სრულად არსად ჩანს.</span></div>{% endif %}
       <label class="check"><input type="checkbox" name="active" {% if u.active %}checked{% endif %}> აქტიური (წასულ თანამშრომელს წვდომა მაშინვე ეხსნება)</label>
     </div>
   </div>
@@ -29,4 +29,6 @@
 </div>
 <div class="form-actions"><button class="btn btn-primary" type="submit">შენახვა</button><a class="btn btn-ghost" href="/admin">გაუქმება</a></div>
 </form>
+{#- T-045 §8.1 — პირადი ნომრის ცვლილება: ცალკე ფორმა (POST /admin/users/{id}/personal-id), მხოლოდ admin, View As-ში — არა -#}
+{% if pid_edit and ctx.role == D.ADMIN and not ctx.viewer %}{% include "admin/_pid_edit.html" %}{% endif %}
 {% endblock %}

@@ -2,7 +2,7 @@
 {% block title %}განაწილების აუზი{% endblock %}
 {% block content %}
 {#- T-044 v1.3 §7 — ადმინის „აუზი“. კონტექსტი Backend-ისაა: overview, strata, settings, missions, rules (+ zone_options,
-    sector_options, manager_options), operators, uploads, balance; შეტყობინება — ok / err (redirect ?ok= / ?err=).
+    sector_options, manager_options), operators, uploads, balance; შეტყობინება — ok / err base.html-ში.
     🔐 პირადი ნომერი აქ არსად ჩანს. ყველა POST — same_origin + admin (Backend). -#}
 {%- set MGR = dict(manager_options or []) %}{% set ZONE = dict(zone_options or []) %}{% set SECT = dict(sector_options or []) %}
 {%- set KIND = {'zone': 'ზონა', 'sector': 'სექტორი', 'manager': 'მენეჯერი'} %}
@@ -27,8 +27,7 @@
   </form>{% endif %}
 </div>
 
-{% if ok %}<div class="notice ok" role="status">{{ ok }}</div>{% endif %}
-{% if err %}<div class="notice err" role="alert">{{ err }}</div>{% endif %}
+{#- ok / err (redirect ?ok= / ?err=) — base.html უკვე აჩვენებს -#}
 {% if RO %}<div class="notice info" role="note">მომხმარებლის ხედი — მხოლოდ ნახვა: აუზის ქმედებები მიუწვდომელია.</div>{% endif %}
 
 <nav class="wtabs pool-nav" aria-label="აუზის ნაწილები">
