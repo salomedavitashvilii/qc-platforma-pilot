@@ -24,7 +24,7 @@ from ..services.listfilter import team_members
 from ..services import edit_changes
 from ..workflow import (MAX_SURVEYORS, ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
-                        keep_new_files, pending_request, qcm_submit)
+                        keep_new_files, pending_request, qcm_submit, returned_draft)
 from .common import redirect, render
 from . import archive as archive_routes
 from .qc import next_dispute, next_pending, next_returned, returned_list_url, section_kind, todo_url
@@ -138,7 +138,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         # 🔐 2026-11-20: ღია მოთხოვნის ტექსტი (განმარტება QC მენეჯერისთვის) — მხოლოდ QC როლებს, ველს არა
         pending_req=pending_request(db, item) if ctx.role in D.QC_ROLES else None, review=review, cc_only=cc_only,
         catalog=catalog, catalog_map={c.code: c for c in catalog}, surveyor_options=surveyor_options,
-        sv_max=MAX_SURVEYORS, edit_diffs=edit_changes.for_events(db, ctx.role, item, events),
+        sv_max=MAX_SURVEYORS, rdraft=returned_draft(db, item) if "save_returned" in acts else None, edit_diffs=edit_changes.for_events(db, ctx.role, item, events),
         operators=operators, manager_options=manager_options, queue=queue, next_id=next_id, skip_url=skip_url,
         show_operator=show_operator,
         legacy_label=legacy_privacy.source_label(ctx.role, item),
@@ -219,6 +219,7 @@ MESSAGES = {
     "qc_confirm": "დადასტურებულია — შემთხვევა დაიხურა.",
     "qc_return": "დაბრუნებულია.", "resolve_clarification": "სტატუსი მიენიჭა.",
     "qc_close_no_fix": "დაიხურა გამოსწორების გარეშე.",
+    "save_returned": "შენახულია (გადამოწმება ჯერ არ დასრულებულა).",
     "qcm_submit": "გადაწყვეტილება და შეფასება გაიგზავნა.",
     "clarify_again": "კითხვა გაიგზავნა.", "reassign": "გადანაწილდა.",
     "assign_manager": "მენეჯერი მიეწერა.", "review": "შეფასება შენახულია.",
