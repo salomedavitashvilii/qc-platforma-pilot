@@ -201,6 +201,8 @@ DIST_API = os.environ.get("QCP_DIST_API", "0") == "1"
 DIST_STORE_PID = os.environ.get("QCP_DIST_STORE_PID", "0") == "1"
 # 🔐 T-045 — PID-ის საცავი (docs/api/pid-vault-v1.md): ორი დამოუკიდებელი, მხოლოდ სერვერის გასაღები (base64) + key_id;
 #    წინა გასაღებები როტაციისთვის — "id:base64,…". DIST_STORE_PID=1 და საცავი მზად არ არის → /runs 503 (fail-closed).
+# T-044 — განაწილების აუზი (docs/api/distribution-pool-v1.3.md). 0 → /pool, ადმინის გვერდი, polling — 404.
+DIST_POOL = os.environ.get("QCP_DIST_POOL", "0") == "1"
 PID_IDX_KEY = os.environ.get("QCP_PID_IDX_KEY", "")
 PID_IDX_KEY_ID = os.environ.get("QCP_PID_IDX_KEY_ID", "")
 PID_IDX_KEYS_PREVIOUS = os.environ.get("QCP_PID_IDX_KEYS_PREVIOUS", "")

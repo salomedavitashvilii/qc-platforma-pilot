@@ -263,8 +263,9 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     act = data.get("action", "")
     back = safe_path(data.get("back"), f"/items/{item_id}")
     msg, wanted = None, False
+    unsent = item.first_sent_at is None
     try:
-        if act == "qcm_submit":                 # QC მენეჯერის ერთიანი ფორმა — ორივე ნაწილი ერთ ტრანზაქციაში
+        if act == "qcm_submit":                # QC მენეჯერის ერთიანი ფორმა — ორივე ნაწილი ერთ ტრანზაქციაში
             if files:
                 raise WorkflowError("ამ ფორმას ფაილი არ ერთვის.")
             data["marks"] = form.getlist("marks")
@@ -278,7 +279,10 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
             wanted = True
             msg = notify.queue(db, item, ev, ctx.user, ev.action, base_url=str(request.base_url))
         db.commit()
-    except DuplicateError as e:                 # იგივე ფორმა მეორედ — ახალი მოვლენა/მეილი არ არის
+        if unsent and item.first_sent_at is not None:         # T-044 §5 — პირველი გაგზავნის შემდეგ, ცალკე ტრანზაქცია
+            from .pool import after_send
+            after_send(db, ctx)
+    except DuplicateError as e:                # იგივე ფორმა მეორედ — ახალი მოვლენა/მეილი არ არის
         db.rollback()
         discard_new_files(db)
         return redirect(f"/items/{item_id}", ok=str(e))

@@ -304,6 +304,8 @@ def lookup(db, body) -> dict:
         c, p = norm_code(r.cadcode) in codes, r.protocol_number in protos
         out.append({"cadcode": r.cadcode, "protocol_number": r.protocol_number, "kind": r.kind, "state": r.state,
                     "match": "both" if c and p else "cadcode" if c else "protocol"})
+    from . import pool                                   # T-044 §2.4 — ღია აუზის ჩანაწერები: state = "pool"
+    out += pool.lookup_rows(db, codes, protos)
     out.sort(key=lambda x: (x["cadcode"], x["protocol_number"]))
     return {"existing": out}
 

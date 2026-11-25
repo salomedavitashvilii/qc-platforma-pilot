@@ -4,7 +4,6 @@ import base64
 import importlib.util
 import json
 import logging
-import shutil
 import sys
 from pathlib import Path
 
@@ -186,7 +185,11 @@ def test_backup_restore_with_and_without_keys(w, db, monkeypatch, keys, tmp_path
         pytest.skip("file backup / restore — SQLite (PostgreSQL: pg_dump, ოპერაციული პროცედურა)")
     engine.dispose()
     backup = tmp_path / "backup.db"
-    shutil.copyfile(engine.url.database, backup)
+    import sqlite3                                       # WAL-ის ჩათვლით (ფაილის კოპირება WAL-ს ტოვებს, თუ კავშირი ღიაა)
+    with sqlite3.connect(engine.url.database) as src, sqlite3.connect(backup) as dst:
+        src.backup(dst)
+    src.close()
+    dst.close()
     restored = create_engine(f"sqlite:///{backup.as_posix()}")
     with Session(restored) as s:
         rows = list(s.scalars(select(ItemPersonPid)))
