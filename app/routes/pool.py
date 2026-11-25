@@ -248,7 +248,10 @@ async def rule_delete(rid: int, request: Request, ctx=Depends(require(D.ADMIN)),
 @router.post(BASE + "/refill-all")
 async def refill_all(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
     await _form(request)
-    res = await run_in_threadpool(P.refill_all, db, ctx.user, request)
+    try:
+        res = await run_in_threadpool(P.refill_all, db, ctx.user, request)
+    except P.PoolBusy:
+        return redirect(BASE, err="შევსება ვერ დაიწყო: სხვა ჩაწერა მიმდინარეობს (30 წმ). სცადეთ ხელახლა.")
     n = sum(res.values())
     return redirect(BASE, ok=f"შევსება: {n} ოქმი, {sum(1 for v in res.values() if v)} ოპერატორი.")
 

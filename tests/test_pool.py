@@ -216,7 +216,7 @@ def test_sticky_one_owner_vs_many(pw, db):                                      
     assert pr.assigned_to_id == pw["op2"].id                                             # P2-3 სინქრონი
     upload(pw, block(pw, "202.99.01.01.001", 1, start=9))
     facts = P.block_facts(db)["202.99.01.01.001"]
-    assert facts["owners"] == {pw["op"].id, pw["op2"].id}
+    assert facts["owners"] == set()                                                      # Codex P1-2: ჩვეულებრივი აუზი
 
 
 # ── 4. დაბრუნება (P1-2), გაუქმება (P2-2 საბოლოო), STORE_PID=0 (P2-4) ─────────

@@ -87,17 +87,38 @@ def load_keys() -> dict:
         raise VaultNotReady("enc_key_size")
     if hmac.compare_digest(idx, enc):
         raise VaultNotReady("idx_equals_enc")
-    preqc = [k.encode("utf-8") for k in (config.PREQC_SURVEYOR_KEY, *config.PREQC_SURVEYOR_KEYS_PREVIOUS) if k]
-    for k in preqc:
-        if any(hmac.compare_digest(k, x) or hmac.compare_digest(k, r.encode("utf-8"))
-               for x, r in ((idx, idx_raw.strip()), (enc, enc_raw.strip()))):
-            raise VaultNotReady("equals_preqc_key")
     idx_prev = _parse_previous(config.PID_IDX_KEYS_PREVIOUS)
     enc_prev = _parse_previous(config.PID_ENC_KEYS_PREVIOUS)
     if any(len(k) < MIN_IDX_BYTES for _, k in idx_prev) or any(len(k) != ENC_BYTES for _, k in enc_prev):
         raise VaultNotReady("previous_key_invalid")
-    return {"idx": (idx_id, idx), "idx_all": {**dict(idx_prev), idx_id: idx},
-            "enc": (enc_id, enc), "enc_all": {**dict(enc_prev), enc_id: enc}}
+    idx_all = _keyring([*idx_prev, (idx_id, idx)])             # P1-4: ერთი id — ერთი გასაღები (ჩუმი overwrite არა)
+    enc_all = _keyring([*enc_prev, (enc_id, enc)])
+    # P1-3: გამიჯვნა ყველა გასაღებზე (მიმდინარე + ყველა წინა): IDX ∩ ENC = ∅ და არცერთი = Pre-QC-ის (მიმდინარე / წინა) გასაღები
+    if any(hmac.compare_digest(a, b) for a in idx_all.values() for b in enc_all.values()):
+        raise VaultNotReady("idx_equals_enc")
+    preqc = [k for k in (config.PREQC_SURVEYOR_KEY, *config.PREQC_SURVEYOR_KEYS_PREVIOUS) if k]
+    pre = set()
+    for p in preqc:                                            # Pre-QC-ის გასაღები სტრიქონია: ბაიტები utf-8 / latin-1 ფორმით
+        for enc in ("utf-8", "latin-1"):
+            try:
+                pre.add(p.strip().encode(enc))
+            except UnicodeEncodeError:
+                pass
+    for v in (*idx_all.values(), *enc_all.values()):
+        forms = (v, base64.b64encode(v))
+        if any(hmac.compare_digest(p, f) for p in pre for f in forms):
+            raise VaultNotReady("equals_preqc_key")
+    return {"idx": (idx_id, idx), "idx_all": idx_all, "enc": (enc_id, enc), "enc_all": enc_all}
+
+
+def _keyring(pairs) -> dict:
+    """[(key_id, key)] → {key_id: key}; ერთი key_id სხვადასხვა გასაღებით → VaultNotReady (fail-closed)."""
+    out = {}
+    for kid, key in pairs:
+        if kid in out and not hmac.compare_digest(out[kid], key):
+            raise VaultNotReady("key_id_conflict")
+        out[kid] = key
+    return out
 
 
 def status() -> str | None:

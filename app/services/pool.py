@@ -283,6 +283,10 @@ def rollback_upload(db, upload_id, actor, request=None) -> dict:
 
 
 # ── ძრავა: მონაწილეები, „ჩანს“, ბლოკები, დაფარვა, წესები ──────────────────────
+class PoolBusy(RuntimeError):
+    """საერთო საკეტი (420042) დროულად ვერ აიღო — არაფერი შეცვლილა."""
+
+
 def participant_ids(db) -> list[int]:
     ops, _ = S._participants(db)
     return list(ops)
@@ -316,6 +320,7 @@ def block_facts(db) -> dict:
     rows = db.execute(select(DistPoolItem.id, DistPoolItem.block_key, DistPoolItem.zone, DistPoolItem.sector,
                              DistPoolItem.manager_id, DistPoolItem.drawing_date, DistPoolItem.status,
                              DistPoolItem.qc_item_id).where(DistPoolItem.status != "removed")).all()
+    parts = set(participant_ids(db))
     owners = defaultdict(set)                      # P2-3: მიმდინარე მფლობელები (qc_items.operator_id) — გაუვლელები
     for bk, op in db.execute(select(DistPoolItem.block_key, QcItem.operator_id)
                              .join(QcItem, QcItem.id == DistPoolItem.qc_item_id)
@@ -348,7 +353,10 @@ def block_facts(db) -> dict:
         b["pct"] = best.coverage_pct if best else st["default_coverage_pct"]
         b["stratum"] = (b["mission_id"], b["zone"], b["manager_id"])
         b["total"] = len(b["open"]) + b["assigned"]
-        b["owners"] = owners.get(b["block_key"], set())
+        # P1-2 (D-3): ბლოკი „მიბმულია“ მხოლოდ ერთადერთ მიმდინარე მფლობელზე, რომელიც აქტიური მონაწილეა; არააქტიური
+        # მფლობელი ან რამდენიმე მფლობელი → ჩვეულებრივი აუზი (priority / pause / coverage წესებით), ბლოკი არ იჭედება
+        own = owners.get(b["block_key"], set())
+        b["owners"] = own if len(own) == 1 and own <= parts else set()
     return blocks
 
 
@@ -612,7 +620,8 @@ def _refill_locked(db, op, actor):
 
 def refill_all(db, actor, request=None) -> dict:
     """D-5: რაუნდებად, თითო რაუნდში თითო ბლოკი ოპერატორზე, ჯერ ყველაზე დიდი დეფიციტი (ტოლობისას შემთხვევით)."""
-    G.begin_locked(db, "pool_refill_all", wait_s=30)
+    if not G.begin_locked(db, "pool_refill_all", wait_s=30):      # P1-1: საკეტი ვერ აიღო → უარი, არაფერი იწერება
+        raise PoolBusy("pool_refill_all")
     try:
         st = settings(db)
         ops = participant_ids(db)
