@@ -2501,4 +2501,7 @@ table.rep td.r-sum { background: var(--sunk); }
   .pool-act { white-space: normal; }
   .pool-act .btn, .pool-banner .btn { min-height: 44px; }
   .pool-banner-reload { margin-left: 0; }
+  /* დაბრუნების გეგმა ოპერატორების ცხრილის მწკრივშია: ეკრანზე რჩება (ცხრილის გადახვევისას არ გადის), შიდა ცხრილი თავად გადაიხვევა */
+  .pool-rp-in { position: sticky; left: 0; max-width: calc(100vw - 56px); }
+  .pool-rp .rb-form { max-width: 100%; }
 }
