@@ -557,6 +557,20 @@ def test_migration_script(tmp_path):
     assert cols == {"item_person_id", "personal_id"}
 
 
+def test_migration_on_app_engine_idempotent(db, monkeypatch):
+    """იგივე, აპლიკაციის ბაზაზე (SQLite ან — QCP_TEST_FULL_PG=1-ით — ლოკალური qcp_test* PostgreSQL)."""
+    M = _script("migrate_dist_api")
+    db.close()
+    with engine.begin() as conn:
+        for t in reversed(S.TABLES):
+            conn.execute(text(f"DROP TABLE IF EXISTS {t}"))
+    assert M.status(engine) == {t: None for t in S.TABLES}
+    assert M.ddl(engine) and M.status(engine) == {t: None for t in S.TABLES}     # dry-run — არაფერი
+    M.apply(engine)
+    M.apply(engine)
+    assert M.status(engine) == {t: 0 for t in S.TABLES}
+
+
 def test_main_does_not_create_tables():
     import app.main as m
     assert set(S.TABLES) <= set(m._MIGRATION_ONLY)

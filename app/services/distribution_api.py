@@ -384,12 +384,23 @@ def _conflicts(db, body):
                   key=lambda x: (x["cadcode"], x["protocol_number"]))[:RUN_MAX]
 
 
+def begin_locked(db):
+    """🔐 ტრანზაქცია DB-ის საკეტით — პროცესის Lock-ზე არ არის დამოკიდებული (QA P1-01, 2026-11-25).
+    PostgreSQL: pg_advisory_xact_lock — ამ API-ს run-ები და გაუქმებები ერთმანეთის მიყოლებით (ტრანზაქციის ბოლომდე).
+    SQLite: BEGIN IMMEDIATE — ჩაწერის საკეტი **შემოწმებამდე**; სხვა ნებისმიერი ჩამწერი (QC-ს ჩათვლით) ელოდება commit-ს,
+    ხოლო WAL-ში ჩვენი წაკითხვები უკვე მის შემდეგაა. წინა (წაკითხვის) ORM ტრანზაქცია იხურება."""
+    db.rollback()
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_KEY})
+    else:
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def put_run(db, token, user, run_key, body, key):
     """ერთი ტრანზაქცია; → (status, response). შეცდომა → ApiError, არაფერი იწერება."""
     with _lock:
         try:
-            if db.get_bind().dialect.name == "postgresql":
-                db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_KEY})
+            begin_locked(db)
             prev = db.get(DistApiRun, run_key)
             if prev is not None:
                 if prev.rolled_back_at is not None:
@@ -553,17 +564,43 @@ def rollback_plan(db, run_id) -> dict:
             "can_delete": bool(ids) and not touched and not rolled}
 
 
+def lock_run_items(db, run_id):
+    """🔐 QA P1-01: run-ის ოქმების საკეტი **შეხებულობის შემოწმებამდე**, იმავე ტრანზაქციაში, რაც წაშლა.
+
+    PostgreSQL (READ COMMITTED): `SELECT … FOR UPDATE` qc_items-ზე, id-ის რიგით (deadlock-ის გარეშე). ის ბლოკავს:
+    - ოქმის UPDATE-ს — ყველა ვერსიირებული QC მოქმედების პირველი ჩაწერაა (`workflow._bump_version`: დრაფტი, ვერდიქტი,
+      გადანაწილება …) და ყოველი `apply`-ის ბოლოს `updated_at`;
+    - ნებისმიერ ჩანაწერს ცხრილებში, რომლებიც qc_items-ს FK-ით უკავშირდება (qc_events — კომენტარი, attachments,
+      email_messages, qc_item_codes, qc_reviews, verdict_requests, presence, preqc_*, feedback_notes, item_people,
+      წაშლის / არქივის / გადაწყვეტილების მოთხოვნები): FK-ის შემოწმება მშობელზე FOR KEY SHARE-ს იღებს, რაც
+      FOR UPDATE-თან კონფლიქტშია.
+    ამიტომ: (ა) უკვე დაწყებული QC ტრანზაქცია → ვიცდით მის commit-ს, შემდეგ შემოწმება მის შედეგს ხედავს → უარი, მისი
+    სამუშაო რჩება; (ბ) ჩვენ პირველები → QC ჩაწერა ელოდება, ჩვენი commit-ის შემდეგ ოქმი აღარ არის → UPDATE 0 მწკრივი
+    (ConflictError) ან FK-ის დარღვევა → მისი ტრანზაქცია rollback-ით უქმდება, არაფერი ინახება.
+    SQLite: იგივეს `begin_locked`-ის BEGIN IMMEDIATE იძლევა (ერთი ჩამწერი ბაზაზე; foreign_keys=ON)."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(select(DistributionRun.id).where(DistributionRun.id == run_id).with_for_update())
+        db.execute(select(QcItem.id).where(QcItem.distribution_run_id == run_id).order_by(QcItem.id)
+                   .with_for_update())
+
+
 def rollback(db, run_id, actor, request=None) -> dict:
-    """ერთი ტრანზაქცია; შეხებული → ValueError და არაფერი იშლება."""
+    """ერთი ტრანზაქცია: საკეტი → შემოწმება → წაშლა. შეხებული → ValueError და არაფერი იშლება."""
     with _lock:
+        begin_locked(db)
+        lock_run_items(db, run_id)
         pl = rollback_plan(db, run_id)
         if pl is None:
+            db.rollback()
             raise ValueError("Desktop run ვერ მოიძებნა.")
         if pl["rolled_back"]:
+            db.rollback()
             raise ValueError("ეს run უკვე გაუქმებულია.")
         if pl["touched"]:
+            db.rollback()
             raise ValueError(f"{len(pl['touched'])} ოქმი უკვე შეხებულია — run არ წაიშლება.")
         if not pl["ids"]:
+            db.rollback()
             raise ValueError("წასაშლელი ოქმი არ არის.")
         now = dt.datetime.now()
         try:
