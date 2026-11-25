@@ -1,0 +1,32 @@
+{
+  "schema": "qc.distribution.context.v1",
+  "server_time": "2026-11-25T12:00:00+04:00",
+  "operators": [
+    {
+      "id": 12,
+      "name": "ოპერატორი ა",
+      "name_key": "ოპერატორია"
+    }
+  ],
+  "managers": [
+    {
+      "id": 5,
+      "name": "მენეჯერი ბ",
+      "name_key": "მენეჯერიბ"
+    }
+  ],
+  "checked": {
+    "by_manager": [
+      {
+        "manager_id": 5,
+        "codes": 1234
+      }
+    ],
+    "by_surveyor": [
+      {
+        "name_key": "ამზომველიგ",
+        "codes": 321
+      }
+    ]
+  }
+}

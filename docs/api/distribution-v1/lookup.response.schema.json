@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "lookup response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "existing"
+  ],
+  "properties": {
+    "existing": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cadcode",
+          "protocol_number",
+          "kind",
+          "state",
+          "match"
+        ],
+        "properties": {
+          "cadcode": {
+            "type": "string"
+          },
+          "protocol_number": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "systematic",
+              "sporadic"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "match": {
+            "enum": [
+              "cadcode",
+              "protocol",
+              "both"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

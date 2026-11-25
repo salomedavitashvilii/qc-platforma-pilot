@@ -1,0 +1,4 @@
+{
+  "error": "forbidden",
+  "reason": "wrong_token_scope"
+}

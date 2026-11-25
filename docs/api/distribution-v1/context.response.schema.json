@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "qc.distribution.context.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "server_time",
+    "operators",
+    "managers",
+    "checked"
+  ],
+  "properties": {
+    "schema": {
+      "const": "qc.distribution.context.v1"
+    },
+    "server_time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|[+-]\\d{2}:\\d{2})$",
+      "maxLength": 40
+    },
+    "operators": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "name_key"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "name_key": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "managers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "name_key"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "name_key": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "checked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by_manager",
+        "by_surveyor"
+      ],
+      "properties": {
+        "by_manager": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "manager_id",
+              "codes"
+            ],
+            "properties": {
+              "manager_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "codes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "by_surveyor": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name_key",
+              "codes"
+            ],
+            "properties": {
+              "name_key": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "codes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

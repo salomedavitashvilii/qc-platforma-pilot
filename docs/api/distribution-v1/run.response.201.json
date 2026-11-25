@@ -1,0 +1,23 @@
+{
+  "schema": "qc.distribution.run-result.v1",
+  "run_key": "6f1c2b9e-0d4a-4c3b-9a51-7e2f00000001",
+  "run_id": 41,
+  "created": 2,
+  "items": [
+    {
+      "cadcode": "202.99.01.01.001.001",
+      "protocol_number": "9000001",
+      "item_id": 5001
+    },
+    {
+      "cadcode": "202.99.01.01.001.002",
+      "protocol_number": "9000002",
+      "item_id": 5002
+    }
+  ],
+  "performers": {
+    "by_personal_id": 1,
+    "by_name": 1,
+    "unlinked": 1
+  }
+}
