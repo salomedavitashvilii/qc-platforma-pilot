@@ -79,16 +79,14 @@ def _pid_dupes(db, u, pid) -> int:
     from ..services import pid_vault
     if not pid:
         return 0
-    return sum(1 for uid, p in db.execute(select(User.id, User.personal_id).where(User.personal_id.is_not(None),
-                                                                                 User.id != u.id))
-               if pid_vault.normalize(p) == pid)
+    return len(pid_vault.users_with_pid(db, pid) - {u.id})                 # ტოლობა pid_idx-ით (T-045 D)
 
 
 def _pid_edit(db, u) -> dict:
     """T-045 §8.1 — UI (admin/_pid_edit.html): {url, has_pid, masked, duplicate, err}. სრული ნომერი — არა."""
     from ..services import pid_vault
     from ..templating import mask_pid
-    pid = pid_vault.normalize(u.personal_id)
+    pid = pid_vault.user_pid(u)
     return {"url": f"/admin/users/{u.id}/personal-id", "has_pid": bool(pid), "masked": mask_pid(pid) if pid else "",
             "duplicate": _pid_dupes(db, u, pid), "err": None}
 
@@ -107,8 +105,12 @@ async def user_personal_id(user_id: int, request: Request, ctx=Depends(ADMIN), d
     back = f"/admin/users/{user_id}"
     if pid is None:
         return redirect(back, err="პირადი ნომერი უნდა იყოს 9–11 ციფრი.")
-    had = bool(pid_vault.normalize(u.personal_id))
-    u.personal_id = pid
+    had = pid_vault.has_user_pid(u)
+    try:
+        pid_vault.set_user_pid(u, pid)                                     # 🔐 მხოლოდ დაშიფრულად (T-045 D), fail-closed
+    except pid_vault.VaultNotReady:
+        db.rollback()
+        return redirect(back, err="პირადი ნომრის საცავი მზად არ არის — ნომერი არ შეინახა.")
     audit(db, ctx.user, "user_personal_id_set", "user", u.id, {"user_id": u.id, "had_pid": had}, request)
     dupes = _pid_dupes(db, u, pid)
     if dupes:

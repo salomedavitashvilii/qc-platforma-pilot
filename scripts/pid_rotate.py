@@ -36,7 +36,14 @@ def _models(db):
     pool = getattr(models, "DistPoolPid", None)
     if pool is not None and "dist_pool_pids" in names:
         out.append(pool)
+    if "users" in names and "pid_enc" in {c["name"] for c in inspect(db.get_bind()).get_columns("users")}:
+        out.append(models.User)                                   # T-045 D — users-ის დაშიფრული ველები (AAD "users:<id>")
     return out
+
+
+def _ctx(row):
+    from app.services import pid_vault
+    return pid_vault.user_context(row.id) if row.__tablename__ == "users" else None
 
 
 def status(db) -> dict:
@@ -45,8 +52,10 @@ def status(db) -> dict:
     out = {}
     for m in _models(db):
         out[m.__tablename__] = {
-            "idx": dict(db.execute(select(m.idx_key_id, func.count()).group_by(m.idx_key_id)).all()),
-            "enc": dict(db.execute(select(m.enc_key_id, func.count()).group_by(m.enc_key_id)).all())}
+            "idx": dict(db.execute(select(m.idx_key_id, func.count()).where(m.pid_enc.is_not(None))
+                                   .group_by(m.idx_key_id)).all()),
+            "enc": dict(db.execute(select(m.enc_key_id, func.count()).where(m.pid_enc.is_not(None))
+                                   .group_by(m.enc_key_id)).all())}
     return out
 
 
@@ -62,19 +71,20 @@ def rotate(db, kind: str, apply: bool) -> dict:
     for m in _models(db):
         col = m.enc_key_id if kind == "enc" else m.idx_key_id
         pk = [c for c in m.__table__.primary_key.columns]
-        res["pending"] += len(db.execute(select(*pk).where(col != cur_id)).all())
+        res["pending"] += len(db.execute(select(*pk).where(col != cur_id, m.pid_enc.is_not(None))).all())
         if not apply:
             continue
         skip = set()
         while True:
             cad_guard.begin_locked(db, "pid_rotate")              # 🔐 გაცემა / დაბრუნება ამ დროს ჩანაწერს არ გადაადგილებს
-            q = select(m).where(col != cur_id)
+            q = select(m).where(col != cur_id, m.pid_enc.is_not(None))
             rows = [r for r in db.scalars(q.limit(BATCH + len(skip))) if _key(r) not in skip][:BATCH]
             if not rows:
                 db.rollback()
                 break
             for r in rows:
-                sealed = pid_vault.reseal({"pid_idx": r.pid_idx, "pid_enc": r.pid_enc, "enc_key_id": r.enc_key_id}, keys)
+                sealed = pid_vault.reseal({"pid_idx": r.pid_idx, "pid_enc": r.pid_enc, "enc_key_id": r.enc_key_id}, keys,
+                                          _ctx(r))
                 if sealed is None:
                     res["failed"] += 1
                     skip.add(_key(r))

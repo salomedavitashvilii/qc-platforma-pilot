@@ -148,11 +148,12 @@ def fingerprints(pid, keys=None) -> dict:
     return {kid: _fp(key, p) for kid, key in k["idx_all"].items()}
 
 
-def _aad(pid_idx: str, enc_key_id: str) -> bytes:
-    return (AAD_PREFIX + pid_idx + "|" + enc_key_id).encode("ascii")
+def _aad(pid_idx: str, enc_key_id: str, context: str | None = None) -> bytes:
+    # context — domain separation (users: "users:<id>"); ოქმის PID-ები (item_person_pids / dist_pool_pids) — უცვლელად None
+    return (AAD_PREFIX + (context + "|" if context else "") + pid_idx + "|" + enc_key_id).encode("ascii")
 
 
-def seal(pid, keys=None) -> dict | None:
+def seal(pid, keys=None, context: str | None = None) -> dict | None:
     """→ {"pid_idx", "idx_key_id", "pid_enc", "enc_key_id"} მიმდინარე გასაღებებით; არასწორი PID → None."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     p = normalize(pid)
@@ -163,12 +164,12 @@ def seal(pid, keys=None) -> dict | None:
     enc_id, enc_key = k["enc"]
     pid_idx = _fp(idx_key, p)
     nonce = os.urandom(NONCE_BYTES)                                # 🔐 ყოველ დაშიფვრაზე ახალი
-    ct = AESGCM(enc_key).encrypt(nonce, p.encode("ascii"), _aad(pid_idx, enc_id))
+    ct = AESGCM(enc_key).encrypt(nonce, p.encode("ascii"), _aad(pid_idx, enc_id, context))
     return {"pid_idx": pid_idx, "idx_key_id": idx_id,
             "pid_enc": base64.b64encode(nonce + ct).decode("ascii"), "enc_key_id": enc_id}
 
 
-def decrypt(pid_idx: str, pid_enc: str, enc_key_id: str, keys=None) -> str | None:
+def decrypt(pid_idx: str, pid_enc: str, enc_key_id: str, keys=None, context: str | None = None) -> str | None:
     """🔐 მხოლოდ სერვერის შიდა კოდი. უცნობი გასაღები / დაზიანებული / AAD არ ემთხვევა → None (მნიშვნელობის ლოგის გარეშე)."""
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -180,18 +181,116 @@ def decrypt(pid_idx: str, pid_enc: str, enc_key_id: str, keys=None) -> str | Non
         raw = base64.b64decode(pid_enc or "", validate=True)
         if len(raw) <= NONCE_BYTES + 16:
             return None
-        pid = AESGCM(key).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], _aad(pid_idx or "", enc_key_id)).decode("ascii")
+        pid = AESGCM(key).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], _aad(pid_idx or "", enc_key_id, context)).decode("ascii")
     except (InvalidTag, binascii.Error, ValueError, UnicodeDecodeError):
         log.warning("pid vault: a record could not be decrypted (key id %s)", enc_key_id)
         return None
     return pid if normalize(pid) == pid else None
 
 
-def reseal(row: dict, keys=None) -> dict | None:
+def reseal(row: dict, keys=None, context: str | None = None) -> dict | None:
     """როტაცია: არსებული (pid_idx, pid_enc, enc_key_id) → ახალი seal მიმდინარე გასაღებებით; ვერ გაიშიფრა → None."""
     k = keys or load_keys()
-    pid = decrypt(row["pid_idx"], row["pid_enc"], row["enc_key_id"], k)
-    return seal(pid, k) if pid else None
+    pid = decrypt(row["pid_idx"], row["pid_enc"], row["enc_key_id"], k, context)
+    return seal(pid, k, context) if pid else None
+
+
+# ── users: დაშიფრული personal_id (T-045 D) ──────────────────────────────────────────────────
+# users.pid_idx — იგივე HMAC domain, რაც ოქმის PID-ებს (D-7 მიბმა ანაბეჭდით); users.pid_enc — AES-GCM, AAD-ში "users:<id>".
+# users.personal_id (ღია ტექსტი) — მხოლოდ migration-მდე (scripts/migrate_user_pid.py) ან საცავის გარეშე აწყობილ დემო ბაზაში.
+USER_FIELDS = ("pid_idx", "idx_key_id", "pid_enc", "enc_key_id")
+
+
+def user_context(user_id) -> str:
+    return f"users:{int(user_id)}"
+
+
+def _keys_or_none():
+    try:
+        return load_keys()
+    except VaultNotReady:
+        return None
+
+
+def user_pid(u, keys=None) -> str | None:
+    """🔐 სერვერის შიდა: მომხმარებლის PID (ობიექტი / რიგი id, personal_id, pid_idx, pid_enc, enc_key_id).
+    დაშიფრული → decrypt (საცავი მზად არ არის / ვერ გაიშიფრა → None, fail-closed); migration-მდე — ღია ველი."""
+    if getattr(u, "pid_enc", None):
+        k = keys or _keys_or_none()
+        if k is None:
+            return None
+        return decrypt(u.pid_idx, u.pid_enc, u.enc_key_id, k, user_context(u.id))
+    return normalize(getattr(u, "personal_id", None))
+
+
+def has_user_pid(u) -> bool:
+    return bool(getattr(u, "pid_enc", None)) or normalize(getattr(u, "personal_id", None)) is not None
+
+
+def set_user_pid(user, pid, keys=None) -> None:
+    """🔐 ჩაწერა მხოლოდ დაშიფრულად: seal (AAD "users:<id>") → შემოწმება decrypt-ით → personal_id = NULL.
+    არასწორი PID → ValueError("invalid"); საცავი მზად არ არის → VaultNotReady (fail-closed, არაფერი იცვლება)."""
+    p = normalize(pid)
+    if p is None:
+        raise ValueError("invalid")
+    if user.id is None:
+        raise ValueError("user_not_flushed")
+    k = keys or load_keys()
+    sealed = seal(p, k, user_context(user.id))
+    if decrypt(sealed["pid_idx"], sealed["pid_enc"], sealed["enc_key_id"], k, user_context(user.id)) != p:
+        raise VaultNotReady("verify_failed")
+    for f in USER_FIELDS:
+        setattr(user, f, sealed[f])
+    user.personal_id = None
+
+
+def match_keys(pid, keys=None) -> set:
+    """ტოლობის გასაღებები: საცავით — ანაბეჭდები ყველა IDX გასაღებით; საცავის გარეშე — მხოლოდ მეხსიერებაში "raw:"."""
+    p = normalize(pid)
+    if p is None:
+        return set()
+    return set(fingerprints(p, keys).values()) if keys else {"raw:" + p}
+
+
+def user_match_index(db, *where, keys=None):
+    """→ ({match_key: {user_id}}, keys). დაშიფრული რიგი — შენახული pid_idx (საცავის გარეშე არ ემთხვევა: fail-closed);
+    migration-მდე დარჩენილი ღია რიგი — match_keys-ით. PID მხოლოდ მეხსიერებაში."""
+    from collections import defaultdict
+
+    from sqlalchemy import or_, select
+
+    from ..models import User
+    k = keys if keys is not None else _keys_or_none()
+    idx = defaultdict(set)
+    q = select(User.id, User.personal_id, User.pid_idx).where(or_(User.personal_id.is_not(None), User.pid_idx.is_not(None)),
+                                                              *where)
+    for uid, plain, fp in db.execute(q):
+        if fp:
+            if k is not None:
+                idx[fp].add(uid)
+        elif plain:
+            for m in match_keys(plain, k):
+                idx[m].add(uid)
+    return idx, k
+
+
+def users_with_pid(db, pid, keys=None) -> set:
+    """ვის აქვს ეს PID — ტოლობა pid_idx-ით (ყველა IDX გასაღები), migration-მდე დარჩენილ ღია რიგებზეც."""
+    from sqlalchemy import select
+
+    from ..models import User
+    k = keys if keys is not None else _keys_or_none()
+    p = normalize(pid)
+    if p is None:
+        return set()
+    out = set()
+    if k is not None:
+        out |= set(db.scalars(select(User.id).where(User.pid_idx.in_(list(fingerprints(p, k).values())))))
+    for uid, plain in db.execute(select(User.id, User.personal_id).where(User.personal_id.is_not(None),
+                                                                         User.pid_enc.is_(None))):
+        if normalize(plain) == p:
+            out.add(uid)
+    return out
 
 
 # ── D-7: ანგარიშის შექმნისას / personal_id-ის ცვლილებისას ძველ ოქმებთან მიბმა ─────────────────────
@@ -203,13 +302,14 @@ def link_by_pid(db, user, actor=None, request=None) -> dict:
 
     from .. import domain as D
     from ..models import AuditLog, ItemPerson, ItemPersonPid, QcItem, User
-    pid = normalize(user.personal_id)
-    if pid is None:
+    if not has_user_pid(user):
         return {"linked": 0, "reason": "no_pid"}
     if not ready():
         return {"linked": 0, "reason": "vault_not_ready"}
-    owners = [u for (u, p) in db.execute(select(User.id, User.personal_id).where(User.personal_id.is_not(None)))
-              if normalize(p) == pid]
+    pid = user_pid(user)
+    if pid is None:
+        return {"linked": 0, "reason": "no_pid"}
+    owners = users_with_pid(db, pid)
     actor_id = actor.id if actor is not None else None
     ip = request.client.host if request is not None and request.client else None
     if len(owners) > 1:

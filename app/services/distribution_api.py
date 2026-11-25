@@ -373,21 +373,23 @@ class _People:
     """აქტიური surveyor / field_manager: პირადი ნომრით და name_key-ით (ერთხელ, ჩაწერამდე). PID მხოლოდ მეხსიერებაში."""
 
     def __init__(self, db):
-        self.by_pid, self.by_key = {}, {}
-        rows = db.execute(select(User.id, User.full_name, User.personal_id).join(UserRole)
+        self.by_key = {}
+        rows = db.execute(select(User.id, User.full_name).join(UserRole)
                           .where(User.active.is_(True), UserRole.role.in_([D.SURVEYOR, D.FIELD_MANAGER]))
-                          .group_by(User.id, User.full_name, User.personal_id))
-        for uid, full, pid in rows:
-            npid = pid_vault.normalize(pid)
-            if npid:
-                self.by_pid.setdefault(npid, set()).add(uid)
+                          .group_by(User.id, User.full_name)).all()
+        ids = [uid for uid, _ in rows]
+        for uid, full in rows:
             self.by_key.setdefault(name_key(full), set()).add(uid)
+        # T-045 D: ტოლობა pid_idx-ით (ყველა IDX გასაღები); migration-მდე დარჩენილი ღია რიგი — match_keys-ით
+        self.by_pid, self._keys = pid_vault.user_match_index(db, User.id.in_(ids)) if ids else ({}, None)
 
     def resolve(self, name, pid):
         """§8.4: (1) PID — ზუსტად ერთი → (2) სახელი — ზუსტად ერთი → (3) დაუკავშირებელი."""
-        npid = pid_vault.normalize(pid)
-        if npid and len(self.by_pid.get(npid, ())) == 1:
-            return next(iter(self.by_pid[npid])), "by_personal_id"
+        owners = set()
+        for m in pid_vault.match_keys(pid, self._keys):
+            owners |= self.by_pid.get(m, set())
+        if len(owners) == 1:
+            return next(iter(owners)), "by_personal_id"
         cands = self.by_key.get(name_key(name), ())
         if len(cands) == 1:
             return next(iter(cands)), "by_name"

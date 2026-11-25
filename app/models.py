@@ -44,7 +44,12 @@ class User(Base):
     # პირადი Gmail, რომლითაც შევა (მენეჯერები აგროვებენ)
     email: Mapped[str | None] = mapped_column(String(320), unique=True)
     # 🔐 მხოლოდ ვინაობის შესადარებლად; ინტერფეისში არასოდეს ჩანს სრულად
-    personal_id: Mapped[str | None] = mapped_column(String(32))
+    personal_id: Mapped[str | None] = mapped_column(String(32))   # 🔐 ღია ტექსტი — მხოლოდ migration-მდე (T-045 D)
+    # T-045 D — დაშიფრული პირადი ნომერი (services/pid_vault: user_pid / set_user_pid; scripts/migrate_user_pid.py)
+    pid_idx: Mapped[str | None] = mapped_column(String(80), index=True)
+    idx_key_id: Mapped[str | None] = mapped_column(String(16))
+    pid_enc: Mapped[str | None] = mapped_column(Text)
+    enc_key_id: Mapped[str | None] = mapped_column(String(16))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(32), default="manual")

@@ -305,7 +305,8 @@ def test_admin_personal_id_edit(w, db, monkeypatch, keys):
     r = adm.post(f"/admin/users/{u.id}/personal-id", data={"personal_id": " " + PID_U}, headers=h, follow_redirects=False)
     assert r.status_code == 303 and "ok=" in r.headers["location"] and PID_U not in r.headers["location"]
     db.expire_all()
-    assert db.get(User, u.id).personal_id == PID_U
+    nu = db.get(User, u.id)
+    assert nu.personal_id is None and nu.pid_enc and V.user_pid(nu) == PID_U                # T-045 D: მხოლოდ დაშიფრულად
     assert db.scalar(select(func.count()).select_from(ItemPerson).where(ItemPerson.user_id == u.id)) == 1
     au = db.scalars(select(AuditLog).where(AuditLog.action.in_(["user_personal_id_set", "pid_linked"]))).all()
     assert {a.action for a in au} == {"user_personal_id_set", "pid_linked"}
