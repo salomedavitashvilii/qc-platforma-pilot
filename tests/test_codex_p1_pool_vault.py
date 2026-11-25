@@ -113,3 +113,14 @@ def test_key_id_conflicts_fail_closed(monkeypatch):
     assert pid_vault.status() is None
     monkeypatch.setattr(config, "PID_ENC_KEYS_PREVIOUS", f"{k['enc_id']}:{k['enc']}")     # მიმდინარე, განმეორებით
     assert pid_vault.status() is None
+
+
+def test_preqc_key_check_does_not_touch_vault_keys(monkeypatch):
+    """Codex P1-3 follow-up: Pre-QC-ის გასაღების შემოწმება ENC გასაღებს არ ცვლის (seal / decrypt მუშაობს)."""
+    monkeypatch.setattr(config, "PREQC_SURVEYOR_KEY", "p" * 40)
+    monkeypatch.setattr(config, "PREQC_SURVEYOR_KEYS_PREVIOUS", ("q" * 40,))
+    use_test_keys(monkeypatch)
+    k = pid_vault.load_keys()
+    assert isinstance(k["enc"][1], bytes) and len(k["enc"][1]) == 32
+    s = pid_vault.seal("00000000001", k)
+    assert pid_vault.decrypt(s["pid_idx"], s["pid_enc"], s["enc_key_id"], k) == "00000000001"
