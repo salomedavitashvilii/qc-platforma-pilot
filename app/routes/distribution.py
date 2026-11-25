@@ -138,6 +138,10 @@ async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
 async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
+    from .. import config
+    if config.DIST_API and config.DIST_POOL:            # T-044 §6 — „ერთი გზა“: აუზი ჩართულია → Hosted დადასტურება არა
+        return redirect("/distribution", err="განაწილების აუზი ჩართულია — სისტემური ოქმები ნაწილდება აუზიდან "
+                                             "(/distribution/pool).")
     try:
         run = service.confirm(db, form.get("token", ""), ctx.user, ctx.role)
     except ValueError as e:

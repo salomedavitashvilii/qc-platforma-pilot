@@ -47,19 +47,42 @@ def norm_code_sql(col):
     return e
 
 
-def begin_locked(db, path="?"):
+def begin_locked(db, path="?", wait_s=None) -> bool:
     """🔐 საერთო საკეტი, ტრანზაქციის დასაწყისში. წინა (წაკითხვის) ORM ტრანზაქცია იხურება; ჩაუწერელი ცვლილება
-    სესიაში → RuntimeError (ჩუმად არ იკარგება)."""
+    სესიაში → RuntimeError (ჩუმად არ იკარგება). wait_s (T-044 D-8): ≤ wait_s წამი ლოდინი; ვერ აიღო → False
+    (ტრანზაქცია დახურულია, არაფერი ჩაკეტილა). wait_s=None — ბლოკირებადი (ძველი ქცევა), ყოველთვის True."""
     if db.new or db.dirty or db.deleted:
         raise RuntimeError("cad_guard.begin_locked: the session has pending changes")
     db.rollback()
     t0 = time.perf_counter()
     if db.get_bind().dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_KEY})
+        if wait_s is None:
+            db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_KEY})
+        else:
+            while not db.execute(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": LOCK_KEY}).scalar():
+                if time.perf_counter() - t0 >= wait_s:
+                    db.rollback()
+                    return False
+                time.sleep(0.05)
     else:
-        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        conn = db.connection()
+        if wait_s is None:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            conn.exec_driver_sql(f"PRAGMA busy_timeout = {int(wait_s * 1000)}")
+            try:
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
+            except Exception:  # noqa: BLE001 — database is locked
+                db.rollback()
+                return False
+            finally:
+                try:
+                    conn.exec_driver_sql("PRAGMA busy_timeout = 30000")
+                except Exception:  # noqa: BLE001
+                    pass
     t1 = time.perf_counter()
     db.info["cad_lock"] = (path, t1, (t1 - t0) * 1000)
+    return True
 
 
 def _released(session, outcome):
@@ -98,8 +121,12 @@ def _after_transaction_end(session, transaction):
         _released(session, session.info.pop("cad_lock_outcome", "rollback"))
 
 
-def existing_by_code(db, codes) -> dict:
-    """{ნორმალიზებული კოდი: [Row(id, cadcode, protocol_number, kind, state, is_legacy)]} — ყველა kind / state."""
+def existing_by_code(db, codes, exclude_pool_ids=()) -> dict:
+    """{ნორმალიზებული კოდი: [Row(id, cadcode, protocol_number, kind, state, is_legacy)]} — `qc_items` (ყველა kind / state)
+    + T-044: აუზის ჩანაწერები `status != 'removed'` (state = "pool"), თუ ცხრილი არსებობს. `exclude_pool_ids` — აუზიდან
+    მიცემისას საკუთარი ჩანაწერები კონფლიქტად არ ითვლება (P1 / §4.6)."""
+    import collections as _c
+    from sqlalchemy import inspect as _inspect
     keys = sorted({norm_code(c) for c in codes} - {""})
     out = {}
     expr = norm_code_sql(QcItem.cadcode)
@@ -107,4 +134,14 @@ def existing_by_code(db, codes) -> dict:
     for i in range(0, len(keys), CHUNK):
         for r in db.execute(select(*cols).where(expr.in_(keys[i:i + CHUNK]))):
             out.setdefault(norm_code(r.cadcode), []).append(r)
+    if keys and _inspect(db.get_bind()).has_table("dist_pool_items"):
+        from ..models import DistPoolItem
+        PoolRow = _c.namedtuple("PoolRow", "id cadcode protocol_number kind state is_legacy pool_id")
+        ex = set(exclude_pool_ids)
+        for i in range(0, len(keys), CHUNK):
+            for pid_, cad, proto in db.execute(select(DistPoolItem.id, DistPoolItem.cadcode, DistPoolItem.protocol_number)
+                                               .where(DistPoolItem.cad_key.in_(keys[i:i + CHUNK]),
+                                                      DistPoolItem.status != "removed")):
+                if pid_ not in ex:
+                    out.setdefault(norm_code(cad), []).append(PoolRow(-pid_, cad, proto, "systematic", "pool", False, pid_))
     return out

@@ -995,3 +995,119 @@ class ItemPersonPid(Base):
 
     def __repr__(self):  # 🔐 PID / ანაბეჭდი არ იბეჭდება
         return f"<ItemPersonPid {self.item_person_id}>"
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  T-044 — განაწილების აუზი (docs/api/distribution-pool-v1.3.md). 🔐 migration-only (scripts/migrate_dist_pool.py)
+# ══════════════════════════════════════════════════════════════════════
+class DistPoolUpload(Base):
+    __tablename__ = "dist_pool_uploads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    upload_key: Mapped[str] = mapped_column(String(36), unique=True)
+    idempotency_key: Mapped[str] = mapped_column(String(64))
+    token_id: Mapped[int | None] = mapped_column(ForeignKey("dist_api_tokens.id"))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    distribution_run_id: Mapped[int | None] = mapped_column(ForeignKey("distribution_runs.id"))
+    ranges: Mapped[list | None] = mapped_column(JSON)
+    snapshot: Mapped[str | None] = mapped_column(String(200))
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
+    response: Mapped[dict | None] = mapped_column(JSON)               # 🔐 PID-ის გარეშე
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    rolled_back_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+
+    created_by: Mapped[User | None] = relationship()
+
+
+class DistPoolItem(Base):
+    """აუზის ჩანაწერი. status: open / assigned / removed. `cad_key` — partial UNIQUE (status != 'removed')."""
+    __tablename__ = "dist_pool_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    upload_id: Mapped[int] = mapped_column(ForeignKey("dist_pool_uploads.id"), index=True)
+    cadcode: Mapped[str] = mapped_column(String(64))
+    cad_key: Mapped[str] = mapped_column(String(64))
+    protocol_number: Mapped[str] = mapped_column(String(32))
+    block_key: Mapped[str] = mapped_column(String(64))
+    zone: Mapped[str | None] = mapped_column(String(8))
+    sector: Mapped[str | None] = mapped_column(String(16))
+    drawing_date: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    manager_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    record: Mapped[dict | None] = mapped_column(JSON)                 # 🔐 PID-ის გარეშე
+    status: Mapped[str] = mapped_column(String(16), default="open")
+    removed_reason: Mapped[str | None] = mapped_column(String(32))
+    qc_item_id: Mapped[int | None] = mapped_column(ForeignKey("qc_items.id"), unique=True)
+    assigned_to_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    assigned_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    returned_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (
+        CheckConstraint(_in("status", ("open", "assigned", "removed")), name="ck_pool_status"),
+        Index("uq_pool_cad_key_active", "cad_key", unique=True,
+              postgresql_where=sql_text("status <> 'removed'"), sqlite_where=sql_text("status <> 'removed'")),
+        Index("ix_pool_status_block", "status", "block_key"),
+        Index("ix_pool_block_status", "block_key", "status"),
+        Index("ix_pool_status_zone", "status", "zone"),
+        Index("ix_pool_status_manager", "status", "manager_id"),
+        Index("ix_pool_status_drawing", "status", "drawing_date"),
+        Index("ix_pool_assigned_status", "assigned_to_id", "status"),
+    )
+
+
+class DistPoolPid(Base):
+    """🔐 T-045 — აუზის შემსრულებლის PID (HMAC + AES-GCM), position = record.performers[].position."""
+    __tablename__ = "dist_pool_pids"
+
+    pool_item_id: Mapped[int] = mapped_column(ForeignKey("dist_pool_items.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pid_idx: Mapped[str] = mapped_column(String(68), index=True)
+    idx_key_id: Mapped[str] = mapped_column(String(16))
+    pid_enc: Mapped[str] = mapped_column(Text)
+    enc_key_id: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+    def __repr__(self):  # 🔐
+        return f"<DistPoolPid {self.pool_item_id}:{self.position}>"
+
+
+class DistPoolMission(Base):
+    __tablename__ = "dist_pool_missions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    date_from: Mapped[dt.date] = mapped_column(Date)
+    date_to: Mapped[dt.date] = mapped_column(Date)
+    coverage_pct: Mapped[int] = mapped_column(Integer)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+    __table_args__ = (CheckConstraint("coverage_pct >= 0 AND coverage_pct <= 100", name="ck_mission_pct"),)
+
+
+class DistPoolRule(Base):
+    __tablename__ = "dist_pool_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    value: Mapped[str] = mapped_column(String(32))
+    level: Mapped[str] = mapped_column(String(16))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (
+        CheckConstraint(_in("kind", ("zone", "sector", "manager")), name="ck_rule_kind"),
+        CheckConstraint(_in("level", ("priority", "paused")), name="ck_rule_level"),
+        UniqueConstraint("kind", "value", name="uq_rule_kind_value"),
+    )
+
+
+class DistOperatorState(Base):
+    __tablename__ = "dist_operator_state"
+
+    operator_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    singles_credit: Mapped[int] = mapped_column(Integer, default=0)
+    last_refill_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    last_refill_try_at: Mapped[dt.datetime | None] = mapped_column(DateTime)

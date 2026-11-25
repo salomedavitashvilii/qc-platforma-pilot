@@ -288,6 +288,10 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     if "kind" not in p and default_kind(ctx):
         p["kind"] = default_kind(ctx)
     tab = tab if tab in TABS else "todo"
+    pool_ctx = {}
+    if tab == "todo" and not request.headers.get("hx-request"):     # T-044 §5 — სიის აგებამდე, ≤ 2 წმ; View As → არა
+        from .pool import list_context
+        pool_ctx = list_context(db, ctx, request)
     limited = restricted_filters(ctx, tab)
     own = scope.item_filter(ctx)
     f = ListFilter(ctx, p, limited=limited, show_status=tab not in ("todo", "saved"))
@@ -346,7 +350,7 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
                   tab=tab, tabs=TABS, p=p, counts=counts, operators=operators, managers=flt["managers"],
                   limited=limited, daily=daily, flt=flt, qs=lambda **o: qs(p, **o), draft=draft,
                   sub_state=sub_state, sent_states=SENT_STATES, states=states, state_labels=EXPORT_STATES,
-                  today_iso=__import__("datetime").date.today().isoformat())
+                  today_iso=__import__("datetime").date.today().isoformat(), **pool_ctx)
 
 
 @router.get("/qc/next")

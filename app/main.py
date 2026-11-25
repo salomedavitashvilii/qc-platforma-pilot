@@ -58,7 +58,9 @@ from .services.decision_change import TABLES as _DECISION_TABLES  # noqa: E402  
 from .services.deputies import TABLES as _DEPUTY_TABLES  # noqa: E402  (scripts/migrate_deputies.py)
 from .services.block_order import TABLES as _BLOCK_ORDER_TABLES  # noqa: E402  (scripts/migrate_operator_block_order.py)
 from .services.distribution_api import TABLES as _DIST_API_TABLES  # noqa: E402  (scripts/migrate_dist_api.py)
-_MIGRATION_ONLY = _ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES + _BLOCK_ORDER_TABLES + _DIST_API_TABLES
+from .services.pool import TABLES as _POOL_TABLES  # noqa: E402  (scripts/migrate_dist_pool.py)
+_MIGRATION_ONLY = (_ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES + _BLOCK_ORDER_TABLES + _DIST_API_TABLES
+                   + _POOL_TABLES)
 Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name not in _MIGRATION_ONLY])
 
 # 📊 T-040: სტატისტიკის snapshot-ების ფონური განახლება — სერვერის სიცოცხლის განმავლობაში (lifespan); გაჩერებისას
@@ -94,6 +96,8 @@ app.include_router(deputies_routes.router)
 app.include_router(decision_change_routes.router)
 app.include_router(report_adjustments_routes.router)
 app.include_router(distribution_api_routes.router)
+from .routes import pool as pool_routes  # noqa: E402
+app.include_router(pool_routes.router)
 
 
 @app.middleware("http")

@@ -884,6 +884,8 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             raise WorkflowError("აირჩიეთ ოპერატორი.")
         data = {"from": item.operator_id, "to": int(new_op)}
         item.operator_id = int(new_op)
+        from .services import pool as _pool                    # T-044 P2-3: assigned_to_id — იმავე ტრანზაქციაში
+        _pool.on_reassign(db, item.id, int(new_op))
         ev_action, to = "reassigned", frm
 
     elif action == "assign_manager":                           # QC მენეჯერი — ხელით
