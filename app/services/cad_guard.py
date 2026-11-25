@@ -75,14 +75,24 @@ def _released(session, outcome):
         "cad lock %s: wait %.0f ms, held %.0f ms (%s)", path, wait_ms, hold_ms, outcome)
 
 
+# QA P2 (2026-11-25): after_commit / after_rollback SAVEPOINT-ზეც (begin_nested) ირთვება — ისინი მხოლოდ შედეგს
+# ინიშნავენ; მეტრიკა იხურება მხოლოდ **გარე** ტრანზაქციის დასრულებაზე (საკეტი სწორედ მაშინ თავისუფლდება).
 @event.listens_for(Session, "after_commit")
 def _after_commit(session):
-    _released(session, "commit")
+    if "cad_lock" in session.info:
+        session.info["cad_lock_outcome"] = "commit"
 
 
 @event.listens_for(Session, "after_rollback")
 def _after_rollback(session):
-    _released(session, "rollback")
+    if "cad_lock" in session.info:
+        session.info["cad_lock_outcome"] = "rollback"
+
+
+@event.listens_for(Session, "after_transaction_end")
+def _after_transaction_end(session, transaction):
+    if transaction.parent is None and not transaction.nested:
+        _released(session, session.info.pop("cad_lock_outcome", "rollback"))
 
 
 def existing_by_code(db, codes) -> dict:

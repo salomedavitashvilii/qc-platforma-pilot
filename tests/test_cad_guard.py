@@ -341,3 +341,46 @@ def test_t035_existing_outcomes_unchanged(g, db, tmp_path):
     c = pv["counts"]
     assert (c["same"], c["locked"], c["new"], c["exists_other_protocol"]) == (1, 1, 1, 0)
     assert locked
+
+
+def test_lock_metric_closes_only_with_outer_transaction(g, db):
+    """QA P2: SAVEPOINT-ის commit / rollback მეტრიკას არ ხურავს — მხოლოდ გარე ტრანზაქცია (საკეტის რეალური დაკავება)."""
+    from sqlalchemy import text as sqltext
+    from sqlalchemy.exc import IntegrityError
+    G.STATS.clear()
+    s = SessionLocal()
+    G.begin_locked(s, "outer")
+    with s.begin_nested():
+        s.add(QcItem(protocol_number="4900001", cadcode="202.89.01.01.001.001", kind=D.SYSTEMATIC, state=D.PENDING))
+    try:
+        with s.begin_nested():
+            s.add(QcItem(protocol_number="4900001", cadcode="202.89.01.01.001.001", kind=D.SYSTEMATIC,
+                         state=D.PENDING))
+    except IntegrityError:
+        pass
+    assert [x for x in G.STATS if x["path"] == "outer"] == []            # SAVEPOINT-ების შემდეგ — ჯერ არა
+    time.sleep(0.3)
+    s.execute(sqltext("SELECT 1"))
+    s.commit()
+    s.close()
+    rec = [x for x in G.STATS if x["path"] == "outer"]
+    assert len(rec) == 1 and rec[0]["outcome"] == "commit" and rec[0]["hold_ms"] >= 300
+    s = SessionLocal()
+    G.begin_locked(s, "outer-rb")
+    with s.begin_nested():
+        pass
+    s.rollback()
+    s.close()
+    rec = [x for x in G.STATS if x["path"] == "outer-rb"]
+    assert len(rec) == 1 and rec[0]["outcome"] == "rollback"
+
+
+def test_t035_confirm_metric_single_record(g, db, tmp_path):
+    """T-035 confirm (SAVEPOINT თითო ოქმზე) → საკეტის ერთი ჩანაწერი, commit-ით, სრული დაკავების დროით."""
+    xl = make_xlsx(tmp_path, [excel_row(1, cadcode="202.88.01.01.001.001", protocol=4800001),
+                              excel_row(2, cadcode="202.88.01.01.001.002", protocol=4800002)])
+    pv = run(lambda s: T35.prepare(s, xl, xl.name, s.get(User, g["admin"].id)))
+    G.STATS.clear()
+    run(lambda s: T35.confirm(s, pv["token"], s.get(User, g["admin"].id), D.ADMIN, final_confirmed=True))
+    rec = [x for x in G.STATS if x["path"] == "t035"]
+    assert len(rec) == 1 and rec[0]["outcome"] == "commit"
