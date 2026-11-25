@@ -43,16 +43,13 @@ RUN_BODY = 24 * 1024 * 1024             # 25 165 824 ბაიტი — run-ი
 RETRY_AFTER_S = 15                      # 503 (სხვა run მუშავდება) → Retry-After
 ERRORS_MAX = 200
 CHUNK = 500
-LOCK_KEY = 420042                       # pg_advisory_xact_lock — მხოლოდ ამ API-ს
 RUN_KEY_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "docs" / "api" / "distribution-v1"
 DECIDERS = (D.ADMIN, D.QC_MANAGER)
 
-# კოდის შედარება ჰარეების გარეშე (v1.1): ზუსტად ის სიმბოლოები, რომლებზეც Python-ის str.split() ჭრის (str.isspace()).
-# იგივე სიმრავლე SQL-შიც (REPLACE თითოეულზე) — ორივე მხარე იდენტურია (ტესტი: tests/test_distribution_api.py).
-WS = ("\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0          "
-      "      　")
-_WS_TABLE = {ord(c): None for c in WS}
+# კოდის ნორმალიზაცია და საერთო საკეტი — app/services/cad_guard.py (T-043; T-042-ის ქცევა უცვლელია: 29 whitespace
+# სიმბოლო, Python = SQL; advisory key 420042). აქ — იგივე სახელებით (ტესტები / თავსებადობა).
+from .cad_guard import LOCK_KEY, WS, _WS_TABLE, begin_locked as _cad_begin_locked, norm_code, norm_code_sql  # noqa: E402,F401
 
 _lock = threading.Lock()
 # 🔐 v1.2 §7.7: ერთი აქტიური run-ის მოთხოვნა სერვისზე (პროცესზე) — non-blocking, სხეულის წაკითხვამდე.
@@ -102,17 +99,6 @@ class ApiError(Exception):
     def __init__(self, status, body, headers=None):
         super().__init__(status)
         self.status, self.body, self.headers = status, body, headers or {}
-
-
-def norm_code(s) -> str:
-    return str(s or "").translate(_WS_TABLE)
-
-
-def norm_code_sql(col):
-    e = col
-    for c in WS:
-        e = func.replace(e, literal(c), literal(""))
-    return e
 
 
 def canonical_key(body) -> str:
@@ -426,23 +412,18 @@ def _conflicts(db, body):
                   key=lambda x: (x["cadcode"], x["protocol_number"]))[:RUN_MAX]
 
 
-def begin_locked(db):
-    """🔐 ტრანზაქცია DB-ის საკეტით — პროცესის Lock-ზე არ არის დამოკიდებული (QA P1-01, 2026-11-25).
-    PostgreSQL: pg_advisory_xact_lock — ამ API-ს run-ები და გაუქმებები ერთმანეთის მიყოლებით (ტრანზაქციის ბოლომდე).
-    SQLite: BEGIN IMMEDIATE — ჩაწერის საკეტი **შემოწმებამდე**; სხვა ნებისმიერი ჩამწერი (QC-ს ჩათვლით) ელოდება commit-ს,
-    ხოლო WAL-ში ჩვენი წაკითხვები უკვე მის შემდეგაა. წინა (წაკითხვის) ORM ტრანზაქცია იხურება."""
-    db.rollback()
-    if db.get_bind().dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_KEY})
-    else:
-        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+def begin_locked(db, path="desktop"):
+    """🔐 საერთო საკეტი (cad_guard): PostgreSQL pg_advisory_xact_lock(420042) / SQLite BEGIN IMMEDIATE — ოთხივე
+    განაწილების გზა და Desktop run-ის გაუქმება ერთი რიგით (T-043). QC ჩაწერა ამ საკეტს არ იყენებს (P1-01: run-ის
+    ოქმების FOR UPDATE / BEGIN IMMEDIATE)."""
+    _cad_begin_locked(db, path)
 
 
 def put_run(db, token, user, run_key, body, key):
     """ერთი ტრანზაქცია; → (status, response). შეცდომა → ApiError, არაფერი იწერება."""
     with _lock:
         try:
-            begin_locked(db)
+            begin_locked(db, "desktop")
             prev = db.get(DistApiRun, run_key)
             if prev is not None:
                 if prev.rolled_back_at is not None:
@@ -629,7 +610,7 @@ def lock_run_items(db, run_id):
 def rollback(db, run_id, actor, request=None) -> dict:
     """ერთი ტრანზაქცია: საკეტი → შემოწმება → წაშლა. შეხებული → ValueError და არაფერი იშლება."""
     with _lock:
-        begin_locked(db)
+        begin_locked(db, "desktop_rollback")
         lock_run_items(db, run_id)
         pl = rollback_plan(db, run_id)
         if pl is None:

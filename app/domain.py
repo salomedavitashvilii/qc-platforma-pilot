@@ -313,11 +313,12 @@ IMPORT_OUTCOMES = {
     "out_of_pilot_manager": "მენეჯერი Pilot-ში არ არის",
     "blank": "ცარიელი ხაზი",
     "race_skipped": "ჩაწერისას უკვე არსებობდა",
+    "exists_other_protocol": "უკვე არსებობს სხვა ოქმით",          # T-043 — გამოტოვება, არა შეცდომა
 }
 # ჯგუფი ფერისთვის: ok — შემოვა, info — უცვლელი, warn — კონფლიქტი, bad — უარყოფილი
 IMPORT_OUTCOME_STYLE = {
     "new": "ok", "same": "info", "locked": "info", "dup_in_file": "info", "blank": "info",
-    "race_skipped": "info", "conflict_operator": "warn", "conflict_manager": "warn",
+    "race_skipped": "info", "exists_other_protocol": "info", "conflict_operator": "warn", "conflict_manager": "warn",
     "dup_in_file_conflict": "warn",
     **{k: "bad" for k in ("invalid_protocol", "invalid_cadcode", "empty_operator", "unknown_operator",
                           "out_of_pilot_operator", "empty_manager", "unknown_manager",

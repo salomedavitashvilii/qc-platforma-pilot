@@ -1,0 +1,343 @@
+# -*- coding: utf-8 -*-
+"""T-043 — ერთი საკადასტრო კოდი მხოლოდ ერთხელ ნაწილდება: Desktop API, Hosted `/distribution`, T-035 Excel, სპორადული.
+
+ნებისმიერი არსებული ჩანაწერი (ნებისმიერი kind / state, ისტორიულიც; სპორადული ↔ სისტემური) ბლოკავს **ახალ** ჩანაწერს;
+სხვა ოქმის ნომერი საფუძველი არ არის. ერთდროულობის ტესტებში პროცესის ყველა Lock გათიშულია — იცავს მხოლოდ ბაზის საერთო
+საკეტი (SQLite: BEGIN IMMEDIATE; PostgreSQL: pg_advisory_xact_lock 420042). მხოლოდ გამოგონილი მონაცემი.
+PostgreSQL-ზე: QCP_TEST_FULL_PG=1 (docs/api/distribution-v1-tests.md)."""
+import datetime as dt
+import threading
+import time
+import uuid
+
+import pytest
+from sqlalchemy import func, select
+
+from app import config
+from app import domain as D
+from app.db import SessionLocal
+from app.models import DistributionBacklog, DistributionRun, QcItem, SporadicImport, User
+from app.services import cad_guard as G
+from app.services import distribution_api as S
+from app.services import distributor_import as T35
+from app.services import sporadic as SP
+from app.services.distribution import service as HS
+from conftest import make_user
+from distributor_fixtures import MANAGERS, OPERATORS, SURVEYOR, excel_row, make_xlsx
+
+DONE = 30
+PATHS = ("desktop", "hosted", "t035", "sporadic")
+
+
+class _NoLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+@pytest.fixture
+def g(db, monkeypatch):
+    monkeypatch.setattr(config, "DIST_API", True)
+    monkeypatch.setattr(S, "_present", False)
+    for mod, name in ((S, "_lock"), (HS, "_LOCK"), (T35, "_LOCK"), (SP, "_LOCK")):
+        monkeypatch.setattr(mod, name, _NoLock())             # 🔐 მხოლოდ ბაზის საკეტი
+    w = {"admin": make_user(db, "ადმინი T043", D.ADMIN, email="admin43@example.com"),
+         "qcm": make_user(db, "QC მენეჯერი T043", D.QC_MANAGER),
+         "op": make_user(db, OPERATORS[0], D.QC_OPERATOR),
+         "mgr": make_user(db, MANAGERS[0], D.FIELD_MANAGER),
+         "sv": make_user(db, SURVEYOR, D.SURVEYOR)}
+    T35.save_participants(db, [w["op"].id], [w["mgr"].id])
+    db.commit()
+    w["token_id"], _ = S.issue_token(db, "t043", w["admin"])
+    return w
+
+
+def _items(code):
+    s = SessionLocal()
+    try:
+        nc = G.norm_code(code)
+        return [i for i in s.scalars(select(QcItem)) if G.norm_code(i.cadcode) == nc]
+    finally:
+        s.close()
+
+
+# ── ოთხი გზის „preview“ და „confirm“ — დამოუკიდებელი სესიებით ──────────────────────────
+def _desktop_body(g, code, proto, rk=None):
+    it = {"cadcode": code, "protocol_number": proto, "block_key": None,
+          "drawing_created_at": "2026-11-24T10:00:00+04:00", "protocol_created_at": "2026-11-24T09:00:00+04:00",
+          "field_status": None, "protocol_count": 1, "drawing_author": SURVEYOR, "protocol_author": SURVEYOR,
+          "operator_id": g["op"].id, "manager_id": g["mgr"].id, "performers": []}
+    return {"schema": "qc.distribution.run.v1", "run_key": rk or str(uuid.uuid4()), "decided_by": "admin43@example.com",
+            "decided_at": "2026-11-25T12:00:00+04:00",
+            "source": {"system": "REGFIELDALL", "snapshot": "t.gdb", "snapshot_at": "2026-11-25T01:00:00+04:00",
+                       "rule": "first_protocol.v2"},
+            "params": {"ranges": [["2026-11-24", "2026-11-24"]], "principle": "quota", "seed": 1,
+                       "operators": {str(g["op"].id): 1}}, "items": [it]}
+
+
+def _hosted_row(g, code, proto):
+    return {"protocol": proto, "cadcode": code, "block": code.rsplit(".", 1)[0], "zone": "99", "disp_dt": None,
+            "first_status": None, "creator": None, "creator_id": None, "operator_id": g["op"].id,
+            "operator": OPERATORS[0], "manager_id": g["mgr"].id, "manager_ids": [g["mgr"].id], "surveyors": [],
+            "pct": 70, "backlog": False}
+
+
+def hosted_preview(g, rows, overflow=()):
+    pv = {"token": uuid.uuid4().hex, "seed": 1, "params": {}, "rules": {}, "source": {}, "counts": {},
+          "operators": [], "zones": [], "managers": [], "rows": list(rows), "overflow_rows": list(overflow)}
+    HS._PREVIEWS[pv["token"]] = (time.time(), pv)
+    return pv["token"]
+
+
+def prepare(path, g, code, proto, tmp_path=None):
+    """→ მოწყობილი „confirm“ (callable(session) → შედეგი). preview — ახლა, ბაზის მიმდინარე მდგომარეობით."""
+    if path == "desktop":
+        b = _desktop_body(g, code, proto)
+
+        def go(s):
+            tok, u = s.get(__import__("app.models", fromlist=["x"]).DistApiToken, g["token_id"]), s.get(User, g["admin"].id)
+            try:
+                key = S.validate_run(s, b["run_key"], b, S.canonical_key(b), u)
+                return S.put_run(s, tok, u, b["run_key"], b, key)[0]
+            except S.ApiError as e:
+                return e.status
+        return go
+    if path == "hosted":
+        token = hosted_preview(g, [_hosted_row(g, code, proto)])
+        return lambda s: HS.confirm(s, token, s.get(User, g["qcm"].id), D.QC_MANAGER).summary
+    if path == "t035":
+        s0 = SessionLocal()
+        try:
+            xl = make_xlsx(tmp_path / uuid.uuid4().hex, [excel_row(1, cadcode=code, protocol=int(proto))])
+            pv = T35.prepare(s0, xl, xl.name, s0.get(User, g["admin"].id))
+        finally:
+            s0.close()
+        return lambda s: T35.confirm(s, pv["token"], s.get(User, g["admin"].id), D.ADMIN, final_confirmed=True).report
+    if path == "sporadic":
+        s0 = SessionLocal()
+        try:
+            pv = SP.prepare_list(s0, [srec(2, proto, code)],
+                                 {"operators": {str(g["op"].id): 0}, "seed": 1})
+        finally:
+            s0.close()
+        if not pv["rows"]:
+            return lambda s: {"preview_problems": [p["reason"] for p in pv["problems"]]}
+        return lambda s: SP.confirm(s, pv["token"], s.get(User, g["qcm"].id), D.QC_MANAGER).summary
+    raise AssertionError(path)
+
+
+def srec(row, proto, code):
+    """სპორადულის სიის ჩანაწერი — ზუსტად `sporadic._read_list`-ის ფორმატით."""
+    return {"mode": "list", "row": row, "protocol": proto, "cadcode": code, "surveyor": "", "survey_day": None,
+            "survey_time": "", "call_status": "", "st_name": "", "tr_name": "", "scheduler": "", "regnumber": ""}
+
+
+def run(fn):
+    s = SessionLocal()
+    try:
+        return fn(s)
+    finally:
+        s.close()
+
+
+# ── 1. არსებული კოდი ბლოკავს ოთხივე გზას — ყველა kind / state; whitespace / NBSP / ტაბი ─────────
+EXISTING = [  # (kind, state, is_legacy, შენახული კოდის ვარიანტი)
+    (D.SYSTEMATIC, D.PENDING, False, "202.98.01.01.001.001"),
+    (D.SYSTEMATIC, D.CLOSED, False, "202.98.01.01 .001.001"),
+    (D.SYSTEMATIC, D.ARCHIVED, False, "202.98.01.01.001 .001"),
+    (D.SYSTEMATIC, D.CLOSED, True, "202.98.01.01.\t001.001"),
+    (D.SPORADIC, D.PENDING, False, " 202.98.01.01.001.001"),
+    (D.SPORADIC, D.CLOSED, False, "202.98.01.01.001.001\r\n"),
+]
+
+
+def _seed_existing(db, g, kind, state, legacy, code, proto="5800001"):
+    it = QcItem(protocol_number=proto, cadcode=code, kind=kind, state=state, is_legacy=legacy,
+                operator_id=g["op"].id, field_manager_id=g["mgr"].id)
+    db.add(it)
+    db.commit()
+    return it.id
+
+
+@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("kind,state,legacy,stored", EXISTING)
+def test_existing_code_blocks_every_path(g, db, tmp_path, path, kind, state, legacy, stored):
+    _seed_existing(db, g, kind, state, legacy, stored)
+    res = run(prepare(path, g, "202.98.01.01.001.001", "5800009", tmp_path))
+    items = _items("202.98.01.01.001.001")
+    assert len(items) == 1 and items[0].protocol_number == "5800001"            # ახალი არ შეიქმნა, ძველი უცვლელია
+    if path == "desktop":
+        assert res == 409
+    elif path == "hosted":
+        assert res["skipped_cadcode"] == 1
+    elif path == "t035":
+        assert res["counts"]["exists_other_protocol"] == 1 and res["created"] == 0
+        assert D.IMPORT_OUTCOMES["exists_other_protocol"] == "უკვე არსებობს სხვა ოქმით"
+    else:
+        assert res == {"preview_problems": [SP.P_EXISTS_OTHER]}
+
+
+# ── 2. stale preview → სხვა გზა წერს → confirm (ხელახალი შემოწმება) ──────────────────────────
+@pytest.mark.parametrize("first,second", [(a, b) for a in PATHS for b in PATHS if a != b])
+def test_stale_preview_then_other_path_writes(g, db, tmp_path, first, second):
+    code = "202.97.03.01.001.001"
+    late = prepare(first, g, code, "5700001", tmp_path)                      # preview: კოდი ჯერ არ არის
+    run(prepare(second, g, code, "5700002", tmp_path))                        # სხვა გზამ ჩაწერა
+    run(late)                                                                 # confirm — ხელახლა მოწმდება
+    assert len(_items(code)) == 1
+
+
+# ── 3. batch-ის შიდა დუბლიკატები (ნორმალიზებული კოდი) ─────────────────────────────────────
+def test_batch_internal_duplicates(g, db, tmp_path):
+    # Hosted: ერთი კოდი ორჯერ (სხვა ოქმით / ჰარით) → ერთი; overflow იგივე კოდით → backlog-ში არა
+    token = hosted_preview(g, [_hosted_row(g, "202.96.01.01.001.001", "5600001"),
+                               _hosted_row(g, "202.96.01.01.001 .001", "5600002")],
+                           overflow=[{**_hosted_row(g, "202.96.01.01.001.001", "5600003"), "first_paper_id": "5600003",
+                                      "first_oqmi": None, "first_moxaz": None, "protocol_count": 1}])
+    sm = run(lambda s: HS.confirm(s, token, s.get(User, g["qcm"].id)).summary)
+    assert len(_items("202.96.01.01.001.001")) == 1 and sm["skipped_cadcode"] == 2 and sm["carried_over"] == 0
+    # T-035: ერთი კოდი ფაილში ორი ოქმით → ორივე dup_in_file_conflict, არცერთი
+    xl = make_xlsx(tmp_path, [excel_row(1, cadcode="202.96.02.01.001.001", protocol=5600011),
+                              excel_row(2, cadcode="202.96.02.01.001 .001", protocol=5600012)])
+    pv = run(lambda s: T35.prepare(s, xl, xl.name, s.get(User, g["admin"].id)))
+    assert pv["counts"]["dup_in_file_conflict"] == 2 and pv["counts"]["new"] == 0
+    # სპორადული (სია): იგივე → ორივე პრობლემა, არცერთი
+    pv = run(lambda s: SP.prepare_list(s, [
+        srec(2, "5600021", "202.96.03.01.001.001"), srec(3, "5600022", "202.96.03.01.001.\t001")],
+        {"operators": {str(g["op"].id): 0}, "seed": 1}))
+    assert [p["reason"] for p in pv["problems"]] == [SP.P_DUP_CODE, SP.P_DUP_CODE] and not pv["rows"]
+    # Desktop: იგივე run-ში → 422 duplicate (T-042, უცვლელი)
+    b = _desktop_body(g, "202.96.04.01.001.001", "5600031")
+    b["items"].append({**b["items"][0], "protocol_number": "5600032", "cadcode": "202.96.04.01.001 .001"})
+    with pytest.raises(S.ApiError) as e:
+        run(lambda s: S.validate_run(s, b["run_key"], b, S.canonical_key(b), s.get(User, g["admin"].id)))
+    assert e.value.status == 422 and e.value.body["errors"][0]["reason"] == "duplicate"
+
+
+# ── 4. Hosted backlog: უკვე განაწილებული / უკვე ღია backlog-ის კოდი ───────────────────────────
+def test_hosted_backlog_guard(g, db):
+    _seed_existing(db, g, D.SPORADIC, D.CLOSED, False, "202.95.01.01.001.001")
+    db.add(DistributionBacklog(protocol_number="5500002", cadcode="202.95.01.01.001.002", block_key="202.95.01.01.001",
+                               record={}, status="open"))
+    db.commit()
+    over = [{**_hosted_row(g, c, p), "first_paper_id": p, "first_oqmi": None, "first_moxaz": None, "protocol_count": 1}
+            for c, p in (("202.95.01.01.001.001", "5500011"), ("202.95.01.01 .001.002", "5500012"),
+                         ("202.95.01.01.001.003", "5500013"))]
+    token = hosted_preview(g, [], overflow=over)
+    sm = run(lambda s: HS.confirm(s, token, s.get(User, g["qcm"].id)).summary)
+    s = SessionLocal()
+    got = sorted(b.cadcode for b in s.scalars(select(DistributionBacklog)))
+    s.close()
+    assert got == ["202.95.01.01.001.002", "202.95.01.01.001.003"]           # მხოლოდ ახალი კოდი დაემატა
+    assert sm["carried_over"] == 1 and sm["skipped_cadcode"] == 1
+
+
+# ── 5. ერთდროულობა: ოთხივე გზის ყველა წყვილი, ახალ კოდზე → ზუსტად ერთი ჩანაწერი ─────────────────
+@pytest.mark.parametrize("a,b", [(x, y) for i, x in enumerate(PATHS) for y in PATHS[i + 1:]])
+def test_concurrent_pairs_exactly_one(g, db, tmp_path, a, b):
+    code = f"202.94.{PATHS.index(a)}{PATHS.index(b)}.01.001.001"
+    fa, fb = prepare(a, g, code, "5400001", tmp_path), prepare(b, g, code, "5400002", tmp_path)
+    G.STATS.clear()
+    gate, out = threading.Barrier(2), {}
+
+    def worker(name, fn):
+        gate.wait(DONE)
+        try:
+            out[name] = run(fn)
+        except Exception as e:  # noqa: BLE001
+            out[name] = e
+    th = [threading.Thread(target=worker, args=(n, f)) for n, f in ((a, fa), (b, fb))]
+    [t.start() for t in th]
+    [t.join(DONE) for t in th]
+    assert not any(t.is_alive() for t in th), "deadlock / hang"
+    assert not [v for v in out.values() if isinstance(v, Exception)], out
+    assert len(_items(code)) == 1
+    assert sorted(x["path"] for x in G.STATS) == sorted((a, b))               # ორივემ აიღო საერთო საკეტი
+    assert {x["outcome"] for x in G.STATS} <= {"commit", "rollback"}         # Desktop-ის 409 — rollback
+    waits = sorted(x["wait_ms"] for x in G.STATS)
+    print(f"\nT-043 lock {a}+{b}: wait_ms={waits} hold_ms={sorted(x['hold_ms'] for x in G.STATS)}")
+
+
+# ── 6. სპორადული ↔ სისტემური ორივე მიმართულებით; convert — ლეგიტიმური, უცვლელი ─────────────────
+def test_sporadic_systematic_both_directions_and_convert_kept(g, db, tmp_path):
+    run(prepare("sporadic", g, "202.93.01.01.001.001", "5300001", tmp_path))
+    run(prepare("hosted", g, "202.93.01.01.001.001", "5300002", tmp_path))
+    assert [i.kind for i in _items("202.93.01.01.001.001")] == [D.SPORADIC]
+    run(prepare("t035", g, "202.93.01.01.001.002", "5300003", tmp_path))
+    assert run(prepare("sporadic", g, "202.93.01.01.001.002", "5300004", tmp_path)) == \
+        {"preview_problems": [SP.P_EXISTS_OTHER]}
+    assert [i.kind for i in _items("202.93.01.01.001.002")] == [D.SYSTEMATIC]
+    # იგივე წყვილი, გაუვლელი სისტემური → სპორადულში გადაყვანა (არსებული ჩანაწერი, ახალი არა) — მუშაობს
+    sm = run(prepare("sporadic", g, "202.93.01.01.001.002", "5300003", tmp_path))
+    it = _items("202.93.01.01.001.002")
+    assert len(it) == 1 and it[0].kind == D.SPORADIC and sm["skipped_cadcode"] == 0
+
+
+# ── 7. საკეტი: rollback ათავისუფლებს; SAVEPOINT საკეტის შიგნით; ჩაუწერელი ცვლილება; მეტრიკა ─────────
+def test_lock_released_on_rollback_and_measured(g, db):
+    G.STATS.clear()
+    a = SessionLocal()
+    G.begin_locked(a, "test-a")
+    got = {}
+
+    def other():
+        s = SessionLocal()
+        try:
+            t0 = time.perf_counter()
+            G.begin_locked(s, "test-b")
+            got["wait"] = time.perf_counter() - t0
+            s.rollback()
+        finally:
+            s.close()
+    t = threading.Thread(target=other)
+    t.start()
+    t.join(0.6)
+    assert t.is_alive(), "second locker must wait"
+    a.rollback()                                                             # შეცდომა / rollback → თავისუფლდება
+    a.close()
+    t.join(DONE)
+    assert not t.is_alive() and got["wait"] >= 0.5
+    rec = {x["path"]: x for x in G.STATS}
+    assert rec["test-a"]["outcome"] == "rollback" and rec["test-a"]["hold_ms"] >= 500
+    assert rec["test-b"]["wait_ms"] >= 500
+
+
+def test_begin_locked_refuses_pending_changes(g, db):
+    s = SessionLocal()
+    s.add(QcItem(protocol_number="5200001", cadcode="202.92.01.01.001.001", kind=D.SYSTEMATIC, state=D.PENDING))
+    with pytest.raises(RuntimeError):
+        G.begin_locked(s, "x")
+    s.rollback()
+    s.close()
+
+
+def test_t035_savepoint_race_inside_lock(g, db, tmp_path, monkeypatch):
+    """SQLite: SAVEPOINT (begin_nested) BEGIN IMMEDIATE-ის შიგნით — race_skipped უცვლელად მუშაობს."""
+    code = "202.91.01.01.001.001"
+    xl = make_xlsx(tmp_path, [excel_row(1, cadcode=code, protocol=5100001), excel_row(2, protocol=5100002)])
+    pv = run(lambda s: T35.prepare(s, xl, xl.name, s.get(User, g["admin"].id)))
+    real = T35.classify
+    _seed_existing(db, g, D.SYSTEMATIC, D.PENDING, False, code, proto="5100001")    # იგივე წყვილი ბაზაში
+
+    def stale(db_, rows, parts=None):                                         # კლასიფიკაცია „ვერ ხედავს“ (race)
+        res = real(db_, rows, parts)
+        return {**res, "new_rows": pv_new}                                    # ორივე ხაზი „ახალია“ → პირველი race
+    pv_new = [dict(r, operator_id=g["op"].id, manager_id=g["mgr"].id, creator_id=None) for r in pv["_rows"]]
+    monkeypatch.setattr(T35, "classify", stale)
+    rep = run(lambda s: T35.confirm(s, pv["token"], s.get(User, g["admin"].id), D.ADMIN, final_confirmed=True).report)
+    assert rep["race_skipped"] >= 1 and len(_items(code)) == 1
+
+
+def test_t035_existing_outcomes_unchanged(g, db, tmp_path):
+    """same / locked / conflict — უცვლელი; კოდი ჰარით, იგივე ოქმით = იგივე ჩანაწერი (same), არა ახალი."""
+    _seed_existing(db, g, D.SYSTEMATIC, D.PENDING, False, "202.90.01.01 .001.001", proto="5000001")
+    locked = _seed_existing(db, g, D.SYSTEMATIC, D.CLOSED, False, "202.90.01.01.001.002", proto="5000002")
+    xl = make_xlsx(tmp_path, [excel_row(1, cadcode="202.90.01.01.001.001", protocol=5000001),
+                              excel_row(2, cadcode="202.90.01.01.001.002", protocol=5000002),
+                              excel_row(3, cadcode="202.90.01.01.001.003", protocol=5000003)])
+    pv = run(lambda s: T35.prepare(s, xl, xl.name, s.get(User, g["admin"].id)))
+    c = pv["counts"]
+    assert (c["same"], c["locked"], c["new"], c["exists_other_protocol"]) == (1, 1, 1, 0)
+    assert locked

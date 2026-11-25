@@ -149,6 +149,9 @@ async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
     msg = f"განაწილდა {run.item_count} ოქმი — ოპერატორებს უკვე უჩანთ „გასავლელში“."
     if carried:
         msg += f" {carried} ოქმი ვერ ჩაეტია და შემდეგ განაწილებაზე პირველი შევა."
+    dup = (run.summary or {}).get("skipped_cadcode") or 0
+    if dup:                                             # T-043
+        msg += f" {dup} გამოტოვდა — საკადასტრო კოდი უკვე განაწილებულია (სხვა ოქმით ან სხვა გზით)."
     return redirect(f"/distribution/runs/{run.id}", ok=msg)
 
 
@@ -291,6 +294,9 @@ async def sporadic_confirm(request: Request, ctx=Depends(require(*ROLES)), db=De
         return redirect("/distribution/sporadic", err=str(e))
     skipped = (imp.summary or {}).get("skipped_at_confirm", 0)
     note = f" {skipped} უკვე არსებობდა და გამოტოვდა." if skipped else ""
+    dup = (imp.summary or {}).get("skipped_cadcode", 0)
+    if dup:                                             # T-043
+        note += f" {dup} გამოტოვდა — საკადასტრო კოდი უკვე განაწილებულია (სხვა ოქმით ან სხვა გზით)."
     return redirect("/distribution/sporadic", ok=f"სპორადული: განაწილდა {imp.item_count} ოქმი.{note}")
 
 
