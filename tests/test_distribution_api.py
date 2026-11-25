@@ -171,7 +171,7 @@ def test_tables_missing_503(w):
     S._present = False
     with engine.begin() as conn:
         for t in reversed(S.TABLES):
-            conn.execute(text(f"DROP TABLE {t}"))
+            conn.execute(text(f"DROP TABLE {t}{" CASCADE" if conn.dialect.name == "postgresql" else ""}"))
     r = w["c"].get(f"{URL}/context", headers=H(w))
     assert r.status_code == 503 and r.json() == {"error": "unavailable"}
     assert w["c"].get("/login").status_code == 200                                # საიტი მუშაობს
@@ -573,7 +573,7 @@ def test_migration_on_app_engine_idempotent(db, monkeypatch):
     db.close()
     with engine.begin() as conn:
         for t in reversed(S.TABLES):
-            conn.execute(text(f"DROP TABLE IF EXISTS {t}"))
+            conn.execute(text(f"DROP TABLE IF EXISTS {t}{" CASCADE" if conn.dialect.name == "postgresql" else ""}"))
     assert M.status(engine) == {t: None for t in S.TABLES}
     assert M.ddl(engine) and M.status(engine) == {t: None for t in S.TABLES}     # dry-run — არაფერი
     M.apply(engine)
