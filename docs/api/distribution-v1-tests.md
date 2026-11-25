@@ -22,7 +22,11 @@ gh workflow run postgres-tests.yml --ref backend/T-042-desktop-distribution-api
 gh run list --workflow postgres-tests.yml --limit 1
 ```
 
-5000-ოქმიანი გაზომვა ამ workflow-ში არ ეშვება (`QCP_TEST_PERF` არ არის) — იხ. ვარიანტი B.
+5000-ოქმიანი გაზომვა ამ workflow-შიც ეშვება (`QCP_TEST_FULL_PG=1`); დრო ჩანს warnings summary-ში:
+`T-042 perf: 5000 items … s, … dialect postgresql`.
+
+**შედეგი (2026-11-25, run 45588137602, HEAD `7c11421`):** T-042-ის ყველა ტესტი გავიდა; 5000 ოქმი — 4.87 წმ (PostgreSQL 16).
+დანარჩენი 9 failed + 5 errors — იგივე, რაც `pilot/integration`-ის PG baseline-ზე (`ce60d3e`, run 45563691833).
 
 ## ვარიანტი B — ლოკალური PostgreSQL 16 (Docker)
 
