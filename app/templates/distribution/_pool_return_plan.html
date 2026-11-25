@@ -1,0 +1,35 @@
+{#- T-044 v1.3 §4.8 / §7 — GET /distribution/pool/operators/{id}/return-plan (HTMX ფრაგმენტი).
+    კონტექსტი (Backend-თან დასაზუსტებელი სახელები): rp = {operator: {id, name},
+      blocks: [{block_key, items, returnable, touched: [{item_id, protocol_number, cadcode, why: [...]}]}]}.
+    why — T-042 rollback_plan-ის კოდები (იგივე წარწერები, რაც admin/desktop_runs.html-ში). 🔐 პირადი ნომერი — არა. -#}
+{%- set WHY = {'state': 'სტატუსი შეიცვალა', 'verdict': 'ვერდიქტი', 'draft': 'შენახული დრაფტი', 'events': 'ისტორიის ჩანაწერი', 'codes': 'კოდები', 'attachment': 'ფაილი', 'email': 'მეილი', 'review': 'შეფასება', 'verdict_request': 'სტატუსის მოთხოვნა', 'preqc': 'Pre-QC', 'feedback': 'შენიშვნა', 'delete_request': 'წაშლის მოთხოვნა', 'archive': 'არქივი', 'decision_change': 'გადაწყვეტილების შეცვლა'} %}
+{%- set ok_b = rp.blocks|selectattr('returnable')|list %}{% set kept = rp.blocks|rejectattr('returnable')|list %}
+{%- set ok_n = ok_b|sum(attribute='items') %}
+<div class="pool-rp-in">
+  <h3 class="pool-rp-h">{{ rp.operator.name }} — აუზში დაბრუნება</h3>
+  {% if not rp.blocks %}
+  <p class="muted">ამ ოპერატორს აუზიდან მიცემული გაუვლელი ოქმი არ აქვს — დასაბრუნებელი არაფერია.</p>
+  {% else %}
+  <ul class="pool-rp-sum">
+    <li><span class="chip c-green">ბრუნდება</span> <b>{{ ok_b|length|num }}</b> ბლოკი · <b>{{ ok_n|num }}</b> ოქმი</li>
+    <li><span class="chip c-orange">რჩება ოპერატორთან</span> <b>{{ kept|length|num }}</b> ბლოკი — ერთი ოქმი მაინც შეხებულია</li>
+  </ul>
+  <div class="table-wrap"><table class="data compact pool-rp-t">
+    <thead><tr><th>ბლოკი</th><th class="num">ოქმი</th><th>შედეგი</th><th>მიზეზი (შეხებული ოქმი)</th></tr></thead>
+    <tbody>{% for b in kept + ok_b %}<tr>
+      <td class="mono">{{ b.block_key }}</td><td class="num">{{ b['items']|num }}</td>
+      <td>{% if b.returnable %}<span class="chip c-green">შესაძლებელია</span>{% else %}<span class="chip c-orange">არა</span>{% endif %}</td>
+      <td>{% if b.touched %}<ul class="pool-why">{% for t in b.touched[:20] %}<li><a class="mono" href="/items/{{ t.item_id }}">{{ t.protocol_number }}</a> <span class="mono small muted">{{ t.cadcode }}</span> — {% for w in t.why %}{{ WHY.get(w, w) }}{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endfor %}
+        {% if b.touched|length > 20 %}<li class="muted small">… და კიდევ {{ (b.touched|length - 20)|num }}</li>{% endif %}</ul>{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if ok_b and not (ctx is defined and ctx and ctx.viewer) %}
+  <form method="post" action="/distribution/pool/operators/{{ rp.operator.id }}/return" class="pool-form rb-form">
+    <p>აუზში დაბრუნდება <b>{{ ok_n|num }}</b> ოქმი ({{ ok_b|length|num }} ბლოკი); ოპერატორის სიიდან გაქრება. შეხებული ბლოკები ოპერატორთან რჩება.</p>
+    <label class="label" for="rpc-{{ rp.operator.id }}">დასადასტურებლად ჩაწერეთ: <b>დაბრუნება #{{ rp.operator.id }}</b></label>
+    <input id="rpc-{{ rp.operator.id }}" name="confirm" autocomplete="off" required placeholder="დაბრუნება #{{ rp.operator.id }}" data-confirm-exact="დაბრუნება #{{ rp.operator.id }}">
+    <button class="btn btn-danger btn-sm" type="submit">დაბრუნება აუზში</button>
+  </form>
+  {% elif not ok_b %}<p class="notice info">დასაბრუნებელი ბლოკი არ არის — ყველა ბლოკში ერთი ოქმი მაინც შეხებულია.</p>{% endif %}
+  {% endif %}
+</div>

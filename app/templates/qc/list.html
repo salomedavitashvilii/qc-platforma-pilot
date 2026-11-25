@@ -33,6 +33,7 @@
   <div class="day-side"><span>გუშინ <b>{{ daily.yesterday|num }}</b></span><span>ამ კვირაში <b>{{ daily.week|num }}</b></span><span>გასავლელი <b>{{ daily.pending|num }}</b></span><span title="ველიდან დაბრუნებულ პასუხზე: დადასტურება, ხელახლა დაბრუნება{% if CLARIFICATION_ENABLED %}, დაზუსტების გადაწყვეტა{% endif %}">ველის პასუხის გადამოწმება: დღეს <b>{{ daily.recheck_today|num }}</b> · გუშინ <b>{{ daily.recheck_yesterday|num }}</b> · კვირაში <b>{{ daily.recheck_week|num }}</b></span></div>
 </div>
 {% endif %}
+{% if pool_filling is defined and not ctx.viewer %}{% include "qc/_pool_banner.html" %}{% endif %}{# T-044 §5 — მხოლოდ QCP_DIST_POOL=1 (Backend აწვდის) #}
 
 <nav class="wtabs" aria-label="ოქმების ჩანართები">
   {% for key, (label, _cond) in tabs.items() %}

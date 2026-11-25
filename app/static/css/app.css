@@ -2452,3 +2452,56 @@ table.rep td.r-sum { background: var(--sunk); }
   .qret-form .form-actions .btn { flex: 1 1 auto; min-height: 44px; }
   .dsp-sub .wtab { min-height: 44px; }
 }
+
+/* ── T-044 v1.3 — განაწილების აუზი (distribution/pool.html, _pool_return_plan.html, qc/_pool_banner.html) ── */
+.pool-nav { margin-bottom: 16px; }
+.pool-sec { scroll-margin-top: 72px; }
+.pool-sec + .pool-sec, .grid-2 + .pool-sec { margin-top: 0; }
+.bar.w > span { width: var(--w); }
+.pool-barcol { width: 42%; }
+.pool-prog { min-width: 170px; }
+.pool-prog .bar { margin-bottom: 4px; }
+.pool-act { text-align: right; white-space: nowrap; }
+.pool-act form.inline, .pool-act .pool-edit { display: inline-block; vertical-align: top; }
+.pool-off td { color: var(--muted); }
+.pool-edit, .pool-add { text-align: left; }
+.pool-edit > summary, .pool-add > summary { list-style: none; cursor: pointer; }
+.pool-edit > summary::-webkit-details-marker, .pool-add > summary::-webkit-details-marker { display: none; }
+.pool-edit[open] { display: block; white-space: normal; margin-top: 6px; }
+.pool-add { margin-top: 12px; }
+.pool-form { display: grid; gap: 4px; max-width: 520px; margin-top: 10px; padding: 12px; border: 1px solid var(--hairline);
+  border-radius: var(--radius); background: var(--card); text-align: left; }
+.pool-form .form-row { margin-bottom: 10px; }
+.pool-form-2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pool-form-act { display: flex; justify-content: flex-start; }
+.pool-settings { max-width: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 18px; border: 0; padding: 0; margin: 0; }
+.pool-settings .pool-form-act { grid-column: 1 / -1; }
+.pool-rule-form { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 0 10px; max-width: none; }
+.pool-rule-form > .btn { margin-bottom: 10px; }
+.pool-danger .pool-form { border-color: color-mix(in srgb, var(--crit-ink) 30%, var(--hairline)); }
+.pool-balance { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.pool-rp-row > td { background: var(--sunk); }
+.pool-rp-in { padding: 6px 4px 10px; }
+.pool-rp-h { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
+.pool-rp-sum { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+.pool-why { list-style: none; padding: 0; margin: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.pool-rp .rb-form { margin-top: 12px; }
+.pool-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.pool-banner[hidden] { display: none; }
+.pool-banner-spin { display: inline-block; }
+.pool-banner:not(.is-filling) .pool-banner-spin { display: none; }
+.pool-banner-reload { margin-left: auto; }
+.pid-edit .pid-now { font-family: var(--font-mono); letter-spacing: .04em; }
+.pid-edit input[name="personal_id"] { font-family: var(--font-mono); max-width: 220px; }
+@media (max-width: 1100px) {
+  .pool-rule-form, .pool-settings { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .pool-form-2 { grid-template-columns: minmax(0, 1fr); }
+  .pool-act { white-space: normal; }
+  .pool-act .btn, .pool-banner .btn { min-height: 44px; }
+  .pool-banner-reload { margin-left: 0; }
+  /* დაბრუნების გეგმა ოპერატორების ცხრილის მწკრივშია: ეკრანზე რჩება (ცხრილის გადახვევისას არ გადის), შიდა ცხრილი თავად გადაიხვევა */
+  .pool-rp-in { position: sticky; left: 0; max-width: calc(100vw - 56px); }
+  .pool-rp .rb-form { max-width: 100%; }
+}
