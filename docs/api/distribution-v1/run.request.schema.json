@@ -215,10 +215,10 @@
                   "pattern": "^\\d{9,11}$"
                 },
                 "role": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9_]{0,31}$",
-                  "maxLength": 32,
-                  "description": "role code (v1.2); allowed values to be agreed with Desktop - only the format is checked"
+                  "enum": [
+                    "field_executor"
+                  ],
+                  "description": "role code (contract v1.2): field_executor = REDI D2 'field works authorised person'; agreed with Desktop"
                 }
               }
             }

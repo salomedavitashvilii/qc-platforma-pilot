@@ -185,7 +185,7 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 | `items[].protocol_author` | 1–200; მხოლოდ `qc_events.data` |
 | `items[].operator_id` | `context.operators[].id` |
 | `items[].manager_id` | `context.managers[].id` |
-| `items[].performers` | 0–10; `name` 1–200, `role` — მოკლე კოდი `^[a-z][a-z0-9_]{0,31}$` (§7.3.1), `personal_id` `^\d{9,11}$` ან `null` |
+| `items[].performers` | 0–10; `name` 1–200, `role` = `"field_executor"` (§7.3.1), `personal_id` `^\d{9,11}$` ან `null` |
 
 ზონა / სექტორი — `algo.zone_of` / `algo.sector_of` (როგორც ახლა).
 
@@ -239,12 +239,11 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 
 #### 7.3.1 `role` — შემსრულებლის როლის კოდი (v1.2)
 
-- ფორმატი: `^[a-z][a-z0-9_]{0,31}$` (≤ 32 ASCII სიმბოლო). სრული ქართული წარწერა („საველე სამუშაოების შესრულებაზე
-  უფლებამოსილი პირი“) აღარ იგზავნება — ის ყოველ შემსრულებელზე მეორდებოდა და payload-ს ზრდიდა (P1-02).
-- სერვერი `role`-ს **არ** ინახავს და არ განმარტავს — მხოლოდ ფორმატს ამოწმებს.
-- ⚠ **დასაშვები მნიშვნელობების სია შესათანხმებელია Desktop-თან.** ერთადერთი ცნობილი სემანტიკა — REDI-ის D2:
-  „საველე სამუშაოების შესრულებაზე უფლებამოსილი პირი“. მისი კოდი (მაგალითებში — **წინადადება** `field_executor`) და
-  სხვა როლები, თუ D2-ში არსებობს, Desktop-მა უნდა დაადასტუროს. მანამდე schema მხოლოდ ფორმატს ზღუდავს (`enum` არ არის).
+- **დასაშვები მნიშვნელობა — მხოლოდ `field_executor`** (Desktop-თან შეთანხმებული, 2026-11-25) = REDI-ის D2: „საველე
+  სამუშაოების შესრულებაზე უფლებამოსილი პირი“. schema: `enum: ["field_executor"]`; სხვა ნებისმიერი კოდი → 422
+  (`reason: type`, ველი `items[i].performers[j].role`). ახალი როლი = კონტრაქტის ცვლილება.
+- სრული ქართული წარწერა აღარ იგზავნება — ის ყოველ შემსრულებელზე მეორდებოდა და payload-ს ზრდიდა (P1-02).
+- სერვერი `role`-ს **არ** ინახავს და არ განმარტავს — მხოლოდ მნიშვნელობას ამოწმებს.
 
 ### 7.6 პასუხები
 
@@ -293,9 +292,12 @@ Idempotency-Key = sha256(canonical.encode("ascii")).hexdigest()
 
 **🔐 Deployment: მხოლოდ ერთი worker.** semaphore პროცესის შიგნით მოქმედებს; N worker → N ერთდროული run და N-ჯერ მეტი
 მეხსიერება. მოთხოვნა: start command `uvicorn app.main:app …` **`--workers`-ის გარეშე** და `WEB_CONCURRENCY` არ არის
-ან = 1 (uvicorn-ი `WEB_CONCURRENCY`-ს worker-ების რაოდენობად კითხულობს). სერვერი გაშვებისას ლოგში აფრთხილებს, თუ
-`QCP_DIST_API=1` და `WEB_CONCURRENCY` > 1. Render-ის start command რეპოში არ არის — go-live-მდე ადამიანი ამოწმებს
-Render-ის Settings-ში (მხოლოდ ნახვა). მრავალ-worker-იან გარემოში (მაგ. მომავალი VM, `--workers 3`) ეს API ცალკე
+ან = 1 (uvicorn-ი `WEB_CONCURRENCY`-ს worker-ების რაოდენობად კითხულობს). `QCP_DIST_API=1`-ზე სერვერი გაშვებისას
+**ყოველთვის** წერს ლოგში worker-ების კონფიგურაციის მდგომარეობას (`T-042 workers: …`, WARNING დონე): `WEB_CONCURRENCY`
+და `--workers` (თუ ჩანს). ფაქტობრივ რაოდენობას აპლიკაცია საიმედოდ ვერ ადგენს, ამიტომ რიცხვს არ ბეჭდავს — ლოგი
+მიუთითებს, რომ გადამოწმება Render-ის გაშვების ლოგით საჭიროა (uvicorn: ერთ worker-ზე „Started server process“,
+რამდენიმეზე — „Started parent process“). მრავალი worker-ის პარამეტრი → იგივე ხაზი `RISK`-ით. Render-ის start command
+რეპოში არ არის — go-live-მდე ადამიანი ამოწმებს Render-ის Settings-სა და გაშვების ლოგში (მხოლოდ ნახვა). მრავალ-worker-იან გარემოში (მაგ. მომავალი VM, `--workers 3`) ეს API ცალკე
 ერთ-worker-იან პროცესად უნდა გავიდეს, ან guard — ბაზის საკეტზე (ცალკე ამოცანა).
 
 ## 8. ადამიანები ოქმზე
@@ -499,3 +501,5 @@ Invoke-RestMethod http://127.0.0.1:8200/api/v1/distribution/context -Headers $h
 4. §7.7 — სერვერი: `Content-Length`-ის ადრეული 413, ნაკადის ლიმიტი, ერთი აქტიური run (503) — სხეულის წაკითხვამდე.
 5. §7.7 — მხოლოდ ერთი worker (deployment-ის მოთხოვნა).
 6. §7.2 — Idempotency-Key-ის ალგორითმი უცვლელი; §13 — განახლდა; ახალი მაგალითი `run.request.v1_2.json`.
+7. (Desktop-თან შეთანხმების შემდეგ) §7.3.1 — `role`: `enum: ["field_executor"]`, სხვა კოდი → 422; §7.7 — worker-ების
+   მდგომარეობა გაშვების ლოგში ყოველთვის (`QCP_DIST_API=1`), დაუდასტურებელი რაოდენობის გარეშე.

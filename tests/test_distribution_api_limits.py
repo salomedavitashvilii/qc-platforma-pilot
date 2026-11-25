@@ -244,7 +244,47 @@ def test_role_code_format(w):
 
 
 def test_worker_warning():
-    assert S.worker_warning({"QCP_DIST_API": "1", "WEB_CONCURRENCY": "3"})
-    assert S.worker_warning({"QCP_DIST_API": "1", "WEB_CONCURRENCY": "1"}) is None
-    assert S.worker_warning({"QCP_DIST_API": "0", "WEB_CONCURRENCY": "3"}) is None
-    assert S.worker_warning({"QCP_DIST_API": "1"}) is None
+    assert S.worker_warning({"QCP_DIST_API": "1", "WEB_CONCURRENCY": "3"}, [])
+    assert S.worker_warning({"QCP_DIST_API": "1", "WEB_CONCURRENCY": "1"}, []) is None
+    assert S.worker_warning({"QCP_DIST_API": "0", "WEB_CONCURRENCY": "3"}, []) is None
+    assert S.worker_warning({"QCP_DIST_API": "1"}, ["uvicorn", "app.main:app", "--workers", "4"])
+
+
+def test_worker_status_always_logged_without_unverified_count():
+    assert S.worker_status({"QCP_DIST_API": "0"}, []) is None                     # API გამორთულია — ხაზი არ არის
+    risk, text = S.worker_status({"QCP_DIST_API": "1"}, ["uvicorn", "app.main:app"])
+    assert risk is False and "no multi-worker setting detected" in text
+    assert "WEB_CONCURRENCY=unset" in text and "--workers=not visible" in text
+    assert "cannot be verified" in text and "Render startup log" in text
+    import re
+    assert not re.search(r"\b(worker count|workers?)\s*[:=]\s*1\b", text)        # დაუდასტურებელი „1“ — არა
+    risk, text = S.worker_status({"QCP_DIST_API": "1", "WEB_CONCURRENCY": "2"}, ["x", "--workers=3"])
+    assert risk is True and "RISK" in text and "WEB_CONCURRENCY=2" in text and "--workers=3" in text
+
+
+def test_worker_status_logged_at_startup(monkeypatch, caplog):
+    import importlib
+    import logging
+    monkeypatch.setenv("QCP_DIST_API", "1")
+    monkeypatch.delenv("WEB_CONCURRENCY", raising=False)
+    caplog.set_level(logging.WARNING, logger="qcp.distribution_api")
+    importlib.reload(S)
+    try:
+        assert any("T-042 workers:" in r.getMessage() for r in caplog.records)
+    finally:
+        monkeypatch.delenv("QCP_DIST_API")
+        importlib.reload(S)
+
+
+def test_unknown_role_code_rejected(w, db):
+    before = counts(db)
+    for bad in ("field_manager", "surveyor", "field_executor2", "FIELD_EXECUTOR"):
+        b = body(w, [item(w, "202.94.07.01.001.001", "9460001", performers=[perf("ამზომველი ა")])])
+        b["items"][0]["performers"][0]["role"] = bad
+        r = put(w, b)
+        assert r.status_code == 422, bad
+        e = r.json()["errors"][0]
+        assert (e["field"], e["reason"]) == ("items[0].performers[0].role", "type") and bad not in r.text
+    assert counts(db) == before
+    b = body(w, [item(w, "202.94.07.01.001.001", "9460001", performers=[perf("ამზომველი ა")])])
+    assert b["items"][0]["performers"][0]["role"] == "field_executor" and put(w, b).status_code == 201

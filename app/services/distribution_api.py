@@ -60,19 +60,41 @@ _lock = threading.Lock()
 run_guard = threading.BoundedSemaphore(1)
 
 
-def worker_warning(env=None):
-    """QCP_DIST_API=1 და WEB_CONCURRENCY > 1 → გაფრთხილების ტექსტი (uvicorn ამ ცვლადს worker-ების რაოდენობად კითხულობს)."""
+def worker_status(env=None, argv=None):
+    """v1.2 §7.7: worker-ების კონფიგურაცია (QCP_DIST_API=1-ზე — ყოველთვის ლოგში). → (risk, ტექსტი) ან None.
+    ფაქტობრივ რაოდენობას აპლიკაცია საიმედოდ ვერ ადგენს (uvicorn-ის --workers / Render-ის start command გარედანაა) —
+    ამიტომ რიცხვი არ იბეჭდება, მხოლოდ ის, რაც ჩანს (WEB_CONCURRENCY, --workers argv-ში), და გადამოწმების მითითება."""
     import os
+    import sys
     env = os.environ if env is None else env
-    raw = str(env.get("WEB_CONCURRENCY", "") or "").strip()
-    if not (str(env.get("QCP_DIST_API", "0")) == "1" and raw.isdigit() and int(raw) > 1):
+    argv = sys.argv if argv is None else argv
+    if str(env.get("QCP_DIST_API", "0")) != "1":
         return None
-    return (f"T-042: QCP_DIST_API=1 with WEB_CONCURRENCY={raw} - the one-active-run guard is per process; "
-            "run the service with a single worker (docs/api/distribution-v1.md section 7.7)")
+    wc = str(env.get("WEB_CONCURRENCY", "") or "").strip()
+    flag = None
+    for i, a in enumerate(argv):
+        if a == "--workers" and i + 1 < len(argv):
+            flag = str(argv[i + 1]).strip()
+        elif a.startswith("--workers="):
+            flag = a.split("=", 1)[1].strip()
+    seen = [f"WEB_CONCURRENCY={wc or 'unset'}", f"--workers={flag if flag is not None else 'not visible'}"]
+    risk = any(v.isdigit() and int(v) > 1 for v in (wc, flag or ""))
+    text = ("T-042 workers: " + ("RISK - multi-worker setting detected" if risk else "no multi-worker setting detected")
+            + " (" + ", ".join(seen) + "). The actual worker count cannot be verified from inside the app - check the "
+            "Render startup log (uvicorn: 'Started server process' = single worker, 'Started parent process' = "
+            "several). The one-active-run guard requires a single worker (docs/api/distribution-v1.md section 7.7).")
+    return risk, text
 
 
-if worker_warning():
-    log.warning(worker_warning())
+def worker_warning(env=None, argv=None):
+    """მხოლოდ რისკის ტექსტი (თავსებადობა) — None, თუ რისკი არ ჩანს."""
+    st = worker_status(env, argv)
+    return st[1] if st and st[0] else None
+
+
+_ws = worker_status()
+if _ws:                                         # 🔐 ყოველთვის ჩანს (WARNING — lastResort handler-ითაც)
+    log.warning(_ws[1])
 _present = False
 
 
