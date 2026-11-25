@@ -252,7 +252,7 @@ def _codes_from_form(db, item, form, verdict, qc_comment):
         _set_codes(db, item, list(classify(qc_comment)), "auto")
 
 
-MAX_SURVEYORS = 2
+MAX_SURVEYORS = 3                                  # 2026-11-25 (სალომე): 2 → 3
 
 
 def _surveyor_snapshot(db, item):
@@ -326,7 +326,8 @@ def _apply_surveyors(db, item, ids):
         raise WorkflowError("ოქმს მინიმუმ ერთი ამზომველი უნდა ჰყავდეს.")
     # იგივე წესი, რაც ბარათის სიაში: მხოლოდ აქტიური ამზომველი ან საველე მენეჯერი
     current = {p.user_id for p in item.surveyors if p.user_id}
-    # მაქსიმუმ ორი განსხვავებული ამზომველი (სალომე, 2026-11-17). უკვე შენახული (მაგ. ისტორიული, >2) არ იკარგება:
+    # მაქსიმუმ MAX_SURVEYORS განსხვავებული ამზომველი (სალომე, 2026-11-17; 3 — 2026-11-25). უკვე შენახული (მაგ.
+    # ისტორიული, მეტი) არ იკარგება:
     # ზღვარი მოქმედებს მხოლოდ ახლის დამატებისას.
     if len(ids) > MAX_SURVEYORS and set(ids) - current:
         raise WorkflowError(f"ოქმს მაქსიმუმ {MAX_SURVEYORS} ამზომველი შეიძლება ჰყავდეს.")
@@ -618,6 +619,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         if item.verdict != D.POSITIVE and not qc_comment:
             raise WorkflowError("კომენტარი სავალდებულოა.")
         old = {"comment": item.qc_comment, "codes": item.code_list}
+        old_fm = item.field_manager_id
         item.qc_comment = qc_comment or None
         _codes_from_form(db, item, form, item.verdict, qc_comment)
         sv_change = None
@@ -625,9 +627,12 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             sv_change = _set_surveyors(db, item, form.get("surveyors") or [], user, role)
         db.flush()
         db.refresh(item)
-        data = {"before": old, "codes": item.code_list}
+        data = {"before": old, "codes": item.code_list,
+                "after": {"comment": item.qc_comment}}         # 2026-11-25: ისტორიაში „ძველი → ახალი“ (edit_changes)
         if sv_change:
             data["surveyors"] = sv_change                      # 🔐 BEFORE / AFTER (P1, 2026-11-20)
+        if item.field_manager_id != old_fm:                    # სპორადული, ამზომველის გარეშე → მისი მენეჯერი
+            data["field_manager"] = {"from": old_fm, "to": item.field_manager_id}
         ev_action, to = "edited", item.state
 
     elif action == "change_verdict":                           # QC მენეჯერი — პირდაპირ
