@@ -31,7 +31,6 @@ from .. import domain as D
 from ..config import QC_WORKBOOK, RAW_DIR
 from ..models import (ImportRun, ItemPerson, PersonAlias, QcEvent, QcItem, QcItemCode, QcReview,
                       User)
-from . import pid_vault
 from .codes import parse_codes
 from .distribution.algo import block_key, sector_of, zone_of
 from .people import PID_RE, clean_name, name_key, split_names
@@ -150,12 +149,8 @@ def load_planner_aliases(db, ppl):
         if u is None:
             continue
         pid = str(pid or "").strip()
-        if pid and PID_RE.fullmatch(pid) and not pid_vault.has_user_pid(u):
-            try:
-                db.flush()
-                pid_vault.set_user_pid(u, pid)            # 🔐 T-045 D: დაშიფრულად
-            except pid_vault.VaultNotReady:
-                u.personal_id = pid                       # საცავის გარეშე (დემო / ლოკალური აწყობა) — migrate_user_pid.py დაშიფრავს
+        if pid and PID_RE.fullmatch(pid) and not u.personal_id:
+            u.personal_id = pid                           # 🔐 ინახება, ინტერფეისში არ ჩანს
         k = name_key(raw)
         if k and k != u.name_key and k not in existing:
             db.add(PersonAlias(alias_key=k, user_id=u.id, source="reference"))

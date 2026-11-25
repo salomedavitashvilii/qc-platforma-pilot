@@ -12,7 +12,7 @@ import math
 import random
 from collections import Counter, defaultdict, namedtuple
 
-from sqlalchemy import delete, func, insert, inspect, or_, select
+from sqlalchemy import delete, func, insert, inspect, select
 
 from .. import config
 from .. import domain as D
@@ -408,11 +408,11 @@ def _owner_by_fp(db):
         return {}
     keys = pid_vault.load_keys()
     owners = defaultdict(set)
-    for u in db.execute(select(User.id, User.personal_id, User.pid_idx, User.pid_enc, User.enc_key_id)
-                        .where(User.active.is_(True), or_(User.personal_id.is_not(None), User.pid_enc.is_not(None)))):
-        p = pid_vault.user_pid(u, keys)                                    # T-045 D: დაშიფრული → decrypt, მხოლოდ მეხსიერებაში
+    for uid, pid in db.execute(select(User.id, User.personal_id).where(User.active.is_(True),
+                                                                       User.personal_id.is_not(None))):
+        p = pid_vault.normalize(pid)
         if p:
-            owners[p].add(u.id)
+            owners[p].add(uid)
     roles = {u.id for u in db.scalars(select(User).where(User.active.is_(True))) if u.has_role(D.SURVEYOR, D.FIELD_MANAGER)}
     out = {}
     for p, uids in owners.items():

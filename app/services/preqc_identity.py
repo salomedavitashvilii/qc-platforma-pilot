@@ -12,17 +12,15 @@ import re
 import unicodedata
 from collections import defaultdict
 
-from sqlalchemy import func, or_, select  # noqa: F401
+from sqlalchemy import func, select
 
 from .. import config, scope
 from .. import domain as D
 from ..db import SessionLocal
 from ..models import ItemPerson, PersonAlias, QcItem, User, UserRole
-from . import pid_vault
 from .people import clean_name, name_key
 
 PREFIX = "hs1-"
-_PID_COLS = (User.id, User.personal_id, User.pid_idx, User.pid_enc, User.enc_key_id)
 PID = re.compile(r"[0-9]{11}")
 MIN_KEY_LENGTH = 32
 
@@ -83,13 +81,12 @@ def visible_refs(ctx) -> list[str]:
         ids = _visible_user_ids(db, ctx)
         if not ids:
             return []
-        # T-045 D: PID — users-ის დაშიფრული ველიდან (decrypt, მხოლოდ მეხსიერებაში); გაზიარებული — ტოლობა pid_idx-ით
-        vk = pid_vault._keys_or_none()
-        pids = [p for u in db.execute(select(*_PID_COLS).where(User.id.in_(ids), User.active.is_(True)))
-                if (p := pid_vault.user_pid(u, vk)) and PID.fullmatch(p)]
+        pids = [p for p in db.scalars(select(User.personal_id).where(User.id.in_(ids), User.active.is_(True)))
+                if p and PID.fullmatch(p)]
         if not pids:
             return []
-        shared = {p for p in set(pids) if len(pid_vault.users_with_pid(db, p, vk)) > 1}
+        shared = set(db.scalars(select(User.personal_id).where(User.personal_id.in_(pids))
+                                .group_by(User.personal_id).having(func.count(User.id) > 1)))
     return sorted({surveyor_ref(p, k) for p in pids if p not in shared for k in keys()})
 
 
@@ -97,11 +94,9 @@ def resolve_refs(db) -> tuple[dict, set]:
     """Read-time attribution for statistics: ({ref: user_id}, {ambiguous refs}). Unknown refs are in neither."""
     owners = defaultdict(list)
     if keys():
-        vk = pid_vault._keys_or_none()
-        for u in db.execute(select(*_PID_COLS, User.active).where(or_(User.personal_id.is_not(None), User.pid_enc.is_not(None)))):
-            pid = pid_vault.user_pid(u, vk)                                # T-045 D: decrypt, მხოლოდ მეხსიერებაში
-            if pid and PID.fullmatch(pid):
-                owners[pid].append((u.id, u.active))
+        for uid, pid, active in db.execute(select(User.id, User.personal_id, User.active).where(User.personal_id.is_not(None))):
+            if PID.fullmatch(pid):
+                owners[pid].append((uid, active))
     matched, ambiguous = {}, set()
     for pid, people in owners.items():
         for k in keys():
