@@ -2505,3 +2505,13 @@ table.rep td.r-sum { background: var(--sunk); }
   .pool-rp-in { position: sticky; left: 0; max-width: calc(100vw - 56px); }
   .pool-rp .rb-form { max-width: 100%; }
 }
+
+/* T-047: დაბრუნების შენიშვნის რედაქტირება (ფანქარი → ფორმა; გაუქმება — data-details-close) */
+.ret-edit { margin-top: 6px; }
+.ret-edit-btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; color: var(--link); font-size: 13px; font-weight: 600; min-height: 32px; }
+.ret-edit-btn::-webkit-details-marker { display: none; }
+.ret-edit[open] > .ret-edit-btn { display: none; }
+.ret-edit-form { display: grid; gap: 6px; margin-top: 6px; }
+.ret-edit-form textarea { width: 100%; }
+.drawer-body .ret-edit { display: none; }
+@media (max-width: 640px) { .ret-edit-btn { min-height: 44px; } .ret-edit-form .form-actions .btn { flex: 1 1 auto; min-height: 44px; } }
