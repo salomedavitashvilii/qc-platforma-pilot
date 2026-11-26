@@ -113,7 +113,7 @@ def pool_page(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db
     _page_gate()
     c = P.overview_context(db)
     return render(request, ctx, "distribution/pool.html", active="distribution", **c,
-                  zone_options=sorted(zone_names().items()), sector_options=sector_options())
+                  refill_stats=P.refill_stats(), zone_options=sorted(zone_names().items()), sector_options=sector_options())
 
 
 @router.get(BASE + "/operators/{op_id}/return-plan")
