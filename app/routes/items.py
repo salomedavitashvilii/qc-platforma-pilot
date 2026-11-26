@@ -227,6 +227,7 @@ MESSAGES = {
     "assign_manager": "მენეჯერი მიეწერა.", "review": "შეფასება შენახულია.",
     "comment": "კომენტარი დაემატა.",
     "operator_note_to_qcm": "კომენტარი QC მენეჯერს დაემატა.",
+    "edit_return_note": "დაბრუნების შენიშვნა შეიცვალა.",
 }
 # ველის როლით QC-ის როლი არ ჩანს (T-031) — მხოლოდ ის, რაც ველს შეიძლება გამოუჩნდეს და განსხვავდება
 FIELD_MESSAGES = {
@@ -274,8 +275,8 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
             ev = apply(db, item, ctx.user, ctx.role, act, data, files)
         if act == "qcm_codes":                  # კოდების მიხედვით → შედეგი ძველი მოქმედებაა (qcm_stand / qcm_field_right)
             act = ev.action
-        if (str(data.get("notify")) == "on" and ctx.role in D.QC_ROLES
-                and ev.action in NOTIFY_ACTIONS):
+        if ctx.role in D.QC_ROLES and (ev.action == "return_note_edited"      # T-047: ყოველთვის (ველს)
+                                       or (str(data.get("notify")) == "on" and ev.action in NOTIFY_ACTIONS)):
             wanted = True
             msg = notify.queue(db, item, ev, ctx.user, ev.action, base_url=str(request.base_url))
         db.commit()
