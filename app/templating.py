@@ -253,6 +253,30 @@ def nav_items(role):
     return items
 
 
+def dist_subnav(ctx):
+    """T-051: „განაწილების“ ჩანართები ერთ ადგილას (მხოლოდ ნავიგაცია — უფლებას სერვერი ამოწმებს ყოველ გვერდზე).
+    არსებული 4 ჩანართი უცვლელია; ადმინს ემატება აუზი (`/distribution/pool`: require(ADMIN) + pool.enabled() + ცხრილები)
+    და Desktop-ის განაწილება (`/admin/desktop-runs`: require(ADMIN) + ცხრილები) — იგივე პირობებით, რითაც გვერდი იხსნება.
+    View As: ctx.role = ნანახი როლი ⇒ ჩანს ზუსტად ის, რასაც ის როლი ხედავს."""
+    items = [("/distribution", "სისტემური", "system"), ("/distribution/sporadic", "სპორადული", "sporadic"),
+             ("/distribution/unsorted", "დაუჯგუფებელი", "unsorted"), ("/distribution/import", "იმპორტი", "import")]
+    if getattr(ctx, "role", None) != D.ADMIN:
+        return items
+    try:
+        from .services import pool as _P
+        if _P.enabled() and _P.present():
+            items.append(("/distribution/pool", "აუზი", "pool"))
+    except Exception:                                              # noqa: BLE001 — ნავიგაცია გვერდს არ აგდებს
+        pass
+    try:
+        from .services import distribution_api as _S
+        if _S.present():
+            items.append(("/admin/desktop-runs", "Desktop განაწილება", "desktop"))
+    except Exception:                                              # noqa: BLE001
+        pass
+    return items
+
+
 def _request_db(request):
     """მოთხოვნის სესია (db.get_db → request.state.db) ან None."""
     st = getattr(request, "state", None)
@@ -411,6 +435,7 @@ def redi_url(protocol_number) -> str | None:
 
 env.globals["redi_url"] = redi_url
 env.globals["nav_items"] = nav_items
+env.globals["dist_subnav"] = dist_subnav
 env.globals["nav_counts"] = nav_counts
 
 
