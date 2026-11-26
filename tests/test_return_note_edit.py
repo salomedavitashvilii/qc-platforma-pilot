@@ -102,14 +102,47 @@ def test_route_sends_notification(db, people):
     assert "ოპერატორი ერთი" not in m[0].html and "ახალი — ველს" in m[0].text        # QC ანონიმური
 
 
-def test_legacy_excel_item_blocked(db, people):                                       # 🔐 UI-ის მიგნება
-    it = returned(db, people, "7970008")
-    it.is_legacy = True                                                               # Excel-იდან იმპორტირებული
+def legacy_returned(db, people, proto):
+    it = returned(db, people, proto)                                                  # დაბრუნება — პლატფორმაში
+    it.is_legacy = True                                                               # Excel-იდან იმპორტირებული ოქმი
     db.commit()
     db.refresh(it)
-    assert it.is_legacy
+    return it
+
+
+def test_legacy_item_platform_return_editable_repeatedly(db, people):                 # T-047b
+    it = legacy_returned(db, people, "7970008")
     for u, role in (("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER), ("admin", D.ADMIN)):
-        assert A not in available_actions(db, it, people[u], role), u
-    with pytest.raises(WorkflowError):
-        apply(db, it, people["admin"], D.ADMIN, A, {"version": it.version, "comment": "ცდა"})
-    db.rollback()
+        assert A in available_actions(db, it, people[u], role), u
+    assert A not in available_actions(db, it, people["op2"], D.QC_OPERATOR)          # სხვა უფლებები უცვლელი
+    act(db, it, people["op"], D.QC_OPERATOR, A, comment="პირველი შესწორება")
+    assert A in available_actions(db, it, people["op"], D.QC_OPERATOR)               # მეორედაც
+    act(db, it, people["op"], D.QC_OPERATOR, A, comment="მეორე შესწორება")
+    assert it.returned_comment == "მეორე შესწორება"
+    evs = db.scalars(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "return_note_edited")
+                     .order_by(QcEvent.id)).all()
+    assert [e.data["before"]["comment"] for e in evs] == ["პირველი ტექსტი — გამოგონილი", "პირველი შესწორება"]
+
+
+def test_legacy_item_imported_text_stays_protected(db, people):                      # 🔐 Excel-ის ტექსტი
+    roles = (("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER), ("admin", D.ADMIN))
+    # (ა) ტექსტი დაბრუნების შემდეგ სხვა გზით შეიცვალა (იმპორტი მოვლენის გარეშე) — დამთხვევა აღარ არის
+    a = legacy_returned(db, people, "7970009")
+    a.returned_comment = "Excel-ის ძველი ტექსტი"
+    db.commit()
+    # (ბ) დაბრუნების შემდეგ იმპორტის მოვლენა — ტექსტი იგივეა, მაგრამ წარმომავლობა გაწყვეტილია
+    b = legacy_returned(db, people, "7970010")
+    db.add(QcEvent(item_id=b.id, action="legacy_note", comment="იმპორტი"))
+    db.commit()
+    # (გ) „დაბრუნება“ თავად იმპორტირებულია (import_run) — პლატფორმის მოვლენა არ არის
+    c = legacy_returned(db, people, "7970011")
+    ev = db.scalar(select(QcEvent).where(QcEvent.item_id == c.id, QcEvent.action == "qc_returned"))
+    ev.data = {**(ev.data or {}), "import_run": 1}
+    db.commit()
+    for it in (a, b, c):
+        db.refresh(it)
+        for u, role in roles:
+            assert A not in available_actions(db, it, people[u], role), (it.protocol_number, u)
+        with pytest.raises(WorkflowError):
+            apply(db, it, people["admin"], D.ADMIN, A, {"version": it.version, "comment": "ცდა"})
+        db.rollback()
