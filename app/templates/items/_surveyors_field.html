@@ -4,8 +4,13 @@
         {%- set sv_extra = [] -%}{%- if frs is not none -%}{%- for i, n, t in surveyor_options if (i|string) in frs and (i|string) not in sv_have -%}{%- set _ = sv_extra.append((i, n)) -%}{%- endfor -%}{%- endif -%}
         {%- set sv_n = (sv_have|select('in', frs)|list|length + sv_extra|length) if frs is not none else sv_have|length -%}
         {%- set sv_team = surveyor_options|selectattr(2)|list|length -%}
+        {%- set qo = qo_ws is defined and qo_ws -%}
+        {#- T-049 §6: QC ოპერატორის სამუშაო სივრცეში — იგივე ველები dialog-ში (ფორმის შიგნით ⇒ შეინახება შეფასებასთან ერთად);
+            იხსნება „ოქმის ინფორმაციის“ ✎ ღილაკით. მაქსიმუმი, ვალიდაცია და შენახვის სემანტიკა უცვლელია. -#}
+        {% if qo %}<dialog class="qo-sv-dlg" id="qo-sv-dlg" aria-labelledby="qo-sv-dlg-h">
+          <div class="qo-dlg-head"><h2 id="qo-sv-dlg-h">ოქმის ამზომველები</h2><span class="muted small">მაქსიმუმ {{ sv_max }}</span></div>{% endif %}
         <div class="form-row sv-picker" data-max="{{ sv_max }}">
-          <span class="label">ოქმის ამზომველები <span class="muted small">— მაქსიმუმ {{ sv_max }}; ყველა არჩეული ხედავს შემთხვევას და შეუძლია პასუხი. მოხსენით, ვინც არ მონაწილეობდა</span></span>
+          {% if not qo %}<span class="label">ოქმის ამზომველები <span class="muted small">— მაქსიმუმ {{ sv_max }}; ყველა არჩეული ხედავს შემთხვევას და შეუძლია პასუხი. მოხსენით, ვინც არ მონაწილეობდა</span></span>{% endif %}
           <input type="hidden" name="surveyors_present" value="1">
           <div class="people-box sv-chosen">
             {% for p in item.surveyors if p.user_id %}
@@ -28,3 +33,10 @@
           {% endif %}
           <p class="hint sv-full"{% if sv_n < sv_max %} hidden{% endif %}>არჩეულია {{ sv_max }} ამზომველი — სხვის დასამატებლად ჯერ ერთი მოხსენით.</p>
         </div>
+        {% if qo %}
+          <p class="hint qo-dlg-note">ცვლილება შეინახება შეფასებასთან ერთად — „შენახვა“ ან „დადასტურება და გაგზავნა“.</p>
+          <div class="form-actions qo-dlg-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-sv-cancel>გაუქმება</button>
+            <button type="button" class="btn btn-primary btn-sm" data-sv-ok>დადასტურება</button>
+          </div>
+        </dialog>{% endif %}

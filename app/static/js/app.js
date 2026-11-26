@@ -100,8 +100,8 @@
     const add = document.getElementById('code-add');
     const autoBtn = document.getElementById('code-auto');
     if (!box || !ta || !input) return;
-    const sev = {};
-    if (add) Array.from(add.options).forEach(function (o) { if (o.value) sev[o.value] = o.dataset.sev; });
+    const sev = {}, names = {};               // names — chip-ის tooltip (T-049): „კოდი — დასახელება“
+    if (add) Array.from(add.options).forEach(function (o) { if (o.value) { sev[o.value] = o.dataset.sev; names[o.value] = o.textContent; } });
     let manual = box.dataset.manual === '1';
     let touched = false;                       // მომხმარებელმა კოდები შეცვალა
     let codes = (box.dataset.initial || '').split(',').filter(Boolean);
@@ -128,6 +128,7 @@
         const s = document.createElement('span');
         s.className = 'code sev-' + (sev[c] || '');
         s.textContent = c;
+        if (names[c]) s.title = names[c];
         const x = document.createElement('button');
         x.type = 'button'; x.textContent = '×'; x.title = 'მოხსნა';
         x.addEventListener('click', function () { codes = codes.filter(function (k) { return k !== c; }); manual = true; touched = true; render(); });
@@ -1031,3 +1032,78 @@ document.addEventListener('click', function (e) {
   const d = b.closest('details');
   if (d) { d.open = false; const s = d.querySelector('summary'); if (s) s.focus(); }
 });
+
+/* T-049: QC ოპერატორის გასავლელი ოქმი (.qo-ws) — ამზომველების dialog და შეუნახავი ცვლილებების დაცვა.
+   dialog ფორმის შიგნითაა: ველები იგივეა და შეინახება შეფასებასთან ერთად; „გაუქმება“ / Esc აბრუნებს გახსნამდე მდგომარეობას.
+   „სიაში დაბრუნება“ / „შემდეგი ოქმი“ — შეუნახავ ცვლილებაზე data-confirm (საერთო დადასტურების დამმუშავებელი). */
+(function () {
+  'use strict';
+  const dlg = document.getElementById('qo-sv-dlg');
+  const list = document.getElementById('qo-sv-list');
+  if (dlg && list && typeof dlg.showModal === 'function') {
+    const chosen = dlg.querySelector('.sv-chosen'), all = dlg.querySelector('.sv-all');
+    const mark = document.getElementById('qo-sv-dirty');
+    const saved = (list.dataset.saved || '').split(',').filter(Boolean).sort().join(',');
+    let snap = null, states = [], allWas = false;
+    function sync() {
+      if (!chosen) return;
+      const ids = [], frag = document.createDocumentFragment();
+      chosen.querySelectorAll('label.pchip').forEach(function (lab) {
+        const cb = lab.querySelector('input[name=surveyors]');
+        if (!cb || !cb.checked) return;
+        ids.push(cb.value);
+        const c = lab.cloneNode(true); const i = c.querySelector('input'); if (i) i.remove();
+        const s = document.createElement('span'); s.className = 'qo-sv-name'; s.innerHTML = c.innerHTML.trim(); frag.appendChild(s);
+      });
+      chosen.querySelectorAll('.pchip.off').forEach(function (p) {
+        const s = document.createElement('span'); s.className = 'qo-sv-name muted'; s.textContent = p.textContent.trim(); frag.appendChild(s);
+      });
+      const changed = ids.slice().sort().join(',') !== saved;
+      if (changed) { list.textContent = ''; if (frag.childNodes.length) list.appendChild(frag); else list.textContent = '—'; }
+      if (mark) mark.hidden = !changed;
+    }
+    document.querySelectorAll('[data-open-dialog="qo-sv-dlg"]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (chosen) {
+          snap = chosen.cloneNode(true);
+          states = Array.from(chosen.querySelectorAll('input[name=surveyors]')).map(function (i) { return i.checked; });
+        }
+        allWas = !!(all && all.checked);
+        dlg.returnValue = '';
+        dlg.showModal();
+        const first = dlg.querySelector('.sv-search, .sv-select');
+        if (first && !first.disabled) first.focus();
+      });
+    });
+    dlg.querySelector('[data-sv-ok]').addEventListener('click', function () { dlg.close('ok'); });
+    dlg.querySelector('[data-sv-cancel]').addEventListener('click', function () { dlg.close('cancel'); });
+    dlg.addEventListener('close', function () {
+      if (dlg.returnValue !== 'ok' && snap && chosen) {          // გაუქმება / Esc — გახსნამდე მდგომარეობა
+        chosen.replaceChildren.apply(chosen, Array.from(snap.childNodes).map(function (n) { return n.cloneNode(true); }));
+        chosen.querySelectorAll('input[name=surveyors]').forEach(function (i, k) { i.checked = !!states[k]; });
+        if (all) { all.checked = allWas; all.dispatchEvent(new Event('change')); }   // picker-ის სია თავიდან
+      }
+      snap = null;
+      sync();
+      const opener = document.querySelector('[data-open-dialog="qo-sv-dlg"]');
+      if (opener) opener.focus();
+    });
+    sync();                                                        // form_restore: ბოლო ცდის არჩევანი
+  }
+
+  const f = document.querySelector('form[data-qo-guard]');
+  if (!f) return;
+  let dirty = false;
+  function markDirty() {
+    if (dirty) return;
+    dirty = true;
+    document.querySelectorAll('[data-qo-leave]').forEach(function (a) {
+      a.dataset.confirm = 'შეფასებაში შეუნახავი ცვლილებებია — გადასვლისას დაიკარგება. გავაგრძელო?';
+    });
+  }
+  if (f.dataset.dirty === '1') markDirty();
+  function rel(t) { return t && t.closest && t.closest('form') === f && ((t.name && t.name !== 'go_next') || t.id === 'code-add'); }
+  f.addEventListener('input', function (e) { if (e.isTrusted && rel(e.target)) markDirty(); });
+  f.addEventListener('change', function (e) { if (e.isTrusted && rel(e.target)) markDirty(); });
+  f.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('#codebox button, #code-auto, .cq-btn')) markDirty(); });
+})();

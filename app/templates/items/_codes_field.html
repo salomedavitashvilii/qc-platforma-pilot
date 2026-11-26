@@ -2,6 +2,29 @@
         {%- set frc = fr_send if fr_send is defined and fr_send is not none else none -%}
         {%- set c_init = (frc.codes or '') if frc is not none else item.code_list|join(',') -%}
         {%- set c_src = (frc.codes_source or '') if frc is not none else (item.codes[0].source if item.codes else '') -%}
+        {%- set qo = qo_ws is defined and qo_ws -%}
+        {%- set codes_tools -%}
+            <select id="code-add" aria-label="კოდის დამატება">
+              <option value="">+ კოდის დამატება…</option>
+              {% for c in catalog %}<option value="{{ c.code }}" data-sev="{{ c.severity }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm" id="code-auto"{% if qo %} title="კოდები თავიდან — კომენტარის ტექსტიდან"{% endif %}>↺ ავტომატურად</button>
+        {%- endset -%}
+        {% if qo %}
+        {#- T-049 §8: კომპაქტური კოდები კომენტარის ქვეშ — chip-ები (დასახელება tooltip-ში); ხელით კორექტირება — „კოდი“ ღილაკის popover-ში.
+            ამოცნობა, ვალიდაცია და შენახვა უცვლელია (app.js initCodes). -#}
+        <div class="form-row qr-codes qo-codes">
+          <div class="qo-codes-row">
+          <div class="codebox" id="codebox" aria-label="ხარვეზის კოდები" data-initial="{{ c_init }}" data-manual="{{ '1' if c_src in ('manual', 'legacy') and (frc is not none or item.codes) else '' }}" data-source="{{ c_src }}" data-rec-repeat='{{ (rec_repeat|default({}))|tojson }}'></div>
+          <details class="qo-codes-more">
+            <summary class="btn btn-ghost btn-sm" title="ხარვეზის კოდის ხელით დამატება ან ავტომატურ ამოცნობაზე დაბრუნება">კოდი <span aria-hidden="true">±</span></summary>
+            <div class="codes-tools qo-codes-pop">{{ codes_tools }}</div>
+          </details>
+          </div>
+          <p class="hint rec-repeat-warn" id="rec-repeat-warn" role="status" aria-live="polite" hidden></p>
+          <input type="hidden" name="codes" id="codes-input" value="{{ c_init if c_src == 'manual' else '' }}">
+        </div>
+        {% else %}
         <div class="form-row qr-codes">
           <span class="label">ხარვეზის კოდები <span class="muted small">— ავტომატურად კომენტარიდან; შეგიძლიათ შეცვალოთ</span></span>
           <div class="qc-codes">
@@ -10,11 +33,8 @@
           <p class="hint rec-repeat-warn" id="rec-repeat-warn" role="status" aria-live="polite" hidden></p>
           <input type="hidden" name="codes" id="codes-input" value="{{ c_init if c_src == 'manual' else '' }}">
           <div class="codes-tools">
-            <select id="code-add" aria-label="კოდის დამატება">
-              <option value="">+ კოდის დამატება…</option>
-              {% for c in catalog %}<option value="{{ c.code }}" data-sev="{{ c.severity }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}
-            </select>
-            <button type="button" class="btn btn-ghost btn-sm" id="code-auto">↺ ავტომატურად</button>
+            {{ codes_tools }}
           </div>
           </div>
         </div>
+        {% endif %}
