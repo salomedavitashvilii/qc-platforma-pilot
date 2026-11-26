@@ -221,3 +221,28 @@ def test_fill_one_candidates_equivalent(monkeypatch, seed):
     assert picks2 == picks1
     assert (total, state.singles_credit) == (ref_total, ref_credit)
     assert s2 == s1
+
+
+# ── a3: `give()` ჯგუფურად — CadProtocolCount (insert + update), upload_key, ერთი flush ─────────────────────
+def test_give_bulk_counts_and_events(db, pw):
+    from app.models import CadProtocolCount, QcEvent
+    from test_pool import block, it, upload
+    items = block(pw, "202.98.01.01.001", 3) + [it(pw, "202.98.01.01.001.004", "9000004", protocol_count=4)]
+    db.add(CadProtocolCount(cadcode="202.98.01.01.001.002", count=9, updated_at=dt.datetime(2026, 1, 1)))
+    db.commit()
+    uk = "6f1c2b9e-0d4a-4c3b-9a51-7e2f00000a03"
+    upload(pw, items, uk)
+    ids = [r.id for r in db.scalars(select(DistPoolItem).order_by(DistPoolItem.id))]
+    r = P.give(db, ids, pw["op"].id)
+    db.commit()
+    assert r.given == ids and r.removed == []
+    db.expire_all()
+    cpc = {c.cadcode: c.count for c in db.scalars(select(CadProtocolCount))}
+    assert cpc == {"202.98.01.01.001.001": 1, "202.98.01.01.001.002": 1, "202.98.01.01.001.003": 1,
+                   "202.98.01.01.001.004": 4}
+    rows = list(db.scalars(select(DistPoolItem).order_by(DistPoolItem.id)))
+    q = {x.id: x for x in db.scalars(select(QcItem))}
+    assert all(x.status == "assigned" and q[x.qc_item_id].cadcode == x.cadcode for x in rows)
+    assert [q[x.qc_item_id].id for x in rows] == sorted(q)                     # QcItem-ები ოქმების რიგით
+    ev = list(db.scalars(select(QcEvent).where(QcEvent.action == "assigned")))
+    assert len(ev) == 4 and {e.data["upload_key"] for e in ev} == {uk}

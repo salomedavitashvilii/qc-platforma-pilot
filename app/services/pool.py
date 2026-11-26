@@ -472,15 +472,16 @@ def give(db, pool_ids, op, actor=None, people=None, fp_owner=None) -> GiveResult
     now = dt.datetime.now()
     people = people if people is not None else S._People(db)
     fp_owner = fp_owner if fp_owner is not None else _owner_by_fp(db)
-    runs = dict(db.execute(select(DistPoolUpload.id, DistPoolUpload.distribution_run_id)
-                           .where(DistPoolUpload.id.in_({p.upload_id for p in keep}))).all())
-    ukeys = dict(db.execute(select(DistPoolUpload.id, DistPoolUpload.upload_key)
-                            .where(DistPoolUpload.id.in_({p.upload_id for p in keep}))).all())
+    runs, ukeys = {}, {}                                  # T-046a a3: ატვირთვის run_id / upload_key — ერთი მოთხოვნა
+    for uid_, run_id, ukey in db.execute(select(DistPoolUpload.id, DistPoolUpload.distribution_run_id,
+                                                DistPoolUpload.upload_key)
+                                         .where(DistPoolUpload.id.in_({p.upload_id for p in keep}))):
+        runs[uid_], ukeys[uid_] = run_id, ukey
     pkgs = defaultdict(dict)
     for r in db.scalars(select(DistPoolPid).where(DistPoolPid.pool_item_id.in_([p.id for p in keep]))):
         pkgs[r.pool_item_id][r.position] = r
     role = D.ADMIN if actor is not None and actor.has_role(D.ADMIN) else D.QC_MANAGER
-    given = []
+    given, made = [], []
     for p in keep:
         rec = p.record or {}
         perf = rec.get("performers") or []
@@ -512,20 +513,28 @@ def give(db, pool_ids, op, actor=None, people=None, fp_owner=None) -> GiveResult
                                    "protocol_created_at": rec.get("protocol_created_at"),
                                    "protocol_count": rec.get("protocol_count")})]
         db.add(it)
-        db.flush()
+        made.append((p, it))
+    db.flush()                                            # T-046a a3: ბლოკზე ერთი flush (ადრე — თითო ოქმზე)
+    counts = {}
+    for p, it in made:
         by_pos = {ip.position: ip for ip in it.people if ip.kind == D.P_SURVEYOR}
         for pos, pk in pkgs[p.id].items():               # T-045 / P2-4: პაკეტის გადატანა (STORE_PID-ის მიუხედავად)
             if pos in by_pos:
                 db.add(ItemPersonPid(item_person_id=by_pos[pos].id, personal_id=pk.personal_id))
                 db.delete(pk)
-        cpc = db.get(CadProtocolCount, p.cadcode)
-        n = rec.get("protocol_count") or 1
-        if cpc is None:
-            db.add(CadProtocolCount(cadcode=p.cadcode, count=n, updated_at=now))
-        else:
-            cpc.count, cpc.updated_at = n, now
+        counts[p.cadcode] = (p.record or {}).get("protocol_count") or 1   # იგივე კოდი ორჯერ → ბოლო (ადრეც ასე)
         p.status, p.qc_item_id, p.assigned_to_id, p.assigned_at = "assigned", it.id, op, now
         given.append(p.id)
+    have = {}                                             # CadProtocolCount: ერთი IN-მოთხოვნა + insert/update
+    cl = sorted(counts)
+    for i in range(0, len(cl), 500):
+        for c in db.scalars(select(CadProtocolCount).where(CadProtocolCount.cadcode.in_(cl[i:i + 500]))):
+            have[c.cadcode] = c
+    for cad, n in counts.items():
+        if cad in have:
+            have[cad].count, have[cad].updated_at = n, now
+        else:
+            db.add(CadProtocolCount(cadcode=cad, count=n, updated_at=now))
     db.flush()
     return GiveResult(given, removed)
 
