@@ -85,7 +85,7 @@
       <tbody>
       {% for r in runs %}{% set cc = (r.report or {}).get('counts') or {} %}
         {% set ns = namespace(conf=0, bad=0) %}{% for k, st in D.IMPORT_OUTCOME_STYLE.items() %}{% if st == 'warn' %}{% set ns.conf = ns.conf + (cc.get(k) or 0) %}{% elif st == 'bad' %}{% set ns.bad = ns.bad + (cc.get(k) or 0) %}{% endif %}{% endfor %}
-        <tr data-href="/distribution/import/runs/{{ r.id }}"><td><a href="/distribution/import/runs/{{ r.id }}">{{ r.id }}</a></td><td class="nowrap">{{ r.at|dt }}</td>
+        <tr data-href="/distribution/import/runs/{{ r.id }}"><td><a href="/distribution/import/runs/{{ r.id }}">{{ r.id }}</a></td><td class="nowrap">{{ r.at|local_dt }}</td>
           <td>{{ (r.source or {}).get('uploaded_by_name') or '—' }}</td><td class="small imp-fname">{{ (r.source or {}).get('filename') or '—' }}</td>
           <td class="num"><b>{{ r.item_count|num }}</b></td><td class="num">{{ ns.conf|num }}</td><td class="num">{{ ns.bad|num }}</td></tr>
       {% endfor %}

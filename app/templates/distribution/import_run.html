@@ -6,7 +6,7 @@
 <div class="page-head">
   <div>
     <h1>იმპორტი #{{ run.id }}</h1>
-    <div class="sub">{{ s.get('filename') or '—' }} · {{ run.at|dt }}</div>
+    <div class="sub">{{ s.get('filename') or '—' }} · {{ run.at|local_dt }}</div>
   </div>
   <a class="btn btn-secondary" href="/distribution/import">ახალი ფაილი</a>
 </div>
@@ -23,7 +23,7 @@
         <dt>ხაზი ფაილში</dt><dd>{{ (report.get('rows_total') or 0)|num }}</dd>
         <dt>SHA-256</dt><dd class="mono imp-sha" title="{{ s.get('sha256') or '' }}">{{ (s.get('sha256') or '—')[:16] }}{% if s.get('sha256') %}…{% endif %}</dd>
         <dt>ვინ</dt><dd>{{ s.get('uploaded_by_name') or '—' }}{% if s.get('role') %} <span class="muted small">· {{ ROLE_LABELS.get(s.role, s.role) }}</span>{% endif %}</dd>
-        <dt>როდის</dt><dd>{{ run.at|dt }}</dd>
+        <dt>როდის</dt><dd>{{ run.at|local_dt }}</dd>
       </dl>
     </div>
   </section>

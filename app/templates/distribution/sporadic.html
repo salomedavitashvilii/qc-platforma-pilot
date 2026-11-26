@@ -65,7 +65,7 @@
   <div class="card-body flush table-wrap">
     {% if imports %}
     <table class="data compact"><thead><tr><th>#</th><th>როდის</th><th>ვინ</th><th>ფაილი</th><th class="num">ოქმი</th><th>დათვალიერების დღეები</th></tr></thead><tbody>
-    {% for i in imports %}<tr><td>{{ i.id }}</td><td>{{ i.at|dt }}</td><td>{{ i.created_by.full_name if i.created_by else '—' }}</td><td class="small">{{ i.filename or '—' }}</td><td class="num">{{ i.item_count|num }}</td>
+    {% for i in imports %}<tr><td>{{ i.id }}</td><td>{{ i.at|local_dt }}</td><td>{{ i.created_by.full_name if i.created_by else '—' }}</td><td class="small">{{ i.filename or '—' }}</td><td class="num">{{ i.item_count|num }}</td>
       <td class="small">{% for d, n in (i.summary or {}).get('days') or [] %}{{ d|date }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endfor %}
     </tbody></table>
     {% else %}<div class="empty">ახალ სისტემაში სპორადული ჯერ არ განაწილებულა.</div>{% endif %}

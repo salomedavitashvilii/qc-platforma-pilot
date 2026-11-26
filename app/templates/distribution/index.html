@@ -128,7 +128,7 @@
   <div class="card-body flush table-wrap">
     {% if runs %}
     <table class="data compact"><thead><tr><th>#</th><th>როდის</th><th>ვინ</th><th>პერიოდი</th><th class="num">ოქმი</th><th class="num">ნაშთი</th><th class="num">ოპერატორი</th><th></th></tr></thead><tbody>
-    {% for r in runs %}<tr><td>{{ r.id }}</td><td>{{ r.created_at|dt }}</td><td>{{ r.created_by.full_name if r.created_by else '—' }}</td><td>{{ r.params.date_from|date }} – {{ r.params.date_to|date }}</td><td class="num">{{ r.item_count|num }}</td><td class="num">{{ ((r.summary or {}).get('carried_over') or 0)|num }}</td><td class="num">{{ (r.params.operators|length if r.params.operators is mapping else run_ops.get(r.id, 0))|num }}</td><td><a href="/distribution/runs/{{ r.id }}">დეტალი</a></td></tr>{% endfor %}
+    {% for r in runs %}<tr><td>{{ r.id }}</td><td>{{ r.created_at|local_dt }}</td><td>{{ r.created_by.full_name if r.created_by else '—' }}</td><td>{{ r.params.date_from|date }} – {{ r.params.date_to|date }}</td><td class="num">{{ r.item_count|num }}</td><td class="num">{{ ((r.summary or {}).get('carried_over') or 0)|num }}</td><td class="num">{{ (r.params.operators|length if r.params.operators is mapping else run_ops.get(r.id, 0))|num }}</td><td><a href="/distribution/runs/{{ r.id }}">დეტალი</a></td></tr>{% endfor %}
     </tbody></table>
     {% else %}<div class="empty">ახალ სისტემაში განაწილება ჯერ არ გაშვებულა. ძველი განაწილებები კონტროლის ცხრილიდან გადმოვიდა.</div>{% endif %}
   </div>

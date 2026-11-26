@@ -175,8 +175,19 @@ def run_detail(run_id: int, request: Request, ctx=Depends(require(*ROLES)), db=D
     run = db.get(DistributionRun, run_id)
     if run is None:
         raise HTTPException(404, "განაწილება ვერ მოიძებნა.")
+    op_rows = (run.summary or {}).get("operators") or _run_operator_rows(db, run.id)
     return render(request, ctx, "distribution/run.html", active="distribution", sub="system",
-                  subnav=_subnav(), run=run)
+                  subnav=_subnav(), run=run, op_rows=op_rows)
+
+
+def _run_operator_rows(db, run_id):
+    """T-054: აუზის / Desktop-ის run-ის summary-ში ოპერატორები არ წერია — რიგები qc_items-დან (distribution_run_id),
+    კლასიკური run-ის ფორმატით; კვოტა უცნობია (None → „—“). კლასიკური run summary-დან, უცვლელად."""
+    rows = db.execute(select(User.full_name, func.count(QcItem.id), func.count(distinct(QcItem.block_key)))
+                      .join(User, User.id == QcItem.operator_id)
+                      .where(QcItem.distribution_run_id == run_id)
+                      .group_by(User.id, User.full_name).order_by(User.full_name)).all()
+    return [{"operator": name, "quota": None, "protocols": n, "blocks": b} for name, n, b in rows]
 
 
 @router.post("/distribution/presets")

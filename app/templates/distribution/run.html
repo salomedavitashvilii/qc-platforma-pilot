@@ -24,7 +24,7 @@
     </dl></div></div>
   <div class="card"><div class="card-head"><h2>ოპერატორები</h2></div><div class="card-body flush">
     <table class="data compact"><thead><tr><th>ოპერატორი</th><th class="num">მაქსიმუმი</th><th class="num">ოქმი</th><th class="num">ბლოკი</th></tr></thead><tbody>
-    {% for o in s.operators or [] %}<tr><td>{{ o.operator }}</td><td class="num">{{ o.quota|num }}</td><td class="num">{{ o.protocols|num }}</td><td class="num">{{ o.blocks|num }}</td></tr>{% endfor %}
+    {% for o in op_rows %}<tr><td>{{ o.operator }}</td><td class="num">{{ o.quota|num }}</td><td class="num">{{ o.protocols|num }}</td><td class="num">{{ o.blocks|num }}</td></tr>{% endfor %}
     </tbody></table></div></div>
 </div>
 {% if s.managers %}

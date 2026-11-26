@@ -56,7 +56,7 @@
   <div class="card-body flush table-wrap">
     {% if overrides %}
     <table class="data compact"><thead><tr><th>ამზომველი</th><th>მენეჯერი</th><th>ვინ მიანიჭა</th><th>როდის</th><th></th></tr></thead><tbody>
-    {% for o in overrides %}<tr><td>{{ o.person_name }}</td><td>{{ o.manager.full_name }}</td><td>{{ o.set_by.full_name if o.set_by else '—' }}</td><td>{{ o.set_at|dt }}</td>
+    {% for o in overrides %}<tr><td>{{ o.person_name }}</td><td>{{ o.manager.full_name }}</td><td>{{ o.set_by.full_name if o.set_by else '—' }}</td><td>{{ o.set_at|local_dt }}</td>
       <td><form method="post" action="/distribution/overrides/{{ o.id }}/delete"><button class="btn btn-ghost btn-sm" type="submit" data-confirm="წაიშალოს მინიჭება „{{ o.person_name }}“-ზე?">წაშლა</button></form></td></tr>{% endfor %}
     </tbody></table>
     {% else %}<div class="empty">ჯერ არცერთი.</div>{% endif %}

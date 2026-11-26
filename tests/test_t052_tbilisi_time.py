@@ -41,5 +41,5 @@ def test_run_page_shows_tbilisi_history_unchanged(db, server_utc):
     assert "26.11.2026 17:16" in c.get(f"/distribution/runs/{run.id}").text
     db.refresh(run)
     assert run.created_at == dt.datetime(2026, 11, 26, 13, 16, 1)                          # ბაზაში — უცვლელი
-    hist = c.get("/distribution").text                                                      # ისტორია — `|dt`, უცვლელი
-    assert "26.11.2026 13:16" in hist and "26.11.2026 17:16" not in hist
+    hist = c.get("/distribution").text                                                      # T-054: ისტორიაც `|local_dt`
+    assert "26.11.2026 17:16" in hist and "26.11.2026 13:16" not in hist
