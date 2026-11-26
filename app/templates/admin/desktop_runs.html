@@ -9,6 +9,7 @@
   </div>
   {% if pl %}<a class="btn btn-secondary" href="/admin/desktop-runs">← ყველა</a>{% endif %}
 </div>
+{% set sub = 'desktop' %}{% include "distribution/_subnav.html" %}
 
 {% if not ready %}
 <div class="card"><div class="card-body"><p>ცხრილები ჯერ არ არის შექმნილი (<code>scripts/migrate_dist_api.py</code>).</p></div></div>

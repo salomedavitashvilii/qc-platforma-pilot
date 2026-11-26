@@ -1,3 +1,4 @@
+{#- T-051: ჩანართები — templating.dist_subnav(ctx) (როლი/დროშა; ადმინს + აუზი, Desktop განაწილება). `sub` — აქტიური. -#}
 <nav class="wtabs" aria-label="განაწილების ნაწილები">
-  {% for href, label, key in subnav %}<a class="wtab {% if sub == key %}active{% endif %}"{% if sub == key %} aria-current="page"{% endif %} href="{{ href }}">{{ label }}</a>{% endfor %}
+  {% for href, label, key in dist_subnav(ctx) %}<a class="wtab {% if sub == key %}active{% endif %}"{% if sub == key %} aria-current="page"{% endif %} href="{{ href }}">{{ label }}</a>{% endfor %}
 </nav>

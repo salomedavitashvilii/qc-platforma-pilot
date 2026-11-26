@@ -126,7 +126,7 @@ async def put_run(run_key: str, request: Request, db=Depends(get_db, scope="func
 def admin_runs(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
     ready = S.present()
     runs = S.desktop_runs(db) if ready else []
-    return render(request, ctx, "admin/desktop_runs.html", active="admin", ready=ready, runs=runs, pl=None)
+    return render(request, ctx, "admin/desktop_runs.html", active="distribution", ready=ready, runs=runs, pl=None)
 
 
 @router.get(ADMIN_BASE + "/{run_id}")
@@ -136,7 +136,7 @@ def admin_run(run_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=D
     pl = S.rollback_plan(db, run_id)
     if pl is None:
         raise HTTPException(404, "Desktop run ვერ მოიძებნა.")
-    return render(request, ctx, "admin/desktop_runs.html", active="admin", ready=True, runs=None, pl=pl)
+    return render(request, ctx, "admin/desktop_runs.html", active="distribution", ready=True, runs=None, pl=pl)
 
 
 @router.post(ADMIN_BASE + "/{run_id}/rollback")
