@@ -16,13 +16,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
-from sqlalchemy import select
+from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import selectinload
 
 from .. import domain as D
 from ..config import APP_DIR, DATA_DIR
 from ..db import get_db
-from ..models import (DistributionBacklog, DistributionPreset, DistributionRun, ManagerOverride,
+from ..models import (DistributionBacklog, DistributionPreset, DistributionRun, ManagerOverride, QcItem,
                       Setting, SporadicImport, User, UserRole)
 from ..security import audit, require, same_origin
 from ..services import sporadic
@@ -114,11 +114,22 @@ def page(request: Request, preset: int | None = None, ctx=Depends(require(*ROLES
             form.update({k: v for k, v in pr.params.items() if v is not None})
     runs = db.scalars(select(DistributionRun).options(selectinload(DistributionRun.created_by))
                       .order_by(DistributionRun.id.desc()).limit(12)).all()
+    run_ops = _run_operator_counts(db, [r.id for r in runs])
     backlog = len(service.open_backlog(db))          # T-043: სხვა გზით უკვე განაწილებული კოდი ნაშთში არ ითვლება
     return render(request, ctx, "distribution/index.html", active="distribution", sub="system",
                   subnav=_subnav(), form=form, operators=_operators(db), managers=_managers(db),
                   zones=sorted(zone_names().items()), sectors=sector_options(), source=src,
-                  presets=presets, runs=runs, open_statuses=OPEN_STATUSES, backlog=backlog)
+                  presets=presets, runs=runs, run_ops=run_ops, open_statuses=OPEN_STATUSES, backlog=backlog)
+
+
+def _run_operator_counts(db, run_ids):
+    """T-050: run-ის ოპერატორების ფაქტობრივი რაოდენობა — განსხვავებული qc_items.operator_id (ერთი aggregate query).
+    აუზის / Desktop-ის run-ის params-ში კლასიკური კვოტები (dict) არ წერია; კლასიკური run შაბლონში კვოტებით რჩება."""
+    if not run_ids:
+        return {}
+    return dict(db.execute(select(QcItem.distribution_run_id, func.count(distinct(QcItem.operator_id)))
+                           .where(QcItem.distribution_run_id.in_(run_ids))
+                           .group_by(QcItem.distribution_run_id)).all())
 
 
 @router.post("/distribution/preview")
