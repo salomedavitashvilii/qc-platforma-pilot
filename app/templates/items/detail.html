@@ -268,7 +268,7 @@
         <form method="post" action="/items/{{ item.id }}/action" class="ret-edit-form">
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
           <label class="label" for="ret-note">QC-ის შენიშვნა — რა დარჩა გასასწორებელი</label>
-          <textarea id="ret-note" name="comment" required rows="3" aria-describedby="ret-note-h">{{ item.returned_comment }}</textarea>
+          <textarea id="ret-note" name="comment" required maxlength="2000" rows="3" aria-describedby="ret-note-h">{{ item.returned_comment }}</textarea>
           <p class="hint" id="ret-note-h">იცვლება მხოლოდ ეს ტექსტი — სტატუსი, ხარვეზები და ისტორია უცვლელია. ძველი ტექსტი ისტორიაში რჩება.</p>
           <div class="form-actions">
             <button class="btn btn-primary" name="action" value="edit_return_note" type="submit">შენახვა</button>
@@ -815,7 +815,7 @@
         <li class="tl a-{{ e.action }}{% if e.action == 'decision_changed' and e.data %} a-{{ 'qc_returned' if e.data.to == 'return' else 'qc_confirmed' }}{% endif %}">
           <span class="dot"></span>
           <div class="when">{{ e.at|dt }}{% if e.approx %} · <span title="ძველი ცხრილი სტატუსებსა და დროებს ზედ წერდა — ზუსტი ქრონოლოგია აღდგენადი არ არის">მიახლოებით</span>{% endif %}</div>
-          <div class="what">{{ EVENT_LABELS.get(e.action) or ('შეიცვალა QC-ის შენიშვნა (დაბრუნება)' if e.action == 'return_note_edited' else e.action) }}
+          <div class="what">{{ EVENT_LABELS.get(e.action, e.action) }}
             {% if e.data and e.data.response %} — {{ RESPONSE_LABELS.get(e.data.response, e.data.response) }}{% endif %}
             {% if e.action in ('sent', 'clarification_resolved') and e.data and e.data.verdict %} — {{ VERDICT_LABELS[e.data.verdict] }}{% endif %}
             {% if e.action in ('verdict_changed', 'verdict_change_requested', 'verdict_change_approved', 'verdict_change_rejected') and e.data %} — {{ VERDICT_LABELS.get(e.data.before or e.data.get('from'), '—') }} → {{ VERDICT_LABELS.get(e.data.verdict or e.data.get('to'), '—') }}{% endif %}
@@ -824,12 +824,14 @@
             {% if e.data and e.data.manager_required %} <span class="tag" title="ამზომველის პასუხს საველე მენეჯერი ადასტურებს">მენეჯერის ჩართვით</span>{% endif %}
             {% if e.data and e.data.code_decisions %}{{ code_decisions(e.data.code_decisions, field_view, field_side) }}{% endif %}
           </div>
-          {% if e.action == 'return_note_edited' and e.data and e.data.before is mapping and e.data.after is mapping %}<ul class="small tl-diff" style="margin:4px 0 0 18px"><li>„{{ e.data.before.comment or '—' }}“ → „{{ e.data.after.comment or '—' }}“</li></ul>{% endif %}
+          {#- T-047: დაბრუნების შენიშვნა — ძველი → ახალი (Backend: data.before / data.after — ტექსტი; comment = ახალი) -#}
+          {% set rn_diff = e.action == 'return_note_edited' and e.data and e.data.before is string and e.data.after is string %}
+          {% if rn_diff %}<ul class="small tl-diff" style="margin:4px 0 0 18px"><li>ძველი: „{{ e.data.before }}“</li><li>ახალი: „{{ e.data.after }}“</li></ul>{% endif %}
           {% if edit_diffs.get(e.id) %}<ul class="small tl-diff" style="margin:4px 0 0 18px">{% for line in edit_diffs[e.id] %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
           {% set who = actor_name(e.actor, e.actor_role) if e.actor else 'სისტემა' %}
           <div class="who">{{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} · {{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}{% endif %}
             {% if e.from_state and e.to_state and e.from_state != e.to_state %} · <span class="muted">{{ STATE_LABELS[e.from_state] }} → {{ STATE_LABELS[e.to_state] }}</span>{% endif %}</div>
-          {% if e.comment %}<div class="text quote" style="font-size:13px">{{ e.comment|qc_text }}</div>{% endif %}
+          {% if e.comment and not rn_diff %}<div class="text quote" style="font-size:13px">{{ e.comment|qc_text }}</div>{% endif %}
           {% if e.action == 'legacy_import' and e.data and e.data.snapshot %}
             {% set s = e.data.snapshot %}
             <dl class="kv small" style="margin-top:6px;grid-template-columns:120px 1fr">
