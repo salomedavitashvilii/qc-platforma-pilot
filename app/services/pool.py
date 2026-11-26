@@ -167,7 +167,14 @@ def validate_upload(db, upload_key, body, header_key, user):
 
 
 def put_pool(db, token, user, upload_key, body, key):
-    """ერთი ტრანზაქცია; → (status, response)."""
+    """ერთი ტრანზაქცია; → (status, response). T-046a a4: ნორმალიზაცია / ამზომველების ამოცნობა — საკეტის გარეთ
+    (მხოლოდ წაკითხვა, ბაზაში არაფერი იწერება); საკეტის ქვეშ — idempotency, კონფლიქტის შემოწმება და ჩაწერა."""
+    try:
+        prep = _prepare_upload(db, body)
+    except Exception as e:                           # 🔐 იგივე წესი, რაც ქვემოთ: SQL-ის ტექსტი არ ილოგება
+        db.rollback()
+        S.log.error("pool upload %s failed: %s", upload_key, type(e).__name__)
+        raise S.ApiError(500, {"error": "internal"}) from None
     with S._lock:
         try:
             G.begin_locked(db, "pool_upload")
@@ -184,7 +191,7 @@ def put_pool(db, token, user, upload_key, body, key):
                 conf = sorted(({"cadcode": r.cadcode, "protocol_number": r.protocol_number, "reason": "exists"}
                                for rs in hits.values() for r in rs), key=lambda x: (x["cadcode"], x["protocol_number"]))
                 raise S.ApiError(409, {"error": "conflict", "conflicts": conf[:S.RUN_MAX]})
-            res = _write_upload(db, token, user, upload_key, body, key)
+            res = _write_upload(db, token, user, upload_key, body, key, prep)
             db.commit()
             return 201, res
         except S.ApiError:
@@ -199,9 +206,36 @@ def put_pool(db, token, user, upload_key, body, key):
             raise S.ApiError(500, {"error": "internal"}) from None
 
 
-def _write_upload(db, token, user, upload_key, body, key):
-    now = dt.datetime.now()
+def _prepare_upload(db, body):
+    """T-046a a4: → (rows, stats, blocks) — თითო ოქმზე DistPoolItem-ის ველები (upload_id / created_at-ის გარეშე) და PID-ები.
+    მხოლოდ წაკითხვა (_People), საკეტამდე. 🔐 PID მხოლოდ მეხსიერებაში."""
     people = S._People(db)
+    stats = Counter({"by_personal_id": 0, "by_name": 0, "unlinked": 0})
+    rows, blocks = [], Counter()
+    for it in body["items"]:
+        sv = S._surveyors(it, people)
+        performers = []
+        for pos, (uid, name, pid, how) in enumerate(sv):
+            performers.append({"position": pos, "user_id": uid, "name": None if uid else name, "how": how,
+                               "is_primary": pos == 0})
+            stats[how] += 1
+        rec = {"protocol_created_at": it["protocol_created_at"], "field_status": it["field_status"],
+               "protocol_count": it["protocol_count"], "drawing_author": clean_name(it["drawing_author"]),
+               "protocol_author": clean_name(it["protocol_author"]), "performers": performers}
+        bk = canonical_block(it["cadcode"])
+        blocks[bk] += 1
+        fields = dict(cadcode=it["cadcode"], cad_key=G.norm_code(it["cadcode"]), protocol_number=it["protocol_number"],
+                      block_key=bk, zone=algo.zone_of(it["cadcode"]), sector=algo.sector_of(it["cadcode"]),
+                      drawing_date=S.to_tbilisi_naive(S._parse_ts(it["drawing_created_at"])),
+                      manager_id=it["manager_id"], record=rec, status="open")
+        pids = [(pos, pn) for pos, (uid, name, pid, how) in enumerate(sv) if (pn := pid_store.normalize(pid))]
+        rows.append((fields, pids))
+    return rows, stats, blocks
+
+
+def _write_upload(db, token, user, upload_key, body, key, prep=None):
+    now = dt.datetime.now()
+    rows, stats, blocks = prep if prep is not None else _prepare_upload(db, body)
     src = body["source"]
     run = DistributionRun(created_at=now, created_by_id=user.id, params={"ranges": body["params"]["ranges"]}, seed=0,
                           item_count=len(body["items"]),
@@ -216,32 +250,13 @@ def _write_upload(db, token, user, upload_key, body, key):
                         item_count=len(body["items"]), created_at=now)
     db.add(up)
     db.flush()
-    stats = Counter({"by_personal_id": 0, "by_name": 0, "unlinked": 0})
-    pid_rows, blocks = [], Counter()
-    for it in body["items"]:
-        sv = S._surveyors(it, people)
-        performers = []
-        for pos, (uid, name, pid, how) in enumerate(sv):
-            performers.append({"position": pos, "user_id": uid, "name": None if uid else name, "how": how,
-                               "is_primary": pos == 0})
-            stats[how] += 1
-        rec = {"protocol_created_at": it["protocol_created_at"], "field_status": it["field_status"],
-               "protocol_count": it["protocol_count"], "drawing_author": clean_name(it["drawing_author"]),
-               "protocol_author": clean_name(it["protocol_author"]), "performers": performers}
-        bk = canonical_block(it["cadcode"])
-        blocks[bk] += 1
-        pi = DistPoolItem(upload_id=up.id, cadcode=it["cadcode"], cad_key=G.norm_code(it["cadcode"]),
-                          protocol_number=it["protocol_number"], block_key=bk, zone=algo.zone_of(it["cadcode"]),
-                          sector=algo.sector_of(it["cadcode"]),
-                          drawing_date=S.to_tbilisi_naive(S._parse_ts(it["drawing_created_at"])),
-                          manager_id=it["manager_id"], record=rec, status="open", created_at=now)
-        db.add(pi)
-        db.flush()
-        if config.DIST_STORE_PID:                         # 🔐 T-045 (საბოლოო): ღია ტექსტი; =0 → ახალი არ ინახება
-            for pos, (uid, name, pid, how) in enumerate(sv):
-                pn = pid_store.normalize(pid)
-                if pn:
-                    pid_rows.append({"pool_item_id": pi.id, "position": pos, "personal_id": pn})
+    items = [DistPoolItem(upload_id=up.id, created_at=now, **fields) for fields, _ in rows]
+    db.add_all(items)
+    db.flush()                                            # T-046a a4: ერთი flush (ადრე — თითო ოქმზე)
+    pid_rows = []
+    if config.DIST_STORE_PID:                             # 🔐 T-045 (საბოლოო): ღია ტექსტი; =0 → ახალი არ ინახება
+        pid_rows = [{"pool_item_id": pi.id, "position": pos, "personal_id": pn}
+                    for pi, (_, pids) in zip(items, rows) for pos, pn in pids]
     if pid_rows:
         db.execute(insert(DistPoolPid), pid_rows)
     res = {"schema": "qc.distribution.pool-result.v1", "upload_key": upload_key, "pool_upload_id": up.id,
