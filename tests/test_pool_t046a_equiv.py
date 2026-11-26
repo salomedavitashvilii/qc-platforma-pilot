@@ -121,3 +121,103 @@ def test_block_facts_equivalent(db, pw, seed):
     diff = [(k, f, a[k].get(f), b[k].get(f)) for k in a for f in set(a[k]) | set(b[k]) if a[k].get(f) != b[k].get(f)]
     assert not diff
     assert P.coverage(db, new) == P.coverage(db, ref_block_facts(db))
+
+
+# ── a2: `_fill_one` (კანდიდატები ერთხელ) = 57725ae-ის ციკლი; მხოლოდ მეხსიერება, give — ყალბი ─────────────────
+def _ref_fill_b(need, blocks, strata, paused, prio, ratio, credit, give):
+    """57725ae-ის (ბ) ფაზა სიტყვასიტყვით (reference)."""
+    total, picked, tried = 0, 0, set()
+    while need > 0:
+        E = [b for k, b in blocks.items() if b["open"] and k not in tried and not b["owners"]
+             and not P._paused(b, paused) and P._allowed(b, strata)]
+        if not E:
+            break
+        tier = [b for b in E if P._priority(b, prio)] or [b for b in E if not P._priority(b, prio)]
+        S1 = [b for b in tier if len(b["open"]) == 1 and b["total"] == 1]
+        M = [b for b in tier if not (len(b["open"]) == 1 and b["total"] == 1)]
+        if credit >= 100 and S1:
+            b, kind = P.RNG.choice(S1), "single_paid"
+        elif M:
+            top = max(len(x["open"]) for x in M)
+            b, kind = P.RNG.choice([x for x in M if len(x["open"]) == top]), "block"
+        elif S1:
+            b, kind = P.RNG.choice(S1), "single_free"
+        else:
+            break
+        tried.add(b["block_key"])
+        r = give(None, list(b["open"]), 1)
+        P._apply(strata, b, r)
+        if not r.given:
+            continue
+        if kind == "single_paid":
+            credit -= 100
+        elif kind == "block":
+            credit += len(r.given) * ratio
+        else:
+            credit = max(0, credit - 100)
+        need -= len(r.given)
+        total += len(r.given)
+        picked += 1
+    return total, credit
+
+
+def _synthetic(rnd):
+    blocks, nid = {}, 0
+    for bi in range(rnd.randint(1, 60)):
+        bk = f"202.{bi // 10:02d}.{bi % 10:02d}.01.{bi:03d}"
+        n_open = rnd.choice([0, 1, 1, 1, 2, 3, 5, 8, 40])
+        ids = list(range(nid, nid + n_open))
+        nid += n_open
+        assigned = rnd.choice([0, 0, 0, 1, 3])
+        mgr = rnd.choice([None, 1, 2, 3])
+        b = {"block_key": bk, "zone": f"Z{bi % 3}", "sector": rnd.choice([None, "S1", "S2"]), "open": ids,
+             "assigned": assigned, "managers": {mgr} if mgr else set(), "manager_id": mgr,
+             "mission_id": None, "mission_name": None, "total": n_open + assigned,
+             "owners": {1} if rnd.random() < 0.05 else set()}
+        b["mission_id"] = rnd.choice([None, 7])
+        b["stratum"] = (b["mission_id"], b["zone"], mgr)
+        blocks[bk] = b
+    pct = {s: rnd.choice([0, 30, 50, 100]) for s in sorted({b["stratum"] for b in blocks.values()}, key=repr)}
+    for b in blocks.values():
+        b["pct"] = pct[b["stratum"]]
+    return blocks
+
+
+def _fake_give(db, ids, op, *a, **k):
+    removed = [i for i in ids if i % 7 == 3]
+    return P.GiveResult([i for i in ids if i % 7 != 3], removed)
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_fill_one_candidates_equivalent(monkeypatch, seed):
+    import copy
+    from types import SimpleNamespace
+    rnd = random.Random(seed)
+    blocks = _synthetic(rnd)
+    paused = {"zone": {"Z2"} if seed % 5 == 0 else set(), "sector": set(), "manager": {"3"} if seed % 7 == 0 else set()}
+    prio = {"zone": {"Z1"} if seed % 2 else set(), "sector": {"S2"} if seed % 3 == 0 else set(), "manager": set()}
+    need, credit0, ratio = rnd.randint(1, 120), rnd.choice([0, 50, 100, 250]), rnd.choice([0, 10, 25])
+    b1, b2 = copy.deepcopy(blocks), copy.deepcopy(blocks)
+    for b in list(b1.values()) + list(b2.values()):
+        b["owners"] = set()                       # (ა) ფაზა აქ არ მოწმდება — მხოლოდ (ბ)
+    s1, s2 = P.coverage(None, b1), P.coverage(None, b2)
+    picks1, picks2 = [], []
+
+    def g1(db, ids, op, *a, **k):
+        picks1.append(tuple(ids))
+        return _fake_give(db, ids, op)
+
+    def g2(db, ids, op, *a, **k):
+        picks2.append(tuple(ids))
+        return _fake_give(db, ids, op)
+
+    monkeypatch.setattr(P, "RNG", random.Random(seed))   # prod: SystemRandom (seed-ს არ იღებს)
+    ref_total, ref_credit = _ref_fill_b(need, b1, s1, paused, prio, ratio, credit0, g1)
+    state = SimpleNamespace(singles_credit=credit0, last_refill_at=None)
+    monkeypatch.setattr(P, "_state", lambda db, op: state)
+    monkeypatch.setattr(P, "give", g2)
+    monkeypatch.setattr(P, "RNG", random.Random(seed))
+    total = P._fill_one(None, 1, need, b2, s2, paused, prio, ratio, None, None, None)
+    assert picks2 == picks1
+    assert (total, state.singles_credit) == (ref_total, ref_credit)
+    assert s2 == s1

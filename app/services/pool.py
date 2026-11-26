@@ -540,6 +540,67 @@ def _state(db, op):
     return s
 
 
+def pick(candidates, rng):
+    """T-046a a2: ერთადერთი შემთხვევითი არჩევა; `candidates` — block_key-ით (blocks-ის რიგით) დალაგებული სია."""
+    return rng.choice(candidates)
+
+
+def _is_single(b) -> bool:
+    return len(b["open"]) == 1 and b["total"] == 1
+
+
+class _Cands:
+    """T-046a a2: (ბ) ფაზის კანდიდატები — {prio: {"S1": [block_key…], "M": {ზომა: [block_key…]}}}, blocks-ის რიგით.
+    აიგება ერთხელ (იგივე ფილტრით, რაც ძველ E-ში), შემდეგ მხოლოდ ამოიშლება: არჩეული ბლოკი და დახურული ფენის ბლოკები."""
+
+    def __init__(self, blocks, strata, paused, prio):
+        self.blocks = blocks
+        self.t = {True: {"S1": [], "M": {}}, False: {"S1": [], "M": {}}}
+        self.where = {}                                    # block_key → (prio, size | None)
+        self.by_stratum = defaultdict(list)
+        for k, b in blocks.items():
+            if b["open"] and not b["owners"] and not _paused(b, paused) and _allowed(b, strata):
+                p = _priority(b, prio)
+                if _is_single(b):
+                    self.t[p]["S1"].append(k)
+                    self.where[k] = (p, None)
+                else:
+                    n = len(b["open"])
+                    self.t[p]["M"].setdefault(n, []).append(k)
+                    self.where[k] = (p, n)
+                self.by_stratum[b["stratum"]].append(k)
+
+    def choose(self, credit):
+        """→ (ბლოკი, kind) ან (None, None) — ძველი E/tier/S1/M-ის ზუსტი ექვივალენტი."""
+        tier = self.t[True] if (self.t[True]["S1"] or self.t[True]["M"]) else self.t[False]
+        S1, M = tier["S1"], tier["M"]
+        if credit >= 100 and S1:
+            return self.blocks[pick(S1, RNG)], "single_paid"
+        if M:
+            return self.blocks[pick(M[max(M)], RNG)], "block"
+        if S1:
+            return self.blocks[pick(S1, RNG)], "single_free"
+        return None, None
+
+    def drop(self, b):
+        k = b["block_key"]
+        w = self.where.pop(k, None)
+        if w is None:
+            return
+        p, n = w
+        if n is None:
+            self.t[p]["S1"].remove(k)
+        else:
+            lst = self.t[p]["M"][n]
+            lst.remove(k)
+            if not lst:
+                del self.t[p]["M"][n]
+
+    def drop_stratum(self, stratum):
+        for k in self.by_stratum.pop(stratum, ()):
+            self.drop(self.blocks[k])
+
+
 def _fill_one(db, op, need, blocks, strata, paused, prio, ratio, actor, people, fp_owner, max_blocks=None):
     """§4.5: ერთი ოპერატორის შევსება მეხსიერებაში მოცემულ მდგომარეობაზე. → მიცემული ოქმების რაოდენობა."""
     st = _state(db, op)
@@ -555,29 +616,20 @@ def _fill_one(db, op, need, blocks, strata, paused, prio, ratio, actor, people, 
             need -= len(r.given)
             total += len(r.given)
             picked += 1
-    # (ბ) ჩვეულებრივი
-    tried = set()
+    # (ბ) ჩვეულებრივი. T-046a a2: კანდიდატები ერთხელ აიგება (_Cands) და არჩევის შემდეგ ახლდება — თავიდან აგება არ ხდება.
+    # ფუნქციის შიგნით სხვა ბლოკის `open` არ იცვლება, `_allowed` მხოლოდ true → false მიდის (given იზრდება, total კლებულობს),
+    # ამიტომ ყოველ ბიჯზე სიები ზუსტად ძველ E/tier/S1/M-ს ემთხვევა (იგივე რიგი — blocks-ის რიგი = block_key) და
+    # RNG.choice იმავე სიაზე იმავე შედეგს იძლევა.
+    cands = _Cands(blocks, strata, paused, prio) if need > 0 and (max_blocks is None or picked < max_blocks) else None
     while need > 0 and (max_blocks is None or picked < max_blocks):
-        E = [b for k, b in blocks.items() if b["open"] and k not in tried and not b["owners"]
-             and not _paused(b, paused) and _allowed(b, strata)]
-        if not E:
+        b, kind = cands.choose(credit)
+        if b is None:
             break
-        tier = [b for b in E if _priority(b, prio)] or [b for b in E if not _priority(b, prio)]
-        S1 = [b for b in tier if len(b["open"]) == 1 and b["total"] == 1]
-        # T-044 §9: იგივე დაყოფა O(n)-ით (ადრე `b not in S1` — სიაში dict-ების შედარება, O(n²)); შედეგი და რიგი უცვლელია
-        M = [b for b in tier if not (len(b["open"]) == 1 and b["total"] == 1)]
-        if credit >= 100 and S1:
-            b, kind = RNG.choice(S1), "single_paid"
-        elif M:
-            top = max(len(x["open"]) for x in M)
-            b, kind = RNG.choice([x for x in M if len(x["open"]) == top]), "block"
-        elif S1:
-            b, kind = RNG.choice(S1), "single_free"
-        else:
-            break
-        tried.add(b["block_key"])
+        cands.drop(b)
         r = give(db, list(b["open"]), op, actor, people, fp_owner)
         _apply(strata, b, r)
+        if not _allowed(b, strata):                        # ფენა დაიხურა → მისი ყველა ბლოკი კანდიდატებიდან
+            cands.drop_stratum(b["stratum"])
         if not r.given:                                    # P1-4: ყველა removed → credit / need უცვლელი
             continue
         if kind == "single_paid":
