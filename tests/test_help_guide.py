@@ -205,7 +205,7 @@ def missing_labels(root):
 def test_every_quoted_label_exists_in_the_application():
     corpus, missing = missing_labels(ROOT)
     assert missing == []
-    assert "'გასწორდა' if item.verdict == D.NEGATIVE else 'გათვალისწინებულია' }} — დადასტურება (M)" in corpus
+    assert "'გასწორდა' if item.verdict == D.NEGATIVE and item.field_response != D.R_ACKNOWLEDGE else 'გათვალისწინებულია' }} — დადასტურება (M)" in corpus
 
 
 def test_label_check_is_independent_of_the_parent_folder_name(tmp_path):

@@ -117,8 +117,12 @@ def test_qc_export_today_within_access(db, people):
         assert r.status_code == 200
         ws = openpyxl.load_workbook(io.BytesIO(r.content)).active
         return {row[0] for row in ws.iter_rows(min_row=2, values_only=True)}
-    assert rows(login(people["op"], D.QC_OPERATOR)) == {"6400001"}                # საკუთარი, დღეს
-    assert rows(login(people["admin"], D.ADMIN)) == {"6400001", "6400002"}
+    # 9d0874c: თარიღის გარეშე — სრული შესაბამისი არჩევანი (არა მხოლოდ დღეს); წვდომა უცვლელია (op2-ის ოქმი არ ჩანს)
+    assert rows(login(people["op"], D.QC_OPERATOR)) == {"6400001", "6400003"}     # მხოლოდ საკუთარი
+    today = now.date().isoformat()
+    assert rows(login(people["op"], D.QC_OPERATOR), f"?date_from={today}&date_to={today}") == {"6400001"}   # საკუთარი, დღეს
+    assert rows(login(people["admin"], D.ADMIN)) == {"6400001", "6400002", "6400003"}
+    assert rows(login(people["admin"], D.ADMIN), f"?date_from={today}") == {"6400001", "6400002"}
     d = (now - dt.timedelta(days=3)).date().isoformat()
     assert rows(login(people["op"], D.QC_OPERATOR), f"?date_from={d}&date_to={now.date().isoformat()}") == {"6400001", "6400003"}
     assert rows(login(people["op"], D.QC_OPERATOR), f"?date_from={d}") == {"6400003"}         # მხოლოდ ის დღე
