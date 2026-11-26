@@ -166,18 +166,40 @@ FIELD_ANSWER_EVENTS = ("field_responded", "manager_responded", "manager_approved
 RETURN_NOTE_MAX = 2000
 
 
+def _note_from_platform(db, item, last) -> bool:
+    """T-047b: ისტორიული ოქმი — მიმდინარე returned_comment მოდის პლატფორმის ბოლო დაბრუნებიდან (`last`) ან მასზე მიბმული
+    ბოლო `return_note_edited`-იდან (განმეორებითი რედაქტირება), და მას შემდეგ ტექსტი სხვა გზით არ შეცვლილა
+    (იმპორტი, გადაწყვეტილების შეცვლა). ტექსტის დამთხვევა — მხოლოდ დამატებითი შემოწმება."""
+    from .services import legacy_privacy
+    if last.actor_id is None or legacy_privacy.is_legacy_event(last):
+        return False                                     # დაბრუნება პლატფორმაში, მომხმარებლის მიერ
+    later = list(db.scalars(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.id > last.id)
+                            .order_by(QcEvent.id)))
+    text = last.comment
+    for e in later:
+        if e.action == "return_note_edited":
+            d = e.data if isinstance(e.data, dict) else {}
+            after = d.get("after") if isinstance(d.get("after"), dict) else {}
+            if d.get("return_event_id") != last.id or "comment" not in after:
+                return False
+            text = after["comment"]
+        elif legacy_privacy.is_legacy_event(e) or e.action in ("decision_changed", "clarify_again"):
+            return False                                 # ტექსტი შესაძლოა სხვა გზით გადაიწერა
+    return (text or "").strip() == (item.returned_comment or "").strip() and bool(text)
+
+
 def return_note_event(db, item, user, role):
     """T-047: ბოლო დაბრუნების მოვლენა, თუ მისი ტექსტის რედაქტირება ახლა დასაშვებია, სხვაგვარად None.
     ველზე / მენეჯერთან, ველს ბოლო დაბრუნებაზე ჯერ არ უპასუხია; ოპერატორი — მხოლოდ საკუთარი დაბრუნება."""
     if item.state not in (D.AWAITING_FIELD, D.RETURNED_TO_MANAGER) or item.field_response is not None:
         return None
-    if item.is_legacy:                                   # 🔐 ისტორიული (Excel) ოქმი: ძველი ტექსტი ველს დაუფარავად
-        return None                                      #    გამოჩნდებოდა მოვლენის data-ში — რედაქტირება დაბლოკილია
     if not _qc_side(item, user, role):
         return None
     last = db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action.in_(RETURN_NOTE_EVENTS))
                      .order_by(QcEvent.id.desc()).limit(1))
     if last is None:
+        return None
+    if item.is_legacy and not _note_from_platform(db, item, last):   # 🔐 Excel-ის ძველი ტექსტი — დაცული რჩება
         return None
     answered = db.scalar(select(QcEvent.id).where(QcEvent.item_id == item.id, QcEvent.id > last.id,
                                                    QcEvent.action.in_(FIELD_ANSWER_EVENTS)).limit(1))
