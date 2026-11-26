@@ -9,7 +9,8 @@ import pytest
 from sqlalchemy import delete, select
 
 from app import domain as D
-from app.models import DistPoolItem, DistPoolMission, DistPoolUpload, QcItem
+from app.models import DistPoolItem, DistPoolMission, DistPoolUpload, QcItem, User
+from app.services import cad_guard as G
 from app.services import pool as P
 from test_pool import pw  # noqa: F401  (fixture)
 from test_distribution_api import w  # noqa: F401  (fixture)
@@ -260,3 +261,67 @@ def test_give_bulk_counts_and_events(db, pw):
     assert [q[x.qc_item_id].id for x in rows] == sorted(q)                     # QcItem-ები ოქმების რიგით
     ev = list(db.scalars(select(QcEvent).where(QcEvent.action == "assigned")))
     assert len(ev) == 4 and {e.data["upload_key"] for e in ev} == {uk}
+
+
+# ── a4: PUT /pool — replay ამოცნობამდე, ამზომველების ამოცნობა საკეტის ქვეშ (QA RR5/RR6, Codex) ──────────────────
+@pytest.mark.parametrize("stage", ["_normalize_upload", "_resolve_upload"])
+def test_replay_survives_preparation_failure(pw, db, monkeypatch, stage):
+    """Codex-ის probe (test_replay_preparation_probe_fixed.py), ახალ ფუნქციებზე: შენახული ატვირთვის გამეორება
+    მომზადების ჩავარდნის დროსაც შენახულ პასუხს აბრუნებს (57725ae-ის ქცევა)."""
+    from sqlalchemy import func
+    from app.models import DistPoolUpload
+    from test_pool import block, pbody, pput
+    body = pbody(block(pw, "202.99.01.01.001", 1))
+    initial = pput(pw, body)
+    assert initial.status_code == 201, initial.text
+
+    def fail(*a, **k):
+        raise RuntimeError("synthetic preparation failure")
+    monkeypatch.setattr(P, stage, fail)
+    replay = pput(pw, body)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == initial.json()
+    assert db.scalar(select(func.count()).select_from(DistPoolUpload)) == 1
+
+
+def test_new_upload_normalize_failure_outside_lock_is_retried_under_lock(pw, db, monkeypatch):
+    """საკეტის გარეთ ჩავარდნილი ნორმალიზაცია საკეტის ქვეშ მეორდება — ახალი ატვირთვა ჩვეულებრივ იწერება."""
+    from test_pool import block, pbody, pput
+    real, calls = P._normalize_upload, []
+
+    def flaky(body):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("synthetic")
+        return real(body)
+    monkeypatch.setattr(P, "_normalize_upload", flaky)
+    r = pput(pw, pbody(block(pw, "202.99.01.01.002", 2)))
+    assert r.status_code == 201, r.text
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("change", ["deactivate", "rename", "twin"])
+def test_identity_change_before_lock_is_seen_at_write(pw, db, monkeypatch, change):
+    """Identity race: ამზომველი იცვლება საკეტის აღებამდე (ნორმალიზაციის შემდეგ) → ჩაწერა ახალ მდგომარეობას იყენებს
+    (0c89048-ში users / roles საკეტამდე იკითხებოდა და ძველი user_id იწერებოდა)."""
+    from conftest import make_user
+    from test_pool import block, pbody, pput
+    sv = pw["sv_b"]
+    real = G.begin_locked
+
+    def racing(db_, *a, **k):
+        if change == "deactivate":
+            db_.get(User, sv.id).active = False
+        elif change == "rename":
+            db_.get(User, sv.id).full_name = "ამზომველი სხვა"
+        else:
+            make_user(db_, "ამზომველი ბ", D.SURVEYOR)                # დუბლიკატი სახელი → by_name აღარ ერთადერთია
+        db_.commit()
+        return real(db_, *a, **k)
+    monkeypatch.setattr(G, "begin_locked", racing)
+    r = pput(pw, pbody(block(pw, "202.99.01.01.003", 1, author="ამზომველი ბ")))
+    assert r.status_code == 201, r.text
+    assert r.json()["performers"] == {"by_personal_id": 0, "by_name": 0, "unlinked": 1}
+    db.expire_all()
+    rec = db.scalar(select(DistPoolItem).where(DistPoolItem.block_key == "202.99.01.01.003")).record
+    assert [(p["user_id"], p["name"], p["how"]) for p in rec["performers"]] == [(None, "ამზომველი ბ", "unlinked")]

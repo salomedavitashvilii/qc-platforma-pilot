@@ -167,14 +167,14 @@ def validate_upload(db, upload_key, body, header_key, user):
 
 
 def put_pool(db, token, user, upload_key, body, key):
-    """ერთი ტრანზაქცია; → (status, response). T-046a a4: ნორმალიზაცია / ამზომველების ამოცნობა — საკეტის გარეთ
-    (მხოლოდ წაკითხვა, ბაზაში არაფერი იწერება); საკეტის ქვეშ — idempotency, კონფლიქტის შემოწმება და ჩაწერა."""
+    """ერთი ტრანზაქცია; → (status, response). T-046a a4: საკეტის გარეთ — მხოლოდ სუფთა ნორმალიზაცია (ბაზის გარეშე,
+    _normalize_upload); საკეტის ქვეშ, 57725ae-ის რიგით — idempotency / replay, კონფლიქტი, შემდეგ ამზომველების ამოცნობა
+    (users / roles — საკეტის შიგნით, ჩაწერის წინ) და ჩაწერა. გარეთ ჩავარდნილი ნორმალიზაცია საკეტის ქვეშ, replay-ის
+    შემდეგ მეორდება — replay ყოველთვის შენახულ პასუხს აბრუნებს."""
     try:
-        prep = _prepare_upload(db, body)
-    except Exception as e:                           # 🔐 იგივე წესი, რაც ქვემოთ: SQL-ის ტექსტი არ ილოგება
-        db.rollback()
-        S.log.error("pool upload %s failed: %s", upload_key, type(e).__name__)
-        raise S.ApiError(500, {"error": "internal"}) from None
+        norm = _normalize_upload(body)
+    except Exception:                                # noqa: BLE001 — ქვემოთ, საკეტის ქვეშ, მეორდება (57725ae-ის ქცევა)
+        norm = None
     with S._lock:
         try:
             G.begin_locked(db, "pool_upload")
@@ -191,6 +191,7 @@ def put_pool(db, token, user, upload_key, body, key):
                 conf = sorted(({"cadcode": r.cadcode, "protocol_number": r.protocol_number, "reason": "exists"}
                                for rs in hits.values() for r in rs), key=lambda x: (x["cadcode"], x["protocol_number"]))
                 raise S.ApiError(409, {"error": "conflict", "conflicts": conf[:S.RUN_MAX]})
+            prep = _resolve_upload(db, body, norm if norm is not None else _normalize_upload(body))
             res = _write_upload(db, token, user, upload_key, body, key, prep)
             db.commit()
             return 201, res
@@ -206,36 +207,46 @@ def put_pool(db, token, user, upload_key, body, key):
             raise S.ApiError(500, {"error": "internal"}) from None
 
 
-def _prepare_upload(db, body):
-    """T-046a a4: → (rows, stats, blocks) — თითო ოქმზე DistPoolItem-ის ველები (upload_id / created_at-ის გარეშე) და PID-ები.
-    მხოლოდ წაკითხვა (_People), საკეტამდე. 🔐 PID მხოლოდ მეხსიერებაში."""
-    people = S._People(db)
-    stats = Counter({"by_personal_id": 0, "by_name": 0, "unlinked": 0})
+def _normalize_upload(body):
+    """T-046a a4: სუფთა ნორმალიზაცია, ბაზის გარეშე (საკეტამდე შეიძლება) → (rows, blocks); rows = [(it, fields)] —
+    DistPoolItem-ის ველები (record-ის performers / upload_id / created_at-ის გარეშე)."""
     rows, blocks = [], Counter()
     for it in body["items"]:
+        bk = canonical_block(it["cadcode"])
+        blocks[bk] += 1
+        rec = {"protocol_created_at": it["protocol_created_at"], "field_status": it["field_status"],
+               "protocol_count": it["protocol_count"], "drawing_author": clean_name(it["drawing_author"]),
+               "protocol_author": clean_name(it["protocol_author"])}
+        fields = dict(cadcode=it["cadcode"], cad_key=G.norm_code(it["cadcode"]), protocol_number=it["protocol_number"],
+                      block_key=bk, zone=algo.zone_of(it["cadcode"]), sector=algo.sector_of(it["cadcode"]),
+                      drawing_date=S.to_tbilisi_naive(S._parse_ts(it["drawing_created_at"])),
+                      manager_id=it["manager_id"], record=rec, status="open")
+        rows.append((it, fields))
+    return rows, blocks
+
+
+def _resolve_upload(db, body, norm):
+    """T-046a a4: ამზომველების ამოცნობა — 🔐 მხოლოდ საკეტის ქვეშ (users / roles ჩაწერის მომენტის მდგომარეობით, როგორც
+    57725ae-ში) → (rows, stats, blocks); rows = [(fields, pids)]. PID მხოლოდ მეხსიერებაში."""
+    nrows, blocks = norm
+    people = S._People(db)
+    stats = Counter({"by_personal_id": 0, "by_name": 0, "unlinked": 0})
+    rows = []
+    for it, fields in nrows:
         sv = S._surveyors(it, people)
         performers = []
         for pos, (uid, name, pid, how) in enumerate(sv):
             performers.append({"position": pos, "user_id": uid, "name": None if uid else name, "how": how,
                                "is_primary": pos == 0})
             stats[how] += 1
-        rec = {"protocol_created_at": it["protocol_created_at"], "field_status": it["field_status"],
-               "protocol_count": it["protocol_count"], "drawing_author": clean_name(it["drawing_author"]),
-               "protocol_author": clean_name(it["protocol_author"]), "performers": performers}
-        bk = canonical_block(it["cadcode"])
-        blocks[bk] += 1
-        fields = dict(cadcode=it["cadcode"], cad_key=G.norm_code(it["cadcode"]), protocol_number=it["protocol_number"],
-                      block_key=bk, zone=algo.zone_of(it["cadcode"]), sector=algo.sector_of(it["cadcode"]),
-                      drawing_date=S.to_tbilisi_naive(S._parse_ts(it["drawing_created_at"])),
-                      manager_id=it["manager_id"], record=rec, status="open")
         pids = [(pos, pn) for pos, (uid, name, pid, how) in enumerate(sv) if (pn := pid_store.normalize(pid))]
-        rows.append((fields, pids))
+        rows.append(({**fields, "record": {**fields["record"], "performers": performers}}, pids))
     return rows, stats, blocks
 
 
 def _write_upload(db, token, user, upload_key, body, key, prep=None):
     now = dt.datetime.now()
-    rows, stats, blocks = prep if prep is not None else _prepare_upload(db, body)
+    rows, stats, blocks = prep if prep is not None else _resolve_upload(db, body, _normalize_upload(body))
     src = body["source"]
     run = DistributionRun(created_at=now, created_by_id=user.id, params={"ranges": body["params"]["ranges"]}, seed=0,
                           item_count=len(body["items"]),
