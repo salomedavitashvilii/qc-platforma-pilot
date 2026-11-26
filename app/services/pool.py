@@ -14,7 +14,7 @@ import random
 import time
 from collections import Counter, defaultdict, namedtuple
 
-from sqlalchemy import delete, func, insert, inspect, select
+from sqlalchemy import case, delete, func, insert, inspect, select
 
 from .. import config
 from .. import domain as D
@@ -167,7 +167,14 @@ def validate_upload(db, upload_key, body, header_key, user):
 
 
 def put_pool(db, token, user, upload_key, body, key):
-    """ერთი ტრანზაქცია; → (status, response)."""
+    """ერთი ტრანზაქცია; → (status, response). T-046a a4: საკეტის გარეთ — მხოლოდ სუფთა ნორმალიზაცია (ბაზის გარეშე,
+    _normalize_upload); საკეტის ქვეშ, 57725ae-ის რიგით — idempotency / replay, კონფლიქტი, შემდეგ ამზომველების ამოცნობა
+    (users / roles — საკეტის შიგნით, ჩაწერის წინ) და ჩაწერა. გარეთ ჩავარდნილი ნორმალიზაცია საკეტის ქვეშ, replay-ის
+    შემდეგ მეორდება — replay ყოველთვის შენახულ პასუხს აბრუნებს."""
+    try:
+        norm = _normalize_upload(body)
+    except Exception:                                # noqa: BLE001 — ქვემოთ, საკეტის ქვეშ, მეორდება (57725ae-ის ქცევა)
+        norm = None
     with S._lock:
         try:
             G.begin_locked(db, "pool_upload")
@@ -184,7 +191,8 @@ def put_pool(db, token, user, upload_key, body, key):
                 conf = sorted(({"cadcode": r.cadcode, "protocol_number": r.protocol_number, "reason": "exists"}
                                for rs in hits.values() for r in rs), key=lambda x: (x["cadcode"], x["protocol_number"]))
                 raise S.ApiError(409, {"error": "conflict", "conflicts": conf[:S.RUN_MAX]})
-            res = _write_upload(db, token, user, upload_key, body, key)
+            prep = _resolve_upload(db, body, norm if norm is not None else _normalize_upload(body))
+            res = _write_upload(db, token, user, upload_key, body, key, prep)
             db.commit()
             return 201, res
         except S.ApiError:
@@ -199,9 +207,46 @@ def put_pool(db, token, user, upload_key, body, key):
             raise S.ApiError(500, {"error": "internal"}) from None
 
 
-def _write_upload(db, token, user, upload_key, body, key):
-    now = dt.datetime.now()
+def _normalize_upload(body):
+    """T-046a a4: სუფთა ნორმალიზაცია, ბაზის გარეშე (საკეტამდე შეიძლება) → (rows, blocks); rows = [(it, fields)] —
+    DistPoolItem-ის ველები (record-ის performers / upload_id / created_at-ის გარეშე)."""
+    rows, blocks = [], Counter()
+    for it in body["items"]:
+        bk = canonical_block(it["cadcode"])
+        blocks[bk] += 1
+        rec = {"protocol_created_at": it["protocol_created_at"], "field_status": it["field_status"],
+               "protocol_count": it["protocol_count"], "drawing_author": clean_name(it["drawing_author"]),
+               "protocol_author": clean_name(it["protocol_author"])}
+        fields = dict(cadcode=it["cadcode"], cad_key=G.norm_code(it["cadcode"]), protocol_number=it["protocol_number"],
+                      block_key=bk, zone=algo.zone_of(it["cadcode"]), sector=algo.sector_of(it["cadcode"]),
+                      drawing_date=S.to_tbilisi_naive(S._parse_ts(it["drawing_created_at"])),
+                      manager_id=it["manager_id"], record=rec, status="open")
+        rows.append((it, fields))
+    return rows, blocks
+
+
+def _resolve_upload(db, body, norm):
+    """T-046a a4: ამზომველების ამოცნობა — 🔐 მხოლოდ საკეტის ქვეშ (users / roles ჩაწერის მომენტის მდგომარეობით, როგორც
+    57725ae-ში) → (rows, stats, blocks); rows = [(fields, pids)]. PID მხოლოდ მეხსიერებაში."""
+    nrows, blocks = norm
     people = S._People(db)
+    stats = Counter({"by_personal_id": 0, "by_name": 0, "unlinked": 0})
+    rows = []
+    for it, fields in nrows:
+        sv = S._surveyors(it, people)
+        performers = []
+        for pos, (uid, name, pid, how) in enumerate(sv):
+            performers.append({"position": pos, "user_id": uid, "name": None if uid else name, "how": how,
+                               "is_primary": pos == 0})
+            stats[how] += 1
+        pids = [(pos, pn) for pos, (uid, name, pid, how) in enumerate(sv) if (pn := pid_store.normalize(pid))]
+        rows.append(({**fields, "record": {**fields["record"], "performers": performers}}, pids))
+    return rows, stats, blocks
+
+
+def _write_upload(db, token, user, upload_key, body, key, prep=None):
+    now = dt.datetime.now()
+    rows, stats, blocks = prep if prep is not None else _resolve_upload(db, body, _normalize_upload(body))
     src = body["source"]
     run = DistributionRun(created_at=now, created_by_id=user.id, params={"ranges": body["params"]["ranges"]}, seed=0,
                           item_count=len(body["items"]),
@@ -216,32 +261,13 @@ def _write_upload(db, token, user, upload_key, body, key):
                         item_count=len(body["items"]), created_at=now)
     db.add(up)
     db.flush()
-    stats = Counter({"by_personal_id": 0, "by_name": 0, "unlinked": 0})
-    pid_rows, blocks = [], Counter()
-    for it in body["items"]:
-        sv = S._surveyors(it, people)
-        performers = []
-        for pos, (uid, name, pid, how) in enumerate(sv):
-            performers.append({"position": pos, "user_id": uid, "name": None if uid else name, "how": how,
-                               "is_primary": pos == 0})
-            stats[how] += 1
-        rec = {"protocol_created_at": it["protocol_created_at"], "field_status": it["field_status"],
-               "protocol_count": it["protocol_count"], "drawing_author": clean_name(it["drawing_author"]),
-               "protocol_author": clean_name(it["protocol_author"]), "performers": performers}
-        bk = canonical_block(it["cadcode"])
-        blocks[bk] += 1
-        pi = DistPoolItem(upload_id=up.id, cadcode=it["cadcode"], cad_key=G.norm_code(it["cadcode"]),
-                          protocol_number=it["protocol_number"], block_key=bk, zone=algo.zone_of(it["cadcode"]),
-                          sector=algo.sector_of(it["cadcode"]),
-                          drawing_date=S.to_tbilisi_naive(S._parse_ts(it["drawing_created_at"])),
-                          manager_id=it["manager_id"], record=rec, status="open", created_at=now)
-        db.add(pi)
-        db.flush()
-        if config.DIST_STORE_PID:                         # 🔐 T-045 (საბოლოო): ღია ტექსტი; =0 → ახალი არ ინახება
-            for pos, (uid, name, pid, how) in enumerate(sv):
-                pn = pid_store.normalize(pid)
-                if pn:
-                    pid_rows.append({"pool_item_id": pi.id, "position": pos, "personal_id": pn})
+    items = [DistPoolItem(upload_id=up.id, created_at=now, **fields) for fields, _ in rows]
+    db.add_all(items)
+    db.flush()                                            # T-046a a4: ერთი flush (ადრე — თითო ოქმზე)
+    pid_rows = []
+    if config.DIST_STORE_PID:                             # 🔐 T-045 (საბოლოო): ღია ტექსტი; =0 → ახალი არ ინახება
+        pid_rows = [{"pool_item_id": pi.id, "position": pos, "personal_id": pn}
+                    for pi, (_, pids) in zip(items, rows) for pos, pn in pids]
     if pid_rows:
         db.execute(insert(DistPoolPid), pid_rows)
     res = {"schema": "qc.distribution.pool-result.v1", "upload_key": upload_key, "pool_upload_id": up.id,
@@ -333,48 +359,80 @@ def _rules(db):
     return paused, prio
 
 
-def block_facts(db) -> dict:
-    """{block_key: {...}} — ღია + მიცემული (removed-ის გარეშე) ჩანაწერებით; მენეჯერი უმრავლესობით, მივლინება — უდიდესი %."""
+def _as_date(v):
+    """SQL `date(...)`: SQLite → 'YYYY-MM-DD' ტექსტი, PostgreSQL → date."""
+    if v is None or isinstance(v, dt.date) and not isinstance(v, dt.datetime):
+        return v
+    return v.date() if isinstance(v, dt.datetime) else dt.date.fromisoformat(str(v)[:10])
+
+
+def _sorted_missions(db):
+    return sorted(_missions(db), key=lambda m: (-m.coverage_pct, m.id))   # პირველი შესაბამისი = უდიდესი %, მცირე id
+
+
+def block_facts(db, only_open=False, missions=None) -> dict:
+    """{block_key: {...}} — ღია + მიცემული (removed-ის გარეშე) ჩანაწერებით; მენეჯერი უმრავლესობით, მივლინება — უდიდესი %.
+
+    T-046a / a1: ერთი სტრიქონი თითო ჩანაწერზე აღარ იკითხება — SQL `GROUP BY` (ბლოკი; ბლოკი × მენეჯერი; ბლოკი × დღე),
+    ღია id-ები მხოლოდ ღია ჩანაწერებიდან, მფლობელების join მხოლოდ ღია ბლოკებზე. შედეგი 1:1 იგივეა; ბლოკები `block_key`-ით
+    დალაგებული (ადრე — ბაზის წაკითხვის, განუსაზღვრელი რიგი), `open` — id-ით.
+    a1b: only_open=True → მხოლოდ ბლოკები, რომლებშიც ღია ჩანაწერია (ყველა ველი იგივეა; დახურული ბლოკი შევსებაში მხოლოდ
+    ფენის რიცხვებს სჭირდება — იხ. refill_facts)."""
     st = settings(db)
-    missions = _missions(db)
-    rows = db.execute(select(DistPoolItem.id, DistPoolItem.block_key, DistPoolItem.zone, DistPoolItem.sector,
-                             DistPoolItem.manager_id, DistPoolItem.drawing_date, DistPoolItem.status,
-                             DistPoolItem.qc_item_id).where(DistPoolItem.status != "removed")).all()
+    missions = _sorted_missions(db) if missions is None else missions
+    live = DistPoolItem.status != "removed"
+    is_open = case((DistPoolItem.status == "open", 1), else_=0)
+    flt = [live]
+    if only_open:
+        flt.append(DistPoolItem.block_key.in_(select(DistPoolItem.block_key).where(DistPoolItem.status == "open")))
+    blocks = {}
+    for bk, zone, sector, n_open, n_all in db.execute(
+            select(DistPoolItem.block_key, func.min(DistPoolItem.zone), func.min(DistPoolItem.sector),
+                   func.sum(is_open), func.count()).where(*flt)
+            .group_by(DistPoolItem.block_key).order_by(DistPoolItem.block_key)):
+        blocks[bk] = {"block_key": bk, "zone": zone, "sector": sector, "open": [], "assigned": n_all - (n_open or 0),
+                      "mgr": Counter(), "dates": set()}
+    for bk, pid in db.execute(select(DistPoolItem.block_key, DistPoolItem.id).where(DistPoolItem.status == "open")
+                              .order_by(DistPoolItem.block_key, DistPoolItem.id)):
+        blocks[bk]["open"].append(pid)
+    for bk, mid, n in db.execute(select(DistPoolItem.block_key, DistPoolItem.manager_id, func.count())
+                                 .where(*flt, DistPoolItem.manager_id.is_not(None))
+                                 .group_by(DistPoolItem.block_key, DistPoolItem.manager_id)):
+        blocks[bk]["mgr"][mid] = n
+    if missions:                                   # მივლინების გარეშე დღეები არ გვჭირდება
+        day = func.date(DistPoolItem.drawing_date)
+        for bk, d in db.execute(select(DistPoolItem.block_key, day)
+                                .where(*flt, DistPoolItem.drawing_date.is_not(None)).distinct()):
+            blocks[bk]["dates"].add(_as_date(d))
     parts = set(participant_ids(db))
     owners = defaultdict(set)                      # P2-3: მიმდინარე მფლობელები (qc_items.operator_id) — გაუვლელები
+    open_blocks = select(DistPoolItem.block_key).where(DistPoolItem.status == "open")
     for bk, op in db.execute(select(DistPoolItem.block_key, QcItem.operator_id)
                              .join(QcItem, QcItem.id == DistPoolItem.qc_item_id)
                              .where(DistPoolItem.status == "assigned", QcItem.first_sent_at.is_(None),
-                                    QcItem.state == D.PENDING)):
-        if op is not None:
-            owners[bk].add(op)
-    blocks = {}
-    for r in rows:
-        b = blocks.setdefault(r.block_key, {"block_key": r.block_key, "zone": r.zone, "sector": r.sector, "open": [],
-                                            "assigned": 0, "mgr": Counter(), "dates": set()})
-        if r.status == "open":
-            b["open"].append(r.id)
-        else:
-            b["assigned"] += 1
-        if r.manager_id is not None:
-            b["mgr"][r.manager_id] += 1
-        if r.drawing_date:
-            b["dates"].add(r.drawing_date.date())
+                                    QcItem.state == D.PENDING, QcItem.operator_id.is_not(None),
+                                    DistPoolItem.block_key.in_(open_blocks)).distinct()):
+        owners[bk].add(op)
+    best_on = {}                                   # დღე → საუკეთესო მივლინება (ან None); დღეები ბლოკებს შორის მეორდება
+    rank = {m.id: i for i, m in enumerate(missions)}
     for b in blocks.values():
         b["managers"] = set(b["mgr"])
         b["manager_id"] = min(b["mgr"], key=lambda m: (-b["mgr"][m], m)) if b["mgr"] else None
         best = None
-        for m in missions:
-            if any(m.date_from <= d <= m.date_to for d in b["dates"]):
-                if best is None or (m.coverage_pct, -m.id) > (best.coverage_pct, -best.id):
-                    best = m
+        for d in b["dates"]:
+            if d not in best_on:
+                best_on[d] = next((m for m in missions if m.date_from <= d <= m.date_to), None)
+            m = best_on[d]
+            if m is not None and (best is None or rank[m.id] < rank[best.id]):
+                best = m
         b["mission_id"] = best.id if best else None
         b["mission_name"] = best.name if best else None
         b["pct"] = best.coverage_pct if best else st["default_coverage_pct"]
         b["stratum"] = (b["mission_id"], b["zone"], b["manager_id"])
         b["total"] = len(b["open"]) + b["assigned"]
         # P1-2 (D-3): ბლოკი „მიბმულია“ მხოლოდ ერთადერთ მიმდინარე მფლობელზე, რომელიც აქტიური მონაწილეა; არააქტიური
-        # მფლობელი ან რამდენიმე მფლობელი → ჩვეულებრივი აუზი (priority / pause / coverage წესებით), ბლოკი არ იჭედება
+        # მფლობელი ან რამდენიმე მფლობელი → ჩვეულებრივი აუზი (priority / pause / coverage წესებით), ბლოკი არ იჭედება.
+        # T-046a: მფლობელები მხოლოდ ღია ბლოკებზე (D-3 სხვაგან არ გამოიყენება) — დახურულ ბლოკზე owners = set()
         own = owners.get(b["block_key"], set())
         b["owners"] = own if len(own) == 1 and own <= parts else set()
     return blocks
@@ -393,6 +451,56 @@ def coverage(db, blocks=None) -> dict:
     for s in out.values():
         s["target"] = math.ceil(s["total"] * s["pct"] / 100) if s["pct"] else 0
     return out
+
+
+def _closed_strata(db, missions):
+    """a1b: დახურული ბლოკები (ღია ჩანაწერის გარეშე) → [(mission | None, zone, manager_id, total)] — ერთი SQL აგრეგატი.
+    წესი იგივეა, რაც block_facts-ში: zone = min, მენეჯერი = უმრავლესობა (ტოლობისას მცირე id; მხოლოდ NULL → None),
+    მივლინება = ბლოკის რომელიმე დღის შემცველი, უმაღლესი რანგის (missions-ის რიგი); დახურულ ბლოკზე given = total."""
+    live = DistPoolItem.status != "removed"
+    closed = DistPoolItem.block_key.not_in(select(DistPoolItem.block_key).where(DistPoolItem.status == "open"))
+    bm = (select(DistPoolItem.block_key.label("bk"), DistPoolItem.manager_id.label("mid"),
+                 func.min(DistPoolItem.zone).label("z"), func.count().label("n"))
+          .where(live, closed).group_by(DistPoolItem.block_key, DistPoolItem.manager_id)).subquery()
+    rk = select(bm.c.bk, bm.c.mid,
+                func.min(bm.c.z).over(partition_by=bm.c.bk).label("zone"),
+                func.sum(bm.c.n).over(partition_by=bm.c.bk).label("total"),
+                func.row_number().over(partition_by=bm.c.bk,
+                                       order_by=(case((bm.c.mid.is_(None), 1), else_=0), bm.c.n.desc(), bm.c.mid))
+                .label("rn")).subquery()
+    if not missions:
+        q = select(rk.c.zone, rk.c.mid, func.sum(rk.c.total)).where(rk.c.rn == 1).group_by(rk.c.zone, rk.c.mid)
+        return [(None, z, m, int(n)) for z, m, n in db.execute(q)]
+    rank = case({m.id: i for i, m in enumerate(missions)}, value=DistPoolMission.id)
+    day = func.date(DistPoolItem.drawing_date)
+    days = (select(DistPoolItem.block_key.label("bk"), day.label("d"))
+            .where(live, closed, DistPoolItem.drawing_date.is_not(None)).distinct()).subquery()
+    best = (select(days.c.bk, func.min(rank).label("r"))
+            .join(DistPoolMission, (DistPoolMission.id.in_([m.id for m in missions]))
+                  & (DistPoolMission.date_from <= days.c.d) & (DistPoolMission.date_to >= days.c.d))
+            .group_by(days.c.bk)).subquery()
+    q = (select(best.c.r, rk.c.zone, rk.c.mid, func.sum(rk.c.total))
+         .select_from(rk.outerjoin(best, best.c.bk == rk.c.bk)).where(rk.c.rn == 1)
+         .group_by(best.c.r, rk.c.zone, rk.c.mid))
+    return [(missions[r] if r is not None else None, z, m, int(n)) for r, z, m, n in db.execute(q)]
+
+
+def refill_facts(db):
+    """a1b: შევსების მდგომარეობა → (blocks, strata). blocks = block_facts(db) მხოლოდ ღია ბლოკებით (შევსება სხვას არ
+    ირჩევს); strata = coverage(db, block_facts(db)) — დახურული ბლოკების წილი SQL-ში ითვლება (_closed_strata)."""
+    st = settings(db)
+    missions = _sorted_missions(db)
+    blocks = block_facts(db, only_open=True, missions=missions)
+    out = coverage(db, blocks)
+    for m, zone, mid, n in _closed_strata(db, missions):
+        mission_id = m.id if m else None
+        s = out.setdefault((mission_id, zone, mid), {
+            "mission_id": mission_id, "mission_name": m.name if m else None, "zone": zone, "manager_id": mid,
+            "pct": m.coverage_pct if m else st["default_coverage_pct"], "total": 0, "given": 0, "target": 0})
+        s["total"] += n
+        s["given"] += n
+        s["target"] = math.ceil(s["total"] * s["pct"] / 100) if s["pct"] else 0
+    return blocks, out
 
 
 def _paused(b, paused) -> bool:
@@ -449,15 +557,16 @@ def give(db, pool_ids, op, actor=None, people=None, fp_owner=None) -> GiveResult
     now = dt.datetime.now()
     people = people if people is not None else S._People(db)
     fp_owner = fp_owner if fp_owner is not None else _owner_by_fp(db)
-    runs = dict(db.execute(select(DistPoolUpload.id, DistPoolUpload.distribution_run_id)
-                           .where(DistPoolUpload.id.in_({p.upload_id for p in keep}))).all())
-    ukeys = dict(db.execute(select(DistPoolUpload.id, DistPoolUpload.upload_key)
-                            .where(DistPoolUpload.id.in_({p.upload_id for p in keep}))).all())
+    runs, ukeys = {}, {}                                  # T-046a a3: ატვირთვის run_id / upload_key — ერთი მოთხოვნა
+    for uid_, run_id, ukey in db.execute(select(DistPoolUpload.id, DistPoolUpload.distribution_run_id,
+                                                DistPoolUpload.upload_key)
+                                         .where(DistPoolUpload.id.in_({p.upload_id for p in keep}))):
+        runs[uid_], ukeys[uid_] = run_id, ukey
     pkgs = defaultdict(dict)
     for r in db.scalars(select(DistPoolPid).where(DistPoolPid.pool_item_id.in_([p.id for p in keep]))):
         pkgs[r.pool_item_id][r.position] = r
     role = D.ADMIN if actor is not None and actor.has_role(D.ADMIN) else D.QC_MANAGER
-    given = []
+    given, made = [], []
     for p in keep:
         rec = p.record or {}
         perf = rec.get("performers") or []
@@ -489,20 +598,28 @@ def give(db, pool_ids, op, actor=None, people=None, fp_owner=None) -> GiveResult
                                    "protocol_created_at": rec.get("protocol_created_at"),
                                    "protocol_count": rec.get("protocol_count")})]
         db.add(it)
-        db.flush()
+        made.append((p, it))
+    db.flush()                                            # T-046a a3: ბლოკზე ერთი flush (ადრე — თითო ოქმზე)
+    counts = {}
+    for p, it in made:
         by_pos = {ip.position: ip for ip in it.people if ip.kind == D.P_SURVEYOR}
         for pos, pk in pkgs[p.id].items():               # T-045 / P2-4: პაკეტის გადატანა (STORE_PID-ის მიუხედავად)
             if pos in by_pos:
                 db.add(ItemPersonPid(item_person_id=by_pos[pos].id, personal_id=pk.personal_id))
                 db.delete(pk)
-        cpc = db.get(CadProtocolCount, p.cadcode)
-        n = rec.get("protocol_count") or 1
-        if cpc is None:
-            db.add(CadProtocolCount(cadcode=p.cadcode, count=n, updated_at=now))
-        else:
-            cpc.count, cpc.updated_at = n, now
+        counts[p.cadcode] = (p.record or {}).get("protocol_count") or 1   # იგივე კოდი ორჯერ → ბოლო (ადრეც ასე)
         p.status, p.qc_item_id, p.assigned_to_id, p.assigned_at = "assigned", it.id, op, now
         given.append(p.id)
+    have = {}                                             # CadProtocolCount: ერთი IN-მოთხოვნა + insert/update
+    cl = sorted(counts)
+    for i in range(0, len(cl), 500):
+        for c in db.scalars(select(CadProtocolCount).where(CadProtocolCount.cadcode.in_(cl[i:i + 500]))):
+            have[c.cadcode] = c
+    for cad, n in counts.items():
+        if cad in have:
+            have[cad].count, have[cad].updated_at = n, now
+        else:
+            db.add(CadProtocolCount(cadcode=cad, count=n, updated_at=now))
     db.flush()
     return GiveResult(given, removed)
 
@@ -515,6 +632,67 @@ def _state(db, op):
         db.add(s)
         db.flush()
     return s
+
+
+def pick(candidates, rng):
+    """T-046a a2: ერთადერთი შემთხვევითი არჩევა; `candidates` — block_key-ით (blocks-ის რიგით) დალაგებული სია."""
+    return rng.choice(candidates)
+
+
+def _is_single(b) -> bool:
+    return len(b["open"]) == 1 and b["total"] == 1
+
+
+class _Cands:
+    """T-046a a2: (ბ) ფაზის კანდიდატები — {prio: {"S1": [block_key…], "M": {ზომა: [block_key…]}}}, blocks-ის რიგით.
+    აიგება ერთხელ (იგივე ფილტრით, რაც ძველ E-ში), შემდეგ მხოლოდ ამოიშლება: არჩეული ბლოკი და დახურული ფენის ბლოკები."""
+
+    def __init__(self, blocks, strata, paused, prio):
+        self.blocks = blocks
+        self.t = {True: {"S1": [], "M": {}}, False: {"S1": [], "M": {}}}
+        self.where = {}                                    # block_key → (prio, size | None)
+        self.by_stratum = defaultdict(list)
+        for k, b in blocks.items():
+            if b["open"] and not b["owners"] and not _paused(b, paused) and _allowed(b, strata):
+                p = _priority(b, prio)
+                if _is_single(b):
+                    self.t[p]["S1"].append(k)
+                    self.where[k] = (p, None)
+                else:
+                    n = len(b["open"])
+                    self.t[p]["M"].setdefault(n, []).append(k)
+                    self.where[k] = (p, n)
+                self.by_stratum[b["stratum"]].append(k)
+
+    def choose(self, credit):
+        """→ (ბლოკი, kind) ან (None, None) — ძველი E/tier/S1/M-ის ზუსტი ექვივალენტი."""
+        tier = self.t[True] if (self.t[True]["S1"] or self.t[True]["M"]) else self.t[False]
+        S1, M = tier["S1"], tier["M"]
+        if credit >= 100 and S1:
+            return self.blocks[pick(S1, RNG)], "single_paid"
+        if M:
+            return self.blocks[pick(M[max(M)], RNG)], "block"
+        if S1:
+            return self.blocks[pick(S1, RNG)], "single_free"
+        return None, None
+
+    def drop(self, b):
+        k = b["block_key"]
+        w = self.where.pop(k, None)
+        if w is None:
+            return
+        p, n = w
+        if n is None:
+            self.t[p]["S1"].remove(k)
+        else:
+            lst = self.t[p]["M"][n]
+            lst.remove(k)
+            if not lst:
+                del self.t[p]["M"][n]
+
+    def drop_stratum(self, stratum):
+        for k in self.by_stratum.pop(stratum, ()):
+            self.drop(self.blocks[k])
 
 
 def _fill_one(db, op, need, blocks, strata, paused, prio, ratio, actor, people, fp_owner, max_blocks=None):
@@ -532,29 +710,20 @@ def _fill_one(db, op, need, blocks, strata, paused, prio, ratio, actor, people, 
             need -= len(r.given)
             total += len(r.given)
             picked += 1
-    # (ბ) ჩვეულებრივი
-    tried = set()
+    # (ბ) ჩვეულებრივი. T-046a a2: კანდიდატები ერთხელ აიგება (_Cands) და არჩევის შემდეგ ახლდება — თავიდან აგება არ ხდება.
+    # ფუნქციის შიგნით სხვა ბლოკის `open` არ იცვლება, `_allowed` მხოლოდ true → false მიდის (given იზრდება, total კლებულობს),
+    # ამიტომ ყოველ ბიჯზე სიები ზუსტად ძველ E/tier/S1/M-ს ემთხვევა (იგივე რიგი — blocks-ის რიგი = block_key) და
+    # RNG.choice იმავე სიაზე იმავე შედეგს იძლევა.
+    cands = _Cands(blocks, strata, paused, prio) if need > 0 and (max_blocks is None or picked < max_blocks) else None
     while need > 0 and (max_blocks is None or picked < max_blocks):
-        E = [b for k, b in blocks.items() if b["open"] and k not in tried and not b["owners"]
-             and not _paused(b, paused) and _allowed(b, strata)]
-        if not E:
+        b, kind = cands.choose(credit)
+        if b is None:
             break
-        tier = [b for b in E if _priority(b, prio)] or [b for b in E if not _priority(b, prio)]
-        S1 = [b for b in tier if len(b["open"]) == 1 and b["total"] == 1]
-        # T-044 §9: იგივე დაყოფა O(n)-ით (ადრე `b not in S1` — სიაში dict-ების შედარება, O(n²)); შედეგი და რიგი უცვლელია
-        M = [b for b in tier if not (len(b["open"]) == 1 and b["total"] == 1)]
-        if credit >= 100 and S1:
-            b, kind = RNG.choice(S1), "single_paid"
-        elif M:
-            top = max(len(x["open"]) for x in M)
-            b, kind = RNG.choice([x for x in M if len(x["open"]) == top]), "block"
-        elif S1:
-            b, kind = RNG.choice(S1), "single_free"
-        else:
-            break
-        tried.add(b["block_key"])
+        cands.drop(b)
         r = give(db, list(b["open"]), op, actor, people, fp_owner)
         _apply(strata, b, r)
+        if not _allowed(b, strata):                        # ფენა დაიხურა → მისი ყველა ბლოკი კანდიდატებიდან
+            cands.drop_stratum(b["stratum"])
         if not r.given:                                    # P1-4: ყველა removed → credit / need უცვლელი
             continue
         if kind == "single_paid":
@@ -614,8 +783,7 @@ def _refill_locked(db, op, actor):
         need = st["min_visible"] - vis
         given = 0
         if need > 0:
-            blocks = block_facts(db)
-            strata = coverage(db, blocks)
+            blocks, strata = refill_facts(db)
             paused, prio = _rules(db)
             given = _fill_one(db, op, need, blocks, strata, paused, prio, st["singles_ratio_pct"], actor,
                               S._People(db), _owner_by_fp(db))
@@ -638,8 +806,7 @@ def refill_all(db, actor, request=None) -> dict:
         st = settings(db)
         ops = participant_ids(db)
         vis = visible_counts(db, ops)
-        blocks = block_facts(db)
-        strata = coverage(db, blocks)
+        blocks, strata = refill_facts(db)
         paused, prio = _rules(db)
         people, fp_owner = S._People(db), _owner_by_fp(db)
         result = Counter()
