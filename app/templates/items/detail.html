@@ -260,6 +260,23 @@
       {% if item.manager_visa_comment %}<p class="small" style="margin-top:10px"><b>მენეჯერის დადასტურება:</b></p><div class="quote qcm">{{ item.manager_visa_comment }}</div>{% endif %}
       {% if item.qcm_explanation %}<p class="small" style="margin-top:10px"><b>{{ 'ხარისხის კონტროლის' if field_view else 'QC მენეჯერის' }} ახსნა{% if item.qcm_decision %} — {{ QCM_DECISION_LABELS[item.qcm_decision] }}{% endif %}:</b></p><div class="quote qcm">{{ item.qcm_explanation }}</div>{% endif %}
       {% if item.returned_comment %}<p class="small" style="margin-top:10px"><b>{% if item.verdict == D.CLARIFICATION %}დამატებითი კითხვა (QC){% else %}QC-ის შენიშვნა — რა დარჩა გასასწორებელი{% endif %}:</b></p><div class="quote ret">{{ item.returned_comment }}</div>{% endif %}
+      {#- T-047: დაბრუნების შენიშვნის რედაქტირება — Backend-ის `edit_return_note` (ვინ / როდის — available_actions:
+          უფლებამოსილი QC და მხოლოდ ველის პასუხამდე). იცვლება მხოლოდ ტექსტი; ძველი → ახალი ისტორიაშია. -#}
+      {% if item.returned_comment and 'edit_return_note' in acts and not ctx.viewer %}
+      <details class="ret-edit">
+        <summary class="ret-edit-btn" title="შენიშვნის რედაქტირება"><span aria-hidden="true">✎</span> რედაქტირება</summary>
+        <form method="post" action="/items/{{ item.id }}/action" class="ret-edit-form">
+          <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+          <label class="label" for="ret-note">QC-ის შენიშვნა — რა დარჩა გასასწორებელი</label>
+          <textarea id="ret-note" name="comment" required maxlength="2000" rows="3" aria-describedby="ret-note-h">{{ item.returned_comment }}</textarea>
+          <p class="hint" id="ret-note-h">იცვლება მხოლოდ ეს ტექსტი — სტატუსი, ხარვეზები და ისტორია უცვლელია. ძველი ტექსტი ისტორიაში რჩება.</p>
+          <div class="form-actions">
+            <button class="btn btn-primary" name="action" value="edit_return_note" type="submit">შენახვა</button>
+            <button class="btn btn-ghost" type="reset" data-details-close>გაუქმება</button>
+          </div>
+        </form>
+      </details>
+      {% endif %}
       {% if cc_only %}<div class="notice info" style="margin-top:10px">ეს ოქმი თქვენ CC-ში გიჩანთ (თქვენი ამზომველიც მონაწილეობდა). პასუხისმგებელია {{ item.field_manager.full_name if item.field_manager else 'შემდგენის მენეჯერი' }}.</div>{% endif %}
 
       {#- Manager Review Workflow (2026-11-21, Backend 2ad8962): manager_required — პასუხობს ამზომველი, საველე მენეჯერი
@@ -807,11 +824,14 @@
             {% if e.data and e.data.manager_required %} <span class="tag" title="ამზომველის პასუხს საველე მენეჯერი ადასტურებს">მენეჯერის ჩართვით</span>{% endif %}
             {% if e.data and e.data.code_decisions %}{{ code_decisions(e.data.code_decisions, field_view, field_side) }}{% endif %}
           </div>
+          {#- T-047: დაბრუნების შენიშვნა — ძველი → ახალი (Backend 8a0f6f2: data.before / data.after = {comment}; comment = ახალი) -#}
+          {% set rn_diff = e.action == 'return_note_edited' and e.data and e.data.before is mapping and e.data.after is mapping %}
+          {% if rn_diff %}<ul class="small tl-diff" style="margin:4px 0 0 18px"><li>ძველი: „{{ e.data.before.comment or '—' }}“</li><li>ახალი: „{{ e.data.after.comment or '—' }}“</li></ul>{% endif %}
           {% if edit_diffs.get(e.id) %}<ul class="small tl-diff" style="margin:4px 0 0 18px">{% for line in edit_diffs[e.id] %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
           {% set who = actor_name(e.actor, e.actor_role) if e.actor else 'სისტემა' %}
           <div class="who">{{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} · {{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}{% endif %}
             {% if e.from_state and e.to_state and e.from_state != e.to_state %} · <span class="muted">{{ STATE_LABELS[e.from_state] }} → {{ STATE_LABELS[e.to_state] }}</span>{% endif %}</div>
-          {% if e.comment %}<div class="text quote" style="font-size:13px">{{ e.comment|qc_text }}</div>{% endif %}
+          {% if e.comment and not rn_diff %}<div class="text quote" style="font-size:13px">{{ e.comment|qc_text }}</div>{% endif %}
           {% if e.action == 'legacy_import' and e.data and e.data.snapshot %}
             {% set s = e.data.snapshot %}
             <dl class="kv small" style="margin-top:6px;grid-template-columns:120px 1fr">

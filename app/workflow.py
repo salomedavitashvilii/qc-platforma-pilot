@@ -161,6 +161,33 @@ def _primary_manager_side(item, user, role):
     return role == D.ADMIN or (role == D.FIELD_MANAGER and is_primary_manager(item, user))
 
 
+RETURN_NOTE_EVENTS = ("qc_returned", "operator_returned_to_field")
+FIELD_ANSWER_EVENTS = ("field_responded", "manager_responded", "manager_approved", "manager_rejected")
+RETURN_NOTE_MAX = 2000
+
+
+def return_note_event(db, item, user, role):
+    """T-047: ბოლო დაბრუნების მოვლენა, თუ მისი ტექსტის რედაქტირება ახლა დასაშვებია, სხვაგვარად None.
+    ველზე / მენეჯერთან, ველს ბოლო დაბრუნებაზე ჯერ არ უპასუხია; ოპერატორი — მხოლოდ საკუთარი დაბრუნება."""
+    if item.state not in (D.AWAITING_FIELD, D.RETURNED_TO_MANAGER) or item.field_response is not None:
+        return None
+    if item.is_legacy:                                   # 🔐 ისტორიული (Excel) ოქმი: ძველი ტექსტი ველს დაუფარავად
+        return None                                      #    გამოჩნდებოდა მოვლენის data-ში — რედაქტირება დაბლოკილია
+    if not _qc_side(item, user, role):
+        return None
+    last = db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action.in_(RETURN_NOTE_EVENTS))
+                     .order_by(QcEvent.id.desc()).limit(1))
+    if last is None:
+        return None
+    answered = db.scalar(select(QcEvent.id).where(QcEvent.item_id == item.id, QcEvent.id > last.id,
+                                                   QcEvent.action.in_(FIELD_ANSWER_EVENTS)).limit(1))
+    if answered is not None:
+        return None
+    if role == D.QC_OPERATOR and last.actor_id != user.id:
+        return None
+    return last
+
+
 def available_actions(db, item, user, role) -> list[str]:
     """რა ღილაკები უნდა გამოჩნდეს ამ მომხმარებლისთვის ამ მდგომარეობაში."""
     s = item.state
@@ -191,8 +218,10 @@ def available_actions(db, item, user, role) -> list[str]:
                 acts.append("operator_note_to_qcm")      # მხოლოდ საკუთარი ოქმი (_qc_side → is_item_operator)
             if returned and role == D.QC_OPERATOR and OR.operator_problem(db, item) is None:
                 acts.append("operator_return_to_field")  # 2026-11-21: პირდაპირ ამზომველთან (QC მენეჯრის გარეშე)
+        if return_note_event(db, item, user, role) is not None:
+            acts.append("edit_return_note")              # T-047: ბოლო დაბრუნების ტექსტი, ველის პასუხამდე
         if s == D.AWAITING_QC:
-            if item.verdict == D.CLARIFICATION:              # ძველი დაზუსტება — დასრულება ყოველთვის შეიძლება
+            if item.verdict == D.CLARIFICATION:             # ძველი დაზუსტება — დასრულება ყოველთვის შეიძლება
                 acts += ["resolve_clarification"] + (["clarify_again"] if CLARIFICATION_ENABLED else [])
             else:
                 acts += ["qc_confirm", "qc_return", "save_returned"]   # save_returned — შუალედური შენახვა (2026-11-25)
@@ -947,6 +976,24 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
                         detail={"return_event_id": data["return_event_id"], "note": comment,
                                 "operator_id": item.operator_id}))
         ev_action, to = OR.RETURN_FIELD_EV, item.state
+    elif action == "edit_return_note":                         # T-047 — მხოლოდ returned_comment (+ version)
+        last = return_note_event(db, item, user, role)
+        if last is None:
+            raise WorkflowError("ეს მოქმედება ამ მდგომარეობაში ან ამ როლით დაშვებული არ არის.")
+        if files:
+            raise WorkflowError("ამ ცვლილებას ფაილი არ ერთვის.")
+        if not comment:
+            raise WorkflowError("დაწერეთ დაბრუნების შენიშვნა.")
+        if len(comment) > RETURN_NOTE_MAX:
+            raise WorkflowError(f"შენიშვნა {RETURN_NOTE_MAX} სიმბოლოზე გრძელია.")
+        before = item.returned_comment
+        if comment == (before or "").strip():
+            raise WorkflowError("ტექსტი არ შეცვლილა.")
+        item.returned_comment = comment
+        data = {"return_event_id": last.id, "before": {"comment": before}, "after": {"comment": comment}}
+        db.add(AuditLog(actor_id=user.id, action="return_note_edited", entity="qc_item", entity_id=item.id,
+                        detail={**data, "role": role}))
+        ev_action, to = "return_note_edited", frm
     elif action == "operator_note_to_qcm":
         # „არ ვეთანხმები“: ოპერატორის კომენტარი QC მენეჯერს — QC-ის შიდა მოვლენა (ველს არ ჩანს, scope.QC_INTERNAL_EVENTS);
         # მდგომარეობა / ვერდიქტი / კოდები / რიგი უცვლელია (სალომე, 2026-11-17)
