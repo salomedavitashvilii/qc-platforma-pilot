@@ -1,0 +1,55 @@
+{#- T-046-UI — „შევსების სიჩქარე“: პილოტის მონიტორინგი ადმინის აუზის გვერდზე. ძრავას და ქცევას არ ცვლის.
+    კონტექსტი `refill_stats` Backend-ისაა (06_QA/evidence/T-046/ui-monitoring-assessment.md §3). სანამ ის არ არსებობს ან
+    ცარიელია → „მონაცემი ჯერ არ არის“. 🔐 მხოლოდ აგრეგატები: რიცხვები და trigger — PID, კოდი, სახელი, ID არასოდეს.
+    ზღვრები (Backend-ის `limits`; არ მოვიდა → პილოტის შეთანხმებული: ≤ 1 000 ღია, მედიანა ≤ 1 500 ms, მაქს. ≤ 3 000 ms). -#}
+{%- macro isnum(x) %}{{ 1 if (x is number and x is not boolean and x == x) else '' }}{% endmacro %}
+{%- set rs = refill_stats if refill_stats is defined and refill_stats else none %}
+{%- set L = (rs.limits if rs and rs.limits is mapping else {}) %}
+{%- set LIM_OPEN = L.open_max if isnum(L.open_max) else 1000 %}{% set LIM_MED = L.median_ms if isnum(L.median_ms) else 1500 %}{% set LIM_MAX = L.max_ms if isnum(L.max_ms) else 3000 %}
+{%- set TRIG = {'page_open': 'გვერდის გახსნა', 'first_send': 'პირველი გაგზავნა', 'poll': 'ავტოგანახლება', 'admin': 'ადმინი', 'other': 'სხვა'} %}
+<section class="card pool-sec pool-perf" id="p-perf" aria-labelledby="p-perf-h">
+  <div class="card-head"><h2 id="p-perf-h">შევსების სიჩქარე</h2>
+    <span class="muted small">{% if rs and rs.count %}ბოლო {{ rs.count|num }} შევსება{% if rs.since %} · {{ rs.since|dt }}-დან{% endif %}{% else %}პილოტის მონიტორინგი{% endif %}</span></div>
+  {% if not rs or not rs.count %}
+  <div class="card-body"><div class="empty">
+    <h2>მონაცემი ჯერ არ არის</h2>
+    <p>შევსების დრო ჯერჯერობით მხოლოდ სერვერის ლოგში იწერება. აგრეგატის გამოჩენის შემდეგ აქ იქნება: ხანგრძლივობა (მედიანა / p95 / მაქს.),
+      საკეტის ლოდინი, გამოტოვებული შევსებები და ღია / მიცემული ოქმები — პილოტის ზღვრებთან შედარებით.</p>
+  </div></div>
+  {% else %}
+  {%- set d = rs.duration_ms if rs.duration_ms is mapping else {} %}{% set w = rs.lock_wait_ms if rs.lock_wait_ms is mapping else {} %}
+  {#- ზღვრის შედარება მხოლოდ რიცხვზე. მწვანე — მხოლოდ როცა სამივე (მედიანა, მაქს., ღია) რიცხვია და ზღვრებშია;
+      აკლია ან არარიცხვითია → ნეიტრალური „მონაცემი არასრულია“ (არასრული ტელემეტრია ჯანსაღად არ გამოჩნდეს). #}
+  {%- set ok_med = isnum(d.median) %}{% set ok_max = isnum(d.max) %}{% set ok_open = isnum(rs.open_count) %}
+  {%- set over_med = ok_med and d.median > LIM_MED %}{% set over_max = ok_max and d.max > LIM_MAX %}
+  {%- set over_open = ok_open and rs.open_count > LIM_OPEN %}
+  <div class="card-body">
+    {% if over_med or over_max or over_open %}
+    <div class="notice warn" role="status"><span><b>ზღვარი გადაჭარბებულია — აუზის მოცულობას ნუ გაზრდით.</b>
+      {% if over_med %}მედიანა {{ d.median|num }} ms &gt; {{ LIM_MED|num }} ms. {% endif %}{% if over_max %}მაქსიმუმი {{ d.max|num }} ms &gt; {{ LIM_MAX|num }} ms. {% endif %}{% if over_open %}ღია {{ rs.open_count|num }} &gt; {{ LIM_OPEN|num }}.{% endif %}</span></div>
+    {% elif not (ok_med and ok_max and ok_open) %}
+    <div class="notice info" role="status"><span><b>მონაცემი არასრულია</b> — ზღვრებთან შედარება შეუძლებელია ({% if not ok_med %}მედიანა {% endif %}{% if not ok_max %}მაქსიმუმი {% endif %}{% if not ok_open %}ღია ოქმები{% endif %} აკლია).</span></div>
+    {% else %}
+    <div class="notice ok" role="status"><span>ზღვრებში: მედიანა ≤ {{ LIM_MED|num }} ms, მაქსიმუმი ≤ {{ LIM_MAX|num }} ms, ღია ≤ {{ LIM_OPEN|num }}.</span></div>
+    {% endif %}
+    <div class="kpis">
+      <div class="kpi{% if over_med %} accent-warn{% endif %}"><div class="k">ხანგრძლივობა · მედიანა</div><div class="v">{{ d.median|num if d.median is number else '—' }} <small>ms</small></div><div class="s">p95 {{ d.p95|num if d.p95 is number else '—' }} ms · ზღვარი {{ LIM_MED|num }}</div></div>
+      <div class="kpi{% if over_max %} accent-warn{% endif %}"><div class="k">ხანგრძლივობა · მაქს.</div><div class="v">{{ d.max|num if d.max is number else '—' }} <small>ms</small></div><div class="s">ზღვარი {{ LIM_MAX|num }} ms</div></div>
+      <div class="kpi"><div class="k">საკეტის ლოდინი · მედიანა</div><div class="v">{{ w.median|num if w.median is number else '—' }} <small>ms</small></div><div class="s">p95 {{ w.p95|num if w.p95 is number else '—' }} · მაქს. {{ w.max|num if w.max is number else '—' }} ms</div></div>
+      <div class="kpi{% if rs.skipped %} accent-warn{% endif %}"><div class="k">გამოტოვებული</div><div class="v">{{ (rs.skipped or 0)|num }}</div><div class="s">საკეტი დაკავებული იყო{% if rs.skipped_pct is number %} · {{ rs.skipped_pct|num }}%{% endif %}</div></div>
+      <div class="kpi{% if over_open %} accent-warn{% endif %}"><div class="k">ღია / მიცემული</div><div class="v">{{ rs.open_count|num if rs.open_count is number else '—' }} <small>/ {{ rs.assigned_count|num if rs.assigned_count is number else '—' }}</small></div><div class="s">ღიის ლიმიტი {{ LIM_OPEN|num }}</div></div>
+    </div>
+  </div>
+  {% if rs.by_trigger %}
+  <div class="card-body flush table-wrap"><table class="data compact pool-perf-t">
+    <thead><tr><th>ტრიგერი</th><th class="num">შევსება</th><th class="num">მედიანა, ms</th><th class="num">p95, ms</th><th class="num">მაქს., ms</th><th class="num">გამოტოვებული</th></tr></thead>
+    <tbody>{% for t in rs.by_trigger %}<tr>
+      <td>{{ TRIG.get(t.trigger, TRIG.other) }}</td><td class="num">{{ t.count|num }}</td>
+      <td class="num">{{ t.median_ms|num if t.median_ms is number else '—' }}</td><td class="num">{{ t.p95_ms|num if t.p95_ms is number else '—' }}</td>
+      <td class="num{% if t.max_ms is number and t.max_ms > LIM_MAX %} pool-over{% endif %}">{{ t.max_ms|num if t.max_ms is number else '—' }}</td><td class="num">{{ (t.skipped or 0)|num }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  <div class="card-body"><p class="hint">„გამოტოვებული“ — შევსება, რომელმაც საკეტი დროულად ვერ აიღო (filling). ზღვრის გადაჭარბებისას აუზის მოცულობას (1 000 → 3 000 → 5 000) ნუ გაზრდით, სანამ სიჩქარე არ გაუმჯობესდება. პანელი მხოლოდ აჩვენებს — ავტომატურად არაფერს ცვლის.</p></div>
+  {% endif %}
+</section>
