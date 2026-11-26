@@ -6,7 +6,7 @@
   <div>
     <div class="small"><a href="/distribution">← განაწილება</a></div>
     <h1>განაწილება #{{ run.id }}</h1>
-    <div class="sub">{{ run.created_at|dt }} · {{ run.created_by.full_name if run.created_by else '—' }} · {{ run.item_count|num }} ოქმი · seed {{ run.seed }}</div>
+    <div class="sub">{{ run.created_at|local_dt }} · {{ run.created_by.full_name if run.created_by else '—' }} · {{ run.item_count|num }} ოქმი · seed {{ run.seed }}</div>
   </div>
   <a class="btn btn-primary" href="/qc?tab=todo">გასავლელების ნახვა →</a>
 </div>

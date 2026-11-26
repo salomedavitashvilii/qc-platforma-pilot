@@ -58,6 +58,20 @@ def tbilisi_dt(v):
     return parsed.astimezone(TBILISI).strftime("%d.%m.%Y %H:%M")
 
 
+LOCAL_TZ = None                                  # None = სერვერის სისტემური ზონა; მხოლოდ ტესტებისთვის
+
+
+def local_dt(v):
+    """T-052: სერვერის დრო → თბილისის დრო (ბაზაში არაფერი იცვლება). naive = სერვერის ლოკალური დრო
+    (`datetime.now()`; Render — UTC, ლოკალური Windows — თბილისი, ამიტომ ორჯერ არ იწევა), aware → გადაყვანა.
+    თარიღი / სტრიქონი / ცარიელი — როგორც `fmt_dt`."""
+    if not isinstance(v, dt.datetime):
+        return fmt_dt(v)
+    if v.tzinfo is None:
+        v = v.replace(tzinfo=LOCAL_TZ) if LOCAL_TZ is not None else v.astimezone()
+    return v.astimezone(TBILISI).strftime("%d.%m.%Y %H:%M")
+
+
 def num(v):
     if v is None:
         return "—"
@@ -199,7 +213,7 @@ def deputy_roles(ctx, request=None):
         db.close()
 
 
-env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, num=num, mask_pid=mask_pid, ago=ago,
+env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, local_dt=local_dt, num=num, mask_pid=mask_pid, ago=ago,
                    tojson_attr=tojson_attr, linkify=linkify, qc_text=qc_text, block_split=block_split)
 env.globals.update(
     deputy_roles=deputy_roles,

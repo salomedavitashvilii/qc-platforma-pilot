@@ -9,7 +9,7 @@
 {%- set TRIG = {'page_open': 'გვერდის გახსნა', 'first_send': 'პირველი გაგზავნა', 'poll': 'ავტოგანახლება', 'admin': 'ადმინი', 'other': 'სხვა'} %}
 <section class="card pool-sec pool-perf" id="p-perf" aria-labelledby="p-perf-h">
   <div class="card-head"><h2 id="p-perf-h">შევსების სიჩქარე</h2>
-    <span class="muted small">{% if rs and rs.count %}ბოლო {{ rs.count|num }} შევსება{% if rs.since %} · {{ rs.since|dt }}-დან{% endif %}{% else %}პილოტის მონიტორინგი{% endif %}</span></div>
+    <span class="muted small">{% if rs and rs.count %}ბოლო {{ rs.count|num }} შევსება{% if rs.since %} · {{ rs.since|local_dt }}-დან{% endif %}{% else %}პილოტის მონიტორინგი{% endif %}</span></div>
   {% if not rs or not rs.count %}
   <div class="card-body"><div class="empty">
     <h2>მონაცემი ჯერ არ არის</h2>

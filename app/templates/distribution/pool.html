@@ -116,7 +116,7 @@
       <td>{% if o.deficit %}<span class="tag tag-warn">აკლია {{ o.deficit|num }}</span>{% else %}<span class="muted small">არა</span>{% endif %}</td>
       <td class="num">{{ o.sent_today|num }}</td>
       <td class="num" title="{{ o.credit }} / 100">{{ '%.2f'|format(o.credit / 100) }}</td>
-      <td class="mono small">{{ o.last_refill_at|dt or '—' }}</td>
+      <td class="mono small">{{ o.last_refill_at|local_dt or '—' }}</td>
       <td class="pool-act">{% if not RO %}<button class="btn btn-secondary btn-sm" type="button" hx-get="/distribution/pool/operators/{{ o.id }}/return-plan" hx-target="#rp-{{ o.id }}" hx-swap="innerHTML"
           aria-controls="rp-row-{{ o.id }}" data-rp-open="{{ o.id }}">აუზში დაბრუნება…</button>{% endif %}</td>
     </tr>
@@ -222,7 +222,7 @@
   <div class="card-body flush table-wrap"><table class="data compact pool-uploads">
     <thead><tr><th>#</th><th>როდის</th><th>ვინ</th><th>დიაპაზონი</th><th class="num">ოქმი</th><th class="num">ღია დარჩა</th><th>სტატუსი</th><th><span class="sr">ქმედება</span></th></tr></thead>
     <tbody>{% for u in uploads %}<tr{% if u.rolled_back_at %} class="pool-off"{% endif %}>
-      <td class="mono">#{{ u.id }}</td><td class="mono small">{{ u.created_at|dt }}</td><td>{{ u.created_by or '—' }}</td>
+      <td class="mono">#{{ u.id }}</td><td class="mono small">{{ u.created_at|local_dt }}</td><td>{{ u.created_by or '—' }}</td>
       <td class="mono small">{% for a, b in u.ranges %}{{ a|date }}{% if b != a %}–{{ b|date }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</td>
       <td class="num">{{ u.item_count|num }}</td><td class="num">{{ u.open_left|num }}</td>
       <td>{% if u.rolled_back_at %}<span class="chip c-gray">გაუქმებულია {{ u.rolled_back_at|date }}</span>{% elif u.open_left == u.item_count %}<span class="chip c-blue">აუზში</span>{% elif u.open_left %}<span class="chip c-yellow">ნაწილობრივ მიცემული</span>{% else %}<span class="chip c-green">სრულად მიცემული</span>{% endif %}</td>
