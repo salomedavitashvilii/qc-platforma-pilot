@@ -14,7 +14,7 @@ import random
 import time
 from collections import Counter, defaultdict, namedtuple
 
-from sqlalchemy import delete, func, insert, inspect, select
+from sqlalchemy import case, delete, func, insert, inspect, select
 
 from .. import config
 from .. import domain as D
@@ -333,48 +333,71 @@ def _rules(db):
     return paused, prio
 
 
+def _as_date(v):
+    """SQL `date(...)`: SQLite → 'YYYY-MM-DD' ტექსტი, PostgreSQL → date."""
+    if v is None or isinstance(v, dt.date) and not isinstance(v, dt.datetime):
+        return v
+    return v.date() if isinstance(v, dt.datetime) else dt.date.fromisoformat(str(v)[:10])
+
+
 def block_facts(db) -> dict:
-    """{block_key: {...}} — ღია + მიცემული (removed-ის გარეშე) ჩანაწერებით; მენეჯერი უმრავლესობით, მივლინება — უდიდესი %."""
+    """{block_key: {...}} — ღია + მიცემული (removed-ის გარეშე) ჩანაწერებით; მენეჯერი უმრავლესობით, მივლინება — უდიდესი %.
+
+    T-046a / a1: ერთი სტრიქონი თითო ჩანაწერზე აღარ იკითხება — SQL `GROUP BY` (ბლოკი; ბლოკი × მენეჯერი; ბლოკი × დღე),
+    ღია id-ები მხოლოდ ღია ჩანაწერებიდან, მფლობელების join მხოლოდ ღია ბლოკებზე. შედეგი 1:1 იგივეა; ბლოკები `block_key`-ით
+    დალაგებული (ადრე — ბაზის წაკითხვის, განუსაზღვრელი რიგი), `open` — id-ით."""
     st = settings(db)
-    missions = _missions(db)
-    rows = db.execute(select(DistPoolItem.id, DistPoolItem.block_key, DistPoolItem.zone, DistPoolItem.sector,
-                             DistPoolItem.manager_id, DistPoolItem.drawing_date, DistPoolItem.status,
-                             DistPoolItem.qc_item_id).where(DistPoolItem.status != "removed")).all()
+    missions = sorted(_missions(db), key=lambda m: (-m.coverage_pct, m.id))   # პირველი შესაბამისი = უდიდესი %, მცირე id
+    live = DistPoolItem.status != "removed"
+    is_open = case((DistPoolItem.status == "open", 1), else_=0)
+    blocks = {}
+    for bk, zone, sector, n_open, n_all in db.execute(
+            select(DistPoolItem.block_key, func.min(DistPoolItem.zone), func.min(DistPoolItem.sector),
+                   func.sum(is_open), func.count()).where(live)
+            .group_by(DistPoolItem.block_key).order_by(DistPoolItem.block_key)):
+        blocks[bk] = {"block_key": bk, "zone": zone, "sector": sector, "open": [], "assigned": n_all - (n_open or 0),
+                      "mgr": Counter(), "dates": set()}
+    for bk, pid in db.execute(select(DistPoolItem.block_key, DistPoolItem.id).where(DistPoolItem.status == "open")
+                              .order_by(DistPoolItem.block_key, DistPoolItem.id)):
+        blocks[bk]["open"].append(pid)
+    for bk, mid, n in db.execute(select(DistPoolItem.block_key, DistPoolItem.manager_id, func.count())
+                                 .where(live, DistPoolItem.manager_id.is_not(None))
+                                 .group_by(DistPoolItem.block_key, DistPoolItem.manager_id)):
+        blocks[bk]["mgr"][mid] = n
+    if missions:                                   # მივლინების გარეშე დღეები არ გვჭირდება
+        day = func.date(DistPoolItem.drawing_date)
+        for bk, d in db.execute(select(DistPoolItem.block_key, day)
+                                .where(live, DistPoolItem.drawing_date.is_not(None)).distinct()):
+            blocks[bk]["dates"].add(_as_date(d))
     parts = set(participant_ids(db))
     owners = defaultdict(set)                      # P2-3: მიმდინარე მფლობელები (qc_items.operator_id) — გაუვლელები
+    open_blocks = select(DistPoolItem.block_key).where(DistPoolItem.status == "open")
     for bk, op in db.execute(select(DistPoolItem.block_key, QcItem.operator_id)
                              .join(QcItem, QcItem.id == DistPoolItem.qc_item_id)
                              .where(DistPoolItem.status == "assigned", QcItem.first_sent_at.is_(None),
-                                    QcItem.state == D.PENDING)):
-        if op is not None:
-            owners[bk].add(op)
-    blocks = {}
-    for r in rows:
-        b = blocks.setdefault(r.block_key, {"block_key": r.block_key, "zone": r.zone, "sector": r.sector, "open": [],
-                                            "assigned": 0, "mgr": Counter(), "dates": set()})
-        if r.status == "open":
-            b["open"].append(r.id)
-        else:
-            b["assigned"] += 1
-        if r.manager_id is not None:
-            b["mgr"][r.manager_id] += 1
-        if r.drawing_date:
-            b["dates"].add(r.drawing_date.date())
+                                    QcItem.state == D.PENDING, QcItem.operator_id.is_not(None),
+                                    DistPoolItem.block_key.in_(open_blocks)).distinct()):
+        owners[bk].add(op)
+    best_on = {}                                   # დღე → საუკეთესო მივლინება (ან None); დღეები ბლოკებს შორის მეორდება
+    rank = {m.id: i for i, m in enumerate(missions)}
     for b in blocks.values():
         b["managers"] = set(b["mgr"])
         b["manager_id"] = min(b["mgr"], key=lambda m: (-b["mgr"][m], m)) if b["mgr"] else None
         best = None
-        for m in missions:
-            if any(m.date_from <= d <= m.date_to for d in b["dates"]):
-                if best is None or (m.coverage_pct, -m.id) > (best.coverage_pct, -best.id):
-                    best = m
+        for d in b["dates"]:
+            if d not in best_on:
+                best_on[d] = next((m for m in missions if m.date_from <= d <= m.date_to), None)
+            m = best_on[d]
+            if m is not None and (best is None or rank[m.id] < rank[best.id]):
+                best = m
         b["mission_id"] = best.id if best else None
         b["mission_name"] = best.name if best else None
         b["pct"] = best.coverage_pct if best else st["default_coverage_pct"]
         b["stratum"] = (b["mission_id"], b["zone"], b["manager_id"])
         b["total"] = len(b["open"]) + b["assigned"]
         # P1-2 (D-3): ბლოკი „მიბმულია“ მხოლოდ ერთადერთ მიმდინარე მფლობელზე, რომელიც აქტიური მონაწილეა; არააქტიური
-        # მფლობელი ან რამდენიმე მფლობელი → ჩვეულებრივი აუზი (priority / pause / coverage წესებით), ბლოკი არ იჭედება
+        # მფლობელი ან რამდენიმე მფლობელი → ჩვეულებრივი აუზი (priority / pause / coverage წესებით), ბლოკი არ იჭედება.
+        # T-046a: მფლობელები მხოლოდ ღია ბლოკებზე (D-3 სხვაგან არ გამოიყენება) — დახურულ ბლოკზე owners = set()
         own = owners.get(b["block_key"], set())
         b["owners"] = own if len(own) == 1 and own <= parts else set()
     return blocks
