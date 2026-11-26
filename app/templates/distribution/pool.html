@@ -26,6 +26,7 @@
     <button class="btn btn-primary" type="submit" title="ყველა ოპერატორის რიგის შევსება — დიდი დეფიციტი პირველი, რაუნდებად">შევსება ახლა</button>
   </form>{% endif %}
 </div>
+{% set sub = 'pool' %}{% include "distribution/_subnav.html" %}
 
 {#- ok / err (redirect ?ok= / ?err=) — base.html უკვე აჩვენებს -#}
 {% if RO %}<div class="notice info" role="note">მომხმარებლის ხედი — მხოლოდ ნახვა: აუზის ქმედებები მიუწვდომელია.</div>{% endif %}
