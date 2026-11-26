@@ -171,6 +171,8 @@ def return_note_event(db, item, user, role):
     ველზე / მენეჯერთან, ველს ბოლო დაბრუნებაზე ჯერ არ უპასუხია; ოპერატორი — მხოლოდ საკუთარი დაბრუნება."""
     if item.state not in (D.AWAITING_FIELD, D.RETURNED_TO_MANAGER) or item.field_response is not None:
         return None
+    if item.is_legacy:                                   # 🔐 ისტორიული (Excel) ოქმი: ძველი ტექსტი ველს დაუფარავად
+        return None                                      #    გამოჩნდებოდა მოვლენის data-ში — რედაქტირება დაბლოკილია
     if not _qc_side(item, user, role):
         return None
     last = db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action.in_(RETURN_NOTE_EVENTS))
@@ -988,7 +990,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         if comment == (before or "").strip():
             raise WorkflowError("ტექსტი არ შეცვლილა.")
         item.returned_comment = comment
-        data = {"return_event_id": last.id, "before": before, "after": comment}
+        data = {"return_event_id": last.id, "before": {"comment": before}, "after": {"comment": comment}}
         db.add(AuditLog(actor_id=user.id, action="return_note_edited", entity="qc_item", entity_id=item.id,
                         detail={**data, "role": role}))
         ev_action, to = "return_note_edited", frm
