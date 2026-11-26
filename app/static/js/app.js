@@ -422,6 +422,8 @@ document.addEventListener('click', function (e) {
     b.textContent = '❝ ციტატა';
     b.setAttribute('aria-label', 'მონიშნული ტექსტის ციტატად გადაქცევა');
     b.title = 'მონიშნეთ ტექსტი და დააჭირეთ — ხაზები „> “-ით დაიწყება';
+    // T-049 §7: QC ოპერატორის სამუშაო სივრცეში ქვედა განმარტება დამალულია (.qo-ws .cq-bar .hint) — სრული ახსნა tooltip-შია
+    if (ta.closest('.qo-ws')) b.title = 'მონიშნეთ ტექსტი → „ციტატა“. ხელახლა დაჭერა ციტატას მოხსნის.';
     const h = document.createElement('span');
     h.className = 'hint'; h.textContent = 'მონიშნეთ ტექსტი → „ციტატა“. ხელახლა დაჭერა ციტატას მოხსნის.';
     const pv = document.createElement('div');
