@@ -355,20 +355,29 @@ def _as_date(v):
     return v.date() if isinstance(v, dt.datetime) else dt.date.fromisoformat(str(v)[:10])
 
 
-def block_facts(db) -> dict:
+def _sorted_missions(db):
+    return sorted(_missions(db), key=lambda m: (-m.coverage_pct, m.id))   # პირველი შესაბამისი = უდიდესი %, მცირე id
+
+
+def block_facts(db, only_open=False, missions=None) -> dict:
     """{block_key: {...}} — ღია + მიცემული (removed-ის გარეშე) ჩანაწერებით; მენეჯერი უმრავლესობით, მივლინება — უდიდესი %.
 
     T-046a / a1: ერთი სტრიქონი თითო ჩანაწერზე აღარ იკითხება — SQL `GROUP BY` (ბლოკი; ბლოკი × მენეჯერი; ბლოკი × დღე),
     ღია id-ები მხოლოდ ღია ჩანაწერებიდან, მფლობელების join მხოლოდ ღია ბლოკებზე. შედეგი 1:1 იგივეა; ბლოკები `block_key`-ით
-    დალაგებული (ადრე — ბაზის წაკითხვის, განუსაზღვრელი რიგი), `open` — id-ით."""
+    დალაგებული (ადრე — ბაზის წაკითხვის, განუსაზღვრელი რიგი), `open` — id-ით.
+    a1b: only_open=True → მხოლოდ ბლოკები, რომლებშიც ღია ჩანაწერია (ყველა ველი იგივეა; დახურული ბლოკი შევსებაში მხოლოდ
+    ფენის რიცხვებს სჭირდება — იხ. refill_facts)."""
     st = settings(db)
-    missions = sorted(_missions(db), key=lambda m: (-m.coverage_pct, m.id))   # პირველი შესაბამისი = უდიდესი %, მცირე id
+    missions = _sorted_missions(db) if missions is None else missions
     live = DistPoolItem.status != "removed"
     is_open = case((DistPoolItem.status == "open", 1), else_=0)
+    flt = [live]
+    if only_open:
+        flt.append(DistPoolItem.block_key.in_(select(DistPoolItem.block_key).where(DistPoolItem.status == "open")))
     blocks = {}
     for bk, zone, sector, n_open, n_all in db.execute(
             select(DistPoolItem.block_key, func.min(DistPoolItem.zone), func.min(DistPoolItem.sector),
-                   func.sum(is_open), func.count()).where(live)
+                   func.sum(is_open), func.count()).where(*flt)
             .group_by(DistPoolItem.block_key).order_by(DistPoolItem.block_key)):
         blocks[bk] = {"block_key": bk, "zone": zone, "sector": sector, "open": [], "assigned": n_all - (n_open or 0),
                       "mgr": Counter(), "dates": set()}
@@ -376,13 +385,13 @@ def block_facts(db) -> dict:
                               .order_by(DistPoolItem.block_key, DistPoolItem.id)):
         blocks[bk]["open"].append(pid)
     for bk, mid, n in db.execute(select(DistPoolItem.block_key, DistPoolItem.manager_id, func.count())
-                                 .where(live, DistPoolItem.manager_id.is_not(None))
+                                 .where(*flt, DistPoolItem.manager_id.is_not(None))
                                  .group_by(DistPoolItem.block_key, DistPoolItem.manager_id)):
         blocks[bk]["mgr"][mid] = n
     if missions:                                   # მივლინების გარეშე დღეები არ გვჭირდება
         day = func.date(DistPoolItem.drawing_date)
         for bk, d in db.execute(select(DistPoolItem.block_key, day)
-                                .where(live, DistPoolItem.drawing_date.is_not(None)).distinct()):
+                                .where(*flt, DistPoolItem.drawing_date.is_not(None)).distinct()):
             blocks[bk]["dates"].add(_as_date(d))
     parts = set(participant_ids(db))
     owners = defaultdict(set)                      # P2-3: მიმდინარე მფლობელები (qc_items.operator_id) — გაუვლელები
@@ -431,6 +440,56 @@ def coverage(db, blocks=None) -> dict:
     for s in out.values():
         s["target"] = math.ceil(s["total"] * s["pct"] / 100) if s["pct"] else 0
     return out
+
+
+def _closed_strata(db, missions):
+    """a1b: დახურული ბლოკები (ღია ჩანაწერის გარეშე) → [(mission | None, zone, manager_id, total)] — ერთი SQL აგრეგატი.
+    წესი იგივეა, რაც block_facts-ში: zone = min, მენეჯერი = უმრავლესობა (ტოლობისას მცირე id; მხოლოდ NULL → None),
+    მივლინება = ბლოკის რომელიმე დღის შემცველი, უმაღლესი რანგის (missions-ის რიგი); დახურულ ბლოკზე given = total."""
+    live = DistPoolItem.status != "removed"
+    closed = DistPoolItem.block_key.not_in(select(DistPoolItem.block_key).where(DistPoolItem.status == "open"))
+    bm = (select(DistPoolItem.block_key.label("bk"), DistPoolItem.manager_id.label("mid"),
+                 func.min(DistPoolItem.zone).label("z"), func.count().label("n"))
+          .where(live, closed).group_by(DistPoolItem.block_key, DistPoolItem.manager_id)).subquery()
+    rk = select(bm.c.bk, bm.c.mid,
+                func.min(bm.c.z).over(partition_by=bm.c.bk).label("zone"),
+                func.sum(bm.c.n).over(partition_by=bm.c.bk).label("total"),
+                func.row_number().over(partition_by=bm.c.bk,
+                                       order_by=(case((bm.c.mid.is_(None), 1), else_=0), bm.c.n.desc(), bm.c.mid))
+                .label("rn")).subquery()
+    if not missions:
+        q = select(rk.c.zone, rk.c.mid, func.sum(rk.c.total)).where(rk.c.rn == 1).group_by(rk.c.zone, rk.c.mid)
+        return [(None, z, m, int(n)) for z, m, n in db.execute(q)]
+    rank = case({m.id: i for i, m in enumerate(missions)}, value=DistPoolMission.id)
+    day = func.date(DistPoolItem.drawing_date)
+    days = (select(DistPoolItem.block_key.label("bk"), day.label("d"))
+            .where(live, closed, DistPoolItem.drawing_date.is_not(None)).distinct()).subquery()
+    best = (select(days.c.bk, func.min(rank).label("r"))
+            .join(DistPoolMission, (DistPoolMission.id.in_([m.id for m in missions]))
+                  & (DistPoolMission.date_from <= days.c.d) & (DistPoolMission.date_to >= days.c.d))
+            .group_by(days.c.bk)).subquery()
+    q = (select(best.c.r, rk.c.zone, rk.c.mid, func.sum(rk.c.total))
+         .select_from(rk.outerjoin(best, best.c.bk == rk.c.bk)).where(rk.c.rn == 1)
+         .group_by(best.c.r, rk.c.zone, rk.c.mid))
+    return [(missions[r] if r is not None else None, z, m, int(n)) for r, z, m, n in db.execute(q)]
+
+
+def refill_facts(db):
+    """a1b: შევსების მდგომარეობა → (blocks, strata). blocks = block_facts(db) მხოლოდ ღია ბლოკებით (შევსება სხვას არ
+    ირჩევს); strata = coverage(db, block_facts(db)) — დახურული ბლოკების წილი SQL-ში ითვლება (_closed_strata)."""
+    st = settings(db)
+    missions = _sorted_missions(db)
+    blocks = block_facts(db, only_open=True, missions=missions)
+    out = coverage(db, blocks)
+    for m, zone, mid, n in _closed_strata(db, missions):
+        mission_id = m.id if m else None
+        s = out.setdefault((mission_id, zone, mid), {
+            "mission_id": mission_id, "mission_name": m.name if m else None, "zone": zone, "manager_id": mid,
+            "pct": m.coverage_pct if m else st["default_coverage_pct"], "total": 0, "given": 0, "target": 0})
+        s["total"] += n
+        s["given"] += n
+        s["target"] = math.ceil(s["total"] * s["pct"] / 100) if s["pct"] else 0
+    return blocks, out
 
 
 def _paused(b, paused) -> bool:
@@ -713,8 +772,7 @@ def _refill_locked(db, op, actor):
         need = st["min_visible"] - vis
         given = 0
         if need > 0:
-            blocks = block_facts(db)
-            strata = coverage(db, blocks)
+            blocks, strata = refill_facts(db)
             paused, prio = _rules(db)
             given = _fill_one(db, op, need, blocks, strata, paused, prio, st["singles_ratio_pct"], actor,
                               S._People(db), _owner_by_fp(db))
@@ -737,8 +795,7 @@ def refill_all(db, actor, request=None) -> dict:
         st = settings(db)
         ops = participant_ids(db)
         vis = visible_counts(db, ops)
-        blocks = block_facts(db)
-        strata = coverage(db, blocks)
+        blocks, strata = refill_facts(db)
         paused, prio = _rules(db)
         people, fp_owner = S._People(db), _owner_by_fp(db)
         result = Counter()

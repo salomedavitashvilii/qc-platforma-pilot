@@ -123,6 +123,20 @@ def test_block_facts_equivalent(db, pw, seed):
     assert P.coverage(db, new) == P.coverage(db, ref_block_facts(db))
 
 
+@pytest.mark.parametrize("seed", range(60))
+def test_refill_facts_equivalent(db, pw, seed):
+    """a1b: refill_facts = (57725ae-ის block_facts-ის ღია ბლოკები, coverage ყველა ბლოკზე)."""
+    rnd = random.Random(1000 + seed)
+    with_missions = seed % 3 != 0
+    _populate(db, pw, rnd, with_missions)
+    blocks, strata = P.refill_facts(db)
+    ref = ref_block_facts(db)
+    with_dates = bool(P._missions(db))
+    assert list(blocks) == sorted(blocks)
+    assert _norm(blocks, with_dates) == _norm({k: b for k, b in ref.items() if b["open"]}, with_dates)
+    assert strata == P.coverage(db, ref)
+
+
 # ── a2: `_fill_one` (კანდიდატები ერთხელ) = 57725ae-ის ციკლი; მხოლოდ მეხსიერება, give — ყალბი ─────────────────
 def _ref_fill_b(need, blocks, strata, paused, prio, ratio, credit, give):
     """57725ae-ის (ბ) ფაზა სიტყვასიტყვით (reference)."""
