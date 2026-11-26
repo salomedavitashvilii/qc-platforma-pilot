@@ -11,8 +11,10 @@ import datetime as dt
 import logging
 import math
 import random
+import statistics
+import threading
 import time
-from collections import Counter, defaultdict, namedtuple
+from collections import Counter, defaultdict, deque, namedtuple
 
 from sqlalchemy import case, delete, func, insert, inspect, select
 
@@ -43,9 +45,58 @@ def _log_refill(db, trigger, t0, lock_wait_ms, given, filling):
     except Exception:  # noqa: BLE001
         db.rollback()
         counts = {}                                                       # დათვლა ვერ მოხერხდა → "?"
+    trig = trigger if trigger in TRIGGERS else "other"
     log.warning("pool refill trigger=%s duration_ms=%.0f lock_wait_ms=%.0f open_count=%s assigned_count=%s given=%d "
-                "filling=%s", trigger if trigger in TRIGGERS else "other", duration_ms, lock_wait_ms,
+                "filling=%s", trig, duration_ms, lock_wait_ms,
                 counts.get("open", "?"), counts.get("assigned", "?"), given, str(bool(filling)).lower())
+    try:
+        with _REFILL_LOCK:
+            _REFILLS.append((dt.datetime.now(dt.timezone.utc), trig, float(duration_ms), float(lock_wait_ms),
+                             bool(filling), counts.get("open"), counts.get("assigned")))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# T-046-MON — ბოლო N refill მეხსიერებაში (worker-ზე ცალკე, restart-ზე იშლება; migration არა).
+# 🔐 მხოლოდ: ts, trigger, duration_ms, lock_wait_ms, filling, open_count, assigned_count.
+REFILL_BUFFER_N = 200
+REFILL_LIMITS = {"open_max": 1000, "median_ms": 1500, "max_ms": 3000}   # პილოტის შეთანხმებული ზღვრები
+_REFILLS = deque(maxlen=REFILL_BUFFER_N)
+_REFILL_LOCK = threading.Lock()
+
+
+def _pct(xs, p):
+    """nearest-rank პროცენტილი (დალაგებულ სიაზე)."""
+    return xs[max(0, math.ceil(p / 100 * len(xs)) - 1)]
+
+
+def _agg(xs):
+    xs = sorted(xs)
+    return {"median": round(statistics.median(xs), 1), "p95": round(_pct(xs, 95), 1), "max": round(xs[-1], 1)}
+
+
+def refill_stats(db=None):
+    """ბოლო N refill-ის აგრეგატი ადმინის მონიტორინგისთვის; ჩანაწერი არ არის → None. ბაზას არ კითხულობს."""
+    with _REFILL_LOCK:
+        rows = list(_REFILLS)
+    if not rows:
+        return None
+    last = rows[-1]
+    skipped = sum(1 for r in rows if r[4])
+    by = defaultdict(list)
+    for r in rows:
+        by[r[1]].append(r)
+    order = {t: i for i, t in enumerate(TRIGGERS + ("other",))}
+    by_trigger = []
+    for t in sorted(by, key=lambda t: order.get(t, 99)):
+        a = _agg([r[2] for r in by[t]])
+        by_trigger.append({"trigger": t, "count": len(by[t]), "median_ms": a["median"], "p95_ms": a["p95"],
+                           "max_ms": a["max"], "skipped": sum(1 for r in by[t] if r[4])})
+    return {"count": len(rows), "since": rows[0][0],
+            "duration_ms": _agg([r[2] for r in rows]), "lock_wait_ms": _agg([r[3] for r in rows]),
+            "skipped": skipped, "skipped_pct": round(100 * skipped / len(rows), 1),
+            "open_count": last[5], "assigned_count": last[6],
+            "by_trigger": by_trigger, "limits": dict(REFILL_LIMITS)}
 
 TABLES = ("dist_pool_uploads", "dist_pool_items", "dist_pool_pids", "dist_pool_missions", "dist_pool_rules",
           "dist_operator_state")
