@@ -88,7 +88,8 @@ def test_rechecks_count_actions_not_views_per_actor_and_date(db, people):
     db.commit()
 
     rc = S.rechecks_by_operator(db)
-    assert rc[op.id] == {"rechecked": 2, "confirmed": 1, "returned": 1, "clarified": 0}
+    assert rc[op.id] == {"rechecked": 2, "confirmed": 1, "returned": 1, "clarified": 0,
+                       "closed_no_fix": 0}   # beb9d35: ცალკე კალათა „დაიხურა გამოსწორების გარეშე“
     assert rc[op2.id]["rechecked"] == 1 and rc[op2.id]["clarified"] == 1
     assert qcm.id not in rc
     d = S.operator_daily(db, op.id)
@@ -106,7 +107,8 @@ def test_real_workflow_return_is_counted_once(db, people):
     db.commit()
     apply(db, it, op, D.QC_OPERATOR, "qc_return", {"version": str(it.version), "comment": "არ გასწორდა"})
     db.commit()
-    assert S.rechecks_by_operator(db)[op.id] == {"rechecked": 1, "confirmed": 0, "returned": 1, "clarified": 0}
+    assert S.rechecks_by_operator(db)[op.id] == {"rechecked": 1, "confirmed": 0, "returned": 1, "clarified": 0,
+                       "closed_no_fix": 0}   # beb9d35: ცალკე კალათა „დაიხურა გამოსწორების გარეშე“
 
 
 def test_operator_table_has_recheck_columns(db, people):
