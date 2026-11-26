@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "error",
+  "type": "object",
+  "required": [
+    "error"
+  ],
+  "properties": {
+    "error": {
+      "enum": [
+        "unauthorized",
+        "forbidden",
+        "not_found",
+        "conflict",
+        "too_large",
+        "unsupported_media_type",
+        "validation",
+        "idempotency_key_mismatch",
+        "unavailable"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "errors": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "cadcode",
+          "field",
+          "reason"
+        ],
+        "properties": {
+          "index": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cadcode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "reason": {
+            "enum": [
+              "required",
+              "type",
+              "pattern",
+              "too_long",
+              "duplicate",
+              "unknown_operator",
+              "unknown_manager",
+              "range",
+              "timezone_required",
+              "empty_after_clean",
+              "block_key_mismatch"
+            ]
+          }
+        }
+      }
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "conflicts": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cadcode",
+          "protocol_number",
+          "reason"
+        ],
+        "properties": {
+          "cadcode": {
+            "type": "string"
+          },
+          "protocol_number": {
+            "type": "string"
+          },
+          "reason": {
+            "const": "exists"
+          }
+        }
+      }
+    }
+  },
+  "x-privacy": "never contains a submitted value other than cadcode / protocol_number"
+}

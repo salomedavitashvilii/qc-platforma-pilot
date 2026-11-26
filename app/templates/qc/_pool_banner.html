@@ -1,0 +1,14 @@
+{#- T-044 v1.3 §5 / §7 — ოპერატორის სია (qc/list.html, daybar-ის შემდეგ): {% include "qc/_pool_banner.html" %}.
+    კონტექსტი: pool_filling (bool), pool_poll = {url, retry_after} ან None (polling მხოლოდ visible < min_visible).
+    ოპერატორი აუზს ვერ ხედავს — ტექსტი მხოლოდ „რიგზე“ ლაპარაკობს. JS: static/js/pool.js. -#}
+{#- View As — ბანერი და polling არა (ადმინი სხვის რიგს არ ავსებს) -#}
+{% if (pool_filling or pool_poll) and not (ctx is defined and ctx and ctx.viewer) %}
+<div class="notice info pool-banner{% if pool_filling %} is-filling{% endif %}" id="pool-banner" role="status" aria-live="polite"
+     data-pool-url="{{ pool_poll.url if pool_poll else '' }}" data-pool-retry="{{ pool_poll.retry_after if pool_poll else '' }}"
+     data-pool-filling="{{ 1 if pool_filling else 0 }}"{% if not pool_filling %} hidden{% endif %}>
+  <span class="busy-spin pool-banner-spin" aria-hidden="true"></span>
+  <span class="pool-banner-text">რიგი ივსება… ახალი ოქმები მალე დაემატება — გვერდის დატოვება არ არის საჭირო.</span>
+  <button class="btn btn-secondary btn-sm pool-banner-reload" type="button" hidden>სიის განახლება</button>
+</div>
+<script src="/static/js/pool.js?v={{ ASSET_V }}" defer></script>
+{% endif %}

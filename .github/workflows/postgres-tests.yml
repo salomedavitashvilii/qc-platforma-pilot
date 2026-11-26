@@ -7,6 +7,11 @@ on:
   push:
     branches: [pilot/integration]
   workflow_dispatch:
+    inputs:
+      tests:
+        description: "Optional: space-separated tests/ files or node IDs (tests/x.py or tests/x.py::name). Empty = full suite."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -52,4 +57,21 @@ jobs:
               print("superuser:", c.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetchone()[0])
           PY
       - name: Tests (PostgreSQL 16)
-        run: python -m pytest -q -rs -p no:cacheprovider
+        env:
+          QCP_CI_TESTS: ${{ inputs.tests }}     # push / empty input -> full suite; passed via env, never into the shell
+        run: |
+          python - <<'PY'
+          # Allowlist: only files / node IDs under tests/; no pytest options, no other paths, no shell.
+          import os, re, subprocess, sys
+          raw = os.environ.get("QCP_CI_TESTS", "")
+          sel = raw.split()
+          ok = re.compile(r"tests/[A-Za-z0-9_/-]+\.py(::[A-Za-z0-9_.,\[\]-]+)*", re.ASCII)
+          for t in sel:
+              path = t.split("::", 1)[0]
+              if not ok.fullmatch(t) or ".." in path.split("/") or not os.path.isfile(path):
+                  sys.exit(f"refused test selection: {t!r}")
+          sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+          print("checkout SHA:", sha)
+          print("selected tests:", " ".join(sel) if sel else "FULL SUITE")
+          sys.exit(subprocess.run([sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", *sel]).returncode)
+          PY

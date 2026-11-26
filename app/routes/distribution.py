@@ -114,7 +114,7 @@ def page(request: Request, preset: int | None = None, ctx=Depends(require(*ROLES
             form.update({k: v for k, v in pr.params.items() if v is not None})
     runs = db.scalars(select(DistributionRun).options(selectinload(DistributionRun.created_by))
                       .order_by(DistributionRun.id.desc()).limit(12)).all()
-    backlog = db.query(DistributionBacklog).filter(DistributionBacklog.status == "open").count()
+    backlog = len(service.open_backlog(db))          # T-043: სხვა გზით უკვე განაწილებული კოდი ნაშთში არ ითვლება
     return render(request, ctx, "distribution/index.html", active="distribution", sub="system",
                   subnav=_subnav(), form=form, operators=_operators(db), managers=_managers(db),
                   zones=sorted(zone_names().items()), sectors=sector_options(), source=src,
@@ -138,6 +138,10 @@ async def preview(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
 async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get_db, scope="function")):
     same_origin(request)
     form = await request.form()
+    from .. import config
+    if config.DIST_API and config.DIST_POOL:            # T-044 §6 — „ერთი გზა“: აუზი ჩართულია → Hosted დადასტურება არა
+        return redirect("/distribution", err="განაწილების აუზი ჩართულია — სისტემური ოქმები ნაწილდება აუზიდან "
+                                             "(/distribution/pool).")
     try:
         run = service.confirm(db, form.get("token", ""), ctx.user, ctx.role)
     except ValueError as e:
@@ -149,6 +153,9 @@ async def confirm(request: Request, ctx=Depends(require(*ROLES)), db=Depends(get
     msg = f"განაწილდა {run.item_count} ოქმი — ოპერატორებს უკვე უჩანთ „გასავლელში“."
     if carried:
         msg += f" {carried} ოქმი ვერ ჩაეტია და შემდეგ განაწილებაზე პირველი შევა."
+    dup = (run.summary or {}).get("skipped_cadcode") or 0
+    if dup:                                             # T-043
+        msg += f" {dup} გამოტოვდა — საკადასტრო კოდი უკვე განაწილებულია (სხვა ოქმით ან სხვა გზით)."
     return redirect(f"/distribution/runs/{run.id}", ok=msg)
 
 
@@ -291,6 +298,9 @@ async def sporadic_confirm(request: Request, ctx=Depends(require(*ROLES)), db=De
         return redirect("/distribution/sporadic", err=str(e))
     skipped = (imp.summary or {}).get("skipped_at_confirm", 0)
     note = f" {skipped} უკვე არსებობდა და გამოტოვდა." if skipped else ""
+    dup = (imp.summary or {}).get("skipped_cadcode", 0)
+    if dup:                                             # T-043
+        note += f" {dup} გამოტოვდა — საკადასტრო კოდი უკვე განაწილებულია (სხვა ოქმით ან სხვა გზით)."
     return redirect("/distribution/sporadic", ok=f"სპორადული: განაწილდა {imp.item_count} ოქმი.{note}")
 
 

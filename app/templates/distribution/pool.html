@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}განაწილების აუზი{% endblock %}
+{% block content %}
+{#- T-044 v1.3 §7 — ადმინის „აუზი“. კონტექსტი Backend-ისაა: overview, strata, settings, missions, rules (+ zone_options,
+    sector_options, manager_options), operators, uploads, balance; შეტყობინება — ok / err base.html-ში.
+    🔐 პირადი ნომერი აქ არსად ჩანს. ყველა POST — same_origin + admin (Backend). -#}
+{%- set MGR = dict(manager_options or []) %}{% set ZONE = dict(zone_options or []) %}{% set SECT = dict(sector_options or []) %}
+{%- set KIND = {'zone': 'ზონა', 'sector': 'სექტორი', 'manager': 'მენეჯერი'} %}
+{#- View As („მომხმარებლის ხედი“) — მხოლოდ ნახვა: ქმედებები არ იხატება (სერვერული დაცვა — Backend, view_as_blocks) -#}
+{%- set RO = ctx is defined and ctx and ctx.viewer %}
+{% macro mission_fields(p, m) %}
+  <div class="form-row"><label class="label" for="{{ p }}-name">სახელი</label><input id="{{ p }}-name" name="name" maxlength="120" value="{{ m.name or '' }}" required></div>
+  <div class="pool-form-2">
+    <div class="form-row"><label class="label" for="{{ p }}-from">დან</label><input id="{{ p }}-from" type="date" name="date_from" value="{{ m.date_from or '' }}" required></div>
+    <div class="form-row"><label class="label" for="{{ p }}-to">მდე</label><input id="{{ p }}-to" type="date" name="date_to" value="{{ m.date_to or '' }}" required></div>
+    <div class="form-row"><label class="label" for="{{ p }}-pct">%</label><input id="{{ p }}-pct" type="number" name="coverage_pct" min="0" max="100" step="1" value="{{ m.coverage_pct if m.coverage_pct is not none and m.coverage_pct is defined else '' }}" required></div>
+  </div>
+{% endmacro %}
+<div class="page-head">
+  <div>
+    <h1>განაწილების აუზი</h1>
+    <div class="sub">Desktop ტვირთავს ოქმებს აუზში; საიტი ოპერატორებს <b>ბლოკებს</b> ცოცხლად აძლევს — დაფარვის %-ით, პრიორიტეტით და
+      შეჩერებით, ისე რომ თითოეულს ≥ <b>{{ settings.min_visible|num }}</b> გაუვლელი ოქმი უჩანდეს (მიზანი, არა გარანტია).</div>
+  </div>
+  {% if not RO %}<form method="post" action="/distribution/pool/refill-all" class="pool-refill" data-busy-label="ივსება… (≤ 30 წმ)">
+    <button class="btn btn-primary" type="submit" title="ყველა ოპერატორის რიგის შევსება — დიდი დეფიციტი პირველი, რაუნდებად">შევსება ახლა</button>
+  </form>{% endif %}
+</div>
+
+{#- ok / err (redirect ?ok= / ?err=) — base.html უკვე აჩვენებს -#}
+{% if RO %}<div class="notice info" role="note">მომხმარებლის ხედი — მხოლოდ ნახვა: აუზის ქმედებები მიუწვდომელია.</div>{% endif %}
+
+<nav class="wtabs pool-nav" aria-label="აუზის ნაწილები">
+  <a class="wtab" href="#p-overview">მიმოხილვა</a><a class="wtab" href="#p-coverage">დაფარვა</a>
+  <a class="wtab" href="#p-operators">ოპერატორები{% set short = operators|selectattr('deficit')|list %}{% if short %} <span class="cnt hot" title="ოპერატორი, რომელსაც min_visible-ზე ნაკლები უჩანს">{{ short|length }}</span>{% endif %}</a>
+  <a class="wtab" href="#p-missions">მივლინებები</a><a class="wtab" href="#p-rules">პრიორიტეტი / შეჩერება</a>
+  <a class="wtab" href="#p-settings">პარამეტრები</a><a class="wtab" href="#p-uploads">ატვირთვები</a>
+</nav>
+
+{# ── 1. მიმოხილვა ─────────────────────────────────────────────── #}
+<section class="pool-sec" id="p-overview" aria-labelledby="p-overview-h">
+  <h2 class="sr" id="p-overview-h">მიმოხილვა</h2>
+  <div class="kpis">
+    <div class="kpi accent-info"><div class="k">ღია ოქმი აუზში</div><div class="v">{{ overview.open|num }}</div><div class="s">ჯერ არავისზე მიცემული</div></div>
+    <div class="kpi"><div class="k">ბლოკი (2+ კოდი)</div><div class="v">{{ overview.blocks|num }}</div><div class="s">იცემა მთლიანად, უდიდესი პირველი</div></div>
+    <div class="kpi"><div class="k">ცალკეული (1 კოდი)</div><div class="v">{{ overview.singles|num }}</div><div class="s">იცემა შემთხვევით, ბლოკის შემდეგ</div></div>
+    <div class="kpi{% if short %} accent-warn{% endif %}"><div class="k">დეფიციტით ოპერატორი</div><div class="v">{{ short|length|num }}</div><div class="s">უჩანს &lt; {{ settings.min_visible|num }} ოქმი</div></div>
+  </div>
+
+  {% if not overview.open %}
+  <div class="card"><div class="empty">
+    <h2>აუზი ცარიელია</h2>
+    <p>ღია ოქმი აღარ არის — ოპერატორების რიგი ივსება მხოლოდ Desktop-ის ახალი ატვირთვის შემდეგ (Desktop → დიაპაზონი → გადახედვა → ატვირთვა).
+      {% if short %}ახლა <b>{{ short|length }}</b> ოპერატორს {{ settings.min_visible|num }}-ზე ნაკლები ოქმი უჩანს.{% endif %}</p>
+  </div></div>
+  {% else %}
+  {%- set mz = overview.by_zone|map(attribute='open')|max if overview.by_zone else 0 %}{% set mm = overview.by_manager|map(attribute='open')|max if overview.by_manager else 0 %}
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head"><h2>ზონით</h2><span class="muted small">ღია ოქმი</span></div>
+      <div class="card-body flush table-wrap"><table class="data compact">
+        <thead><tr><th>ზონა</th><th class="num">ღია</th><th class="pool-barcol"><span class="sr">წილი</span></th></tr></thead>
+        <tbody>{% for z in overview.by_zone %}<tr><td><span class="mono">{{ z.zone }}</span>{% if ZONE.get(z.zone) %} <span class="muted small">{{ ZONE[z.zone] }}</span>{% endif %}</td><td class="num">{{ z.open|num }}</td>
+          <td><div class="bar w" aria-hidden="true"><span style="--w: {{ (100 * z.open / mz)|round(1) if mz else 0 }}%"></span></div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>მენეჯერით</h2><span class="muted small">ღია ოქმი · ბლოკის მენეჯერი უმრავლესობით</span></div>
+      <div class="card-body flush table-wrap"><table class="data compact">
+        <thead><tr><th>მენეჯერი</th><th class="num">ღია</th><th class="pool-barcol"><span class="sr">წილი</span></th></tr></thead>
+        <tbody>{% for m in overview.by_manager %}<tr><td>{{ m.name or '—' }}</td><td class="num">{{ m.open|num }}</td>
+          <td><div class="bar w" aria-hidden="true"><span style="--w: {{ (100 * m.open / mm)|round(1) if mm else 0 }}%"></span></div></td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if balance %}
+  <div class="notice {{ 'warn' if balance.singles_share_pct > balance.singles_ratio_pct else 'info' }} pool-balance">
+    <span>ბალანსი: აუზის ღია ოქმებიდან ცალკეულია <b>{{ balance.singles_share_pct|num }}%</b>; პარამეტრი „ცალკეული ბლოკის შემდეგ“ — <b>{{ balance.singles_ratio_pct|num }}%</b>.</span>
+    {% if balance.singles_share_pct > balance.singles_ratio_pct %}<span>ცალკეულები აუზში გროვდება და იცემა მაშინ, როცა ბლოკები ამოიწურება ან დაფარვა ჭრის. პარამეტრი იცვლება ქვემოთ, „პარამეტრებში“.</span>{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{# ── 2. დაფარვა (ფენები) ───────────────────────────────────────── #}
+<section class="card pool-sec" id="p-coverage" aria-labelledby="p-coverage-h">
+  <div class="card-head"><h2 id="p-coverage-h">დაფარვა — მივლინება × ზონა × მენეჯერი</h2>
+    <span class="muted small">მიზანი = ⌈სულ × % / 100⌉ · ხელახლა ითვლება ყოველ შევსებაზე</span></div>
+  {% if strata %}
+  <div class="card-body flush table-wrap"><table class="data compact pool-strata">
+    <thead><tr><th>მივლინება</th><th>ზონა</th><th>მენეჯერი</th><th class="num">%</th><th class="num">სულ</th><th class="num">მიცემული</th><th class="num">მიზანი</th><th>პროგრესი</th></tr></thead>
+    <tbody>{% for s in strata %}{% set done = s.target and s.given >= s.target %}<tr>
+      <td>{% if s.mission_id %}{{ s.mission_name }}{% else %}<span class="muted">ნაგულისხმევი</span>{% endif %}</td>
+      <td class="mono">{{ s.zone }}</td><td>{{ s.manager_name or '—' }}</td>
+      <td class="num">{{ s.pct|num }}</td><td class="num">{{ s.total|num }}</td><td class="num">{{ s.given|num }}</td><td class="num">{{ s.target|num }}</td>
+      <td class="pool-prog">{% if s.pct == 0 %}<span class="chip c-gray">0% — არ იცემა</span>
+        {% else %}<div class="bar w" role="img" aria-label="მიცემული {{ s.given }} მიზნიდან {{ s.target }}"><span style="--w: {{ [100 * s.given / s.target, 100]|min|round(1) if s.target else 0 }}%"></span></div>
+        {% if done %}<span class="chip c-green">მიზანი შესრულდა</span>{% else %}<span class="small muted">დარჩა {{ (s.target - s.given)|num }}</span>{% endif %}{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="card-body"><p class="muted">ფენა არ არის — აუზში ღია ან მიცემული ოქმი ჯერ არ არის.</p></div>{% endif %}
+</section>
+
+{# ── 3. ოპერატორები ───────────────────────────────────────────── #}
+<section class="card pool-sec" id="p-operators" aria-labelledby="p-operators-h">
+  <div class="card-head"><h2 id="p-operators-h">ოპერატორები</h2>
+    <span class="muted small">„ჩანს“ = გაუვლელი სისტემური ოქმი · min_visible = {{ settings.min_visible|num }}</span></div>
+  {% if operators %}
+  <div class="card-body flush table-wrap"><table class="data compact pool-ops">
+    <thead><tr><th>ოპერატორი</th><th class="num">ჩანს</th><th>დეფიციტი</th><th class="num">დღეს გაიარა</th><th class="num" title="ცალკეულის კრედიტი: 100 = 1 ცალკეული">კრედიტი</th><th>ბოლო შევსება</th><th><span class="sr">ქმედება</span></th></tr></thead>
+    <tbody>{% for o in operators %}<tr id="op-{{ o.id }}">
+      <td>{{ o.name }}</td><td class="num">{{ o.visible|num }}</td>
+      <td>{% if o.deficit %}<span class="tag tag-warn">აკლია {{ o.deficit|num }}</span>{% else %}<span class="muted small">არა</span>{% endif %}</td>
+      <td class="num">{{ o.sent_today|num }}</td>
+      <td class="num" title="{{ o.credit }} / 100">{{ '%.2f'|format(o.credit / 100) }}</td>
+      <td class="mono small">{{ o.last_refill_at|dt or '—' }}</td>
+      <td class="pool-act">{% if not RO %}<button class="btn btn-secondary btn-sm" type="button" hx-get="/distribution/pool/operators/{{ o.id }}/return-plan" hx-target="#rp-{{ o.id }}" hx-swap="innerHTML"
+          aria-controls="rp-row-{{ o.id }}" data-rp-open="{{ o.id }}">აუზში დაბრუნება…</button>{% endif %}</td>
+    </tr>
+    <tr class="pool-rp-row" id="rp-row-{{ o.id }}" hidden><td colspan="7"><div class="pool-rp" id="rp-{{ o.id }}" aria-live="polite"></div></td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="card-body"><p class="hint">„აუზში დაბრუნება“ — ოპერატორის <b>დაუწყებელი</b> ოქმები (აუზიდან მიცემული) ბრუნდება მხოლოდ <b>მთლიანი ბლოკით</b>.
+    ბლოკი, რომლის ერთი ოქმიც მაინც შეხებულია (დრაფტი, კომენტარი, ვერდიქტი, გაგზავნა…), ოპერატორთან რჩება.</p></div>
+  {% else %}<div class="card-body"><p class="muted">აქტიური ოპერატორი არ არის.</p></div>{% endif %}
+</section>
+
+<div class="grid-2">
+{# ── 4. მივლინებები ───────────────────────────────────────────── #}
+<section class="card pool-sec" id="p-missions" aria-labelledby="p-missions-h">
+  <div class="card-head"><h2 id="p-missions-h">მივლინებები — დაფარვის %</h2><span class="muted small">დანარჩენი — {{ settings.default_coverage_pct|num }}% (ნაგულისხმევი)</span></div>
+  <div class="card-body">
+    {%- set act = missions|selectattr('active')|list %}{% set ns = namespace(ov=[]) %}
+    {%- for a in act %}{% for b in act %}{% if a.id < b.id and a.date_from <= b.date_to and b.date_from <= a.date_to %}{% set ns.ov = ns.ov + [(a, b)] %}{% endif %}{% endfor %}{% endfor %}
+    {% if ns.ov %}<div class="notice warn" role="note"><span><b>გადაფარვა:</b>
+      {% for a, b in ns.ov %}„{{ a.name }}“ ↔ „{{ b.name }}“{% if not loop.last %}; {% endif %}{% endfor %}.
+      ბლოკი, რომლის რომელიმე ოქმიც ორივე დიაპაზონშია, <b>უდიდეს %-ს</b> იღებს.</span></div>{% endif %}
+    {% if missions %}
+    <div class="table-wrap"><table class="data compact pool-missions">
+      <thead><tr><th>სახელი</th><th>დიაპაზონი</th><th class="num">%</th><th>სტატუსი</th><th><span class="sr">ქმედება</span></th></tr></thead>
+      <tbody>{% for m in missions %}<tr{% if not m.active %} class="pool-off"{% endif %}>
+        <td>{{ m.name }}</td><td class="mono">{{ m.date_from|date }} – {{ m.date_to|date }}</td><td class="num">{{ m.coverage_pct|num }}</td>
+        <td>{% if m.active %}<span class="chip c-green">აქტიური</span>{% else %}<span class="chip c-gray">გამორთული</span>{% endif %}</td>
+        <td class="pool-act">{% if not RO %}
+          <details class="pool-edit"><summary class="btn btn-ghost btn-sm">შეცვლა</summary>
+            <form method="post" action="/distribution/pool/missions/{{ m.id }}" class="pool-form">
+              {{ mission_fields('m' ~ m.id, m) }}
+              <button class="btn btn-secondary btn-sm" type="submit">შენახვა</button>
+            </form></details>
+          <form method="post" action="/distribution/pool/missions/{{ m.id }}/toggle" class="inline"><button class="btn btn-ghost btn-sm" type="submit">{{ 'გამორთვა' if m.active else 'ჩართვა' }}</button></form>{% endif %}
+        </td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">მივლინება არ არის — ყველა ბლოკი ნაგულისხმევი {{ settings.default_coverage_pct|num }}%-ით ნაწილდება.</p>{% endif %}
+    {% if not RO %}<details class="pool-add"><summary class="btn btn-secondary btn-sm">+ მივლინება</summary>
+      <form method="post" action="/distribution/pool/missions" class="pool-form">
+        {{ mission_fields('mn', {}) }}
+        <button class="btn btn-secondary btn-sm" type="submit">დამატება</button>
+      </form></details>{% endif %}
+    <p class="hint">ბლოკი მივლინებას ეკუთვნის, თუ მისი <b>რომელიმე</b> ოქმის ნახაზის თარიღი დიაპაზონშია. % იცვლება → შემდეგ შევსებაზე ხელახლა ითვლება; მიცემული არ ბრუნდება.</p>
+  </div>
+</section>
+
+{# ── 5. პრიორიტეტი / შეჩერება ─────────────────────────────────── #}
+<section class="card pool-sec" id="p-rules" aria-labelledby="p-rules-h">
+  <div class="card-head"><h2 id="p-rules-h">პრიორიტეტი / შეჩერება</h2><span class="tag">მოქმედებს შემდეგ დამატებებზე</span></div>
+  <div class="card-body">
+    {% if rules %}
+    <div class="table-wrap"><table class="data compact pool-rules">
+      <thead><tr><th>რას ეხება</th><th>რომელი</th><th>დონე</th><th><span class="sr">ქმედება</span></th></tr></thead>
+      <tbody>{% for r in rules %}{% set lbl = {'zone': ZONE, 'sector': SECT, 'manager': MGR}[r.kind] %}<tr>
+        <td>{{ KIND[r.kind] }}</td>
+        <td>{% if r.kind == 'manager' %}{{ lbl.get(r.value|int, lbl.get(r.value, r.value)) }}{% else %}<span class="mono">{{ r.value }}</span>{% if lbl.get(r.value) %} <span class="muted small">{{ lbl[r.value] }}</span>{% endif %}{% endif %}</td>
+        <td>{% if r.level == 'paused' %}<span class="chip c-orange">შეჩერებული</span>{% else %}<span class="chip c-blue">პრიორიტეტული</span>{% endif %}</td>
+        <td class="pool-act">{% if not RO %}<form method="post" action="/distribution/pool/rules/{{ r.id }}/delete" class="inline"><button class="btn btn-ghost btn-sm" type="submit" aria-label="წესის წაშლა — {{ KIND[r.kind] }} {{ r.value }}">წაშლა</button></form>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">წესი არ არის — ყველა ბლოკი ჩვეულებრივი რიგითაა.</p>{% endif %}
+    {% if not RO %}<form method="post" action="/distribution/pool/rules" class="pool-form pool-rule-form" data-rule-form>
+      <div class="form-row"><label class="label" for="r-kind">რას ეხება</label>
+        <select id="r-kind" name="kind" data-rule-kind required>{% for k, l in KIND.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label class="label" for="r-value">რომელი</label>
+        {#- არჩევით, არა თავისუფალი ტექსტით: სამი სია, ჩანს მხოლოდ არჩეული „რას ეხება“-ს სია (pool.js); JS-ის გარეშე — მხოლოდ ზონა -#}
+        <select id="r-value" name="value" data-rule-for="zone" required>{% for v, l in zone_options or [] %}<option value="{{ v }}">{{ v }} — {{ l }}</option>{% endfor %}</select>
+        <select name="value" data-rule-for="sector" aria-label="სექტორი" disabled hidden>{% for v, l in sector_options or [] %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+        <select name="value" data-rule-for="manager" aria-label="მენეჯერი" disabled hidden>{% for v, l in manager_options or [] %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label class="label" for="r-level">დონე</label>
+        <select id="r-level" name="level"><option value="priority">პრიორიტეტული</option><option value="paused">შეჩერება</option></select></div>
+      <button class="btn btn-secondary btn-sm" type="submit">დამატება</button>
+    </form>{% endif %}
+    <p class="hint">შეჩერება სძლევს პრიორიტეტს: ბლოკი არ იცემა, თუ მისი ზონა, სექტორი ან <b>ნებისმიერი</b> მენეჯერი შეჩერებულია.
+      პრიორიტეტული ბლოკები იცემა პირველ რიგში; ჩვეულებრივი — მხოლოდ მათი ამოწურვის შემდეგ.</p>
+  </div>
+</section>
+</div>
+
+{# ── 6. პარამეტრები ───────────────────────────────────────────── #}
+<section class="card pool-sec" id="p-settings" aria-labelledby="p-settings-h">
+  <div class="card-head"><h2 id="p-settings-h">პარამეტრები</h2><span class="muted small">ცვლილება აუდიტში იწერება</span></div>
+  <div class="card-body">
+    {% if RO %}<dl class="kv"><dt>min_visible</dt><dd>{{ settings.min_visible|num }}</dd><dt>ცალკეული ბლოკის შემდეგ</dt><dd>{{ settings.singles_ratio_pct|num }}%</dd><dt>ნაგულისხმევი დაფარვა</dt><dd>{{ settings.default_coverage_pct|num }}%</dd></dl>
+    {% else %}<form method="post" action="/distribution/pool/settings" class="pool-form pool-settings">
+      <div class="form-row"><label class="label" for="s-min">მინიმუმი ოპერატორის რიგში (min_visible)</label>
+        <input id="s-min" type="number" name="min_visible" min="1" max="100" step="1" value="{{ settings.min_visible }}" required aria-describedby="s-min-h">
+        <span class="hint" id="s-min-h">1–100 · ერთი რიცხვი ყველასთვის</span></div>
+      <div class="form-row"><label class="label" for="s-ratio">ცალკეული ბლოკის შემდეგ, %</label>
+        <input id="s-ratio" type="number" name="singles_ratio_pct" min="0" max="500" step="1" value="{{ settings.singles_ratio_pct }}" required aria-describedby="s-ratio-h">
+        <span class="hint" id="s-ratio-h">0–500 · N-კოდიანი ბლოკის შემდეგ N × % / 100 ცალკეული</span></div>
+      <div class="form-row"><label class="label" for="s-def">ნაგულისხმევი დაფარვა, %</label>
+        <input id="s-def" type="number" name="default_coverage_pct" min="0" max="100" step="1" value="{{ settings.default_coverage_pct }}" required aria-describedby="s-def-h">
+        <span class="hint" id="s-def-h">0–100 · ბლოკი, რომელიც არცერთ აქტიურ მივლინებაში არ ხვდება</span></div>
+      <div class="pool-form-act"><button class="btn btn-secondary" type="submit">შენახვა</button></div>
+    </form>{% endif %}
+  </div>
+</section>
+
+{# ── 7. ატვირთვები ────────────────────────────────────────────── #}
+<section class="card pool-sec" id="p-uploads" aria-labelledby="p-uploads-h">
+  <div class="card-head"><h2 id="p-uploads-h">Desktop-ის ატვირთვები</h2><span class="muted small">ახალი პირველი</span></div>
+  {% if uploads %}
+  <div class="card-body flush table-wrap"><table class="data compact pool-uploads">
+    <thead><tr><th>#</th><th>როდის</th><th>ვინ</th><th>დიაპაზონი</th><th class="num">ოქმი</th><th class="num">ღია დარჩა</th><th>სტატუსი</th><th><span class="sr">ქმედება</span></th></tr></thead>
+    <tbody>{% for u in uploads %}<tr{% if u.rolled_back_at %} class="pool-off"{% endif %}>
+      <td class="mono">#{{ u.id }}</td><td class="mono small">{{ u.created_at|dt }}</td><td>{{ u.created_by or '—' }}</td>
+      <td class="mono small">{% for a, b in u.ranges %}{{ a|date }}{% if b != a %}–{{ b|date }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td class="num">{{ u.item_count|num }}</td><td class="num">{{ u.open_left|num }}</td>
+      <td>{% if u.rolled_back_at %}<span class="chip c-gray">გაუქმებულია {{ u.rolled_back_at|date }}</span>{% elif u.open_left == u.item_count %}<span class="chip c-blue">აუზში</span>{% elif u.open_left %}<span class="chip c-yellow">ნაწილობრივ მიცემული</span>{% else %}<span class="chip c-green">სრულად მიცემული</span>{% endif %}</td>
+      <td class="pool-act">{% if not RO and not u.rolled_back_at and u.open_left %}
+        <details class="pool-edit pool-danger"><summary class="btn btn-ghost btn-sm">გაუქმება…</summary>
+          <form method="post" action="/distribution/pool/uploads/{{ u.id }}/rollback" class="pool-form rb-form">
+            <p>წაიშლება ამ ატვირთვის <b>{{ u.open_left|num }}</b> ღია ოქმი.{% if u.item_count > u.open_left %} უკვე მიცემული ან ამოღებული <b>{{ (u.item_count - u.open_left)|num }}</b> რჩება.{% endif %}</p>
+            <label class="label" for="ub-{{ u.id }}">დასადასტურებლად ჩაწერეთ: <b>წაშლა #{{ u.id }}</b></label>
+            <input id="ub-{{ u.id }}" name="confirm" autocomplete="off" required placeholder="წაშლა #{{ u.id }}" data-confirm-exact="წაშლა #{{ u.id }}">
+            <button class="btn btn-danger btn-sm" type="submit">ატვირთვის გაუქმება</button>
+          </form></details>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="card-body"><div class="empty"><h2>ატვირთვა ჯერ არ ყოფილა</h2><p>Desktop-იდან პირველი ატვირთვის შემდეგ აქ გამოჩნდება: ვინ, როდის, დიაპაზონი, რაოდენობა და რამდენი დარჩა ღია.</p></div></div>{% endif %}
+</section>
+<script src="/static/js/pool.js?v={{ ASSET_V }}" defer></script>
+{% endblock %}
+

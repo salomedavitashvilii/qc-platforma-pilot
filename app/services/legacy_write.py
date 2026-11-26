@@ -24,6 +24,7 @@ from ..models import (Attachment, DefectCode, EmailMessage, ImportRun, ItemPerso
                       UserRole,
                       Presence, QcEvent, QcItem, QcItemCode, QcReview, VerdictRequest)
 from ..security import audit
+from . import cad_guard as G
 from . import legacy_import as L
 from . import legacy_review as LR
 from .codes import parse_codes
@@ -291,6 +292,12 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
     known_codes = set(db.scalars(select(DefectCode.code)))
     now = dt.datetime.now()
     ppl = People(db)
+    # 🔐 T-043 (QA P1): საერთო საკეტი (cad_guard, key 420042 / BEGIN IMMEDIATE) — კოდით საბოლოო შემოწმებამდე, commit-მდე.
+    #    კოდი, რომელიც პლატფორმაში უკვე არის (ნებისმიერი kind / state, სხვა ოქმითაც), ან ამ ფაილში უკვე შემოვიდა —
+    #    ისტორიულიდან აღარ იქმნება; გამოტოვებული ჩანდება ანგარიშში. არსებული ჩანაწერი არ იცვლება.
+    G.begin_locked(db, "legacy_write")
+    by_code = G.existing_by_code(db, [(c["current"].get("cad") or "") for c in pl["creates"]])
+    batch_codes, skipped_cad = set(), []
     try:
         run = ImportRun(at=now, kind=KIND, item_count=0, report={},
                         source={"sha256": sha, "filename": filename, "teams": list(teams), "review_sha256": review_sha,
@@ -300,6 +307,18 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
         db.flush()
         created = 0
         for c in pl["creates"]:
+            cur = c["current"]
+            cad = (cur.get("cad") or "").strip()
+            nc = G.norm_code(cad)
+            if nc in by_code or nc in batch_codes:
+                protos = {x.protocol_number for x in by_code.get(nc, [])}
+                why = ("ამ ფაილში ეს კოდი სხვა ოქმით უკვე შემოვიდა" if nc not in by_code else
+                       "საკადასტრო კოდი პლატფორმაში უკვე არსებობს (იგივე ოქმი, სხვა ჩაწერით)" if cur["proto"] in protos
+                       else "საკადასტრო კოდი პლატფორმაში უკვე არსებობს სხვა ოქმით")
+                skipped_cad.append({"cadcode": cad, "protocol": cur["proto"], "reason": why,
+                                    "rows": [f"{x['_sheet']}:{x['_row']}" for x in c["rows"]]})
+                continue
+            batch_codes.add(nc)
             item, codes, added, r = _build(db, c, run.id, ppl, now, review_notes)
             text_codes = [x for x in codes if x not in known_codes]
             if text_codes or ((r.get("codes") or "").strip() and not codes):
@@ -354,7 +373,8 @@ def run_import(db, content: bytes, teams, user, *, expected_sha: str, filename: 
                                  "status": (r.get("status") or "").strip()}))
         run.item_count = created
         run.report = {"created": created, "notes": len(pl["notes"]), "excluded": len(pl["excluded"]),
-                      "deferred": len(pl["deferred"]), "phase1": defer_unresolved, "records": result["records"]}
+                      "deferred": len(pl["deferred"]), "phase1": defer_unresolved, "records": result["records"],
+                      "skipped_cadcode": len(skipped_cad), "skipped_cadcode_rows": skipped_cad}
         audit(db, user, "legacy_xlsx_import", "import_run", run.id, run.report, request)
         db.commit()
         return run

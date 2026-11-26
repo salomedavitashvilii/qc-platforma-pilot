@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Desktop განაწილება — ადმინისტრირება{% endblock %}
+{% block content %}
+{#- T-042 §9: Desktop-იდან მიღებული განაწილება და მისი გაუქმება. 🔐 პირადი ნომერი აქ არ ჩანს. -#}
+<div class="page-head">
+  <div>
+    <h1>{% if pl %}Desktop run #{{ pl.run.id }}{% else %}Desktop განაწილება{% endif %}</h1>
+    <div class="sub">Pre-QC Desktop-იდან მიღებული განაწილებები (API)</div>
+  </div>
+  {% if pl %}<a class="btn btn-secondary" href="/admin/desktop-runs">← ყველა</a>{% endif %}
+</div>
+
+{% if not ready %}
+<div class="card"><div class="card-body"><p>ცხრილები ჯერ არ არის შექმნილი (<code>scripts/migrate_dist_api.py</code>).</p></div></div>
+{% elif pl %}
+{%- set si = pl.run.source_info or {} %}{% set sm = pl.run.summary or {} %}
+<section class="card" aria-labelledby="dr-h">
+  <div class="card-head"><h2 id="dr-h">შედეგი</h2></div>
+  <div class="card-body">
+    <dl class="kv">
+      <dt>მიღებულია</dt><dd>{{ pl.run.created_at|dt }}</dd>
+      <dt>ვინ</dt><dd>{{ pl.run.created_by.full_name if pl.run.created_by else '—' }} · {{ si.get('token_label') or '—' }}</dd>
+      <dt>ოქმი</dt><dd><b>{{ pl.items|num }}</b>{% if sm.get('rolled_back_items') %} (წაიშალა {{ sm.rolled_back_items|num }}){% endif %}</dd>
+      <dt>წყარო</dt><dd>{{ si.get('snapshot') or '—' }} · {{ si.get('rule') or '—' }}</dd>
+      <dt>run_key</dt><dd><code>{{ si.get('run_key') or '—' }}</code></dd>
+    </dl>
+  </div>
+</section>
+<section class="card rb-card" aria-labelledby="rb-h" id="rollback">
+  <div class="card-head"><h2 id="rb-h">გაუქმება</h2></div>
+  <div class="card-body">
+  {% if pl.rolled_back %}
+    <p>ეს run უკვე გაუქმებულია{% if sm.get('rolled_back_at') %} ({{ sm.rolled_back_at }}){% endif %}.</p>
+  {% elif pl.touched %}
+    <p><b>{{ pl.touched|length }}</b> ოქმი უკვე შეხებულია — run არ წაიშლება (ნაწილობრივი წაშლა არ ხდება).</p>
+    {%- set WHY = {'state': 'სტატუსი შეიცვალა', 'verdict': 'ვერდიქტი', 'draft': 'შენახული დრაფტი', 'events': 'ისტორიის ჩანაწერი', 'codes': 'კოდები', 'attachment': 'ფაილი', 'email': 'მეილი', 'review': 'შეფასება', 'verdict_request': 'სტატუსის მოთხოვნა', 'preqc': 'Pre-QC', 'feedback': 'შენიშვნა', 'delete_request': 'წაშლის მოთხოვნა', 'archive': 'არქივი', 'decision_change': 'გადაწყვეტილების შეცვლა'} %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>ოქმი</th><th>კოდი</th><th>მიზეზი</th></tr></thead>
+      <tbody>{% for t in pl.touched[:200] %}<tr><td><a href="/items/{{ t.item_id }}">{{ t.protocol_number }}</a></td><td>{{ t.cadcode }}</td><td>{% for w in t.why %}{{ WHY.get(w, w) }}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if pl.touched|length > 200 %}<p class="hint">ნაჩვენებია პირველი 200.</p>{% endif %}
+  {% elif pl.can_delete %}
+    <p>run-ის ყველა ოქმი ხელუხლებელია. წაიშლება <b>{{ pl.items|num }}</b> ოქმი, მათი ადამიანები და ისტორია; run ჩანაწერი რჩება გაუქმების ნიშნით.</p>
+    <form method="post" action="/admin/desktop-runs/{{ pl.run.id }}/rollback" class="rb-form">
+      <label class="label" for="rb-confirm">დასადასტურებლად ჩაწერეთ: <b>წაშლა #{{ pl.run.id }}</b></label>
+      <input id="rb-confirm" name="confirm" autocomplete="off" required placeholder="წაშლა #{{ pl.run.id }}">
+      <button class="btn btn-danger" type="submit">run-ის წაშლა</button>
+    </form>
+  {% else %}
+    <p>წასაშლელი ოქმი არ არის.</p>
+  {% endif %}
+  </div>
+</section>
+{% else %}
+<div class="card"><div class="card-body">
+  {% if runs %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>მიღებულია</th><th>ვინ</th><th>ოქმი</th><th>სტატუსი</th></tr></thead>
+    <tbody>{% for r in runs %}{% set sm = r.summary or {} %}<tr>
+      <td><a href="/admin/desktop-runs/{{ r.id }}">#{{ r.id }}</a></td><td>{{ r.created_at|dt }}</td>
+      <td>{{ r.created_by.full_name if r.created_by else '—' }}</td><td>{{ r.item_count|num }}</td>
+      <td>{{ 'გაუქმებულია' if sm.get('rolled_back_at') else 'აქტიური' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>Desktop-იდან განაწილება ჯერ არ მიღებულა.</p>{% endif %}
+</div></div>
+{% endif %}
+{% endblock %}

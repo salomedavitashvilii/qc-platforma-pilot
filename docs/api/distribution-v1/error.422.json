@@ -1,0 +1,23 @@
+{
+  "error": "validation",
+  "errors": [
+    {
+      "index": 1,
+      "cadcode": "202.99.01.01.001.002",
+      "field": "items[1].operator_id",
+      "reason": "unknown_operator"
+    },
+    {
+      "index": 0,
+      "cadcode": "202.99.01.01.001.001",
+      "field": "items[0].performers[1].personal_id",
+      "reason": "pattern"
+    },
+    {
+      "index": null,
+      "cadcode": null,
+      "field": "decided_at",
+      "reason": "timezone_required"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "error": "validation",
+  "errors": [
+    {
+      "index": 0,
+      "cadcode": "202.99.01.01.001.001",
+      "field": "items[0].block_key",
+      "reason": "block_key_mismatch"
+    }
+  ]
+}

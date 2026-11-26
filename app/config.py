@@ -193,6 +193,14 @@ PREQC_MAP_SINCE = _utc_naive(os.environ.get("QCP_PREQC_MAP_SINCE", ""))
 # 🔐 Pre-QC F2 შენიშვნის სრული ტექსტი (f2 v1): მიღება და Admin-ის ნახვა (აუდიტით). ნაგულისხმევად გამორთულია.
 #    ტექსტი პირად მონაცემს შეიცავს — რეალურ მონაცემზე ჩართვამდე შენახვისა და წვდომის პოლიტიკა უნდა შეთანხმდეს.
 PREQC_F2 = os.environ.get("QCP_PREQC_F2", "0") == "1"
+# T-042: Desktop-იდან განაწილების API (docs/api/distribution-v1.md). ნაგულისხმევად გამორთულია → 404.
+#   ცხრილები — მხოლოდ scripts/migrate_dist_api.py-ით (ჩართული, ცხრილის გარეშე → 503).
+DIST_API = os.environ.get("QCP_DIST_API", "0") == "1"
+# 🔐 შემსრულებლის პირადი ნომრის შენახვა (item_person_pids / dist_pool_pids, ღია ტექსტი — docs/api/pid-storage-v1.md).
+#    1 — ინახება; 0 — ახალი არ ინახება, არსებული რჩება. Production-ზე 1 — მხოლოდ სალომეს დადასტურებით.
+DIST_STORE_PID = os.environ.get("QCP_DIST_STORE_PID", "0") == "1"
+# T-044 — განაწილების აუზი (docs/api/distribution-pool-v1.3.md). 0 → /pool, ადმინის გვერდი, polling — 404.
+DIST_POOL = os.environ.get("QCP_DIST_POOL", "0") == "1"
 # ოქმის წაშლის მოთხოვნა / არქივირება (services/archive) — მხოლოდ migration-ის (scripts/migrate_archive.py) შემდეგ
 ARCHIVE_ENABLED = os.environ.get("QCP_ARCHIVE", "0") == "1"
 # REDI — ოქმის გახსნა გარე სისტემაში (2026-11-17): მხოლოდ ბმული ახალ ჩანართში; ავტორიზაცია — REDI-ის საკუთარი ბრაუზერული

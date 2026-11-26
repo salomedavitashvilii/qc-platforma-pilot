@@ -1,0 +1,23 @@
+{#- T-045 §8.1 — პირადი ნომრის ადმინისტრაციული რედაქტირება (მხოლოდ admin): admin/user_edit.html, POST pid_edit.url
+    (routes/admin.py: same_origin, audit PID-ის გარეშე, D-7 მიბმა მხოლოდ ცარიელ user_id-ზე; View As — ცენტრალურად დაბლოკილი).
+    კონტექსტი: pid_edit = {url, has_pid, masked (mask_pid), duplicate: int, err}; ok / err redirect-იდან — base.html.
+    🔐 სრული ნომერი გვერდზე არასოდეს ბრუნდება: ველი ყოველთვის ცარიელია (შეცდომის შემდეგაც), autocomplete გამორთულია. -#}
+<section class="card pid-edit" aria-labelledby="pid-edit-h">
+  <div class="card-head"><h2 id="pid-edit-h">პირადი ნომერი</h2><span class="tag">მხოლოდ ადმინი</span></div>
+  <div class="card-body">
+    <dl class="kv"><dt>ახლა</dt><dd>{% if pid_edit.has_pid %}<span class="pid-now">{{ pid_edit.masked }}</span>{% else %}<span class="muted">—</span>{% endif %}</dd></dl>
+    {% if pid_edit.err %}<div class="notice err" role="alert">{{ pid_edit.err }}</div>{% endif %}
+    {% if pid_edit.duplicate %}
+    <div class="notice warn" role="alert"><b>დუბლიკატი:</b> იგივე პირადი ნომერი აქვს კიდევ <b>{{ pid_edit.duplicate|num }}</b> ანგარიშს.
+      ასეთ ნომერზე ოქმები ავტომატურად <b>არ</b> მიება (მიბმა მხოლოდ ერთ ანგარიშზეა შესაძლებელი) — გადაამოწმეთ ანგარიშები.</div>
+    {% endif %}
+    <form method="post" action="{{ pid_edit.url }}" class="pool-form" autocomplete="off" data-busy-label="ინახება…">
+      <div class="form-row"><label class="label" for="pid-new">ახალი პირადი ნომერი</label>
+        <input id="pid-new" name="personal_id" type="password" inputmode="numeric" pattern="\d{9,11}" minlength="9" maxlength="11"
+               autocomplete="new-password" spellcheck="false" required aria-describedby="pid-new-h">
+        <span class="hint" id="pid-new-h">9–11 ციფრი · აკრეფისას დაფარულია · შენახვის შემდეგ ჩანს მხოლოდ ბოლო 4 ციფრი.
+          ნომრის ცვლილებისას ცარიელ (მიუბმელ) ოქმებს ანგარიში ავტომატურად მიება; არსებული მიბმა არ იცვლება.</span></div>
+      <div class="pool-form-act"><button class="btn btn-secondary" type="submit">შენახვა</button></div>
+    </form>
+  </div>
+</section>

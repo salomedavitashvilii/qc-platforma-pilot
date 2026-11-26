@@ -8,7 +8,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.exc import StaleDataError
 
 from .. import domain as D
 from .. import scope
@@ -232,6 +234,22 @@ FIELD_MESSAGES = {
 }
 
 
+# T-042 QA P1-01 (2026-11-25): ოქმი პარალელურად წაიშალა (Desktop run-ის გაუქმება) — QC ჩაწერა უარყოფილია,
+# არაფერი ინახება. პასუხი — არსებული QC conflict მექანიზმი (303 + შეტყობინება), ოქმის სიაზე (ოქმის გვერდი აღარ არის).
+GONE_MSG = "ოქმი წაიშალა (განაწილება გაუქმდა) — ცვლილება არ შეინახა."
+
+
+def _item_gone(db, item_id) -> bool:
+    """ბაზიდან, ახლა (identity map-ის გარეშე)."""
+    return db.scalar(select(QcItem.id).where(QcItem.id == item_id)) is None
+
+
+def _gone(ctx, back, item_id):
+    if back.startswith(f"/items/{item_id}"):
+        back = "/field" if ctx.role in D.FIELD_ROLES else "/qc"
+    return redirect(back, err=GONE_MSG)
+
+
 @router.post("/items/{item_id}/action")
 async def action(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     same_origin(request)
@@ -245,8 +263,9 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     act = data.get("action", "")
     back = safe_path(data.get("back"), f"/items/{item_id}")
     msg, wanted = None, False
+    unsent = item.first_sent_at is None
     try:
-        if act == "qcm_submit":                 # QC მენეჯერის ერთიანი ფორმა — ორივე ნაწილი ერთ ტრანზაქციაში
+        if act == "qcm_submit":                # QC მენეჯერის ერთიანი ფორმა — ორივე ნაწილი ერთ ტრანზაქციაში
             if files:
                 raise WorkflowError("ამ ფორმას ფაილი არ ერთვის.")
             data["marks"] = form.getlist("marks")
@@ -260,13 +279,18 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
             wanted = True
             msg = notify.queue(db, item, ev, ctx.user, ev.action, base_url=str(request.base_url))
         db.commit()
-    except DuplicateError as e:                 # იგივე ფორმა მეორედ — ახალი მოვლენა/მეილი არ არის
+        if unsent and item.first_sent_at is not None:         # T-044 §5 — პირველი გაგზავნის შემდეგ, ცალკე ტრანზაქცია
+            from .pool import after_send
+            after_send(db, ctx)
+    except DuplicateError as e:                # იგივე ფორმა მეორედ — ახალი მოვლენა/მეილი არ არის
         db.rollback()
         discard_new_files(db)
         return redirect(f"/items/{item_id}", ok=str(e))
     except ConflictError as e:
         db.rollback()
         discard_new_files(db)
+        if _item_gone(db, item_id):             # ვერსიის CAS 0 მწკრივზე — ოქმი წაიშალა
+            return _gone(ctx, back, item_id)
         db.refresh(item)
         if act == "field_respond" and item.field_response and item.field_responded_at:
             who = db.get(User, item.field_responder_id) if item.field_responder_id else None
@@ -285,6 +309,12 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
                            err=str(e), form_restore=form_restore(form, data), form_restore_action=act,
                            form_restore_missing=missing_codes(db, item_id, data) if act == "qcm_codes" else [])
         return redirect(f"/items/{item_id}?back={quote(back)}", err=str(e))
+    except (IntegrityError, StaleDataError):
+        db.rollback()
+        discard_new_files(db)
+        if _item_gone(db, item_id):             # FK / UPDATE წაშლილ ოქმზე (მაგ. კომენტარი) — კონტროლირებადი უარი
+            return _gone(ctx, back, item_id)
+        raise                                   # 🔐 სხვა DB შეცდომა არ იმალება
     except Exception:
         db.rollback()
         discard_new_files(db)

@@ -27,6 +27,7 @@ from ... import domain as D
 from ...models import DistributionBacklog, DistributionRun, ItemPerson, QcEvent, QcItem, Setting, User
 from ..directory import NOT_FIELD, UNSORTED, FieldDirectory
 from ..people import clean_name, name_key
+from .. import cad_guard as G
 from . import algo, source
 
 _PREVIEWS: dict[str, tuple[float, dict]] = {}
@@ -58,9 +59,18 @@ def resolve_records(records, directory):
     return ok, not_field, unsorted
 
 
+def open_backlog(db) -> list:
+    """ღია backlog (status=open), **გარდა** კოდებისა, რომლებიც სხვა გზით უკვე განაწილდა (qc_items-ში ნებისმიერი
+    kind / state). T-043 QA P2: ასეთი ჩანაწერი აღარ ნაწილდება და ნაშთში აღარ ითვლება; status **არ იცვლება**
+    (T-033-ის ლოგიკა უცვლელია)."""
+    rows = list(db.scalars(select(DistributionBacklog).where(DistributionBacklog.status == "open")))
+    taken = G.existing_by_code(db, [b.cadcode for b in rows]) if rows else {}
+    return [b for b in rows if G.norm_code(b.cadcode) not in taken]
+
+
 def _backlog_records(db):
     out = []
-    for b in db.scalars(select(DistributionBacklog).where(DistributionBacklog.status == "open")):
+    for b in open_backlog(db):
         r = dict(b.record)
         r["backlog"] = True
         r["backlog_id"] = b.id
@@ -95,6 +105,16 @@ def prepare(db, params: dict) -> dict:
             removed_archived += r["first_paper_id"] in archived       # არქივირებული — ხელახლა არ ნაწილდება
         else:
             kept.append(r)
+    # T-043: ერთი კოდი — ერთხელ (ნებისმიერი არსებული ჩანაწერი, სხვა ოქმითაც); ერთ წყაროში განმეორებული კოდი — პირველი
+    by_code, seen_codes, kept2, removed_cadcode = G.existing_by_code(db, [r["cadcode"] for r in kept]), set(), [], 0
+    for r in kept:
+        nc = G.norm_code(r["cadcode"])
+        if nc in by_code or nc in seen_codes:
+            removed_cadcode += 1
+            continue
+        seen_codes.add(nc)
+        kept2.append(r)
+    kept = kept2
     records = [r for r in kept if algo.zone_of(r["cadcode"]) not in excl_zones]
     n_excl_zone = len(kept) - len(records)
 
@@ -163,6 +183,7 @@ def prepare(db, params: dict) -> dict:
         "counts": {"pool": n_pool, "backlog": len(backlog), "open_status": open_status,
                    "open_status_total": sum(open_status.values()),
                    "existing": removed_existing, "existing_archived": removed_archived, "excluded_zone": n_excl_zone,
+                   "existing_cadcode": removed_cadcode,
                    "not_field": len(not_field), "unsorted": len(unsorted),
                    "candidates": len(ok), "blocks": len(blocks),
                    "selected": sum(blocks[k]["n"] for k in chosen_set),
@@ -210,8 +231,12 @@ def confirm(db, token: str, user, role: str = D.QC_MANAGER) -> DistributionRun:
     with _LOCK:                                       # ერთდროული დადასტურებისგან დაცვა (პროცესის შიგნით)
         if preview.get("confirmed_run"):
             return db.get(DistributionRun, preview["confirmed_run"])
+        # 🔐 T-043: საერთო საკეტი (ოთხივე გზა) — საბოლოო შემოწმებამდე, commit-მდე; preview ძველია → აქ თავიდან
+        G.begin_locked(db, "hosted")
         user_ids = {uid for (uid,) in db.execute(select(User.id))}
         existing = {(p, c) for p, c in db.execute(select(QcItem.protocol_number, QcItem.cadcode))}
+        taken = set(G.existing_by_code(db, [r["cadcode"] for r in preview["rows"]]
+                                       + [r["cadcode"] for r in preview["overflow_rows"]]))
         run = DistributionRun(created_by_id=user.id, params=preview["params"], seed=preview["seed"],
                               source_info=preview["source"],
                               summary={"counts": preview["counts"], "operators": preview["operators"],
@@ -220,10 +245,14 @@ def confirm(db, token: str, user, role: str = D.QC_MANAGER) -> DistributionRun:
         db.add(run)
         db.flush()
         now = dt.datetime.now()
-        n = skipped = 0
+        n = skipped = skipped_cadcode = 0
         for r in preview["rows"]:
             if (r["protocol"], r["cadcode"]) in existing:
                 skipped += 1
+                continue
+            nc = G.norm_code(r["cadcode"])
+            if nc in taken:                            # კოდი უკვე განაწილებულია (სხვა ოქმით / სხვა გზით / ამ batch-ში)
+                skipped_cadcode += 1
                 continue
             item = QcItem(
                 protocol_number=r["protocol"], cadcode=r["cadcode"], kind=D.SYSTEMATIC,
@@ -245,21 +274,31 @@ def confirm(db, token: str, user, role: str = D.QC_MANAGER) -> DistributionRun:
                 if b is not None:
                     b.status = "assigned"
             existing.add((r["protocol"], r["cadcode"]))
+            taken.add(nc)
             n += 1
         carried = 0
         open_keys = {(b.protocol_number, b.cadcode) for b in db.scalars(select(DistributionBacklog))}
+        open_codes = {G.norm_code(c) for (c,) in db.execute(select(DistributionBacklog.cadcode)
+                                                            .where(DistributionBacklog.status == "open"))}
         for r in preview["overflow_rows"]:
             key = (r["protocol"], r["cadcode"])
             if key in existing or key in open_keys:
+                continue
+            onc = G.norm_code(r["cadcode"])
+            if onc in taken:                           # T-043: უკვე განაწილებული კოდი backlog-ში არ გადადის
+                skipped_cadcode += 1
+                continue
+            if onc in open_codes:                      # იგივე კოდი backlog-ში უკვე ელოდება (სხვა ოქმით)
                 continue
             rec = {k: r[k] for k in ("cadcode", "first_paper_id", "first_oqmi", "first_moxaz",
                                      "first_status", "disp_dt", "protocol_count")}
             db.add(DistributionBacklog(protocol_number=r["protocol"], cadcode=r["cadcode"],
                                        block_key=r["block"], record=rec, run_id=run.id))
             open_keys.add(key)
+            open_codes.add(onc)
             carried += 1
         run.item_count = n
-        run.summary = dict(run.summary, skipped=skipped, carried_over=carried)
+        run.summary = dict(run.summary, skipped=skipped, carried_over=carried, skipped_cadcode=skipped_cadcode)
         db.commit()
         preview["confirmed_run"] = run.id
         return run
