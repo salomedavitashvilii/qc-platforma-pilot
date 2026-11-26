@@ -2,9 +2,10 @@
     კონტექსტი `refill_stats` Backend-ისაა (06_QA/evidence/T-046/ui-monitoring-assessment.md §3). სანამ ის არ არსებობს ან
     ცარიელია → „მონაცემი ჯერ არ არის“. 🔐 მხოლოდ აგრეგატები: რიცხვები და trigger — PID, კოდი, სახელი, ID არასოდეს.
     ზღვრები (Backend-ის `limits`; არ მოვიდა → პილოტის შეთანხმებული: ≤ 1 000 ღია, მედიანა ≤ 1 500 ms, მაქს. ≤ 3 000 ms). -#}
+{%- macro isnum(x) %}{{ 1 if (x is number and x is not boolean and x == x) else '' }}{% endmacro %}
 {%- set rs = refill_stats if refill_stats is defined and refill_stats else none %}
-{%- set L = (rs.limits if rs and rs.limits else {}) %}
-{%- set LIM_OPEN = L.open_max or 1000 %}{% set LIM_MED = L.median_ms or 1500 %}{% set LIM_MAX = L.max_ms or 3000 %}
+{%- set L = (rs.limits if rs and rs.limits is mapping else {}) %}
+{%- set LIM_OPEN = L.open_max if isnum(L.open_max) else 1000 %}{% set LIM_MED = L.median_ms if isnum(L.median_ms) else 1500 %}{% set LIM_MAX = L.max_ms if isnum(L.max_ms) else 3000 %}
 {%- set TRIG = {'page_open': 'გვერდის გახსნა', 'first_send': 'პირველი გაგზავნა', 'poll': 'ავტოგანახლება', 'admin': 'ადმინი', 'other': 'სხვა'} %}
 <section class="card pool-sec pool-perf" id="p-perf" aria-labelledby="p-perf-h">
   <div class="card-head"><h2 id="p-perf-h">შევსების სიჩქარე</h2>
@@ -16,13 +17,18 @@
       საკეტის ლოდინი, გამოტოვებული შევსებები და ღია / მიცემული ოქმები — პილოტის ზღვრებთან შედარებით.</p>
   </div></div>
   {% else %}
-  {%- set d = rs.duration_ms or {} %}{% set w = rs.lock_wait_ms or {} %}
-  {%- set over_med = d.median is number and d.median > LIM_MED %}{% set over_max = d.max is number and d.max > LIM_MAX %}
-  {%- set over_open = rs.open_count is number and rs.open_count > LIM_OPEN %}
+  {%- set d = rs.duration_ms if rs.duration_ms is mapping else {} %}{% set w = rs.lock_wait_ms if rs.lock_wait_ms is mapping else {} %}
+  {#- ზღვრის შედარება მხოლოდ რიცხვზე. მწვანე — მხოლოდ როცა სამივე (მედიანა, მაქს., ღია) რიცხვია და ზღვრებშია;
+      აკლია ან არარიცხვითია → ნეიტრალური „მონაცემი არასრულია“ (არასრული ტელემეტრია ჯანსაღად არ გამოჩნდეს). #}
+  {%- set ok_med = isnum(d.median) %}{% set ok_max = isnum(d.max) %}{% set ok_open = isnum(rs.open_count) %}
+  {%- set over_med = ok_med and d.median > LIM_MED %}{% set over_max = ok_max and d.max > LIM_MAX %}
+  {%- set over_open = ok_open and rs.open_count > LIM_OPEN %}
   <div class="card-body">
     {% if over_med or over_max or over_open %}
-    <div class="notice warn" role="status"><span><b>ზღვარი გადაჭარბებულია — აუზის ზრდა ჩერდება.</b>
+    <div class="notice warn" role="status"><span><b>ზღვარი გადაჭარბებულია — აუზის მოცულობას ნუ გაზრდით.</b>
       {% if over_med %}მედიანა {{ d.median|num }} ms &gt; {{ LIM_MED|num }} ms. {% endif %}{% if over_max %}მაქსიმუმი {{ d.max|num }} ms &gt; {{ LIM_MAX|num }} ms. {% endif %}{% if over_open %}ღია {{ rs.open_count|num }} &gt; {{ LIM_OPEN|num }}.{% endif %}</span></div>
+    {% elif not (ok_med and ok_max and ok_open) %}
+    <div class="notice info" role="status"><span><b>მონაცემი არასრულია</b> — ზღვრებთან შედარება შეუძლებელია ({% if not ok_med %}მედიანა {% endif %}{% if not ok_max %}მაქსიმუმი {% endif %}{% if not ok_open %}ღია ოქმები{% endif %} აკლია).</span></div>
     {% else %}
     <div class="notice ok" role="status"><span>ზღვრებში: მედიანა ≤ {{ LIM_MED|num }} ms, მაქსიმუმი ≤ {{ LIM_MAX|num }} ms, ღია ≤ {{ LIM_OPEN|num }}.</span></div>
     {% endif %}
@@ -44,6 +50,6 @@
     </tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
-  <div class="card-body"><p class="hint">„გამოტოვებული“ — შევსება, რომელმაც საკეტი დროულად ვერ აიღო (filling). ზღვრის გადაჭარბებისას აუზის მოცულობა არ იზრდება (1 000 → 3 000 → 5 000), სანამ სიჩქარე არ გაუმჯობესდება.</p></div>
+  <div class="card-body"><p class="hint">„გამოტოვებული“ — შევსება, რომელმაც საკეტი დროულად ვერ აიღო (filling). ზღვრის გადაჭარბებისას აუზის მოცულობას (1 000 → 3 000 → 5 000) ნუ გაზრდით, სანამ სიჩქარე არ გაუმჯობესდება. პანელი მხოლოდ აჩვენებს — ავტომატურად არაფერს ცვლის.</p></div>
   {% endif %}
 </section>

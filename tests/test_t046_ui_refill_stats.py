@@ -40,7 +40,8 @@ def test_within_limits_shows_kpis_and_triggers():
 
 def test_over_limits_warns_stop_growth():
     html = render(refill_stats=stats(duration_ms={"median": 1600, "p95": 2900, "max": 3200}, open_count=1001))
-    assert "ზღვარი გადაჭარბებულია" in html and "ზრდა ჩერდება" in html
+    assert "ზღვარი გადაჭარბებულია" in html and "ნუ გაზრდით" in html
+    assert "ზრდა ჩერდება" not in html          # პანელი კონტროლს არ ასრულებს — მხოლოდ რეკომენდაცია
     assert html.count("accent-warn") >= 3
 
 
@@ -52,7 +53,38 @@ def test_backend_limits_override_defaults():
 
 def test_partial_data_does_not_crash():
     html = render(refill_stats={"count": 5, "duration_ms": {}, "lock_wait_ms": None})
-    assert "ზღვრებში" in html and "—" in html
+    assert "მონაცემი არასრულია" in html and "notice info" in html and "—" in html
+    assert "notice ok" not in html and "ზღვრებში" not in html
+
+
+def test_missing_or_nonnumeric_fields_are_neutral_not_green():
+    full = {"median": 140, "p95": 410, "max": 900}
+    cases = [
+        stats(duration_ms={"p95": 410, "max": 900}),                     # median აკლია
+        stats(duration_ms={"median": 140, "p95": 410}),                  # max აკლია
+        stats(open_count=None),                                          # open აკლია
+        stats(duration_ms={**full, "median": "140"}),                    # არარიცხვითი
+        stats(duration_ms={**full, "max": "n/a"}),
+        stats(open_count="640"),
+        stats(open_count=True),                                          # bool რიცხვად არ ითვლება
+        stats(duration_ms={**full, "median": float("nan")}),
+        stats(duration_ms="broken"),
+    ]
+    for s in cases:
+        html = render(refill_stats=s)
+        assert "მონაცემი არასრულია" in html, s
+        assert "notice ok" not in html and "ზღვრებში" not in html, s
+        assert "გადაჭარბებულია" not in html, s
+
+
+def test_known_breach_still_warns_even_if_other_fields_missing():
+    html = render(refill_stats=stats(duration_ms={"median": 2000}, open_count=None))
+    assert "ზღვარი გადაჭარბებულია" in html and "notice ok" not in html
+
+
+def test_nonnumeric_limits_fall_back_to_defaults():
+    html = render(refill_stats=stats(limits={"open_max": "x", "median_ms": None, "max_ms": True}))
+    assert "ზღვრებში" in html and "notice ok" in html
 
 
 def test_pool_page_includes_panel():
