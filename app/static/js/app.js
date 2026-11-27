@@ -391,29 +391,10 @@ document.addEventListener('click', function (e) {
 });
 
 // „ციტატა“ (textarea[data-quote]): მონიშნული ხაზები „> “-ით იწყება (უბრალო ტექსტი — შენახვა/ისტორია უცვლელია);
-// ხელახლა დაჭერა ციტატას ხსნის. ქვემოთ — გადახედვა, როგორ გამოჩნდება შენახვის შემდეგ (textContent, HTML არა).
+// ხელახლა დაჭერა ციტატას ხსნის. T-049 (სალომე): ველის ქვეშ „გადახედვის“ ბლოკი აღარ ჩანს — ციტატა ჩანს შენახვის შემდეგ.
 (function () {
   const P = '> ';
   const isQ = function (l) { return l.indexOf(P) === 0 || l === '>'; };
-  function preview(ta, box) {
-    const lines = ta.value.replace(/\r\n?/g, '\n').split('\n');
-    box.textContent = '';
-    if (!lines.some(isQ)) { box.hidden = true; return; }
-    const groups = [];                       // იგივე დაჯგუფება, რაც სერვერზე (templating.qc_text)
-    lines.forEach(function (l) {
-      const q = isQ(l);
-      const last = groups[groups.length - 1];
-      const txt = q ? (l === '>' ? '' : l.slice(P.length)) : l;
-      if (last && last.q === q) last.ls.push(txt); else groups.push({ q: q, ls: [txt] });
-    });
-    groups.forEach(function (g) {
-      const t = g.q ? g.ls.join('\n') : g.ls.join('\n').replace(/^\n+|\n+$/g, '');
-      if (!g.q && !t) return;
-      if (g.q) { const s = document.createElement('span'); s.className = 'cq'; s.textContent = t; box.appendChild(s); }
-      else box.appendChild(document.createTextNode(t));
-    });
-    box.hidden = false;
-  }
   document.querySelectorAll('textarea[data-quote]').forEach(function (ta) {
     const bar = document.createElement('div');
     bar.className = 'cq-bar';
@@ -426,11 +407,8 @@ document.addEventListener('click', function (e) {
     if (ta.closest('.qo-ws')) b.title = 'მონიშნეთ ტექსტი → „ციტატა“. ხელახლა დაჭერა ციტატას მოხსნის.';
     const h = document.createElement('span');
     h.className = 'hint'; h.textContent = 'მონიშნეთ ტექსტი → „ციტატა“. ხელახლა დაჭერა ციტატას მოხსნის.';
-    const pv = document.createElement('div');
-    pv.className = 'quote cq-preview'; pv.hidden = true; pv.setAttribute('aria-label', 'გადახედვა');
     bar.appendChild(b); bar.appendChild(h);
     ta.insertAdjacentElement('afterend', bar);
-    bar.insertAdjacentElement('afterend', pv);
     b.addEventListener('mousedown', function (e) { e.preventDefault(); });   // მონიშვნა არ იკარგება
     b.addEventListener('click', function () {
       const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
@@ -447,8 +425,6 @@ document.addEventListener('click', function (e) {
       ta.setRangeText(out, a, z, 'select');
       ta.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    ta.addEventListener('input', function () { preview(ta, pv); });
-    preview(ta, pv);
   });
 })();
 
