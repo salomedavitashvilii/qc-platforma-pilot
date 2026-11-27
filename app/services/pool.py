@@ -75,6 +75,42 @@ def _agg(xs):
     return {"median": round(statistics.median(xs), 1), "p95": round(_pct(xs, 95), 1), "max": round(xs[-1], 1)}
 
 
+# ── T-053 P1: აუზის მოცულობა — Hosted ავტორიტეტული წყარო ─────────────────────────────────
+# ერთი რიცხვი: ჩვენება (refill_stats / ადმინის ბლოკი), Desktop-ის GET capacity და ატვირთვის admission (put_pool).
+# admission cap: ახალი ატვირთვა უარყოფილია, თუ open + incoming > limit. return_operator / refill არ იბლოკება
+# (დაბრუნებამ შეიძლება ზღვარს გადააჭარბოს — ჩანს open_count > open_limit-ით; ახალი ატვირთვები მაშინ ელოდება).
+CAPACITY_SCHEMA = "qc.distribution.pool_capacity.v1"
+_REJECTS = {"pool_full": 0, "last_at": None}                 # 🔐 მხოლოდ რაოდენობა და დრო (worker-ზე, restart-ზე იშლება)
+
+
+def open_limit() -> int:
+    return int(REFILL_LIMITS["open_max"])
+
+
+def open_count(db) -> int:
+    return db.scalar(select(func.count()).select_from(DistPoolItem).where(DistPoolItem.status == "open")) or 0
+
+
+def capacity(db) -> dict:
+    """Desktop-ის პროგნოზი (ადგილს არ ჯავშნის): ლიმიტი, ღია, თავისუფალი, მოთხოვნის ტექნიკური ზღვრები."""
+    lim, n = open_limit(), open_count(db)
+    return {"schema": CAPACITY_SCHEMA, "open_limit": lim, "open_count": n, "available": max(0, lim - n),
+            "max_items": S.RUN_MAX, "max_bytes": S.RUN_BODY,
+            "capabilities": ["pool_capacity", "pool_full_409"]}
+
+
+def _admission(db, incoming: int):
+    """საკეტის ქვეშ (put_pool, replay-ის შემდეგ): open + incoming > limit → 409 pool_full, ჩაწერის გარეშე."""
+    lim, n = open_limit(), open_count(db)
+    if n + incoming > lim:
+        with _REFILL_LOCK:
+            _REJECTS["pool_full"] += 1
+            _REJECTS["last_at"] = dt.datetime.now(dt.timezone.utc)
+        log.warning("pool upload rejected reason=pool_full open_count=%d open_limit=%d requested=%d", n, lim, incoming)
+        raise S.ApiError(409, {"error": "conflict", "reason": "pool_full", "open_limit": lim, "open_count": n,
+                               "available": max(0, lim - n), "requested": incoming})
+
+
 def refill_stats(db=None):
     """ბოლო N refill-ის აგრეგატი ადმინის მონიტორინგისთვის; ჩანაწერი არ არის → None. ბაზას არ კითხულობს."""
     with _REFILL_LOCK:
@@ -96,7 +132,8 @@ def refill_stats(db=None):
             "duration_ms": _agg([r[2] for r in rows]), "lock_wait_ms": _agg([r[3] for r in rows]),
             "skipped": skipped, "skipped_pct": round(100 * skipped / len(rows), 1),
             "open_count": last[5], "assigned_count": last[6],
-            "by_trigger": by_trigger, "limits": dict(REFILL_LIMITS)}
+            "by_trigger": by_trigger, "limits": dict(REFILL_LIMITS),
+            "rejected_pool_full": _REJECTS["pool_full"], "rejected_last_at": _REJECTS["last_at"]}
 
 TABLES = ("dist_pool_uploads", "dist_pool_items", "dist_pool_pids", "dist_pool_missions", "dist_pool_rules",
           "dist_operator_state")
@@ -237,6 +274,7 @@ def put_pool(db, token, user, upload_key, body, key):
                     raise S.ApiError(409, {"error": "conflict", "reason": "run_key_reused"})
                 db.rollback()
                 return 200, prev.response
+            _admission(db, len(body["items"]))           # T-053: replay-ის შემდეგ, ჩაწერამდე, იმავე საკეტში
             hits = G.existing_by_code(db, [it["cadcode"] for it in body["items"]])
             if hits:
                 conf = sorted(({"cadcode": r.cadcode, "protocol_number": r.protocol_number, "reason": "exists"}
@@ -1045,3 +1083,88 @@ def overview_context(db) -> dict:
         "balance": {"singles_share_pct": round(100 * singles / total_open, 1) if total_open else 0,
                     "singles_ratio_pct": st["singles_ratio_pct"]},
     }
+
+
+# ── T-053 P2: ადმინის მიერ მთლიანად ღია ბლოკის ამოღება — ტექნიკური საფუძველი (route / UI ჯერ არ არის) ─────────────
+# ერთეული = canonical block_key. ამოიღება მხოლოდ ბლოკი, რომლის ყველა live ჩანაწერი open-ია; ნაწილობრივ გაცემული
+# ბლოკი დაცულია (skipped_partial). dry-run → plan_hash ზუსტ იდენტობებზე; apply მხოლოდ იგივე hash-ით, საერთო საკეტის
+# ქვეშ ხელახალი გადამოწმებით, ერთ ტრანზაქციაში: soft-remove (status=removed, DELETE არა) + ერთი audit.
+# 🔐 PID (DistPoolPid) ამ ეტაპზე ხელუხლებელია: წაშლის / აღდგენის / ავტომატური ხელახალი ატვირთვის დაბლოკვის საბოლოო
+#    პოლიტიკა ლუკას თანხმობას ელოდება (T-053 D-5/D-7). soft-remove შექცევადია; შეუქცევადი ნაბიჯი არ კეთდება.
+REMOVE_MAX_BLOCKS = 500
+REMOVE_REASONS = ("manual",)                                   # საბოლოო სია — D-6
+
+
+class RemovalError(Exception):
+    def __init__(self, status, body):
+        super().__init__(body.get("error"))
+        self.status, self.body = status, body
+
+
+def removal_plan(db, block_keys) -> dict:
+    """READ-ONLY: თითო ბლოკზე open / assigned, რომელი ამოიღება, plan_hash. ჩანაწერი არ იცვლება."""
+    import hashlib
+    import json
+    keys = sorted({str(k).strip() for k in (block_keys or []) if str(k or "").strip()})
+    if len(keys) > REMOVE_MAX_BLOCKS:
+        raise RemovalError(413, {"error": "too_large", "max_blocks": REMOVE_MAX_BLOCKS})
+    per = {k: {"open": [], "assigned": 0} for k in keys}
+    for i in range(0, len(keys), 500):
+        for pid_, bk, st in db.execute(select(DistPoolItem.id, DistPoolItem.block_key, DistPoolItem.status)
+                                       .where(DistPoolItem.block_key.in_(keys[i:i + 500]),
+                                              DistPoolItem.status.in_(("open", "assigned")))):
+            if st == "open":
+                per[bk]["open"].append(pid_)
+            else:
+                per[bk]["assigned"] += 1
+    blocks, ident = [], []
+    for k in keys:
+        o, a = sorted(per[k]["open"]), per[k]["assigned"]
+        ok = bool(o) and a == 0
+        blocks.append({"block_key": k, "open": len(o), "assigned": a, "removable": ok,
+                       "reason": None if ok else ("partially_assigned" if a else "no_open")})
+        if ok:
+            ident.append([k, o])
+    digest = hashlib.sha256(json.dumps(ident, separators=(",", ":")).encode()).hexdigest()
+    return {"blocks": blocks, "removable_blocks": len(ident), "removable_items": sum(len(o) for _, o in ident),
+            "skipped_partial": sum(1 for b in blocks if b["reason"] == "partially_assigned"),
+            "plan_hash": digest, "_ids": [x for _, o in ident for x in o]}
+
+
+def remove_blocks(db, actor, block_keys, expect_hash, reason="manual", comment=None, request=None) -> dict:
+    """apply: საერთო საკეტი (420042) → plan-ის ხელახალი გამოთვლა → hash-ის შედარება → soft-remove → audit → commit.
+    ცვლილება ორ ნახვას შორის (მიცემა / დაბრუნება / ატვირთვა) → 409 plan_changed, არაფერი იცვლება."""
+    from sqlalchemy import update
+    if reason not in REMOVE_REASONS:
+        raise RemovalError(422, {"error": "validation", "field": "reason"})
+    with S._lock:
+        try:
+            G.begin_locked(db, "pool_remove")
+            plan = removal_plan(db, block_keys)
+            if not expect_hash or plan["plan_hash"] != expect_hash:
+                raise RemovalError(409, {"error": "conflict", "reason": "plan_changed",
+                                         "plan_hash": plan["plan_hash"]})
+            ids = plan["_ids"]
+            if not ids:
+                raise RemovalError(409, {"error": "conflict", "reason": "nothing_to_remove"})
+            done = 0
+            for i in range(0, len(ids), 500):
+                done += db.execute(update(DistPoolItem)
+                                   .where(DistPoolItem.id.in_(ids[i:i + 500]), DistPoolItem.status == "open")
+                                   .values(status="removed", removed_reason=reason)
+                                   .execution_options(synchronize_session=False)).rowcount
+            if done != len(ids):                       # საკეტის ქვეშ არ უნდა მოხდეს — უსაფრთხოდ უკან
+                raise RemovalError(409, {"error": "conflict", "reason": "plan_changed"})
+            # 🔐 audit — მხოლოდ რაოდენობები, ბლოკები და hash; PID / სახელები / ოქმის ნომრები არა
+            _audit(db, actor, "pool_blocks_removed", "dist_pool", None,
+                   {"reason": reason, "comment": (comment or "").strip()[:500] or None,
+                    "blocks": [b["block_key"] for b in plan["blocks"] if b["removable"]],
+                    "items": done, "skipped_partial": plan["skipped_partial"], "plan_hash": plan["plan_hash"]},
+                   request)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    log.warning("pool blocks removed blocks=%d items=%d skipped_partial=%d", plan["removable_blocks"], done,
+                plan["skipped_partial"])
+    return {k: v for k, v in plan.items() if k != "_ids"} | {"removed_items": done}

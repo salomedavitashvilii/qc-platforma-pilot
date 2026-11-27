@@ -33,6 +33,16 @@ def _page_gate():
         raise HTTPException(503, "აუზის ცხრილები ჯერ არ არის შექმნილი (scripts/migrate_dist_pool.py).")
 
 
+# ── Desktop: GET /api/v1/distribution/pool/capacity (T-053 P1) ──────────────
+# პროგნოზი ადგილის დაჯავშნის გარეშე; ავტორიტეტული შემოწმება — PUT-ში, საკეტის ქვეშ. პერსონალური მონაცემი არ არის.
+@router.get(S.BASE + "/pool/capacity", include_in_schema=False)
+@_guard
+async def pool_capacity(request: Request, db=Depends(get_db, scope="function")):
+    P.gate()
+    S.authenticate(request, db)
+    return _json(200, await run_in_threadpool(P.capacity, db))
+
+
 # ── Desktop: PUT /api/v1/distribution/pool/{upload_key} (§2) ────────────────
 @router.put(S.BASE + "/pool/{upload_key}", include_in_schema=False)
 @_guard
