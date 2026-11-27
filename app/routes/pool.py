@@ -290,3 +290,62 @@ async def upload_rollback(up_id: int, request: Request, ctx=Depends(require(D.AD
         return redirect(BASE, err=str(e))
     return redirect(BASE, ok=f"ატვირთვა #{up_id} გაუქმდა: წაიშალა {res['deleted']} ღია ჩანაწერი, "
                              f"მიცემული {res['kept']} რჩება.")
+
+
+# ── T-053 P2: ადმინი — მთლიანად ღია ბლოკების ამოღება (სერვისი: P.removal_plan / P.remove_blocks) ─────────────
+# 🔐 require(ADMIN) + same_origin; View As-ში POST ცენტრალურად იბლოკება (main.csrf_guard), გვერდზე ქმედებები არ იხატება.
+REMOVE_URL = BASE + "/remove"
+
+
+def _remove_err(e: "P.RemovalError") -> str:
+    b, f = e.body, e.body.get("field")
+    if f == "comment":
+        return "მიუთითეთ ამოღების განმარტება (სავალდებულო, მაქს. 500 სიმბოლო)."
+    if f == "reason":
+        return "აირჩიეთ ამოღების მიზეზი."
+    if b.get("reason") == "plan_changed":
+        return ("აუზი შეიცვალა გადახედვის შემდეგ (მიცემა, დაბრუნება ან ატვირთვა) — არაფერი ამოღებულა. "
+                "ხელახლა მონიშნეთ ბლოკები და გადახედეთ.")
+    if b.get("reason") == "nothing_to_remove":
+        return "მონიშნულ ბლოკებში მთლიანად ღია ბლოკი აღარ არის — არაფერი ამოღებულა."
+    if b.get("error") == "too_large":
+        return f"ერთ ჯერზე მაქსიმუმ {P.REMOVE_MAX_BLOCKS} ბლოკი."
+    return "ამოღება ვერ შესრულდა — არაფერი შეცვლილა."
+
+
+@router.get(REMOVE_URL)
+def remove_page(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
+    _page_gate()
+    return render(request, ctx, "distribution/pool_remove.html", active="distribution",
+                  cand=P.removal_candidates(db), history=P.removal_history(db), plan=None, selected=[])
+
+
+@router.post(REMOVE_URL + "/preview")
+async def remove_preview(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
+    form = await _form(request)
+    keys = [k for k in form.getlist("block") if k]
+    if not keys:
+        return redirect(REMOVE_URL, err="მონიშნეთ მინიმუმ ერთი ბლოკი.")
+    try:
+        plan = await run_in_threadpool(P.removal_plan, db, keys)
+    except P.RemovalError as e:
+        return redirect(REMOVE_URL, err=_remove_err(e))
+    plan = {k: v for k, v in plan.items() if k != "_ids"}
+    return render(request, ctx, "distribution/pool_remove.html", active="distribution",
+                  cand=None, history=None, plan=plan, selected=sorted(set(keys)),
+                  reasons=[(r, P.REMOVE_REASON_LABELS[r]) for r in P.REMOVE_REASONS])
+
+
+@router.post(REMOVE_URL + "/apply")
+async def remove_apply(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
+    form = await _form(request)
+    keys = [k for k in form.getlist("block") if k]
+    try:
+        res = await run_in_threadpool(P.remove_blocks, db, ctx.user, keys, (form.get("plan_hash") or "").strip(),
+                                      (form.get("reason") or "").strip(), form.get("comment"), request)
+    except P.RemovalError as e:
+        return redirect(REMOVE_URL, err=_remove_err(e))
+    msg = f"ამოღებულია {res['removable_blocks']} ბლოკი, {res['removed_items']} ოქმი."
+    if res["skipped_partial"]:
+        msg += f" ნაწილობრივ მიცემული {res['skipped_partial']} ბლოკი დაცულია და არ შეხებია."
+    return redirect(REMOVE_URL, ok=msg)

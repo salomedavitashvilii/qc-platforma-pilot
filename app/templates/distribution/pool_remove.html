@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}აუზიდან ბლოკების ამოღება{% endblock %}
+{% block content %}
+{#- T-053 P2 — ადმინი: მთლიანად ღია ბლოკების ამოღება. გადაწყვეტა — მხოლოდ სერვისი (pool.removal_plan / remove_blocks),
+    საერთო საკეტის ქვეშ ხელახალი შემოწმებით. ნაწილობრივ მიცემული ბლოკი დაცულია. მიცემული ოქმები და QC ისტორია ხელუხლებელია.
+    🔐 პირადი ნომერი და პირების სახელები აქ არ ჩანს (მხოლოდ ბლოკი, ზონა, ბლოკის მენეჯერი, რაოდენობები). -#}
+{%- set RO = ctx is defined and ctx and ctx.viewer %}
+<div class="page-head">
+  <div>
+    <div class="small head-links"><a href="/distribution/pool">← აუზი</a></div>
+    <h1>ბლოკების ამოღება</h1>
+    <div class="sub">ამოიღება მხოლოდ <b>მთლიანად ღია</b> საკადასტრო ბლოკი — მისი ყველა ოქმი ჯერ არავისთვის მიუციათ.
+      ოქმები არ იშლება: ინიშნება „ამოღებულად“, ხოლო იგივე კოდი შემდეგ შეიძლება ხელახლა აიტვირთოს.</div>
+  </div>
+</div>
+{% set sub = 'pool' %}{% include "distribution/_subnav.html" %}
+{% if RO %}<div class="notice info" role="note">მომხმარებლის ხედი — მხოლოდ ნახვა: ამოღება მიუწვდომელია.</div>{% endif %}
+
+{% if plan %}
+{# ── 2. გადახედვა და დადასტურება ─────────────────────────────── #}
+<section class="card pool-sec" id="r-preview" aria-labelledby="r-preview-h">
+  <div class="card-head"><h2 id="r-preview-h">გადახედვა</h2><span class="muted small">ჯერ არაფერი შეცვლილა</span></div>
+  <div class="card-body">
+    <div class="counters">
+      <span class="counter">ამოიღება: <b>{{ plan.removable_blocks|num }}</b> ბლოკი · <b>{{ plan.removable_items|num }}</b> ოქმი</span>
+      {% if plan.skipped_partial %}<span class="counter">დაცულია (ნაწილობრივ მიცემული): <b>{{ plan.skipped_partial|num }}</b></span>{% endif %}
+    </div>
+    <div class="table-wrap"><table class="data compact">
+      <thead><tr><th>ბლოკი</th><th class="num">ღია</th><th class="num">მიცემული</th><th>შედეგი</th></tr></thead>
+      <tbody>{% for b in plan.blocks %}<tr{% if not b.removable %} class="pool-off"{% endif %}>
+        <td class="mono">{{ b.block_key }}</td><td class="num">{{ b.open|num }}</td><td class="num">{{ b.assigned|num }}</td>
+        <td>{% if b.removable %}<span class="chip c-blue">ამოიღება</span>{% elif b.reason == 'partially_assigned' %}<span class="chip c-yellow">დაცულია — ნაწილობრივ მიცემული</span>{% else %}<span class="chip c-gray">ღია ოქმი აღარ აქვს</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% if plan.removable_blocks and not RO %}
+    <form method="post" action="/distribution/pool/remove/apply" class="pool-form">
+      {% for k in selected %}<input type="hidden" name="block" value="{{ k }}">{% endfor %}
+      <input type="hidden" name="plan_hash" value="{{ plan.plan_hash }}">
+      <div class="form-row"><label class="label" for="r-reason">მიზეზი</label>
+        <select id="r-reason" name="reason" required>{% for v, l in reasons %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label class="label" for="r-comment">განმარტება <span class="muted small">(სავალდებულო)</span></label>
+        <textarea id="r-comment" name="comment" required maxlength="500" placeholder="რატომ ამოიღება ეს ბლოკები აუზიდან…"></textarea></div>
+      <div class="form-actions">
+        <a class="btn btn-secondary btn-sm" href="/distribution/pool/remove">გაუქმება</a>
+        <button class="btn btn-danger btn-sm" type="submit" data-confirm="აუზიდან ამოიღოს {{ plan.removable_blocks }} ბლოკი ({{ plan.removable_items }} ოქმი)? მიცემული ოქმები არ შეეხება.">ამოღება — {{ plan.removable_blocks|num }} ბლოკი, {{ plan.removable_items|num }} ოქმი</button>
+      </div>
+      <p class="hint">დადასტურებისას სერვერი იმავე საკეტის ქვეშ ხელახლა ამოწმებს: თუ გადახედვის შემდეგ რომელიმე ბლოკიდან ოქმი გაიცა ან აუზი სხვაგვარად შეიცვალა, არაფერი ამოიღება.</p>
+    </form>
+    {% elif not plan.removable_blocks %}
+    <div class="notice warn" role="status">მონიშნულ ბლოკებში მთლიანად ღია ბლოკი არ არის — ამოსაღები არაფერია.</div>
+    <p><a class="btn btn-secondary btn-sm" href="/distribution/pool/remove">უკან</a></p>
+    {% endif %}
+  </div>
+</section>
+{% else %}
+{# ── 1. მოსანიშნი ბლოკები ─────────────────────────────────────── #}
+<section class="card pool-sec" id="r-full" aria-labelledby="r-full-h">
+  <div class="card-head"><h2 id="r-full-h">მთლიანად ღია ბლოკები</h2>
+    <span class="muted small">{{ cand.full_total|num }} ბლოკი · {{ cand.full_items|num }} ოქმი · ძველი პირველი</span></div>
+  {% if cand.full %}
+  <form method="post" action="/distribution/pool/remove/preview">
+    <div class="card-body flush table-wrap"><table class="data compact">
+      <thead><tr><th><span class="sr">მონიშვნა</span></th><th>ბლოკი</th><th>ზონა</th><th>მენეჯერი</th><th class="num">ოქმი</th><th>აუზშია</th></tr></thead>
+      <tbody>{% for b in cand.full %}<tr>
+        <td>{% if not RO %}<input type="checkbox" name="block" value="{{ b.block_key }}" id="rb-{{ loop.index }}" aria-label="მონიშვნა — ბლოკი {{ b.block_key }}">{% endif %}</td>
+        <td class="mono"><label for="rb-{{ loop.index }}">{{ b.block_key }}</label></td><td>{{ b.zone or '—' }}</td><td>{{ b.manager or '—' }}</td>
+        <td class="num">{{ b.open|num }}</td><td class="mono small">{{ b.since|local_dt }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% if cand.full_total > cand.limit %}<div class="card-body"><p class="hint">ნაჩვენებია პირველი {{ cand.limit|num }} ბლოკი.</p></div>{% endif %}
+    {% if not RO %}<div class="card-body"><button class="btn btn-primary btn-sm" type="submit">გადახედვა — რა ამოიღება</button>
+      <span class="hint">ამოღება ჯერ არ ხდება: შემდეგ ეტაპზე ნახავთ რაოდენობებს და დაადასტურებთ.</span></div>{% endif %}
+  </form>
+  {% else %}<div class="card-body"><div class="empty"><h2>მთლიანად ღია ბლოკი არ არის</h2><p>აუზში ყველა ბლოკი ან ნაწილობრივ მიცემულია, ან აუზი ცარიელია.</p></div></div>{% endif %}
+</section>
+
+<section class="card pool-sec" id="r-partial" aria-labelledby="r-partial-h">
+  <div class="card-head"><h2 id="r-partial-h">დაცული — ნაწილობრივ მიცემული ბლოკები</h2><span class="muted small">{{ cand.partial_total|num }} ბლოკი · არ ამოიღება</span></div>
+  {% if cand.partial %}
+  <div class="card-body flush table-wrap"><table class="data compact">
+    <thead><tr><th>ბლოკი</th><th>ზონა</th><th>მენეჯერი</th><th class="num">ღია</th><th class="num">მიცემული</th></tr></thead>
+    <tbody>{% for b in cand.partial %}<tr class="pool-off"><td class="mono">{{ b.block_key }}</td><td>{{ b.zone or '—' }}</td><td>{{ b.manager or '—' }}</td><td class="num">{{ b.open|num }}</td><td class="num">{{ b.assigned|num }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="card-body"><p class="muted small">ნაწილობრივ მიცემული ბლოკი არ არის.</p></div>{% endif %}
+</section>
+
+{# ── 3. ისტორია ──────────────────────────────────────────────── #}
+<section class="card pool-sec" id="r-history" aria-labelledby="r-history-h">
+  <div class="card-head"><h2 id="r-history-h">ამოღებების ისტორია</h2><span class="muted small">ბოლო 50 · აუდიტიდან</span></div>
+  {% if history %}
+  <div class="card-body flush table-wrap"><table class="data compact">
+    <thead><tr><th>როდის</th><th>ვინ</th><th>მიზეზი</th><th>განმარტება</th><th class="num">ბლოკი</th><th class="num">ოქმი</th></tr></thead>
+    <tbody>{% for h in history %}<tr>
+      <td class="mono small">{{ h.at|local_dt }}</td><td>{{ h.actor or '—' }}</td><td>{{ h.reason or '—' }}</td><td>{{ h.comment or '—' }}</td>
+      <td class="num"><details><summary>{{ h.blocks|length|num }}</summary><div class="mono small">{{ h.blocks|join(', ') }}</div></details></td>
+      <td class="num">{{ h.items|num }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="card-body"><p class="muted small">ამოღება ჯერ არ ყოფილა.</p></div>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

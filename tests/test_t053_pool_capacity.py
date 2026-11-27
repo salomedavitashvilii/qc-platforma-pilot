@@ -143,7 +143,7 @@ def test_removal_hash_mismatch_changes_nothing(pw, db):
     plan = P.removal_plan(db, ["202.99.01.01.001"])
     give_block(db, "202.99.01.01.001", pw["op"].id)                                          # ორ ნახვას შორის — მიცემა
     with pytest.raises(P.RemovalError) as e:
-        P.remove_blocks(db, pw["admin"], ["202.99.01.01.001"], plan["plan_hash"])
+        P.remove_blocks(db, pw["admin"], ["202.99.01.01.001"], plan["plan_hash"], comment="x")
     assert e.value.status == 409 and e.value.body["reason"] == "plan_changed"
     assert not pool_rows(db, status="removed")
     assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "pool_blocks_removed")) == 0

@@ -1092,6 +1092,9 @@ def overview_context(db) -> dict:
 #    პოლიტიკა ლუკას თანხმობას ელოდება (T-053 D-5/D-7). soft-remove შექცევადია; შეუქცევადი ნაბიჯი არ კეთდება.
 REMOVE_MAX_BLOCKS = 500
 REMOVE_REASONS = ("manual",)                                   # საბოლოო სია — D-6
+REMOVE_REASON_LABELS = {"manual": "ადმინისტრატორის გადაწყვეტილება"}
+REMOVE_COMMENT_MAX = 500
+REMOVE_LIST_MAX = 500
 
 
 class RemovalError(Exception):
@@ -1136,6 +1139,11 @@ def remove_blocks(db, actor, block_keys, expect_hash, reason="manual", comment=N
     from sqlalchemy import update
     if reason not in REMOVE_REASONS:
         raise RemovalError(422, {"error": "validation", "field": "reason"})
+    comment = (comment or "").strip()
+    if not comment:                                    # სავალდებულო განმარტება (სალომე, T-053 P2)
+        raise RemovalError(422, {"error": "validation", "field": "comment"})
+    if len(comment) > REMOVE_COMMENT_MAX:
+        raise RemovalError(422, {"error": "validation", "field": "comment", "max": REMOVE_COMMENT_MAX})
     with S._lock:
         try:
             G.begin_locked(db, "pool_remove")
@@ -1156,7 +1164,7 @@ def remove_blocks(db, actor, block_keys, expect_hash, reason="manual", comment=N
                 raise RemovalError(409, {"error": "conflict", "reason": "plan_changed"})
             # 🔐 audit — მხოლოდ რაოდენობები, ბლოკები და hash; PID / სახელები / ოქმის ნომრები არა
             _audit(db, actor, "pool_blocks_removed", "dist_pool", None,
-                   {"reason": reason, "comment": (comment or "").strip()[:500] or None,
+                   {"reason": reason, "comment": comment,
                     "blocks": [b["block_key"] for b in plan["blocks"] if b["removable"]],
                     "items": done, "skipped_partial": plan["skipped_partial"], "plan_hash": plan["plan_hash"]},
                    request)
@@ -1167,3 +1175,36 @@ def remove_blocks(db, actor, block_keys, expect_hash, reason="manual", comment=N
     log.warning("pool blocks removed blocks=%d items=%d skipped_partial=%d", plan["removable_blocks"], done,
                 plan["skipped_partial"])
     return {k: v for k, v in plan.items() if k != "_ids"} | {"removed_items": done}
+
+
+def removal_candidates(db, limit=REMOVE_LIST_MAX) -> dict:
+    """ადმინის სია (READ-ONLY): ღია ჩანაწერის მქონე ბლოკები — მთლიანად ღია (მოსანიშნი) და ნაწილობრივ მიცემული (დაცული).
+    ამოღების გადაწყვეტა მაინც removal_plan-ია (საკეტის ქვეშ ხელახლა)."""
+    is_open = case((DistPoolItem.status == "open", 1), else_=0)
+    rows = db.execute(
+        select(DistPoolItem.block_key, func.min(DistPoolItem.zone), func.min(DistPoolItem.manager_id),
+               func.sum(is_open), func.count(), func.min(DistPoolItem.created_at))
+        .where(DistPoolItem.status.in_(("open", "assigned")))
+        .group_by(DistPoolItem.block_key).having(func.sum(is_open) > 0)
+        .order_by(func.min(DistPoolItem.created_at), DistPoolItem.block_key)).all()
+    names = dict(db.execute(select(User.id, User.full_name)).all())
+    full, partial = [], []
+    for bk, zone, mid, n_open, n_all, first in rows:
+        r = {"block_key": bk, "zone": zone, "manager": names.get(mid), "open": int(n_open or 0),
+             "assigned": int(n_all - (n_open or 0)), "since": first}
+        (partial if r["assigned"] else full).append(r)
+    return {"full": full[:limit], "full_total": len(full), "full_items": sum(r["open"] for r in full),
+            "partial": partial[:limit], "partial_total": len(partial), "limit": limit}
+
+
+def removal_history(db, limit=50) -> list:
+    """ამოღებების ისტორია AuditLog-იდან (pool_blocks_removed): ვინ, როდის, მიზეზი, განმარტება, ბლოკები, ოქმები."""
+    out = []
+    for a in db.scalars(select(AuditLog).where(AuditLog.action == "pool_blocks_removed")
+                        .order_by(AuditLog.id.desc()).limit(limit)):
+        d = a.detail or {}
+        out.append({"id": a.id, "at": a.at, "actor": a.actor.full_name if a.actor else None,
+                    "reason": REMOVE_REASON_LABELS.get(d.get("reason"), d.get("reason")), "comment": d.get("comment"),
+                    "blocks": d.get("blocks") or [], "items": d.get("items") or 0,
+                    "skipped_partial": d.get("skipped_partial") or 0})
+    return out
