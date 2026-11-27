@@ -318,13 +318,16 @@
             infoCard = ('<div class="card"><div class="card-head"><h2>ოქმის ინფორმაცია</h2></div><div class="card-body">' + k.outerHTML + '</div></div>');
           }
         }
-        ['.stepper', '.resp-banner'].forEach(function (q) { const n = doc.querySelector(q); if (n) parts.push(n.outerHTML); });
+        // T-056 (Codex, ab1ab6b): სწრაფი ნახვა — მხოლოდ წასაკითხი. გადმოტანილი ნაწილის კლონიდან იშლება ყველა სამუშაო ფორმა და
+        // მართვის ელემენტი; სრული ოქმის გვერდი (ეს DOMParser-ის ცალკე დოკუმენტია) არ იცვლება.
+        const ro = function (n) { const k = n.cloneNode(true); k.querySelectorAll('form, dialog, button, input, select, textarea').forEach(function (x) { x.remove(); }); return k.outerHTML; };
+        ['.stepper', '.resp-banner'].forEach(function (q) { const n = doc.querySelector(q); if (n) parts.push(ro(n)); });
         if (infoCard) parts.push(infoCard);
         doc.querySelectorAll('.split > div:first-child > .card').forEach(function (c) {
-          if (c.querySelector('.kv, .quote') && !c.querySelector('form#review-form:not(details form)')) parts.push(c.outerHTML);
+          if (c.querySelector('.kv, .quote') && !c.querySelector('form#review-form:not(details form)')) parts.push(ro(c));
         });
         const tl = doc.querySelector('.timeline');
-        if (tl) { tl.querySelectorAll('li:nth-child(n+6)').forEach(function (li) { li.remove(); }); parts.push('<div class="card"><div class="card-head"><h2>ისტორია</h2><span class="muted small">ბოლო 5</span></div><div class="card-body">' + tl.outerHTML + '</div></div>'); }
+        if (tl) { tl.querySelectorAll('li:nth-child(n+6)').forEach(function (li) { li.remove(); }); parts.push('<div class="card"><div class="card-head"><h2>ისტორია</h2><span class="muted small">ბოლო 5</span></div><div class="card-body">' + ro(tl) + '</div></div>'); }
         const lost = drawerEl.contains(document.activeElement) && drawerEl.querySelector('.drawer-body').contains(document.activeElement);
         drawerEl.querySelector('.drawer-head .grow').innerHTML = '<div class="eyebrow">სწრაფი ნახვა</div><h2 id="drawer-title">' + esc(h1 ? Array.prototype.map.call(h1.childNodes, function (n) { return n.classList && n.classList.contains('sr-only') ? '' : n.textContent; }).join('').trim() : '') + '</h2>' +
           (cad ? cad.outerHTML : '') + (sub ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + sub.innerHTML + '</div>' : '');

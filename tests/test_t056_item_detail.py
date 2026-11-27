@@ -138,3 +138,12 @@ def test_queue_keeps_t049_manager_label(db, people):
     it = make_item(db, people, protocol="6156009", cad=CAD, managers=("mgr", "mgr2"))
     info = _info(login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}?back=%2Fqc%3Ftab%3Dtodo&queue=1").text)
     assert "(პასუხისმგებელი)" not in info and "(CC)" in info
+
+
+def test_quick_peek_is_read_only():
+    """Codex (ab1ab6b, Edge): სწრაფ ნახვაში გადმოტანილ ბარათებში ფორმები აღარ ხვდება — ყველა ნაწილი ro()-ს გადის."""
+    js = open("app/static/js/app.js", encoding="utf-8").read()
+    peek = js[js.index("function openPeek"):js.index(".catch(function (e)", js.index("function openPeek"))]
+    assert "querySelectorAll('form, dialog, button, input, select, textarea')" in peek
+    assert "parts.push(ro(c))" in peek and "ro(tl)" in peek and "parts.push(ro(n))" in peek
+    assert "c.outerHTML" not in peek and "tl.outerHTML" not in peek and "parts.push(n.outerHTML)" not in peek
