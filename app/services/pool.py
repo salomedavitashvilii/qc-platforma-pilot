@@ -1254,7 +1254,7 @@ def _removed_rows(db, items):
     rows = {}
     for col, vals in ((DistPoolItem.cad_key, keys), (DistPoolItem.protocol_number, protos)):
         for i in range(0, len(vals), 500):
-            for x in db.execute(select(DistPoolItem.id, DistPoolItem.cad_key, DistPoolItem.protocol_number,
+            for x in db.execute(select(DistPoolItem.id, DistPoolItem.cadcode, DistPoolItem.cad_key, DistPoolItem.protocol_number,
                                        DistPoolItem.removed_reason, DistPoolItem.record, DistPoolItem.upload_id)
                                 .where(col.in_(vals[i:i + 500]), DistPoolItem.status == "removed",
                                        DistPoolItem.removed_reason.like(BAN + "%"))):
@@ -1294,30 +1294,41 @@ def _removed_ban(db, body, token=None, restore_code=None):
     for x in rows.values():
         by_proto[_pnum(x.protocol_number)].append(x)
         by_cad[x.cad_key].append(x)
-    exact, review, restored = set(), set(), set()
+    exact, review, restored = {}, {}, set()
     allowed = set(grant.item_ids or []) if grant is not None else set()
-    for it in items:
+
+    def _ref(it, x, why):
+        # 🔐 ოქმის ზუსტი იდენტობა (Desktop-ისთვის): ატვირთვის ელემენტი + ამოღებული ჩანაწერის კოდი; PID / სახელი — არა
+        return {"cadcode": it["cadcode"], "protocol_number": str(it["protocol_number"]),
+                "removed_cadcode": x.cadcode if x is not None else None, "reason": why}
+
+    for idx, it in enumerate(items):
         ck, pn = G.norm_code(it["cadcode"]), _pnum(it["protocol_number"])
         same = [x for x in by_proto.get(pn, []) if up_sys.get(x.upload_id, "") in ("", system)]
         if same:
             ids = {x.id for x in same}
-            if ids <= allowed:
+            moved = [x for x in same if x.cad_key != ck]
+            if moved:                                          # იგივე ოქმი, სხვა canonical კოდი — აღდგენითაც არა
+                exact[idx] = _ref(it, moved[0], "cadcode_changed")
+            elif ids <= allowed:                               # აღდგენა — სრული იდენტობა: სისტემა + ნომერი + კოდი
                 restored |= ids
             else:
-                exact.add(it["cadcode"])
+                exact[idx] = _ref(it, same[0], "removed")
             continue
         new_at = _ts(it.get("protocol_created_at"))
         for x in by_cad.get(ck, []):
             old_at = _ts((x.record or {}).get("protocol_created_at"))
             if not (new_at and old_at and new_at > old_at and up_sys.get(x.upload_id, "") in ("", system)):
-                review.add(it["cadcode"])
+                review[idx] = _ref(it, x, "same_code_other_protocol")
                 break
-    for err, codes in (("removed_requires_manual_restore", exact), ("removed_identity_review", review)):
-        if codes:
-            out = sorted(codes)
-            log.warning("pool upload rejected reason=%s codes=%d", err, len(out))
+    for err, hits in (("removed_requires_manual_restore", exact), ("removed_identity_review", review)):
+        if hits:
+            refs = [hits[i] for i in sorted(hits)]
+            log.warning("pool upload rejected reason=%s items=%d", err, len(refs))
             raise S.ApiError(409, {"error": err, "capacity_version": CAPACITY_VERSION,
-                                   "cadcodes": out[:BAN_LIST_MAX], "count": len(out)})
+                                   "cadcodes": sorted({r["cadcode"] for r in refs})[:BAN_LIST_MAX],
+                                   "protocols": [{"index": i, **hits[i]} for i in sorted(hits)][:BAN_LIST_MAX],
+                                   "count": len(refs)})
     if grant is not None and restored != allowed:              # ავტორიზაცია — ზუსტად მის ჩანაწერებზე, მთლიანად
         log.warning("pool upload rejected reason=restore_grant_mismatch")
         raise S.ApiError(409, {"error": "restore_grant_mismatch", "capacity_version": CAPACITY_VERSION,

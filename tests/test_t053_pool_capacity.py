@@ -189,7 +189,9 @@ def test_removed_code_banned_for_new_upload_key_and_replay_recreates_nothing(pw,
     r = pput(pw, pbody(block(pw, "202.99.01.01.001", 1), uk=str(uuid.uuid4())))              # ახალი key — აკრძალვა
     assert r.status_code == 409
     assert r.json() == {"error": "removed_requires_manual_restore", "capacity_version": 1,
-                        "cadcodes": ["202.99.01.01.001.001"], "count": 1}
+                        "cadcodes": ["202.99.01.01.001.001"], "count": 1,
+                        "protocols": [{"index": 0, "cadcode": "202.99.01.01.001.001", "protocol_number": "9000001",
+                                       "removed_cadcode": "202.99.01.01.001.001", "reason": "removed"}]}
     assert _open(db) == 0 and _count(db, DistPoolUpload) == 1
     mix = block(pw, "202.99.01.01.001", 1) + block(pw, "202.99.01.01.005", 1, proto0=9100000)
     assert pput(pw, pbody(mix, uk=str(uuid.uuid4()))).json()["error"] == "removed_requires_manual_restore"
@@ -327,3 +329,33 @@ def test_admin_revoke_grant(pw, db):
     assert P.revoke_restore_grant(db, pw["admin"], g["grant_id"]) is False
     r, _ = _gput(pw, block(pw, "202.99.01.01.001", 2), code=g["code"])
     assert r.json()["error"] == "restore_grant_invalid"
+
+
+def test_restore_with_changed_cadcode_rejected_grant_kept(pw, db):
+    """Codex QA c8c3ff3: იგივე სისტემა + ოქმის ID, სხვა canonical კოდი → 409, ჩანაწერი არ იქმნება, grant არ იხარჯება."""
+    from app.models import DistPoolRestoreGrant
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    _remove(pw, db, ["202.99.01.01.001"])
+    g = _grant(pw, db, ["202.99.01.01.001"])
+    moved = block(pw, "202.99.01.01.002", 2)                                                # იგივე ნომრები, სხვა კოდები
+    r, _ = _gput(pw, moved, code=g["code"])
+    assert r.status_code == 409 and r.json()["error"] == "removed_requires_manual_restore"
+    body = r.json()
+    assert body["count"] == 2 and {p["reason"] for p in body["protocols"]} == {"cadcode_changed"}
+    assert body["protocols"][0] == {"index": 0, "cadcode": "202.99.01.01.002.001", "protocol_number": "9000001",
+                                    "removed_cadcode": "202.99.01.01.001.001", "reason": "cadcode_changed"}
+    assert _open(db) == 0
+    db.expire_all()
+    assert db.get(DistPoolRestoreGrant, g["grant_id"]).used_at is None
+    ok, _ = _gput(pw, block(pw, "202.99.01.01.001", 2), code=g["code"])                     # სწორი იდენტობით — 201
+    assert ok.status_code == 201
+
+
+def test_ban_409_lists_exact_protocols(pw, db):
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    _remove(pw, db, ["202.99.01.01.001"])
+    r, _ = _gput(pw, block(pw, "202.99.01.01.005", 1, proto0=9500000) + block(pw, "202.99.01.01.001", 1))
+    b = r.json()
+    assert b["error"] == "removed_requires_manual_restore" and b["count"] == 1
+    assert b["protocols"] == [{"index": 1, "cadcode": "202.99.01.01.001.001", "protocol_number": "9000001",
+                               "removed_cadcode": "202.99.01.01.001.001", "reason": "removed"}]
