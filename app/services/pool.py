@@ -1114,7 +1114,6 @@ REMOVE_REASON_LABELS = {
     "stale": "მოძველებული — აღარ გაიცემა",
 }
 REMOVE_REASONS = tuple(REMOVE_REASON_LABELS)
-BAN_LIST_MAX = 100
 
 
 class RemovalError(Exception):
@@ -1297,10 +1296,9 @@ def _removed_ban(db, body, token=None, restore_code=None):
     exact, review, restored = {}, {}, set()
     allowed = set(grant.item_ids or []) if grant is not None else set()
 
-    def _ref(it, x, why):
-        # 🔐 ოქმის ზუსტი იდენტობა (Desktop-ისთვის): ატვირთვის ელემენტი + ამოღებული ჩანაწერის კოდი; PID / სახელი — არა
-        return {"cadcode": it["cadcode"], "protocol_number": str(it["protocol_number"]),
-                "removed_cadcode": x.cadcode if x is not None else None, "reason": why}
+    def _ref(it, why):
+        # wire კონტრაქტი (T-053-T-058-WIRE-CONTRACT.md): canonical cadcode + მოთხოვნის ოქმის ტექსტური ID + მიზეზი; PID / სახელი არა
+        return {"cadcode": G.norm_code(it["cadcode"]), "protocol_number": str(it["protocol_number"]), "reason": why}
 
     for idx, it in enumerate(items):
         ck, pn = G.norm_code(it["cadcode"]), _pnum(it["protocol_number"])
@@ -1309,26 +1307,26 @@ def _removed_ban(db, body, token=None, restore_code=None):
             ids = {x.id for x in same}
             moved = [x for x in same if x.cad_key != ck]
             if moved:                                          # იგივე ოქმი, სხვა canonical კოდი — აღდგენითაც არა
-                exact[idx] = _ref(it, moved[0], "cadcode_changed")
+                exact[idx] = _ref(it, "removed")
             elif ids <= allowed:                               # აღდგენა — სრული იდენტობა: სისტემა + ნომერი + კოდი
                 restored |= ids
             else:
-                exact[idx] = _ref(it, same[0], "removed")
+                exact[idx] = _ref(it, "removed")
             continue
         new_at = _ts(it.get("protocol_created_at"))
         for x in by_cad.get(ck, []):
             old_at = _ts((x.record or {}).get("protocol_created_at"))
             if not (new_at and old_at and new_at > old_at and up_sys.get(x.upload_id, "") in ("", system)):
-                review[idx] = _ref(it, x, "same_code_other_protocol")
+                review[idx] = _ref(it, "identity_review")
                 break
-    for err, hits in (("removed_requires_manual_restore", exact), ("removed_identity_review", review)):
-        if hits:
-            refs = [hits[i] for i in sorted(hits)]
-            log.warning("pool upload rejected reason=%s items=%d", err, len(refs))
-            raise S.ApiError(409, {"error": err, "capacity_version": CAPACITY_VERSION,
-                                   "cadcodes": sorted({r["cadcode"] for r in refs})[:BAN_LIST_MAX],
-                                   "protocols": [{"index": i, **hits[i]} for i in sorted(hits)][:BAN_LIST_MAX],
-                                   "count": len(refs)})
+    if exact or review:
+        # ერთი ფორმა: ორივე მიზეზი ერთად → removed_identity_review; items — ყველა დაზარალებული ოქმი (PUT-ის საზღვრებში)
+        hits = {**exact, **review}
+        err = "removed_identity_review" if review else "removed_requires_manual_restore"
+        items_out = [hits[i] for i in sorted(hits)]
+        log.warning("pool upload rejected reason=%s items=%d", err, len(items_out))
+        raise S.ApiError(409, {"error": err, "capacity_version": CAPACITY_VERSION, "items": items_out,
+                               "count": len(items_out)})
     if grant is not None and restored != allowed:              # ავტორიზაცია — ზუსტად მის ჩანაწერებზე, მთლიანად
         log.warning("pool upload rejected reason=restore_grant_mismatch")
         raise S.ApiError(409, {"error": "restore_grant_mismatch", "capacity_version": CAPACITY_VERSION,
