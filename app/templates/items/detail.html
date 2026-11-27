@@ -23,7 +23,21 @@
 {#- QC მენეჯერის ერთიანი ფორმა: სერვერის შეცდომის შემდეგ ველები ივსება form_restore-იდან (routes/items.RESTORE_ACTIONS) -#}
 {%- set fr_one = form_restore if form_restore and form_restore_action == 'qcm_submit' else none -%}
 {%- set fr_missing = form_restore_missing if fr_codes and form_restore_missing else [] -%}
+{#- T-049: QC ოპერატორის გასავლელი ოქმის კომპაქტური სამუშაო სივრცე — მხოლოდ QC ოპერატორი, რიგიდან (queue ⇒ PENDING), შეფასების ფორმით.
+    მხოლოდ ვიზუალი: ფორმის ველები, მოქმედებები, ვალიდაცია და მონაცემი უცვლელია; სხვა როლები / მდგომარეობები — ძველი განლაგება.
+    CSS — მხოლოდ .qo-ws-ის ქვეშ. -#}
+{%- set qo_ws = ctx.role == D.QC_OPERATOR and queue and 'save_review' in acts -%}
+{%- set redi = redi_url(item.protocol_number) -%}
 {#- ხელახალი ჩვენება POST-ის მისამართზეა (/items/N/action) — JS ოქმის ჩვეულებრივ მისამართს აბრუნებს, რომ F5-მა ფორმა თავიდან არ გაგზავნოს -#}
+{% if qo_ws %}
+<div class="qo-ws">
+<div class="qo-nav"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
+  <nav class="qo-nav-links" aria-label="ოქმებს შორის ნავიგაცია">
+    <a class="btn btn-ghost btn-sm qo-nav-btn" href="{{ back }}" data-qo-leave><span aria-hidden="true">←</span> სიაში დაბრუნება</a>
+    {% if next_id %}<a class="btn btn-secondary btn-sm qo-nav-btn qo-next" href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1" data-qo-leave>შემდეგი ოქმი <span aria-hidden="true">→</span></a>
+    {% else %}<span class="btn btn-secondary btn-sm qo-nav-btn qo-next is-off" role="link" aria-disabled="true" title="რიგში შემდეგი გასავლელი ოქმი არ არის">შემდეგი ოქმი <span aria-hidden="true">→</span></span>{% endif %}
+  </nav>
+{% else %}
 <div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
   <div>
     <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}{% if skip_url %} · <a class="skip-next" href="{{ skip_url }}" title="ეს ოქმი სიაში რჩება გადაუწყვეტელი — სტატუსი არ იცვლება">შემდეგი დაბრუნებული ოქმი (გამოტოვება) →</a>{% endif %}{% if change_card and not ctx.viewer and (change_card.verdict.ok or change_card.decision.ok) %} · <a class="dc-jump" href="#change-request">გადაწყვეტილების შეცვლის მოთხოვნა ↓</a>{% elif decision_change and not change_card and not ctx.viewer and (decision_change.can_request or decision_change.can_change or decision_change.can_decide) %} · <a class="dc-jump" href="#decision-change">{{ 'გადაწყვეტილების შეცვლის მოთხოვნა განსახილველია ↓' if decision_change.can_decide else 'გადაწყვეტილების შეცვლა ↓' }}</a>{% endif %}</div>
@@ -40,6 +54,7 @@
       {% if unresolved_surveyor and unresolved_surveyor.assigned %}<span class="tag" title="ფაილში მითითებული ამზომველი პლატფორმაში ვერ მოიძებნა">ამზომველი მიეთითა ხელით{% if unresolved_surveyor.file_name %} (ფაილში: {{ unresolved_surveyor.file_name }}){% endif %}</span>{% endif %}
     </div>
   </div>
+{% endif %}
   {% if unresolved_surveyor and not unresolved_surveyor.assigned %}
   <div class="unres-note" role="note"><span class="rs-ico" aria-hidden="true">!</span>
     <span>ფაილში მითითებული: <b>{{ unresolved_surveyor.file_name or '—' }}</b> — პლატფორმაში ვერ მოიძებნა. აირჩიეთ ამზომველი სიიდან.</span></div>
@@ -71,7 +86,7 @@
     {% if item.dispute_count %}<span class="counter" title="რამდენჯერ არ დაეთანხმა ველი (დადასტურებული)">არ დათანხმება: <b>{{ item.dispute_count }}</b></span>{% endif %}
     {% if item.return_count %}<span class="counter">QC-მ დააბრუნა: <b>{{ item.return_count }}</b></span>{% endif %}
     {% if show_false_fix and item.false_fix_count %}<span class="counter" title="„შესწორდა“ მოინიშნა, QC-მ კი გაუსწორებელი ნახა — მხოლოდ მენეჯერებს და ადმინს უჩანს">ცრუ „შესწორდა“: <b>{{ item.false_fix_count }}</b></span>{% endif %}
-    <span class="counter" title="ერთდროული ცვლილებისგან დაცვა">ვერსია {{ item.version }}</span>
+    {% if not qo_ws %}<span class="counter" title="ერთდროული ცვლილებისგან დაცვა">ვერსია {{ item.version }}</span>{% endif %}
   </div>
 </div>
 {# Pre-QC ბმული — მხოლოდ Admin: QC როლს Pre-QC არ უჩანს. მდგომარეობას static/js/preqc-bridge.js ადგენს. #}
@@ -125,6 +140,49 @@
 
 <div class="split">
 <div>
+  {% if qo_ws %}
+  {#- T-049 §5: Header + „ოქმის ინფორმაცია“ — ერთი კომპაქტური სექცია. დამალულია (არა წაშლილი): ბლოკი, ზონა / სექტორი,
+      საველე წარმოება, ოქმის შემდგენის ცალკე ველი, „(პასუხისმგებელი)“, დანიშვნის თარიღი, „(D)“. -#}
+  <section class="card qo-info" aria-labelledby="qo-cad">
+    <div class="qo-info-head">
+      {#- T-049 (საბოლოო): საკადასტრო კოდი — მთავარი, ერთიანი ტექსტით (სეგმენტების გარეშე) + კოპირება; ოქმის ნომერი — მეორეხარისხოვანი,
+          ცალკე copy აიქონის გარეშე; REDI ამ ხედში მხოლოდ ოქმის ნომერს აკოპირებს (REDI-ზე არ გადადის). სხვა ხედების REDI ბმული უცვლელია. -#}
+      <div class="qo-id">
+        <div class="qo-cad-line">
+          <h1 class="qo-cad cad-code" id="qo-cad"><span class="sr-only">საკადასტრო კოდი </span>{{ item.cadcode|trim or '—' }}</h1>
+          {% if item.cadcode %}<button type="button" class="copy-btn qo-cad-copy" data-copy="{{ item.cadcode|trim }}" data-copy-ok="კოდი დაკოპირდა" aria-label="საკადასტრო კოდის კოპირება" title="საკადასტრო კოდის კოპირება"><span class="i-copy">{{ icon('copy', 16) }}</span><span class="i-done">{{ icon('check', 16) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}
+        </div>
+        <div class="qo-proto-line">
+          <span class="qo-proto">ოქმი {{ item.protocol_number }}</span>
+          {% if redi %}<button type="button" class="qo-redi" data-copy="{{ item.protocol_number|trim }}" data-copy-ok="ნომერი დაკოპირდა" aria-label="REDI — ოქმის ნომრის კოპირება" title="ოქმის ნომრის კოპირება REDI-ში ჩასასმელად">REDI</button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}
+        </div>
+      </div>
+      <div class="qo-flags">
+        <span class="qo-pair">{{ state_chip(item.state, view, item.close_reason, item.is_draft) }}<span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span></span>{% if item.checked_at %}<span class="muted small" title="შემოწმდა">{{ item.checked_at|dt }}</span>{% endif %}
+        {% if legacy_label %}<span class="tag legacy" title="ჩანაწერი ისტორიული მონაცემებიდან გადმოვიდა">{{ legacy_label }}</span>{% endif %}
+        {% if item.qc_error and show_qc_error %}<span class="tag tag-bad">ოპერატორის შეცდომა</span>{% endif %}
+        {% if item.both_right and show_qc_error %}<span class="tag">ორივე მართალია</span>{% endif %}
+        {% if pending_req and qc_side %}<span class="tag tag-warn">მოთხოვნილია სტატუსის შეცვლა</span>{% endif %}
+        {% if item.clarified %}<span class="tag">დაზუსტების შემდეგ</span>{% endif %}
+        {% if unresolved_surveyor and unresolved_surveyor.assigned %}<span class="tag" title="ფაილში მითითებული ამზომველი პლატფორმაში ვერ მოიძებნა">ამზომველი მიეთითა ხელით{% if unresolved_surveyor.file_name %} (ფაილში: {{ unresolved_surveyor.file_name }}){% endif %}</span>{% endif %}
+        <span class="presence inline" data-presence="{{ item.id }}" data-self="1" hidden><i class="presence-dot" aria-hidden="true"></i><span class="presence-who"></span></span>
+        <a class="btn btn-sm btn-ghost qo-note-btn" href="/notes?item={{ item.id }}">შენიშვნის დატოვება</a>
+      </div>
+    </div>
+    <dl class="qo-kv">
+      <div><dt>ნახაზის შეტანა</dt><dd>{{ item.drawing_date|dt or '—' }}</dd></div>
+      <div class="qo-kv-sv"><dt id="qo-sv-dt">ამზომველები</dt>
+        <dd class="qo-sv-dd"><span class="qo-sv-list" id="qo-sv-list" data-saved="{{ item.surveyors|selectattr('user_id')|map(attribute='user_id')|join(',') }}">{% for p in item.surveyors %}<span class="qo-sv-name">{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">მიუბმელი</span>{% endif %}</span>{% else %}—{% endfor %}</span>
+          <span class="tag tag-warn qo-sv-dirty" id="qo-sv-dirty" hidden title="ამზომველები შეინახება შეფასებასთან ერთად">შეუნახავი</span>
+          <button type="button" class="copy-btn qo-sv-edit" data-open-dialog="qo-sv-dlg" aria-haspopup="dialog" aria-label="ამზომველების რედაქტირება" title="ამზომველების რედაქტირება"><span aria-hidden="true">✎</span></button></dd></div>
+      <div><dt>საველე მენეჯერი</dt><dd>{% for p in item.managers %}{{ p.display_name }}{% if not p.is_primary %} <span class="muted small">(CC)</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}{{ item.field_manager.full_name if item.field_manager else '—' }}{% endfor %}</dd></div>
+      {% if show_operator %}<div><dt>QC ოპერატორი</dt><dd>{{ item.operator.full_name if item.operator else '—' }}</dd></div>{% endif %}
+      {% if item.sporadic_meta %}{% set m = item.sporadic_meta %}
+      <div><dt>დათვალიერება</dt><dd>{{ m.survey_day|date }}{% if m.survey_time %} {{ m.survey_time }}{% endif %}{% if m.tr_name %} · {{ m.tr_name }}{% endif %}{% if m.scheduler %} <span class="muted small">· დაგეგმა {{ m.scheduler }}</span>{% endif %}</dd></div>
+      {% endif %}
+    </dl>
+  </section>
+  {% else %}
   <div class="card">
     <div class="card-head"><h2>ოქმის ინფორმაცია <span class="presence inline" data-presence="{{ item.id }}" data-self="1" hidden><i class="presence-dot" aria-hidden="true"></i><span class="presence-who"></span></span></h2>{% if ctx.role in ('surveyor', 'qc_operator', 'field_manager', 'qc_manager', 'admin') %}<a class="btn btn-sm btn-ghost" href="/notes?item={{ item.id }}">შენიშვნის დატოვება</a>{% endif %}</div>
     <div class="card-body">
@@ -144,6 +202,7 @@
       </dl>
     </div>
   </div>
+  {% endif %}
 
   {# ── QC შეფასება ───────────────────────────────────────────── #}
 
@@ -151,21 +210,21 @@
     <div class="card-head"><h2>QC შეფასება</h2>{% if item.corrected_confirmed %}<span class="chip c-green">M — გასწორება დადასტურებულია</span>{% endif %}</div>
     <div class="card-body">
     {% if 'save_review' in acts %}
-      <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data" id="review-form" class="qc-review">
+      <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data" id="review-form" class="qc-review"{% if qo_ws %} data-qo-guard{% if fr_send is not none %} data-dirty="1"{% endif %}{% endif %}>
         <input type="hidden" name="version" value="{{ item.version }}">
         <input type="hidden" name="back" value="{{ back }}">
         {%- set v_missing = fr_send is not none and not fr_send.verdict %}
         <div class="form-row qr-verdict req-group" data-req="verdict"{% if v_missing %} aria-invalid="true"{% endif %}>
-          <span class="label" id="qr-verdict-l">ვერდიქტი</span>
+          <span class="label" id="qr-verdict-l">{{ 'სტატუსი' if qo_ws else 'ვერდიქტი' }}</span>
           <div class="verdicts" role="radiogroup" aria-labelledby="qr-verdict-l" aria-describedby="qr-verdict-err">
             {% for v, hint in [(D.POSITIVE, 'ველზე არ იგზავნება'), (D.NEGATIVE, 'ხარვეზი — გასასწორებელი'), (D.RECOMMENDATION, 'ველი წერს „გავითვალისწინებთ“'), (D.CLARIFICATION, 'კითხვა — სტატუსი პასუხის შემდეგ')] if v in VERDICT_CHOICES %}
-            <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if (fr_send.verdict if fr_send is not none else item.verdict) == v %}checked{% endif %}{% if v_missing and loop.first %} data-restore-focus{% endif %}><label for="v-{{ v }}"><span class="v-txt">{{ VERDICT_LABELS[v] }}<small>{{ hint }}</small></span></label></div>
+            <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if (fr_send.verdict if fr_send is not none else item.verdict) == v %}checked{% endif %}{% if v_missing and loop.first %} data-restore-focus{% endif %}><label for="v-{{ v }}"{% if qo_ws %} title="{{ hint }}"{% endif %}><span class="v-txt">{{ VERDICT_LABELS[v] }}{% if not qo_ws %}<small>{{ hint }}</small>{% endif %}</span></label></div>
             {% endfor %}
           </div>
-          <p class="field-err" id="qr-verdict-err"{% if not v_missing %} hidden{% endif %}>აირჩიეთ ვერდიქტი — გაგზავნა მის გარეშე შეუძლებელია.</p>
+          <p class="field-err" id="qr-verdict-err"{% if not v_missing %} hidden{% endif %}>{{ 'აირჩიეთ სტატუსი' if qo_ws else 'აირჩიეთ ვერდიქტი' }} — გაგზავნა მის გარეშე შეუძლებელია.</p>
         </div>
         <div class="form-row qr-comment">
-          <label class="label" for="qc_comment">QC კომენტარი <span class="muted small" id="cmt-hint">(უარყოფით / რეკომენდაციაზე{% if CLARIFICATION_ENABLED %} / დაზუსტებაზე{% endif %} სავალდებულო)</span></label>
+          <label class="label" for="qc_comment">QC კომენტარი{% if not qo_ws %} <span class="muted small" id="cmt-hint">(უარყოფით / რეკომენდაციაზე{% if CLARIFICATION_ENABLED %} / დაზუსტებაზე{% endif %} სავალდებულო)</span>{% endif %}</label>
           <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" data-quote placeholder="რა არის ხარვეზი, სად, რა უნდა გასწორდეს…">{{ fr_send.qc_comment if fr_send is not none and fr_send.qc_comment is not none else (item.qc_comment or '') }}</textarea>
         </div>
         {% include "items/_codes_field.html" %}
@@ -177,7 +236,7 @@
             <button class="btn btn-secondary" name="action" value="save_review" type="submit" title="შენახვა გაგზავნის გარეშე" aria-label="შენახვა (გაგზავნის გარეშე)">შენახვა</button>
             <button class="btn btn-primary" name="action" value="send" type="submit">✓ დადასტურება და გაგზავნა</button>
           </div>
-          <p class="hint qr-note">„შენახვა“ ოქმს არ აგზავნის. დღის რაოდენობაში და რეპორტში (D) ოქმი გაგზავნის მომენტიდან ითვლება.</p>
+          {% if not qo_ws %}<p class="hint qr-note">„შენახვა“ ოქმს არ აგზავნის. დღის რაოდენობაში და რეპორტში (D) ოქმი გაგზავნის მომენტიდან ითვლება.</p>{% endif %}
         </div>
       </form>
     {% else %}
@@ -414,7 +473,8 @@
   {# ── QC ოპერატორი: ერთიანი „გადაწყვეტილების შეცვლის მოთხოვნა“ (services/change_requests.operator_card, 2026-11-19).
        ორი არსებული მოთხოვნა — საწყისი შეფასება (request_verdict_change) და გადამოწმების გადაწყვეტილება (decision-change);
        ჩანს მხოლოდ ის მოქმედება, რომლის უფლებაც არის, სხვაზე — მიზეზი. View As — მხოლოდ ნახვა. ── #}
-  {% if change_card %}{% set cv = change_card.verdict %}{% set cd = change_card.decision %}
+  {#- T-049 §10: გასავლელ, ჯერ გაუგზავნელ ოქმზე სექცია არ ჩანს (ფუნქციონალი / უფლებები უცვლელია; გაგზავნილზე — ჩანს) -#}
+  {% if change_card and not (qo_ws and not item.first_sent_at) %}{% set cv = change_card.verdict %}{% set cd = change_card.decision %}
   <div class="card cr-card" id="change-request">
     <div class="card-head"><h2>გადაწყვეტილების შეცვლის მოთხოვნა</h2></div>
     <div class="card-body">
@@ -726,8 +786,10 @@
   {% endif %}
 
   {% if 'comment' in acts %}
-  <div class="card">
-    <div class="card-head"><h2>კომუნიკაცია</h2><span class="muted small">კომენტარი სტატუსს არ ცვლის</span></div>
+  {#- T-049 §11: QC ოპერატორის სამუშაო სივრცეში — დახურული collapsible; ფორმა, უფლებები და ისტორია უცვლელია -#}
+  {% if qo_ws %}<details class="card qo-comm"><summary class="qo-comm-sum"><span class="qo-comm-ico" aria-hidden="true">{{ icon('notes', 16) }}</span>კომუნიკაცია<span class="qo-comm-chev" aria-hidden="true">{{ icon('chevron', 14) }}</span></summary>
+  {% else %}<div class="card">
+    <div class="card-head"><h2>კომუნიკაცია</h2><span class="muted small">კომენტარი სტატუსს არ ცვლის</span></div>{% endif %}
     <div class="card-body">
       <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data">
         <input type="hidden" name="action" value="comment"><input type="hidden" name="back" value="{{ back }}">
@@ -740,7 +802,7 @@
         </div>
       </form>
     </div>
-  </div>
+  {% if qo_ws %}</details>{% else %}</div>{% endif %}
   {% endif %}
 </div>
 
@@ -853,5 +915,6 @@
   </div>
 </div>
 </div>
+{% if qo_ws %}</div>{% endif %}
 {% endblock %}
 {% block scripts %}{% if ctx.role == D.ADMIN %}<script src="/static/js/preqc-bridge.js?v={{ ASSET_V }}"></script>{% endif %}<script src="/static/js/qc-rules.js?v={{ ASSET_V }}"></script><script src="/static/js/presence.js?v={{ ASSET_V }}"></script>{% endblock %}

@@ -859,9 +859,6 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 }
 .cq-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .cq-bar .hint { margin: 0; }
-.cq-preview { margin-top: 8px; }
-.cq-preview::before { content: "გადახედვა"; display: block; font-size: 11.5px; font-style: normal; color: var(--muted); margin-bottom: 2px; }
-.cq-preview[hidden] { display: none; }
 .counters { display: flex; gap: 6px; flex-wrap: wrap; }
 .counter { font-size: 12px; padding: 4px 11px; border-radius: 999px; background: var(--card); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--hairline); }
 .counter b { font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -2519,3 +2516,112 @@ table.rep td.r-sum { background: var(--sunk); }
 .ret-edit-form textarea { width: 100%; }
 .drawer-body .ret-edit { display: none; }
 @media (max-width: 640px) { .ret-edit-btn { min-height: 44px; } .ret-edit-form .form-actions .btn { flex: 1 1 auto; min-height: 44px; } }
+
+/* ── T-049: QC ოპერატორის გასავლელი ოქმი — კომპაქტური სამუშაო სივრცე. ყველა წესი მხოლოდ .qo-ws-ის ქვეშ ── */
+.qo-ws .qo-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; }
+.qo-ws .qo-nav-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.qo-ws .qo-nav-btn { min-height: 36px; }
+.qo-ws .qo-next { margin-left: 4px; }
+.qo-ws .qo-next.is-off { opacity: .55; cursor: not-allowed; box-shadow: inset 0 0 0 1px var(--border); }
+.qo-ws .qo-nav > .counters { margin-left: auto; }
+.qo-ws .qo-nav > .unres-note, .qo-ws .qo-nav > .arch-note { flex: 1 1 100%; order: 3; margin: 0; }
+.qo-ws .stepper { padding: 10px 16px; margin-bottom: 12px; }
+.qo-ws .step-i { gap: 3px; }
+.qo-ws .card { margin-bottom: 12px; }
+.qo-ws .card-head { padding: 11px 18px 10px; }
+.qo-ws .card-body { padding: 14px 18px; }
+
+.qo-ws .qo-info { padding: 14px 18px 12px; }
+.qo-ws .qo-info-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;
+  padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--hairline); }
+.qo-ws .qo-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* T-049 (საბოლოო): საკადასტრო კოდი — მთავარი, ერთიანი ტექსტი; ოქმის ნომერი — მეორეხარისხოვანი */
+.qo-ws .qo-cad-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.qo-ws .qo-cad { font-family: inherit; font-size: 22px; font-weight: 650; letter-spacing: .01em; line-height: 1.25; margin: 0;
+  font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere; }
+.qo-ws .qo-cad-copy { width: 34px; height: 34px; margin: 0; color: var(--accent); background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.qo-ws .qo-cad-copy:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
+.qo-ws .qo-proto-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 26px; }
+.qo-ws .qo-proto { font-size: 12.5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qo-ws .qo-redi { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border: 0; border-radius: 7px;
+  font: inherit; font-size: 12px; font-weight: 600; color: var(--link); background: none; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--border); }
+.qo-ws .qo-redi:hover { background: var(--sunk); }
+.qo-ws .qo-redi:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.qo-ws .qo-flags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+/* „გასავლელი“ + „სისტემური“ — ერთად, ერთიანი chip-ის სტილით */
+.qo-ws .qo-pair { display: inline-flex; align-items: center; gap: 4px; }
+.qo-ws .qo-pair .tag { min-height: 24px; padding: 2px 10px; font-size: 12px; line-height: 18px; font-weight: 550;
+  box-shadow: inset 0 0 0 1px var(--border); }
+.qo-ws .qo-note-btn { margin-left: 2px; }
+.qo-ws .qo-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 20px; margin: 0; font-size: 13.5px; }
+.qo-ws .qo-kv > div { min-width: 0; }
+.qo-ws .qo-kv dt { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.qo-ws .qo-kv dd { margin: 0; overflow-wrap: anywhere; }
+.qo-ws .qo-kv-sv { grid-column: span 2; }
+/* ამზომველები: სია მარცხნივ (სახელი — განუყოფელი ერთეული, სრულად), ✎ ფიქსირებულად მარჯვნივ, „შეუნახავი“ — სიის ქვეშ */
+.qo-ws .qo-kv-sv dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "list edit" "dirty dirty";
+  align-items: start; gap: 2px 8px; }
+.qo-ws .qo-sv-list { grid-area: list; display: flex; flex-wrap: wrap; gap: 2px 0; min-width: 0; line-height: 1.45; padding-top: 3px; }
+.qo-ws .qo-sv-name { min-width: 0; }
+.qo-ws .qo-sv-name:not(:last-child)::after { content: ","; margin-right: 8px; color: var(--muted); }
+.qo-ws .qo-sv-dirty { grid-area: dirty; justify-self: start; }
+.qo-ws .qo-sv-edit { grid-area: edit; margin: 0; color: var(--link); font-size: 15px; }
+
+/* სტატუსი — კომპაქტური ღილაკები, ფერების სემანტიკა უცვლელია */
+.qo-ws .qc-review .form-row { margin-bottom: 12px; }
+.qo-ws .verdicts { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.qo-ws .verdict-opt label { flex-direction: row; align-items: center; gap: 9px; padding: 10px 14px; min-height: 44px; border-radius: 11px; }
+.qo-ws .verdict-opt label::before { margin-bottom: 0; flex: none; }
+.qo-ws .verdict-opt label:hover { transform: none; }
+.qo-ws #qc_comment { min-height: 150px; }
+.qo-ws .cq-bar .hint { display: none; }                    /* განმარტება — ღილაკის tooltip-ში */
+
+/* ხარვეზის კოდები — chip-ები კომენტარის ქვეშ; ცარიელი კონტეინერი / განმარტება არ ჩანს */
+.qo-ws .qo-codes { margin-top: -4px; }
+.qo-ws .qo-codes-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.qo-ws .qo-codes .codebox { border: 0; background: none; padding: 0; min-height: 0; gap: 4px; }
+.qo-ws .qo-codes .codebox .suggest { display: none; }
+.qo-ws .qo-codes .codebox:not(:has(.code)) { display: none; }
+.qo-ws .qo-codes .codebox .code { cursor: help; }
+.qo-ws .qo-codes-more { position: relative; }
+.qo-ws .qo-codes-more > summary { list-style: none; min-height: 30px; color: var(--muted); }
+.qo-ws .qo-codes-more > summary::-webkit-details-marker { display: none; }
+.qo-ws .qo-codes-more[open] > summary { color: var(--text); background: var(--sunk); }
+.qo-ws .qo-codes-pop { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: min(420px, 80vw);
+  border: 1px solid var(--border-strong); border-radius: 11px; background: var(--card); box-shadow: var(--shadow-3); }
+.qo-ws .qc-review:has(input[name=verdict][value=positive]:checked) .qo-codes { display: none; }
+.qo-ws .qo-codes .rec-repeat-warn { margin: 6px 0 0; }
+
+/* შენახვა / გაგზავნა */
+.qo-ws .qr-footer { padding-top: 12px; }
+
+/* ამზომველების dialog */
+.qo-ws .qo-sv-dlg { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 18px 20px 16px;
+  border: 0; border-radius: var(--radius-lg); background: var(--card); color: var(--text); box-shadow: var(--shadow-3), 0 0 0 1px var(--ring); }
+.qo-ws .qo-sv-dlg::backdrop { background: rgba(10, 12, 18, .45); }
+.qo-ws .qo-dlg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.qo-ws .qo-dlg-head h2 { font-size: 15px; font-weight: 650; margin: 0; }
+.qo-ws .qo-sv-dlg .sv-picker { margin-bottom: 8px; }
+.qo-ws .qo-dlg-note { margin: 0 0 12px; }
+.qo-ws .qo-dlg-actions { justify-content: flex-end; }
+
+/* კომუნიკაცია — დახურული collapsible */
+.qo-ws .qo-comm > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 18px;
+  cursor: pointer; list-style: none; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.qo-ws .qo-comm > summary::-webkit-details-marker { display: none; }
+.qo-ws .qo-comm > summary:hover { color: var(--text); }
+.qo-ws .qo-comm > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
+.qo-ws .qo-comm-ico { display: inline-flex; color: var(--muted); }
+.qo-ws .qo-comm-chev { display: inline-flex; margin-left: auto; color: var(--muted); transition: transform var(--t-med) var(--ease); }
+.qo-ws .qo-comm[open] > .qo-comm-chev, .qo-ws .qo-comm[open] .qo-comm-chev { transform: rotate(90deg); }
+.qo-ws .qo-comm[open] > summary { border-bottom: 1px solid var(--hairline); }
+
+@media (max-width: 640px) {
+  .qo-ws .qo-kv-sv { grid-column: 1 / -1; }
+  .qo-ws .qo-kv { grid-template-columns: 1fr 1fr; }
+  .qo-ws .qo-cad { font-size: 19px; }
+  .qo-ws .qo-nav > .counters { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .qo-ws .qo-comm-chev { transition: none; } }
