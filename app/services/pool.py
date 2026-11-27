@@ -1492,13 +1492,18 @@ def removal_candidates(db, limit=REMOVE_LIST_MAX) -> dict:
                                                                DistPoolRestoreGrant.expires_at > now)):
             covered |= set(g.item_ids or [])
     removed = {}
-    for pid_, bk, zone, rr in db.execute(
-            select(DistPoolItem.id, DistPoolItem.block_key, DistPoolItem.zone, DistPoolItem.removed_reason)
+    for pid_, bk, zone, rr, ck, pn in db.execute(
+            select(DistPoolItem.id, DistPoolItem.block_key, DistPoolItem.zone, DistPoolItem.removed_reason,
+                   DistPoolItem.cad_key, DistPoolItem.protocol_number)
             .where(DistPoolItem.status == "removed", DistPoolItem.removed_reason.like(BAN + "%"))
-            .order_by(DistPoolItem.block_key)):
-        r = removed.setdefault(bk, {"block_key": bk, "zone": zone, "banned": 0, "allowed": 0, "reason": None})
+            .order_by(DistPoolItem.block_key, DistPoolItem.cad_key, DistPoolItem.protocol_number)):
+        r = removed.setdefault(bk, {"block_key": bk, "zone": zone, "banned": 0, "allowed": 0, "reason": None,
+                                    "protocols": []})
         r["allowed" if pid_ in covered else "banned"] += 1
         r["reason"] = r["reason"] or REMOVE_REASON_LABELS.get(_code(rr), _code(rr))
+        # T-053 P3 (UI): ამოღებული ბლოკის **სრული** ოქმების სია, wire items[]-ის ფორმით — canonical კოდი + ოქმის ტექსტური ID
+        # (წამყვანი ნულებით, ლიმიტის გარეშე). 🔐 PID / სახელი / record არა. ლოგიკას არ ცვლის — მხოლოდ ჩვენებისთვის.
+        r["protocols"].append({"cadcode": ck, "protocol_number": str(pn)})
     removed = list(removed.values())
     return {"full": full[:limit], "full_total": len(full), "full_items": sum(r["open"] for r in full),
             "partial": partial[:limit], "partial_total": len(partial), "limit": limit, "removed": removed[:limit]}

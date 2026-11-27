@@ -135,3 +135,28 @@ def test_restore_ui_one_time_code_and_safe_logs(pw, db, caplog):
     g = re.search(r'/distribution/pool/remove/restore/(\d+)/revoke', page).group(1)
     rv = a.post(URL + f"/restore/{g}/revoke", headers=ORIGIN, follow_redirects=False)
     assert "გაუქმდა" in _msg(rv)
+
+
+def test_removed_blocks_carry_full_protocol_lists(pw, db, monkeypatch):
+    """T-053 P3: ამოღებული ბლოკის სრული ოქმების სია UI-სთვის — ტექსტი, წამყვანი ნულებით, ლიმიტის გარეშე, PID-ის გარეშე."""
+    from app import config
+    from test_distribution_api import perf
+    from test_pool import it as pit, pbody, pput
+    import uuid
+    monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    items = [pit(pw, f"202.99.01.01.007.{i:03d}", f"00{9100000 + i}", performers=[perf("ამზომველი ა", "00000000001")])
+             for i in range(1, 121)]                                                         # 120 ოქმი ერთ ბლოკში
+    assert pput(pw, pbody(items, str(uuid.uuid4()))).status_code == 201
+    upload(pw, block(pw, "202.99.01.01.008", 2, proto0=9200000))
+    for keys in (["202.99.01.01.007"], ["202.99.01.01.008"]):
+        plan = P.removal_plan(db, keys)
+        P.remove_blocks(db, pw["admin"], keys, plan["plan_hash"], "wrong_upload")
+    rem = {b["block_key"]: b for b in P.removal_candidates(db)["removed"]}
+    b7 = rem["202.99.01.01.007"]
+    assert b7["banned"] == 120 and len(b7["protocols"]) == 120                              # სრული, ხელოვნური ლიმიტის გარეშე
+    assert b7["protocols"][0] == {"cadcode": "202.99.01.01.007.001", "protocol_number": "009100001"}
+    assert all(set(p) == {"cadcode", "protocol_number"} for p in b7["protocols"])
+    assert "00000000001" not in str(rem) and "ამზომველი" not in str(rem)                    # PID / სახელი არა
+    assert [p["protocol_number"] for p in rem["202.99.01.01.008"]["protocols"]] == ["9200001", "9200002"]
+    assert login(pw["admin"], D.ADMIN).get(URL).status_code == 200
+    assert login(pw["qcm"], D.QC_MANAGER).get(URL, follow_redirects=False).status_code in (303, 403)
