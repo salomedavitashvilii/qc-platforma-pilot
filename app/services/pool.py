@@ -79,7 +79,7 @@ def _agg(xs):
 # ერთი რიცხვი: ჩვენება (refill_stats / ადმინის ბლოკი), Desktop-ის GET capacity და ატვირთვის admission (put_pool).
 # admission cap: ახალი ატვირთვა უარყოფილია, თუ open + incoming > limit. return_operator / refill არ იბლოკება
 # (დაბრუნებამ შეიძლება ზღვარს გადააჭარბოს — ჩანს open_count > open_limit-ით; ახალი ატვირთვები მაშინ ელოდება).
-CAPACITY_SCHEMA = "qc.distribution.pool_capacity.v1"
+CAPACITY_VERSION = 1                                         # T-053 API კონტრაქტი v1 (Codex Lead)
 _REJECTS = {"pool_full": 0, "last_at": None}                 # 🔐 მხოლოდ რაოდენობა და დრო (worker-ზე, restart-ზე იშლება)
 
 
@@ -94,9 +94,8 @@ def open_count(db) -> int:
 def capacity(db) -> dict:
     """Desktop-ის პროგნოზი (ადგილს არ ჯავშნის): ლიმიტი, ღია, თავისუფალი, მოთხოვნის ტექნიკური ზღვრები."""
     lim, n = open_limit(), open_count(db)
-    return {"schema": CAPACITY_SCHEMA, "open_limit": lim, "open_count": n, "available": max(0, lim - n),
-            "max_items": S.RUN_MAX, "max_bytes": S.RUN_BODY,
-            "capabilities": ["pool_capacity", "pool_full_409"]}
+    return {"capacity_version": CAPACITY_VERSION, "open_limit": lim, "open_count": n, "available": max(0, lim - n),
+            "max_items": S.RUN_MAX, "max_body_bytes": S.RUN_BODY}
 
 
 def _admission(db, incoming: int):
@@ -107,8 +106,8 @@ def _admission(db, incoming: int):
             _REJECTS["pool_full"] += 1
             _REJECTS["last_at"] = dt.datetime.now(dt.timezone.utc)
         log.warning("pool upload rejected reason=pool_full open_count=%d open_limit=%d requested=%d", n, lim, incoming)
-        raise S.ApiError(409, {"error": "conflict", "reason": "pool_full", "open_limit": lim, "open_count": n,
-                               "available": max(0, lim - n), "requested": incoming})
+        raise S.ApiError(409, {"error": "pool_full", "capacity_version": CAPACITY_VERSION, "open_limit": lim,
+                               "open_count": n, "available": max(0, lim - n), "requested_items": incoming})
 
 
 def refill_stats(db=None):

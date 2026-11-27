@@ -27,10 +27,9 @@ def _open(db):
 def test_capacity_get_contract(pw, db, cap5):
     upload(pw, block(pw, "202.99.01.01.001", 3))
     r = pw["c"].get(f"{URL}/pool/capacity", headers=H(pw))
-    assert r.status_code == 200
-    assert r.json() == {"schema": "qc.distribution.pool_capacity.v1", "open_limit": 5, "open_count": 3,
-                        "available": 2, "max_items": 5000, "max_bytes": 24 * 1024 * 1024,
-                        "capabilities": ["pool_capacity", "pool_full_409"]}
+    assert r.status_code == 200 and "no-store" in r.headers.get("cache-control", "")
+    assert r.json() == {"capacity_version": 1, "open_limit": 5, "open_count": 3, "available": 2,
+                        "max_items": 5000, "max_body_bytes": 24 * 1024 * 1024}
     assert pw["c"].get(f"{URL}/pool/capacity").status_code == 401                          # ტოკენის გარეშე
     assert pw["c"].get(f"{URL}/pool/capacity", headers=H(pw, secret="x" * 43)).status_code == 401
 
@@ -54,8 +53,8 @@ def test_limit_boundary_exact_fit_then_reject(pw, db, cap5):
     b = pbody(block(pw, "202.99.01.01.003", 1, proto0=9200000), uk=str(uuid.uuid4()))
     r = pput(pw, b)
     assert r.status_code == 409
-    assert r.json() == {"error": "conflict", "reason": "pool_full", "open_limit": 5, "open_count": 5,
-                        "available": 0, "requested": 1}
+    assert r.json() == {"error": "pool_full", "capacity_version": 1, "open_limit": 5, "open_count": 5,
+                        "available": 0, "requested_items": 1}
     assert _count(db, DistPoolUpload) == 2 and _open(db) == 5                               # ნაწილობრივი ჩანაწერი არ არის
     assert P.refill_stats() is None or P.refill_stats()["rejected_pool_full"] >= 1
 
@@ -97,7 +96,7 @@ def test_return_operator_not_blocked_by_cap(pw, db, cap5):
     assert res and _open(db) == 8                                                            # admission cap — დაბრუნება არა
     assert pw["c"].get(f"{URL}/pool/capacity", headers=H(pw)).json()["available"] == 0
     assert pput(pw, pbody(block(pw, "202.99.01.01.003", 1, proto0=9200000),
-                          uk=str(uuid.uuid4()))).json()["reason"] == "pool_full"
+                          uk=str(uuid.uuid4()))).json()["error"] == "pool_full"
 
 
 # ── ერთდროული ატვირთვა: ორივე ერთად მიდის საკეტამდე, მხოლოდ ერთი ეტევა ────────
@@ -108,7 +107,7 @@ def test_concurrent_uploads_only_one_fits(pw, db, cap5, layer):
     rs = _race([lambda: _svc_put(tid, uid, b1), lambda: _svc_put(tid, uid, b2)])
     codes = sorted(s for s, _ in rs)
     assert codes == [201, 409], rs
-    assert next(b for s, b in rs if s == 409)["reason"] == "pool_full"
+    assert next(b for s, b in rs if s == 409)["error"] == "pool_full"
     assert _open(db) == 3 and _count(db, DistPoolUpload) == 1
 
 
