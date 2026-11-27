@@ -91,7 +91,7 @@
             <td data-label="ვის ანაცვლებს">{{ r.principal.full_name }}</td>
             <td data-label="მონაცვლე">{{ r.deputy.full_name }}</td>
             <td data-label="პერიოდი" class="nowrap dp-per"><span class="dp-per-v"><span class="mono">{{ r.starts_at|dt }}</span> — <span class="mono">{{ r.ends_at|dt }}</span></span></td>
-            <td data-label="სტატუსი"><span class="chip c-gray">{% if r.revoked_at %}გაუქმდა{% else %}დასრულდა{% endif %}</span>{% if r.revoked_at %}<span class="dp-left">{{ r.revoked_at|dt }}</span>{% endif %}</td>
+            <td data-label="სტატუსი"><span class="chip c-gray">{% if r.revoked_at %}გაუქმდა{% else %}დასრულდა{% endif %}</span>{% if r.revoked_at %}<span class="dp-left">{{ r.revoked_at|local_dt }}</span>{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>

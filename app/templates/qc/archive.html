@@ -20,7 +20,7 @@
           <td class="mono"><a href="/items/{{ a.item_id }}">{{ a.protocol }}</a></td>
           <td class="cad">{{ a.cadcode }}</td>
           <td>{{ KIND_LABELS.get(a.kind, a.kind) }}</td>
-          <td class="nowrap">{{ a.archived_at|dt }}</td>
+          <td class="nowrap">{{ a.archived_at|local_dt }}</td>
           <td>{{ a.archived_by or '—' }}{% if a.archived_by_role %}<div class="muted small">{{ ROLE_SHORT.get(a.archived_by_role, a.archived_by_role) }}</div>{% endif %}</td>
           <td class="arch-cell">{{ a.reason or '—' }}</td>
           <td class="arch-cell">{% if a.direct %}<span class="muted">პირდაპირ</span>{% else %}{{ a.requested_by or '—' }}<div class="muted small">{{ a.request_reason or '' }}</div>{% endif %}</td>

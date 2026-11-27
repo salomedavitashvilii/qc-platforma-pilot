@@ -54,7 +54,7 @@
 
   {% if r in (D.QC_MANAGER, D.ADMIN) and data.operators %}
   <div class="card">
-    <div class="card-head"><h2>ოპერატორების დატვირთვა ახლა</h2><span class="muted small">{% if data.last_run %}ბოლო განაწილება: {{ data.last_run.created_at|dt }} · {{ data.last_run.item_count|num }} ოქმი{% endif %}</span></div>
+    <div class="card-head"><h2>ოპერატორების დატვირთვა ახლა</h2><span class="muted small">{% if data.last_run %}ბოლო განაწილება: {{ data.last_run.created_at|local_dt }} · {{ data.last_run.item_count|num }} ოქმი{% endif %}</span></div>
     <div class="card-body flush table-wrap">
       <table class="data compact">
         <thead><tr><th>ოპერატორი</th><th class="num">გასავლელი</th><th class="num">უკან მობრუნებული</th><th class="num">ველზე / მენეჯერებთან</th><th class="num">დასრულებული</th><th style="width:30%">განაწილება</th></tr></thead>
@@ -219,7 +219,7 @@
           <div class="f-what">{{ EVENT_LABELS.get(e.action, e.action) }}</div>
           <div class="f-id">{{ e.item.protocol_number }} · {{ e.item.cadcode }}</div>
           {% set who = actor_name(e.actor, e.actor_role) if e.actor else '—' %}
-          <div class="f-meta">{{ e.at|dt }} · {{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} ({{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}){% endif %}</div>
+          <div class="f-meta">{{ e|event_dt }} · {{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} ({{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}){% endif %}</div>
           {% if e.to_state %}<div style="margin-top:6px">{{ state_chip(e.to_state) }}</div>{% endif %}
         </a>
       </li>

@@ -11,6 +11,7 @@ from markupsafe import Markup, escape
 from . import __version__
 from . import domain as D
 from .config import API_DOCS, APP_DIR
+from .services import time_display
 
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
 env = templates.env
@@ -70,6 +71,34 @@ def local_dt(v):
     if v.tzinfo is None:
         v = v.replace(tzinfo=LOCAL_TZ) if LOCAL_TZ is not None else v.astimezone()
     return v.astimezone(TBILISI).strftime("%d.%m.%Y %H:%M")
+
+
+def utc_dt(v):
+    """T-055: დადასტურებული UTC-naive დრო (Pre-QC: `preqc_ingest` ინახავს UTC-ს tzinfo-ს გარეშე) → თბილისის დრო,
+    სერვერის ზონის მიუხედავად. ოფსეტიანი → გადაყვანა; თარიღი / სტრიქონი / ცარიელი — როგორც `fmt_dt`."""
+    if not isinstance(v, dt.datetime):
+        return fmt_dt(v)
+    if v.tzinfo is None:
+        v = v.replace(tzinfo=dt.timezone.utc)
+    return v.astimezone(TBILISI).strftime("%d.%m.%Y %H:%M")
+
+
+def zoned_dt(v, zone):
+    """T-055: ჩაწერის გზით დადასტურებული წყარო → ჩვენება. PLATFORM (სერვერის `now()`) → `local_dt`; ოფსეტიანი →
+    არსებული გადაყვანა; წყაროს თბილისის დრო და გაურკვეველი → უცვლელი (`fmt_dt`)."""
+    if isinstance(v, dt.datetime) and (v.tzinfo is not None or zone == time_display.PLATFORM):
+        return local_dt(v)
+    return fmt_dt(v)
+
+
+def event_dt(e):
+    """QcEvent.at — `time_display.event_zone`-ის მიხედვით."""
+    return zoned_dt(getattr(e, "at", None), time_display.event_zone(e)) if e is not None else ""
+
+
+def item_dt(item, field):
+    """QcItem.checked_at / first_sent_at / field_responded_at — `time_display.item_zone`-ის მიხედვით."""
+    return zoned_dt(getattr(item, field, None), time_display.item_zone(item, field)) if item is not None else ""
 
 
 def num(v):
@@ -213,7 +242,7 @@ def deputy_roles(ctx, request=None):
         db.close()
 
 
-env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, local_dt=local_dt, num=num, mask_pid=mask_pid, ago=ago,
+env.filters.update(dt=fmt_dt, date=fmt_date, tbilisi_dt=tbilisi_dt, local_dt=local_dt, utc_dt=utc_dt, event_dt=event_dt, num=num, mask_pid=mask_pid, ago=ago,
                    tojson_attr=tojson_attr, linkify=linkify, qc_text=qc_text, block_split=block_split)
 env.globals.update(
     deputy_roles=deputy_roles,
@@ -448,6 +477,7 @@ def redi_url(protocol_number) -> str | None:
 
 
 env.globals["redi_url"] = redi_url
+env.globals["item_dt"] = item_dt
 env.globals["nav_items"] = nav_items
 env.globals["dist_subnav"] = dist_subnav
 env.globals["nav_counts"] = nav_counts

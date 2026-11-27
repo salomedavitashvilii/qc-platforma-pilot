@@ -93,7 +93,7 @@
             <span class="tag">{{ S[n.section] }}</span><span class="tag">{{ r.type_label }}</span>
             {% if r.preqc_ok %}<span class="tag fb-ctx-tag">Pre-QC №{{ r.preqc_protocol }}{% if r.rules %} · {{ r.rules|length }} წესი{% endif %}</span>{% elif r.item_ok %}<span class="tag fb-ctx-tag">ოქმი №{{ n.item.protocol_number }}</span>{% endif %}
             <span class="fb-preview">{{ n.text[:90] }}{% if n.text|length > 90 %}…{% endif %}</span>
-            <span class="muted small fb-when">{{ n.created_at|dt }}</span>
+            <span class="muted small fb-when">{{ n.created_at|local_dt }}</span>
           </summary>
           <div class="fb-note-body">
             <p class="fb-text">{{ n.text }}</p>
@@ -104,7 +104,7 @@
               {% if r.preqc_ok %}<dt>Pre-QC</dt><dd><a href="/preqc/received/{{ r.preqc_id }}">შემოწმება №{{ r.preqc_protocol }} — გახსნა →</a></dd>
               {% elif r.preqc_linked %}<dt>Pre-QC</dt><dd class="muted">დაკავშირებულია (წვდომა არ გაქვთ)</dd>{% endif %}
               {% if r.rules and r.preqc_ok %}<dt>წესები</dt><dd>{% for c in r.rules %}<span class="tag mono">{{ c }}</span> {% endfor %}</dd>{% endif %}
-              {% if n.status_at %}<dt>სტატუსი შეიცვალა</dt><dd>{{ n.status_at|dt }}</dd>{% endif %}
+              {% if n.status_at %}<dt>სტატუსი შეიცვალა</dt><dd>{{ n.status_at|local_dt }}</dd>{% endif %}
             </dl>
             {% if r.can_status %}
             <form class="fb-status" method="post" action="/notes/{{ n.id }}/status">

@@ -13,7 +13,7 @@
       <tbody>
       {% for m in rows %}
       <tr>
-        <td data-label="როდის" class="nowrap">{{ m.created_at|dt }}</td>
+        <td data-label="როდის" class="nowrap">{{ m.created_at|local_dt }}</td>
         <td data-label="ვის">{{ m.to_user.full_name if m.to_user else '—' }}<div class="small muted">{{ m.to_email or 'ელფოსტა არ არის' }}</div></td>
         <td data-label="CC" class="small">{{ (m.cc or [])|join(', ') or '—' }}</td>
         <td data-label="თემა">{{ m.subject }}</td>

@@ -26,7 +26,7 @@
       {% if r.manager_required %}<span class="tag">მენეჯერის ჩართვით</span>{% endif %}
       <span class="dr-st dr-{{ r.status }}">{{ 'პირდაპირ შეიცვალა' if r.direct and r.status == 'approved' else DCS.get(r.status, r.status) }}</span>
     </div>
-    <p class="dr-meta">მოითხოვა <b>{{ r.requested_by or '—' }}</b>{% if r.requested_at %} · {{ r.requested_at|dt }}{% endif %}</p>
+    <p class="dr-meta">მოითხოვა <b>{{ r.requested_by or '—' }}</b>{% if r.requested_at %} · {{ r.requested_at|local_dt }}{% endif %}</p>
     <div class="dr-reason">{{ cr_notes_view(r) }}</div>
     {% if r.status == 'pending' %}
       {% if not ctx.viewer %}
@@ -40,7 +40,7 @@
       </form>
       {% endif %}
     {% elif r.decided_at %}
-    <p class="dr-meta">{{ {'approved': 'დაამტკიცა', 'rejected': 'უარყო', 'void': 'ბათილად ცნო'}.get(r.status, '') }} <b>{{ r.decided_by or 'სისტემა' }}</b> · {{ r.decided_at|dt }}{% if r.decision_comment %} — {{ r.decision_comment }}{% endif %}</p>
+    <p class="dr-meta">{{ {'approved': 'დაამტკიცა', 'rejected': 'უარყო', 'void': 'ბათილად ცნო'}.get(r.status, '') }} <b>{{ r.decided_by or 'სისტემა' }}</b> · {{ r.decided_at|local_dt }}{% if r.decision_comment %} — {{ r.decision_comment }}{% endif %}</p>
     {% endif %}
   </article>
   {% endfor %}

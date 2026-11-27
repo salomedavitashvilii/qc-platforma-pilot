@@ -23,7 +23,7 @@
       <span class="tag">{{ KIND_LABELS.get(r.kind, r.kind) }}</span>
       <span class="dr-st dr-{{ r.status }}">{{ {'pending': 'განსახილველი', 'approved': 'დამტკიცდა', 'rejected': 'უარყოფილია'}.get(r.status, r.status) }}</span>
     </div>
-    <p class="dr-meta">მოითხოვა <b>{{ r.requested_by or '—' }}</b>{% if r.requested_at %} · {{ r.requested_at|dt }}{% endif %}{% if r.operator and r.operator != r.requested_by %} · ოპერატორი {{ r.operator }}{% endif %}</p>
+    <p class="dr-meta">მოითხოვა <b>{{ r.requested_by or '—' }}</b>{% if r.requested_at %} · {{ r.requested_at|local_dt }}{% endif %}{% if r.operator and r.operator != r.requested_by %} · ოპერატორი {{ r.operator }}{% endif %}</p>
     <div class="quote dr-reason">{{ r.reason }}</div>
     {% if r.status == 'pending' %}
     <form class="dr-decide" method="post">
@@ -33,7 +33,7 @@
       <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/delete-requests/{{ r.id }}/reject" data-confirm="უარყოფილი იყოს მოთხოვნა ოქმზე {{ r.protocol }}?">უარყოფა</button>
     </form>
     {% else %}
-    <p class="dr-meta">{{ 'დაამტკიცა' if r.status == 'approved' else 'უარყო' }} <b>{{ r.decided_by or '—' }}</b>{% if r.decided_at %} · {{ r.decided_at|dt }}{% endif %}{% if r.decision_reason %} — {{ r.decision_reason }}{% endif %}</p>
+    <p class="dr-meta">{{ 'დაამტკიცა' if r.status == 'approved' else 'უარყო' }} <b>{{ r.decided_by or '—' }}</b>{% if r.decided_at %} · {{ r.decided_at|local_dt }}{% endif %}{% if r.decision_reason %} — {{ r.decision_reason }}{% endif %}</p>
     {% endif %}
   </article>
   {% endfor %}

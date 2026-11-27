@@ -25,7 +25,7 @@
         <td data-label="ოპერატორი">{{ r.requested_by.full_name if r.requested_by else '—' }}</td>
         <td data-label="ცვლილება">{{ verdict(r.from_verdict) }} → {{ verdict(r.to_verdict) }}</td>
         <td data-label="განმარტება">{{ cr_notes_view(r, true) }}</td>
-        <td data-label="როდის" class="nowrap">{{ r.requested_at|dt }}</td>
+        <td data-label="როდის" class="nowrap">{{ r.requested_at|local_dt }}</td>
         <td data-label=""><a class="btn btn-primary btn-sm" href="/items/{{ r.item_id }}?back=/qc/requests#decide">განხილვა →</a></td>
       </tr>
       {% endfor %}
@@ -45,7 +45,7 @@
       <tr><td class="mono"><a href="/items/{{ r.item_id }}">{{ r.item.protocol_number }}</a></td><td>{{ r.requested_by.full_name if r.requested_by else '—' }}</td>
         <td>{{ verdict(r.from_verdict) }} → {{ verdict(r.to_verdict) }}</td>
         <td>{% if r.status == 'approved' %}<span class="resp resp-ok"><b>✔</b> დადასტურდა</span>{% else %}<span class="resp resp-bad"><b>✖</b> უარყოფილია</span>{% endif %}{% if r.decision_comment %}<div class="small muted">{{ r.decision_comment }}</div>{% endif %}</td>
-        <td>{{ r.decided_by.full_name if r.decided_by else '—' }}</td><td class="nowrap">{{ r.decided_at|dt }}</td></tr>
+        <td>{{ r.decided_by.full_name if r.decided_by else '—' }}</td><td class="nowrap">{{ r.decided_at|local_dt }}</td></tr>
       {% endfor %}
       </tbody>
     </table>

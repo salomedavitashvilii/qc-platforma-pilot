@@ -78,7 +78,7 @@
       <div class="quote">{{ r.final_text or text }}</div>
       {% if r.edited_text and r.original_text and r.edited_text != r.original_text %}<details class="edit-box"><summary>ორიგინალი ტექსტი</summary><p class="small pq-sus-original">{{ r.original_text }}</p></details>{% endif %}
       {% elif r.reason %}<div class="label">უარყოფის მიზეზი</div><div class="quote">{{ r.reason }}</div>{% endif %}
-      <p class="small muted">{{ ST.get(r.status, r.status) }}{% if r.decided_by %} · {{ r.decided_by }}{% endif %}{% if r.decided_at %} · {{ r.decided_at|dt }}{% endif %}</p>
+      <p class="small muted">{{ ST.get(r.status, r.status) }}{% if r.decided_by %} · {{ r.decided_by }}{% endif %}{% if r.decided_at %} · {{ r.decided_at|local_dt }}{% endif %}</p>
     </div>
     {% endif %}
 
@@ -88,7 +88,7 @@
       <ol class="timeline">
       {% for h in r.history|reverse %}
         <li class="tl a-{{ h.action }}"><span class="dot"></span>
-          <div class="when">{{ h.at|dt }}</div>
+          <div class="when">{{ h.at|dt if h.action == 'created' else h.at|local_dt }}</div>
           <div class="what">{{ ACT.get(h.action, h.action) }}</div>
           {% if h.by %}<div class="who">{{ h.by }}</div>{% endif %}
           {% if h.text %}<div class="text quote">{{ h.text }}</div>{% endif %}

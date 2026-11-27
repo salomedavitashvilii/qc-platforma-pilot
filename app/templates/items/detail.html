@@ -60,10 +60,10 @@
     <span>ფაილში მითითებული: <b>{{ unresolved_surveyor.file_name or '—' }}</b> — პლატფორმაში ვერ მოიძებნა. აირჩიეთ ამზომველი სიიდან.</span></div>
   {% endif %}
   {% if archive and archive.archived %}{% set ar = archive.archived %}
-  <div class="arch-note gone" role="note"><b>ოქმი არქივირებულია (წაშლილი)</b> — {{ ar.archived_by or '—' }}{% if ar.archived_at %}, {{ ar.archived_at|dt }}{% endif %}.
+  <div class="arch-note gone" role="note"><b>ოქმი არქივირებულია (წაშლილი)</b> — {{ ar.archived_by or '—' }}{% if ar.archived_at %}, {{ ar.archived_at|local_dt }}{% endif %}.
     <span class="arch-why">მიზეზი: {{ ar.reason or '—' }}</span>{% if not ar.direct %}<span class="arch-why">მოითხოვა {{ ar.requested_by or '—' }}: {{ ar.request_reason or '—' }}</span>{% endif %}</div>
   {% elif archive and archive.pending_request %}{% set pr = archive.pending_request %}
-  <div class="arch-note" role="note"><b>წაშლის მოთხოვნა განხილვის მოლოდინშია</b> — {{ pr.requested_by or '—' }}{% if pr.requested_at %}, {{ pr.requested_at|dt }}{% endif %}.
+  <div class="arch-note" role="note"><b>წაშლის მოთხოვნა განხილვის მოლოდინშია</b> — {{ pr.requested_by or '—' }}{% if pr.requested_at %}, {{ pr.requested_at|local_dt }}{% endif %}.
     <span class="arch-why">მიზეზი: {{ pr.reason or '—' }}</span></div>
   {% endif %}
   {#- „განმეორებითი ხარვეზი“ ბლოკი ამოღებულია (სალომე, 2026-11-18); services/repeat_codes და მონაცემები უცვლელია -#}
@@ -134,7 +134,7 @@
 <div class="resp-banner resp-{{ RESPONSE_STYLE[item.field_response] }}">
   <span class="rb-icon" aria-hidden="true">{{ RESPONSE_ICONS[item.field_response] }}</span>
   <div><div class="rb-title">ველის პასუხი: {{ RESPONSE_LABELS[item.field_response] }}</div>
-    <div class="rb-sub">{{ responder.full_name if responder else '' }}{% if item.field_responded_at %} · {{ item.field_responded_at|dt }}{% endif %}{% if item.field_comment %} — „{{ item.field_comment|truncate(160) }}“{% endif %}</div></div>
+    <div class="rb-sub">{{ responder.full_name if responder else '' }}{% if item.field_responded_at %} · {{ item_dt(item, 'field_responded_at') }}{% endif %}{% if item.field_comment %} — „{{ item.field_comment|truncate(160) }}“{% endif %}</div></div>
 </div>
 {% endif %}
 
@@ -195,7 +195,7 @@
         <dt>ამზომველები</dt><dd>{% for p in item.surveyors %}{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">მიუბმელი</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</dd>
         <dt>საველე მენეჯერი</dt><dd>{% for p in item.managers %}{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(პასუხისმგებელი)</span>{% else %} <span class="muted small">(CC)</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}{{ item.field_manager.full_name if item.field_manager else '—' }}{% endfor %}</dd>
         {% if show_operator %}<dt>QC ოპერატორი</dt><dd>{{ item.operator.full_name if item.operator else '—' }}{% if item.assigned_at %} <span class="muted small">· დაინიშნა {{ item.assigned_at|date }}</span>{% endif %}</dd>{% endif %}
-        <dt>შემოწმდა (D)</dt><dd>{{ item.checked_at|dt or '—' }}{% if item.first_sent_at and item.first_sent_at != item.checked_at %} <span class="muted small">· პირველად გაიგზავნა {{ item.first_sent_at|dt }}</span>{% endif %}</dd>
+        <dt>შემოწმდა (D)</dt><dd>{{ item_dt(item, 'checked_at') or '—' }}{% if item.first_sent_at and item.first_sent_at != item.checked_at %} <span class="muted small">· პირველად გაიგზავნა {{ item_dt(item, 'first_sent_at') }}</span>{% endif %}</dd>
         {% if item.sporadic_meta %}{% set m = item.sporadic_meta %}
         <dt>დათვალიერება</dt><dd>{{ m.survey_day|date }}{% if m.survey_time %} {{ m.survey_time }}{% endif %}{% if m.tr_name %} · {{ m.tr_name }}{% endif %}{% if m.scheduler %} <span class="muted small">· დაგეგმა {{ m.scheduler }}</span>{% endif %}</dd>
         {% endif %}
@@ -266,7 +266,7 @@
       {% if pending_req %}
       <div class="notice warn" id="decide" style="margin-top:12px">
         <b>მოთხოვნილია სტატუსის შეცვლა:</b> {{ verdict(pending_req.from_verdict) }} → {{ verdict(pending_req.to_verdict) }}
-        <span class="muted small">· {{ actor_name(pending_req.requested_by) }}, {{ pending_req.requested_at|dt }}</span>
+        <span class="muted small">· {{ actor_name(pending_req.requested_by) }}, {{ pending_req.requested_at|local_dt }}</span>
         {{ cr_notes_view(pending_req) }}
         {% if 'approve_verdict_change' in acts %}
         <form method="post" action="/items/{{ item.id }}/action" style="margin-top:8px">
@@ -308,7 +308,7 @@
   {# ── ველის პასუხი ─────────────────────────────────────────── #}
   {% if item.first_sent_at and item.verdict != D.POSITIVE or item.field_response or item.qcm_decision %}
   <div class="card">
-    <div class="card-head"><h2>ველის პასუხი</h2>{% if item.field_response and item.field_responded_at %}<span class="muted small">{{ item.field_responded_at|dt }}</span>{% endif %}</div>
+    <div class="card-head"><h2>ველის პასუხი</h2>{% if item.field_response and item.field_responded_at %}<span class="muted small">{{ item_dt(item, 'field_responded_at') }}</span>{% endif %}</div>
     <div class="card-body">
       {% if item.field_response %}
         <p>{{ response(item.field_response, True) }}</p>
@@ -404,7 +404,7 @@
             <div class="rh-head">
               {% if h.kind == 'response' and h.response in RESPONSE_LABELS %}{{ response(h.response) }}
               {% else %}<span class="tag tag-warn">{{ h.label|replace('QC-მ', 'ხარისხის კონტროლმა') if field_view else h.label }}</span>{% endif %}
-              <span class="muted small">{% if h.author %}{{ h.author }} · {% endif %}{% if h.at %}{{ h.at|dt }}{% else %}თარიღი უცნობია{% endif %}{% if h.source == 'migration' %} · ტექნიკურ გადაყვანამდე{% endif %}</span>
+              <span class="muted small">{% if h.author %}{{ h.author }} · {% endif %}{% if h.at %}{{ h.at|local_dt if h.source == 'event' else h.at|dt }}{% else %}თარიღი უცნობია{% endif %}{% if h.source == 'migration' %} · ტექნიკურ გადაყვანამდე{% endif %}</span>
             </div>
             {% if h.comment %}<div class="quote {{ 'field' if h.kind == 'response' else 'ret' }}">{{ h.comment }}</div>{% endif %}
           </li>
@@ -450,7 +450,7 @@
   <div class="card qret-note" id="qcm-return-note">
     <div class="card-head"><h2>{{ 'QC მენეჯერმა ხელახლა გასავლელად დაგიბრუნათ' if ctx.role == D.QC_OPERATOR else 'დაბრუნებულია QC ოპერატორთან' }}</h2><span class="tag tag-warn">ხელახლა გასავლელი</span></div>
     <div class="card-body">
-      <p class="small muted">{{ actor_name(rev.e.actor, rev.e.actor_role) if rev.e and rev.e.actor else '—' }}{% if orr.returned_at %} · {{ orr.returned_at|dt }}{% endif %}{% if ctx.role != D.QC_OPERATOR %} · ოპერატორი: <b>{{ item.operator.full_name if item.operator else '—' }}</b>{% endif %}</p>
+      <p class="small muted">{{ actor_name(rev.e.actor, rev.e.actor_role) if rev.e and rev.e.actor else '—' }}{% if orr.returned_at %} · {{ orr.returned_at|local_dt }}{% endif %}{% if ctx.role != D.QC_OPERATOR %} · ოპერატორი: <b>{{ item.operator.full_name if item.operator else '—' }}</b>{% endif %}</p>
       <div class="label" style="margin-top:6px">დაბრუნების მიზეზი</div>
       <div class="quote qcm">{{ orr.return_comment or '—' }}</div>
       {% if orr.operator_problem %}<p class="dc-blocked" style="margin-top:10px">{{ orr.operator_problem }}</p>
@@ -535,7 +535,7 @@
     {% if dc.pending %}{% set pr = dc.pending %}
       <div class="dc-pending" role="note">
         <p class="dc-title"><b>მოთხოვნა განხილვაშია:</b> {{ DCL.get(pr.from_decision, pr.from_decision) }} → {{ DCL.get(pr.to_decision, pr.to_decision) }}{% if pr.data and pr.data.manager_required %} <span class="tag">მენეჯერის ჩართვით</span>{% endif %}</p>
-        <p class="dc-meta">მოითხოვა <b>{{ pr.requested_by.full_name if pr.requested_by else '—' }}</b>{% if pr.requested_at %} · {{ pr.requested_at|dt }}{% endif %}</p>
+        <p class="dc-meta">მოითხოვა <b>{{ pr.requested_by.full_name if pr.requested_by else '—' }}</b>{% if pr.requested_at %} · {{ pr.requested_at|local_dt }}{% endif %}</p>
         {% if ctx.role in (D.QC_MANAGER, D.ADMIN, D.QC_OPERATOR) %}{{ cr_notes_view(pr) }}{% endif %}
         <p class="hint">ძველი გადაწყვეტილება ძალაშია, სანამ QC მენეჯერი არ განიხილავს.</p>
         {% if dc.can_decide and not ctx.viewer %}
@@ -608,9 +608,9 @@
         {% for r in past|reverse %}
           <li><span class="dc-st dc-st-{{ r.status }}">{{ 'პირდაპირ შეიცვალა' if r.direct and r.status == 'approved' else DCS.get(r.status, r.status) }}</span>
             {{ DCL.get(r.from_decision, r.from_decision) }} → {{ DCL.get(r.to_decision, r.to_decision) }}
-            <span class="muted small">· {{ r.requested_by.full_name if r.requested_by else '—' }}{% if r.requested_at %}, {{ r.requested_at|dt }}{% endif %}</span>
+            <span class="muted small">· {{ r.requested_by.full_name if r.requested_by else '—' }}{% if r.requested_at %}, {{ r.requested_at|local_dt }}{% endif %}</span>
             <div class="small">მიზეზი: {{ r.reason }}</div>
-            {% if r.decided_at and not r.direct %}<div class="small muted">{{ r.decided_by.full_name if r.decided_by else 'სისტემა' }}, {{ r.decided_at|dt }}{% if r.decision_comment %} — {{ r.decision_comment }}{% endif %}</div>{% endif %}
+            {% if r.decided_at and not r.direct %}<div class="small muted">{{ r.decided_by.full_name if r.decided_by else 'სისტემა' }}, {{ r.decided_at|local_dt }}{% if r.decision_comment %} — {{ r.decision_comment }}{% endif %}</div>{% endif %}
           </li>
         {% endfor %}
         </ul>
@@ -824,7 +824,7 @@
       <ul class="rn-list qh-list">
         {% for n in qcm_history %}
         <li class="rn-item qh-item qh-{{ n.cat }}{% if n.in_all %} qh-in-all{% endif %}">
-          <div class="qh-top"><span class="tag qh-tag">{{ n.cat_label }}</span><time class="qh-at" datetime="{{ n.at.isoformat() if n.at else '' }}">{{ n.at|dt }}</time></div>
+          <div class="qh-top"><span class="tag qh-tag">{{ n.cat_label }}</span><time class="qh-at" datetime="{{ n.at.isoformat() if n.at else '' }}">{{ n.at|local_dt }}</time></div>
           <div class="qh-proto">{% if n.item_id == item.id %}<span class="qh-here">ეს ოქმი</span>{% else %}<a class="mono" href="/items/{{ n.item_id }}?back={{ back|urlencode }}">ოქმი {{ n.protocol }}</a>{% endif %}<span class="qh-act">· {{ n.action_label }}</span>
             <span class="qh-tools">
               {% if (n.cat == 'surveyor' and ins_sv) or (n.cat == 'operator' and ins_op) %}<button type="button" class="copy-btn rn-insert" data-insert="{{ n.text }}" data-insert-into="{{ '#c-qcm-codes, #c-qcm' if n.cat == 'surveyor' else '#c-rv' }}" aria-label="ფორმაში ჩასმა" title="ფორმაში ჩასმა">{{ icon('arrow-down-to-line', 15) }}</button>{% endif %}
@@ -876,7 +876,7 @@
       {% for e in events|reverse %}
         <li class="tl a-{{ e.action }}{% if e.action == 'decision_changed' and e.data %} a-{{ 'qc_returned' if e.data.to == 'return' else 'qc_confirmed' }}{% endif %}">
           <span class="dot"></span>
-          <div class="when">{{ e.at|dt }}{% if e.approx %} · <span title="ძველი ცხრილი სტატუსებსა და დროებს ზედ წერდა — ზუსტი ქრონოლოგია აღდგენადი არ არის">მიახლოებით</span>{% endif %}</div>
+          <div class="when">{{ e|event_dt }}{% if e.approx %} · <span title="ძველი ცხრილი სტატუსებსა და დროებს ზედ წერდა — ზუსტი ქრონოლოგია აღდგენადი არ არის">მიახლოებით</span>{% endif %}</div>
           <div class="what">{{ EVENT_LABELS.get(e.action, e.action) }}
             {% if e.data and e.data.response %} — {{ RESPONSE_LABELS.get(e.data.response, e.data.response) }}{% endif %}
             {% if e.action in ('sent', 'clarification_resolved') and e.data and e.data.verdict %} — {{ VERDICT_LABELS[e.data.verdict] }}{% endif %}

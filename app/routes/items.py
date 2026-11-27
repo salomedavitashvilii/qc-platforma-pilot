@@ -21,6 +21,7 @@ from ..models import (Attachment, DefectCode, EmailMessage, ItemPerson, QcEvent,
 from ..security import current, safe_path, same_origin
 from ..services import repeat_codes
 from ..services import response_history
+from ..templating import item_dt
 from ..services import anon, change_requests, decision_change, legacy_privacy, notify, operator_return, qc_notes
 from ..services.listfilter import team_members
 from ..services import edit_changes
@@ -298,7 +299,7 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
             name = anon.actor_name(ctx.role, who, D.SURVEYOR) if who else "სხვამ"   # ველის პასუხი (🔐 P1)
             return redirect(f"/items/{item_id}", err=(
                 f"ამ ოქმზე პასუხი უკვე გაგზავნა {name}"
-                f" ({item.field_responded_at:%d.%m %H:%M}) — ერთ კოდზე ერთი პასუხი იგზავნება. "
+                f" ({item_dt(item, 'field_responded_at')}) — ერთ კოდზე ერთი პასუხი იგზავნება. "
                 "შეგიძლიათ კომენტარი დაამატოთ."))
         return redirect(f"/items/{item_id}", err=str(e))
     except WorkflowError as e:

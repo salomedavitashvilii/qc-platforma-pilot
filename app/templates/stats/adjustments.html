@@ -42,8 +42,8 @@
         <td data-label="პერიოდი" class="nowrap">{{ g['from'].strftime('%d.%m.%Y') }}{% if g.to != g['from'] %} – {{ g.to.strftime('%d.%m.%Y') }}{% endif %}</td>
         <td data-label="დღე">{{ g.days }}</td>
         <td data-label="შენიშვნა">{{ g.note or '' }}</td>
-        <td data-label="შეიტანა" class="small">{{ g.created_by }} · {{ g.created_at|dt }}</td>
-        <td>{% if g.active %}{% if not ctx.viewer %}<form method="post" action="/stats/adjustments/{{ g.id }}/revoke"><button class="btn btn-ghost btn-sm" type="submit" data-confirm="გაუქმდეს „{{ g.label }}“ — {{ g.operator }}?">გაუქმება</button></form>{% endif %}{% else %}<span class="small">გაუქმდა · {{ g.revoked_by }} · {{ g.revoked_at|dt }}</span>{% endif %}</td>
+        <td data-label="შეიტანა" class="small">{{ g.created_by }} · {{ g.created_at|local_dt }}</td>
+        <td>{% if g.active %}{% if not ctx.viewer %}<form method="post" action="/stats/adjustments/{{ g.id }}/revoke"><button class="btn btn-ghost btn-sm" type="submit" data-confirm="გაუქმდეს „{{ g.label }}“ — {{ g.operator }}?">გაუქმება</button></form>{% endif %}{% else %}<span class="small">გაუქმდა · {{ g.revoked_by }} · {{ g.revoked_at|local_dt }}</span>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>

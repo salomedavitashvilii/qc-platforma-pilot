@@ -24,7 +24,7 @@
   <li class="card mc-item qh-{{ n.cat }}">
     <div class="mc-top">
       <span class="tag qh-tag">{{ n.cat_label }}</span><span class="qh-act">{{ n.action_label }}</span>
-      <time class="qh-at" datetime="{{ n.at.isoformat() if n.at else '' }}">{{ n.at|dt }}</time>
+      <time class="qh-at" datetime="{{ n.at.isoformat() if n.at else '' }}">{{ n.at|local_dt }}</time>
     </div>
     <div class="mc-text" id="mc-t-{{ n.id }}">{{ n.text }}</div>
     <div class="mc-foot">

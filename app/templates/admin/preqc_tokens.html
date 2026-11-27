@@ -43,7 +43,7 @@
         <tr>
           <td data-label="ID" class="num">{{ t.id }}</td>
           <td data-label="სახელი">{{ t.label }}</td>
-          <td data-label="შექმნა">{% if log %}{{ log.at|dt }}{% if log.actor %} · {{ log.actor.full_name }}{% endif %}{% else %}<span class="muted">სკრიპტით</span>{% endif %}</td>
+          <td data-label="შექმნა">{% if log %}{{ log.at|local_dt }}{% if log.actor %} · {{ log.actor.full_name }}{% endif %}{% else %}<span class="muted">სკრიპტით</span>{% endif %}</td>
           <td data-label="სტატუსი">{% if t.revoked %}<span class="tag">გაუქმებულია</span>{% else %}<span class="tag">აქტიური</span>{% endif %}</td>
           <td data-label="">{% if not t.revoked %}
             <form method="post" action="/admin/preqc-tokens/{{ t.id }}/revoke">
