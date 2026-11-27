@@ -10,7 +10,8 @@
     <div class="small head-links"><a href="/distribution/pool">← აუზი</a></div>
     <h1>ბლოკების ამოღება</h1>
     <div class="sub">ამოიღება მხოლოდ <b>მთლიანად ღია</b> საკადასტრო ბლოკი — მისი ყველა ოქმი ჯერ არავისთვის მიუციათ.
-      ოქმები არ იშლება: ინიშნება „ამოღებულად“, ხოლო იგივე კოდი შემდეგ შეიძლება ხელახლა აიტვირთოს.</div>
+      ოქმები არ იშლება: ინიშნება „ამოღებულად“, მათი პირადი ნომრების ასლი აუზიდან იშლება, ხოლო იგივე კოდი ხელახლა
+      აიტვირთება მხოლოდ მას შემდეგ, რაც აქვე <b>აღდგენას დაუშვებთ</b>.</div>
   </div>
 </div>
 {% set sub = 'pool' %}{% include "distribution/_subnav.html" %}
@@ -36,13 +37,11 @@
     <form method="post" action="/distribution/pool/remove/apply" class="pool-form">
       {% for k in selected %}<input type="hidden" name="block" value="{{ k }}">{% endfor %}
       <input type="hidden" name="plan_hash" value="{{ plan.plan_hash }}">
-      <div class="form-row"><label class="label" for="r-reason">მიზეზი</label>
-        <select id="r-reason" name="reason" required>{% for v, l in reasons %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
-      <div class="form-row"><label class="label" for="r-comment">განმარტება <span class="muted small">(სავალდებულო)</span></label>
-        <textarea id="r-comment" name="comment" required maxlength="500" placeholder="რატომ ამოიღება ეს ბლოკები აუზიდან…"></textarea></div>
+      <div class="form-row"><label class="label" for="r-reason">მიზეზი <span class="muted small">(სავალდებულო)</span></label>
+        <select id="r-reason" name="reason" required><option value="" selected disabled>— აირჩიეთ —</option>{% for v, l in reasons %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
       <div class="form-actions">
         <a class="btn btn-secondary btn-sm" href="/distribution/pool/remove">გაუქმება</a>
-        <button class="btn btn-danger btn-sm" type="submit" data-confirm="აუზიდან ამოიღოს {{ plan.removable_blocks }} ბლოკი ({{ plan.removable_items }} ოქმი)? მიცემული ოქმები არ შეეხება.">ამოღება — {{ plan.removable_blocks|num }} ბლოკი, {{ plan.removable_items|num }} ოქმი</button>
+        <button class="btn btn-danger btn-sm" type="submit" data-confirm="აუზიდან ამოიღოს {{ plan.removable_blocks }} ბლოკი ({{ plan.removable_items }} ოქმი)? მიცემული ოქმები არ შეეხება. ეს კოდები ხელახლა ვერ აიტვირთება აღდგენის დაშვებამდე.">ამოღება — {{ plan.removable_blocks|num }} ბლოკი, {{ plan.removable_items|num }} ოქმი</button>
       </div>
       <p class="hint">დადასტურებისას სერვერი იმავე საკეტის ქვეშ ხელახლა ამოწმებს: თუ გადახედვის შემდეგ რომელიმე ბლოკიდან ოქმი გაიცა ან აუზი სხვაგვარად შეიცვალა, არაფერი ამოიღება.</p>
     </form>
@@ -50,6 +49,27 @@
     <div class="notice warn" role="status">მონიშნულ ბლოკებში მთლიანად ღია ბლოკი არ არის — ამოსაღები არაფერია.</div>
     <p><a class="btn btn-secondary btn-sm" href="/distribution/pool/remove">უკან</a></p>
     {% endif %}
+  </div>
+</section>
+{% elif rplan %}
+{# ── 2ბ. აღდგენის დაშვება — გადახედვა ─────────────────────────── #}
+<section class="card pool-sec" id="r-rpreview" aria-labelledby="r-rpreview-h">
+  <div class="card-head"><h2 id="r-rpreview-h">აღდგენის დაშვება — გადახედვა</h2><span class="muted small">ჯერ არაფერი შეცვლილა</span></div>
+  <div class="card-body">
+    <div class="counters"><span class="counter">დაიშვება: <b>{{ rplan.restorable_blocks|num }}</b> ბლოკი · <b>{{ rplan.restorable_codes|num }}</b> კოდი</span></div>
+    <p class="hint">ოქმები ამით აუზში არ ბრუნდება. დაშვების შემდეგ ისინი Desktop-ის <b>ახალი</b> ატვირთვით შემოვა — წყაროდან ხელახლა,
+      დუბლიკატის, აუზის ლიმიტისა და ბლოკის მთლიანობის ჩვეულებრივი შემოწმებით. დაშვება ერთჯერადია.</p>
+    {% if rplan.restorable_blocks and not RO %}
+    <form method="post" action="/distribution/pool/remove/restore/apply" class="pool-form">
+      {% for k in selected %}<input type="hidden" name="block" value="{{ k }}">{% endfor %}
+      <input type="hidden" name="plan_hash" value="{{ rplan.plan_hash }}">
+      <div class="form-actions">
+        <a class="btn btn-secondary btn-sm" href="/distribution/pool/remove">გაუქმება</a>
+        <button class="btn btn-primary btn-sm" type="submit" data-confirm="დაიშვას {{ rplan.restorable_blocks }} ბლოკის ({{ rplan.restorable_codes }} კოდი) ხელახალი ატვირთვა?">აღდგენის დაშვება — {{ rplan.restorable_blocks|num }} ბლოკი</button>
+      </div>
+    </form>
+    {% else %}<div class="notice warn" role="status">მონიშნულ ბლოკებზე აღსადგენი აკრძალვა არ არის.</div>
+    <p><a class="btn btn-secondary btn-sm" href="/distribution/pool/remove">უკან</a></p>{% endif %}
   </div>
 </section>
 {% else %}
@@ -84,14 +104,32 @@
   {% else %}<div class="card-body"><p class="muted small">ნაწილობრივ მიცემული ბლოკი არ არის.</p></div>{% endif %}
 </section>
 
+{# ── 2. ამოღებული ბლოკები — აკრძალვა / აღდგენის დაშვება ──────────── #}
+<section class="card pool-sec" id="r-removed" aria-labelledby="r-removed-h">
+  <div class="card-head"><h2 id="r-removed-h">ამოღებული ბლოკები</h2><span class="muted small">ხელახალი ატვირთვა აკრძალულია, სანამ აღდგენას არ დაუშვებთ</span></div>
+  {% if cand.removed %}
+  <form method="post" action="/distribution/pool/remove/restore/preview">
+    <div class="card-body flush table-wrap"><table class="data compact">
+      <thead><tr><th><span class="sr">მონიშვნა</span></th><th>ბლოკი</th><th>ზონა</th><th>მიზეზი</th><th>სტატუსი</th></tr></thead>
+      <tbody>{% for b in cand.removed %}<tr>
+        <td>{% if not RO and b.banned %}<input type="checkbox" name="block" value="{{ b.block_key }}" id="rr-{{ loop.index }}" aria-label="მონიშვნა — ბლოკი {{ b.block_key }}">{% endif %}</td>
+        <td class="mono"><label for="rr-{{ loop.index }}">{{ b.block_key }}</label></td><td>{{ b.zone or '—' }}</td><td>{{ b.reason or '—' }}</td>
+        <td>{% if b.banned %}<span class="chip c-gray">აკრძალულია · {{ b.banned|num }} კოდი</span>{% endif %}{% if b.allowed %} <span class="chip c-green">დაშვებულია · {{ b.allowed|num }} — ელოდება ატვირთვას</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% if not RO %}<div class="card-body"><button class="btn btn-secondary btn-sm" type="submit">გადახედვა — აღდგენის დაშვება</button></div>{% endif %}
+  </form>
+  {% else %}<div class="card-body"><p class="muted small">ამოღებული ბლოკი არ არის.</p></div>{% endif %}
+</section>
+
 {# ── 3. ისტორია ──────────────────────────────────────────────── #}
 <section class="card pool-sec" id="r-history" aria-labelledby="r-history-h">
   <div class="card-head"><h2 id="r-history-h">ამოღებების ისტორია</h2><span class="muted small">ბოლო 50 · აუდიტიდან</span></div>
   {% if history %}
   <div class="card-body flush table-wrap"><table class="data compact">
-    <thead><tr><th>როდის</th><th>ვინ</th><th>მიზეზი</th><th>განმარტება</th><th class="num">ბლოკი</th><th class="num">ოქმი</th></tr></thead>
+    <thead><tr><th>როდის</th><th>ვინ</th><th>ქმედება</th><th>მიზეზი</th><th class="num">ბლოკი</th><th class="num">ოქმი / კოდი</th></tr></thead>
     <tbody>{% for h in history %}<tr>
-      <td class="mono small">{{ h.at|local_dt }}</td><td>{{ h.actor or '—' }}</td><td>{{ h.reason or '—' }}</td><td>{{ h.comment or '—' }}</td>
+      <td class="mono small">{{ h.at|local_dt }}</td><td>{{ h.actor or '—' }}</td><td>{{ h.action }}</td><td>{{ h.reason or '—' }}</td>
       <td class="num"><details><summary>{{ h.blocks|length|num }}</summary><div class="mono small">{{ h.blocks|join(', ') }}</div></details></td>
       <td class="num">{{ h.items|num }}</td>
     </tr>{% endfor %}</tbody>

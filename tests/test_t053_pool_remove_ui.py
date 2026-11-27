@@ -44,19 +44,19 @@ def test_preview_then_apply_with_reason_and_comment(pw, db):
     r = a.post(URL + "/preview", data={"block": ["202.99.01.01.001", "202.99.01.01.002"]}, headers=ORIGIN)
     assert r.status_code == 200
     assert "ამოიღება: <b>1</b> ბლოკი · <b>3</b> ოქმი" in r.text and "დაცულია — ნაწილობრივ მიცემული" in r.text
-    assert "data-confirm=" in r.text and 'name="comment" required' in r.text
+    assert "data-confirm=" in r.text and 'name="reason" required' in r.text and 'name="comment"' not in r.text
     assert {x.status for x in pool_rows(db, block_key="202.99.01.01.001")} == {"open"}      # გადახედვა არაფერს ცვლის
     h = re.search(r'name="plan_hash" value="([0-9a-f]{64})"', r.text).group(1)
-    form = {"block": ["202.99.01.01.001", "202.99.01.01.002"], "plan_hash": h, "reason": "manual"}
-    miss = a.post(URL + "/apply", data=form, headers=ORIGIN, follow_redirects=False)       # განმარტების გარეშე
-    assert miss.status_code == 303 and "განმარტება" in _msg(miss)
+    form = {"block": ["202.99.01.01.001", "202.99.01.01.002"], "plan_hash": h}
+    miss = a.post(URL + "/apply", data={**form, "reason": "my own words"}, headers=ORIGIN, follow_redirects=False)
+    assert miss.status_code == 303 and "მიზეზი" in _msg(miss)                               # მხოლოდ კოდი სიიდან
     assert {x.status for x in pool_rows(db, block_key="202.99.01.01.001")} == {"open"}
-    ok = a.post(URL + "/apply", data={**form, "comment": "ტესტის მიზეზი"}, headers=ORIGIN, follow_redirects=False)
+    ok = a.post(URL + "/apply", data={**form, "reason": "out_of_scope"}, headers=ORIGIN, follow_redirects=False)
     assert ok.status_code == 303 and "ამოღებულია 1 ბლოკი, 3 ოქმი" in _msg(ok) and "დაცულია" in _msg(ok)
     assert {x.status for x in pool_rows(db, block_key="202.99.01.01.001")} == {"removed"}
     assert {x.status for x in pool_rows(db, block_key="202.99.01.01.002")} == {"open", "assigned"}
     hist = a.get(URL).text
-    assert "ტესტის მიზეზი" in hist and "ადმინისტრატორის გადაწყვეტილება" in hist
+    assert "QC შემოწმებას არ ექვემდებარება" in hist and 'id="r-removed"' in hist and "აკრძალულია · 3 კოდი" in hist
 
 
 def test_stale_preview_rejected_nothing_changes(pw, db):
@@ -65,8 +65,7 @@ def test_stale_preview_rejected_nothing_changes(pw, db):
     r = a.post(URL + "/preview", data={"block": ["202.99.01.01.003"]}, headers=ORIGIN)
     h = re.search(r'name="plan_hash" value="([0-9a-f]{64})"', r.text).group(1)
     give_block(db, "202.99.01.01.003", pw["op"].id)                                         # გადახედვის შემდეგ — მიცემა
-    res = a.post(URL + "/apply", data={"block": ["202.99.01.01.003"], "plan_hash": h, "reason": "manual",
-                                       "comment": "x"}, headers=ORIGIN, follow_redirects=False)
+    res = a.post(URL + "/apply", data={"block": ["202.99.01.01.003"], "plan_hash": h, "reason": "stale"}, headers=ORIGIN, follow_redirects=False)
     assert "აუზი შეიცვალა" in _msg(res)
     assert not pool_rows(db, status="removed")
     assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "pool_blocks_removed")) == 0
@@ -77,7 +76,7 @@ def test_removal_never_touches_assigned_items_or_qc_history(pw, db):
     qc_before = db.scalar(select(func.count()).select_from(QcItem))
     plan = P.removal_plan(db, ["202.99.01.01.001", "202.99.01.01.002", "202.99.01.01.003"])
     P.remove_blocks(db, pw["admin"], ["202.99.01.01.001", "202.99.01.01.002", "202.99.01.01.003"], plan["plan_hash"],
-                    comment="x")
+                    "stale")
     db.expire_all()
     assert db.scalar(select(func.count()).select_from(QcItem)) == qc_before
     assert pool_rows(db, status="assigned") and all(x.block_key == "202.99.01.01.002"
@@ -92,7 +91,27 @@ def test_rights_non_admin_and_view_as(pw, db):
     a = login(pw["admin"], D.ADMIN)
     assert a.post("/view-as/start", data={"user_id": str(pw["op"].id), "role": D.QC_OPERATOR}, headers=ORIGIN,
                   follow_redirects=False).status_code in (302, 303)
-    assert a.post(URL + "/apply", data={"block": ["202.99.01.01.001"], "plan_hash": "0" * 64, "reason": "manual",
-                                        "comment": "x"}, headers=ORIGIN, follow_redirects=False).status_code == 403
+    assert a.post(URL + "/apply", data={"block": ["202.99.01.01.001"], "plan_hash": "0" * 64, "reason": "stale"}, headers=ORIGIN, follow_redirects=False).status_code == 403
     assert {x.status for x in pool_rows(db, block_key="202.99.01.01.001")} == {"open"}
     assert a.post(URL + "/apply", data={}, follow_redirects=False).status_code in (400, 403)  # origin-ის გარეშე
+
+
+def test_restore_ui_flow_and_safe_logs(pw, db, caplog):
+    _setup(pw, db)
+    a = login(pw["admin"], D.ADMIN)
+    r = a.post(URL + "/preview", data={"block": ["202.99.01.01.001"]}, headers=ORIGIN)
+    h = re.search(r'name="plan_hash" value="([0-9a-f]{64})"', r.text).group(1)
+    caplog.set_level("WARNING")
+    a.post(URL + "/apply", data={"block": ["202.99.01.01.001"], "plan_hash": h, "reason": "wrong_upload"}, headers=ORIGIN)
+    rp = a.post(URL + "/restore/preview", data={"block": ["202.99.01.01.001"]}, headers=ORIGIN)
+    assert rp.status_code == 200 and "დაიშვება: <b>1</b> ბლოკი · <b>3</b> კოდი" in rp.text and "data-confirm=" in rp.text
+    h2 = re.search(r'name="plan_hash" value="([0-9a-f]{64})"', rp.text).group(1)
+    ok = a.post(URL + "/restore/apply", data={"block": ["202.99.01.01.001"], "plan_hash": h2}, headers=ORIGIN,
+                follow_redirects=False)
+    assert "აღდგენა დაშვებულია: 1 ბლოკი, 3 კოდი" in _msg(ok)
+    assert {x.removed_reason for x in pool_rows(db, block_key="202.99.01.01.001")} == {"adm_ok:wrong_upload"}
+    page = a.get(URL).text
+    assert "დაშვებულია · 3 — ელოდება ატვირთვას" in page and "აღდგენა დაშვებულია" in page
+    logs = " ".join(r.getMessage() for r in caplog.records)
+    assert "pool blocks removed" in logs and "pool restore allowed" in logs
+    assert "00000000001" not in logs and "ამზომველი" not in logs and "202.99" not in logs   # PID / სახელი / კოდი არა

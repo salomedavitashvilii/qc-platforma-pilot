@@ -111,41 +111,117 @@ def test_concurrent_uploads_only_one_fits(pw, db, cap5, layer):
     assert _open(db) == 3 and _count(db, DistPoolUpload) == 1
 
 
-# ── P2: მთლიანად ღია ბლოკის ამოღება (სერვისი; route ჯერ არ არის) ───────────
-def test_removal_plan_protects_partial_and_apply_is_atomic(pw, db):
-    upload(pw, block(pw, "202.99.01.01.001", 3) + block(pw, "202.99.01.01.002", 2, proto0=9100000))
+# ── P2: ამოღება, PID, აკრძალვა, აღდგენა (სერვისი) ──────────────────────────────────────
+def _pid_upload(pw, base, n, proto0, uk=None):
+    from test_distribution_api import perf
+    from test_pool import it as pit
+    items = [pit(pw, f"{base}.{i:03d}", str(proto0 + i), performers=[perf("ამზომველი ა", "00000000001")])
+             for i in range(1, n + 1)]
+    return pput(pw, pbody(items, uk or str(uuid.uuid4())))
+
+
+def _remove(pw, db, keys, reason="wrong_upload"):
+    plan = P.removal_plan(db, keys)
+    return P.remove_blocks(db, pw["admin"], keys, plan["plan_hash"], reason)
+
+
+def test_removal_protects_partial_deletes_pid_atomically(pw, db, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    assert _pid_upload(pw, "202.99.01.01.001", 3, 9000000).status_code == 201
+    assert _pid_upload(pw, "202.99.01.01.002", 2, 9100000).status_code == 201
     part = pool_rows(db, block_key="202.99.01.01.002")
     P.G.begin_locked(db, "test")
     P.give(db, [part[0].id], pw["op"].id)                                                    # ბლოკი 002 — ნაწილობრივ
     db.commit()
+    keep_pid = {x.id for x in pool_rows(db, block_key="202.99.01.01.002", status="open")}
     keys = ["202.99.01.01.001", "202.99.01.01.002", "202.99.01.01.404"]
     plan = P.removal_plan(db, keys)
     by = {b["block_key"]: b for b in plan["blocks"]}
     assert by["202.99.01.01.001"]["removable"] and by["202.99.01.01.002"]["reason"] == "partially_assigned"
-    assert by["202.99.01.01.404"]["reason"] == "no_open"
-    assert plan["removable_items"] == 3 and plan["skipped_partial"] == 1
-    assert _open(db) == 4                                                                    # dry-run არაფერს ცვლის
-    pids_before = _count(db, DistPoolPid)
-    res = P.remove_blocks(db, pw["admin"], keys, plan["plan_hash"], comment="ტესტი")
+    assert by["202.99.01.01.404"]["reason"] == "no_open" and plan["removable_items"] == 3
+    res = P.remove_blocks(db, pw["admin"], keys, plan["plan_hash"], "wrong_upload")
     assert res["removed_items"] == 3
-    assert {r.status for r in pool_rows(db, block_key="202.99.01.01.001")} == {"removed"}
-    assert {r.removed_reason for r in pool_rows(db, block_key="202.99.01.01.001")} == {"manual"}
-    assert len(pool_rows(db, block_key="202.99.01.01.002", status="open")) == 1              # ნაწილობრივი — ხელუხლებელი
-    assert _count(db, DistPoolPid) == pids_before                                            # PID — პოლიტიკამდე ხელუხლებელი
-    a = db.scalars(select(AuditLog).where(AuditLog.action == "pool_blocks_removed")).all()
-    assert len(a) == 1 and a[0].detail["items"] == 3 and a[0].detail["blocks"] == ["202.99.01.01.001"]
-    # cad_key თავისუფალია — იგივე კოდი ხელახლა ატვირთვადია (აქტიური UNIQUE მხოლოდ open/assigned-ზე)
-    upload(pw, block(pw, "202.99.01.01.001", 1))
+    rows = pool_rows(db, block_key="202.99.01.01.001")
+    assert {r.status for r in rows} == {"removed"} and {r.removed_reason for r in rows} == {"adm:wrong_upload"}
+    db.expire_all()
+    left = {r.pool_item_id for r in db.scalars(select(DistPoolPid))}
+    assert not left & {r.id for r in rows}                                                   # ამოღებულის PID — წაიშალა
+    assert keep_pid and keep_pid <= left                                                     # დაცული ბლოკის PID — რჩება
+    a = db.scalars(select(AuditLog).where(AuditLog.action == "pool_blocks_removed")).one()
+    assert a.detail["reason"] == "wrong_upload" and a.detail["items"] == 3 and a.detail["pids_deleted"] == 3
+    assert "comment" not in a.detail and "00000000001" not in str(a.detail)                  # თავისუფალი ტექსტი / PID არა
 
 
-def test_removal_hash_mismatch_changes_nothing(pw, db):
-    upload(pw, block(pw, "202.99.01.01.001", 3))
+def test_removal_reason_must_be_structured(pw, db):
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    plan = P.removal_plan(db, ["202.99.01.01.001"])
+    for bad in ("", "manual", "00000000001", "free text"):
+        with pytest.raises(P.RemovalError) as e:
+            P.remove_blocks(db, pw["admin"], ["202.99.01.01.001"], plan["plan_hash"], bad)
+        assert e.value.status == 422
+    assert not pool_rows(db, status="removed")
+
+
+def test_removal_hash_mismatch_changes_nothing(pw, db, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    assert _pid_upload(pw, "202.99.01.01.001", 3, 9000000).status_code == 201
     plan = P.removal_plan(db, ["202.99.01.01.001"])
     give_block(db, "202.99.01.01.001", pw["op"].id)                                          # ორ ნახვას შორის — მიცემა
+    pids = _count(db, DistPoolPid)
     with pytest.raises(P.RemovalError) as e:
-        P.remove_blocks(db, pw["admin"], ["202.99.01.01.001"], plan["plan_hash"], comment="x")
+        P.remove_blocks(db, pw["admin"], ["202.99.01.01.001"], plan["plan_hash"], "stale")
     assert e.value.status == 409 and e.value.body["reason"] == "plan_changed"
-    assert not pool_rows(db, status="removed")
+    assert not pool_rows(db, status="removed") and _count(db, DistPoolPid) == pids
     assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "pool_blocks_removed")) == 0
+
+
+def test_removed_code_banned_for_new_upload_key_and_replay_recreates_nothing(pw, db):
+    b = pbody(block(pw, "202.99.01.01.001", 3), uk=str(uuid.uuid4()))
+    first = pput(pw, b)
+    assert first.status_code == 201
+    _remove(pw, db, ["202.99.01.01.001"])
+    again = pput(pw, b)                                                                      # ძველი key — replay
+    assert again.status_code == 200 and again.json() == first.json()
+    assert _open(db) == 0 and len(pool_rows(db, block_key="202.99.01.01.001")) == 3          # ახალი ჩანაწერი არ შექმნილა
+    r = pput(pw, pbody(block(pw, "202.99.01.01.001", 1), uk=str(uuid.uuid4())))              # ახალი key — აკრძალვა
+    assert r.status_code == 409
+    assert r.json() == {"error": "removed_requires_manual_restore", "capacity_version": 1,
+                        "cadcodes": ["202.99.01.01.001.001"], "count": 1}
+    assert _open(db) == 0 and _count(db, DistPoolUpload) == 1
+    mix = block(pw, "202.99.01.01.001", 1) + block(pw, "202.99.01.01.005", 1, proto0=9100000)
+    assert pput(pw, pbody(mix, uk=str(uuid.uuid4()))).json()["error"] == "removed_requires_manual_restore"
+    assert _open(db) == 0                                                                    # მთელი პარტია — უარი
+
+
+def test_authorized_restore_needs_new_key_fresh_pid_once(pw, db, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    assert _pid_upload(pw, "202.99.01.01.001", 2, 9000000).status_code == 201
+    _remove(pw, db, ["202.99.01.01.001"], "source_error")
+    assert _count(db, DistPoolPid) == 0
+    rp = P.restore_plan(db, ["202.99.01.01.001"])
+    assert rp["restorable_blocks"] == 1 and rp["restorable_codes"] == 2
     with pytest.raises(P.RemovalError):
-        P.remove_blocks(db, pw["admin"], ["202.99.01.01.001"], None)                       # hash-ის გარეშე — არა
+        P.allow_restore(db, pw["admin"], ["202.99.01.01.001"], "0" * 64)                     # არასწორი hash — არა
+    P.allow_restore(db, pw["admin"], ["202.99.01.01.001"], rp["plan_hash"])
+    assert _open(db) == 0                                                                    # დაშვება ოქმს არ აბრუნებს
+    r = _pid_upload(pw, "202.99.01.01.001", 2, 9000000)                                      # ახალი key, წყაროდან PID
+    assert r.status_code == 201, r.text
+    assert _open(db) == 2 and _count(db, DistPoolPid) == 2
+    assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm_done:source_error"}
+    _remove(pw, db, ["202.99.01.01.001"])                                                    # დაშვება ერთჯერადია
+    assert _pid_upload(pw, "202.99.01.01.001", 2, 9000000).json()["error"] == "removed_requires_manual_restore"
+    assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "pool_restore_allowed")) == 1
+
+
+def test_restore_upload_keeps_limit_guard(pw, db, cap5):
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    _remove(pw, db, ["202.99.01.01.001"])
+    rp = P.restore_plan(db, ["202.99.01.01.001"])
+    P.allow_restore(db, pw["admin"], ["202.99.01.01.001"], rp["plan_hash"])
+    upload(pw, block(pw, "202.99.01.01.009", 4, proto0=9300000))                            # open 4
+    r = pput(pw, pbody(block(pw, "202.99.01.01.001", 2), uk=str(uuid.uuid4())))              # 4 + 2 > 5
+    assert r.json()["error"] == "pool_full"
+    assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm_ok:wrong_upload"}   # დაშვება არ დაიხარჯა
