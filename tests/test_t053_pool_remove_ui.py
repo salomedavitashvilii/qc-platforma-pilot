@@ -4,6 +4,7 @@
 import re
 from urllib.parse import unquote
 
+import pytest
 from sqlalchemy import func, select
 
 from app import domain as D
@@ -13,6 +14,19 @@ from test_pool import block, give_block, pool_rows, pw, upload, w  # noqa: F401 
 from test_workflow_2026_11 import ORIGIN, login
 
 URL = "/distribution/pool/remove"
+
+
+@pytest.fixture(autouse=True)
+def remove_on(monkeypatch):
+    monkeypatch.setenv("QCP_POOL_REMOVE", "1")
+
+
+def test_remove_ui_off_by_default(pw, db, monkeypatch):
+    monkeypatch.setenv("QCP_POOL_REMOVE", "0")
+    a = login(pw["admin"], D.ADMIN)
+    assert a.get(URL).status_code == 404
+    assert a.post(URL + "/preview", data={"block": ["x"]}, headers=ORIGIN).status_code == 404
+    assert "ბლოკების ამოღება" not in a.get("/distribution/pool").text
 
 
 def _setup(pw, db):

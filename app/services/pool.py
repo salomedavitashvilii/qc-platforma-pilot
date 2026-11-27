@@ -274,7 +274,7 @@ def put_pool(db, token, user, upload_key, body, key):
                 db.rollback()
                 return 200, prev.response
             _admission(db, len(body["items"]))           # T-053: replay-ის შემდეგ, ჩაწერამდე, იმავე საკეტში
-            granted = _removed_ban(db, body["items"])    # T-053 P2: ადმინის მიერ ამოღებული კოდი — აღდგენის დაშვებამდე 409
+            granted = _removed_ban(db, body)              # T-053 P2: ამოღებული კონკრეტული ოქმი — აღდგენის დაშვებამდე 409
             hits = G.existing_by_code(db, [it["cadcode"] for it in body["items"]])
             if hits:
                 conf = sorted(({"cadcode": r.cadcode, "protocol_number": r.protocol_number, "reason": "exists"}
@@ -1102,6 +1102,13 @@ def overview_context(db) -> dict:
 # ძველი წარმატებული upload_key-ის replay მხოლოდ შენახულ პასუხს აბრუნებს — ჩანაწერს არ ქმნის და არ აღადგენს.
 REMOVE_MAX_BLOCKS = 500
 REMOVE_LIST_MAX = 500
+
+
+def remove_enabled() -> bool:
+    """ადმინის ამოღების / აღდგენის UI — ექსპერიმენტული, ნაგულისხმევად გამორთული (კონტრაქტი §4; Production-ში არ ირთვება).
+    ლოკალური / სინთეზური Preview: QCP_POOL_REMOVE=1. ატვირთვისას აკრძალვის შემოწმება ფლაგისგან დამოუკიდებელია."""
+    import os
+    return os.environ.get("QCP_POOL_REMOVE", "0") == "1"
 BAN, GRANT, DONE = "adm:", "adm_ok:", "adm_done:"
 # სტრუქტურირებული მიზეზები (თავისუფალი ტექსტი არ ინახება — Codex QA P1). საბოლოო სია — დასამტკიცებელი (D-6).
 REMOVE_REASON_LABELS = {
@@ -1205,36 +1212,83 @@ def remove_blocks(db, actor, block_keys, expect_hash, reason, request=None) -> d
 
 
 # ── აკრძალვა ატვირთვისას (put_pool, საკეტის ქვეშ, admission-ის შემდეგ, ჩაწერამდე) ─────────────────────────
-def _removed_ban(db, items):
-    """ახალი ატვირთვის ნებისმიერი cad_key ადმინის მიერ ამოღებულია და აღდგენა არ არის დაშვებული → 409."""
+# T-053 (Codex QA 2a975ab / სალომე): აკრძალვა მიბმულია **კონკრეტულ ამოღებულ ოქმზე** — წყაროს სისტემა + წყაროს ოქმის
+# ნომერი + canonical საკადასტრო კოდი — და არა მთლიან კოდზე. ახალი ჩანაწერი r ამოღებულ (adm:) ჩანაწერთან x:
+#   * იგივე წყაროს ოქმი (სისტემა + ნომერი; x-ის სისტემა უცნობი → ნომრით) — კოდის / ნორმალიზაციის მიუხედავად → 409;
+#   * იგივე canonical კოდი, სხვა ნომერი: ახალი ოქმი მხოლოდ მაშინ, როცა r.protocol_created_at > x.protocol_created_at
+#     (ორივე ცნობილია) → ჩვეულებრივი დუბლიკატისა და ტევადობის შემოწმება; სხვა შემთხვევა (თარიღი უცნობია, იგივე ან
+#     ადრეული, სხვა სისტემა) → გაურკვეველი იდენტობა → 409 (ადმინის განხილვა / ავტორიზებული აღდგენა);
+#   * სხვა კოდი და სხვა ნომერი → აკრძალვა არ ეხება.
+# adm_ok: (დაშვებული) ჩანაწერთან იგივე წყაროს ოქმი → მიიღება და დაშვება იხარჯება (adm_done:).
+def _pnum(v):
+    return "".join(str(v or "").split()).upper()
+
+
+def _ts(v):
+    try:
+        return S._parse_ts(v)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _removed_ban(db, body):
+    items, system = body["items"], ((body.get("source") or {}).get("system") or "").strip().upper()
     keys = sorted({G.norm_code(it["cadcode"]) for it in items} - {""})
-    hits, granted = set(), set()
-    for i in range(0, len(keys), 500):
-        for ck, rr in db.execute(select(DistPoolItem.cad_key, DistPoolItem.removed_reason)
-                                 .where(DistPoolItem.cad_key.in_(keys[i:i + 500]), DistPoolItem.status == "removed",
-                                        DistPoolItem.removed_reason.like("adm%"))):
-            if rr.startswith(BAN):
-                hits.add(ck)
-            elif rr.startswith(GRANT):
-                granted.add(ck)
-    banned = sorted(hits - granted)
+    protos = sorted({str(it["protocol_number"]).strip() for it in items} - {""})
+    rows = {}
+    for col, vals in ((DistPoolItem.cad_key, keys), (DistPoolItem.protocol_number, protos)):
+        for i in range(0, len(vals), 500):
+            for x in db.execute(select(DistPoolItem.id, DistPoolItem.cad_key, DistPoolItem.protocol_number,
+                                       DistPoolItem.removed_reason, DistPoolItem.record, DistPoolItem.upload_id)
+                                .where(col.in_(vals[i:i + 500]), DistPoolItem.status == "removed",
+                                       DistPoolItem.removed_reason.like("adm%"))):
+                if x.removed_reason.startswith((BAN, GRANT)):
+                    rows[x.id] = x
+    if not rows:
+        return []
+    up_sys = {}
+    for uid_, info in db.execute(select(DistPoolUpload.id, DistributionRun.source_info)
+                                 .join(DistributionRun, DistributionRun.id == DistPoolUpload.distribution_run_id)
+                                 .where(DistPoolUpload.id.in_({x.upload_id for x in rows.values()}))):
+        up_sys[uid_] = ((info or {}).get("system") or "").strip().upper()
+    by_proto, by_cad = defaultdict(list), defaultdict(list)
+    for x in rows.values():
+        by_proto[_pnum(x.protocol_number)].append(x)
+        by_cad[x.cad_key].append(x)
+    banned, granted = set(), set()
+    for it in items:
+        ck, pn = G.norm_code(it["cadcode"]), _pnum(it["protocol_number"])
+        same = [x for x in by_proto.get(pn, []) if up_sys.get(x.upload_id, "") in ("", system)]
+        if same:                                       # იგივე წყაროს ოქმი
+            if any(x.removed_reason.startswith(BAN) for x in same) and \
+                    not any(x.removed_reason.startswith(GRANT) for x in same):
+                banned.add(it["cadcode"])
+            else:
+                granted.update(x.id for x in same if x.removed_reason.startswith(GRANT))
+            continue
+        new_at = _ts(it.get("protocol_created_at"))
+        for x in by_cad.get(ck, []):                   # იგივე კოდი, სხვა ნომერი
+            if not x.removed_reason.startswith(BAN):
+                continue
+            old_at = _ts((x.record or {}).get("protocol_created_at"))
+            if not (new_at and old_at and new_at > old_at and up_sys.get(x.upload_id, "") in ("", system)):
+                banned.add(it["cadcode"])              # გაურკვეველი იდენტობა — ადმინის განხილვა
+                break
     if banned:
-        log.warning("pool upload rejected reason=removed_requires_manual_restore codes=%d", len(banned))
+        out = sorted(banned)
+        log.warning("pool upload rejected reason=removed_requires_manual_restore codes=%d", len(out))
         raise S.ApiError(409, {"error": "removed_requires_manual_restore", "capacity_version": CAPACITY_VERSION,
-                               "cadcodes": banned[:BAN_LIST_MAX], "count": len(banned)})
+                               "cadcodes": out[:BAN_LIST_MAX], "count": len(out)})
     return sorted(granted)
 
 
-def _consume_grants(db, cad_keys):
-    """ატვირთვა მიღებულია (იმავე ტრანზაქციაში): adm_ok:<code> → adm_done:<code> — დაშვება ერთჯერადია."""
+def _consume_grants(db, ids):
+    """ატვირთვა მიღებულია (იმავე ტრანზაქციაში): მატჩირებული adm_ok:<code> → adm_done:<code> — დაშვება ერთჯერადია."""
     from sqlalchemy import update
-    for i in range(0, len(cad_keys), 500):
-        for pid_, rr in db.execute(select(DistPoolItem.id, DistPoolItem.removed_reason)
-                                   .where(DistPoolItem.cad_key.in_(cad_keys[i:i + 500]),
-                                          DistPoolItem.status == "removed",
-                                          DistPoolItem.removed_reason.like(GRANT + "%"))).all():
-            db.execute(update(DistPoolItem).where(DistPoolItem.id == pid_)
-                       .values(removed_reason=DONE + _code(rr)).execution_options(synchronize_session=False))
+    for pid_, rr in db.execute(select(DistPoolItem.id, DistPoolItem.removed_reason)
+                               .where(DistPoolItem.id.in_(ids), DistPoolItem.removed_reason.like(GRANT + "%"))).all():
+        db.execute(update(DistPoolItem).where(DistPoolItem.id == pid_)
+                   .values(removed_reason=DONE + _code(rr)).execution_options(synchronize_session=False))
 
 
 # ── ავტორიზებული აღდგენა (ადმინი, ცალკე ქმედება): ბლოკის აკრძალვის მოხსნა შემდეგი ახალი ატვირთვისთვის ──────────────

@@ -225,3 +225,58 @@ def test_restore_upload_keeps_limit_guard(pw, db, cap5):
     r = pput(pw, pbody(block(pw, "202.99.01.01.001", 2), uk=str(uuid.uuid4())))              # 4 + 2 > 5
     assert r.json()["error"] == "pool_full"
     assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm_ok:wrong_upload"}   # დაშვება არ დაიხარჯა
+
+
+# ── აკრძალვა კონკრეტულ ოქმზე, არა მთლიან კოდზე (Codex QA 2a975ab / სალომე) ──────────────────────
+def _it1(pw, cad, proto, created="2026-11-17T10:02:00+04:00"):
+    from test_pool import it as pit
+    return pit(pw, cad, proto, protocol_created_at=created)
+
+
+def _put1(pw, items, system="REGFIELDALL"):
+    b = pbody(items, uk=str(uuid.uuid4()))
+    b["source"]["system"] = system
+    return pput(pw, b)
+
+
+def test_ban_is_per_protocol_new_protocol_on_same_code_is_accepted(pw, db):
+    assert _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000001")]).status_code == 201
+    _remove(pw, db, ["202.99.01.01.001"])
+    assert _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000001")]).json()["error"] == \
+        "removed_requires_manual_restore"                                                   # იგივე ოქმი — 409
+    r = _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000777", created="2026-11-20T09:00:00+04:00")])
+    assert r.status_code == 201, r.text                                                     # ახალი ოქმი იმავე კოდზე
+    assert _open(db) == 1
+
+
+def test_ambiguous_identity_goes_to_review(pw, db):
+    assert _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000001")]).status_code == 201
+    _remove(pw, db, ["202.99.01.01.001"])
+    for created in ("2026-11-17T10:02:00+04:00", "2026-11-10T10:02:00+04:00"):            # იგივე / ადრეული თარიღი
+        r = _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000888", created=created)])
+        assert r.status_code == 409 and r.json()["error"] == "removed_requires_manual_restore"
+    bad = _it1(pw, "202.99.01.01.001.001", "9000888")
+    bad["protocol_created_at"] = "2026-11-17T10:02:00+04:00"                                 # თარიღი არ ადასტურებს სიახლეს
+    assert _put1(pw, [bad]).status_code == 409                                              # (სისტემა — სქემით მხოლოდ REGFIELDALL)
+    assert _open(db) == 0
+
+
+def test_code_change_or_normalization_cannot_bypass_ban(pw, db):
+    assert _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000001")]).status_code == 201
+    _remove(pw, db, ["202.99.01.01.001"])
+    r = _put1(pw, [_it1(pw, "202.99.01.01.002.005", "9000001")])                           # იგივე ოქმი, სხვა კოდი
+    assert r.status_code == 409 and r.json()["error"] == "removed_requires_manual_restore"
+    r = _put1(pw, [_it1(pw, " 202.99.01.01.001.001 ", "9000001")])                         # ნორმალიზაციის განსხვავება
+    assert r.status_code in (409, 422)
+    assert _open(db) == 0
+
+
+def test_restore_grant_bound_to_exact_protocols(pw, db):
+    assert _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000001"),
+                      _it1(pw, "202.99.01.01.001.002", "9000002")]).status_code == 201
+    _remove(pw, db, ["202.99.01.01.001"])
+    rp = P.restore_plan(db, ["202.99.01.01.001"])
+    P.allow_restore(db, pw["admin"], ["202.99.01.01.001"], rp["plan_hash"])
+    r = _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000001"), _it1(pw, "202.99.01.01.001.002", "9000002")])
+    assert r.status_code == 201, r.text
+    assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm_done:wrong_upload"}

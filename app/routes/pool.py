@@ -123,7 +123,7 @@ def pool_page(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db
     _page_gate()
     c = P.overview_context(db)
     return render(request, ctx, "distribution/pool.html", active="distribution", **c,
-                  refill_stats=P.refill_stats(), zone_options=sorted(zone_names().items()), sector_options=sector_options())
+                  refill_stats=P.refill_stats(), remove_enabled=P.remove_enabled(), zone_options=sorted(zone_names().items()), sector_options=sector_options())
 
 
 @router.get(BASE + "/operators/{op_id}/return-plan")
@@ -314,6 +314,12 @@ def _remove_err(e: "P.RemovalError") -> str:
     return "ქმედება ვერ შესრულდა — არაფერი შეცვლილა."
 
 
+def _remove_gate():
+    _page_gate()
+    if not P.remove_enabled():
+        raise HTTPException(404, "Not Found")
+
+
 def _remove_render(request, ctx, db, **kw):
     base = dict(cand=None, history=None, plan=None, rplan=None, selected=[],
                 reasons=list(P.REMOVE_REASON_LABELS.items()))
@@ -322,12 +328,13 @@ def _remove_render(request, ctx, db, **kw):
 
 @router.get(REMOVE_URL)
 def remove_page(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    _page_gate()
+    _remove_gate()
     return _remove_render(request, ctx, db, cand=P.removal_candidates(db), history=P.removal_history(db))
 
 
 async def _plan(request, db, fn):
     form = await _form(request)
+    _remove_gate()
     keys = [k for k in form.getlist("block") if k]
     if not keys:
         return None, form, keys, "მონიშნეთ მინიმუმ ერთი ბლოკი."
@@ -349,6 +356,7 @@ async def remove_preview(request: Request, ctx=Depends(require(D.ADMIN)), db=Dep
 @router.post(REMOVE_URL + "/apply")
 async def remove_apply(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
     form = await _form(request)
+    _remove_gate()
     keys = [k for k in form.getlist("block") if k]
     try:
         res = await run_in_threadpool(P.remove_blocks, db, ctx.user, keys, (form.get("plan_hash") or "").strip(),
@@ -373,6 +381,7 @@ async def restore_preview(request: Request, ctx=Depends(require(D.ADMIN)), db=De
 @router.post(REMOVE_URL + "/restore/apply")
 async def restore_apply(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
     form = await _form(request)
+    _remove_gate()
     keys = [k for k in form.getlist("block") if k]
     try:
         res = await run_in_threadpool(P.allow_restore, db, ctx.user, keys, (form.get("plan_hash") or "").strip(), request)
