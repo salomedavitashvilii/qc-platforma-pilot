@@ -64,11 +64,12 @@ def test_three_surveyors_one_edit_button(db, people, monkeypatch):
     assert info.count('data-open-dialog="qo-sv-dlg"') == 1 and 'id="qo-sv-dirty" hidden' in info
 
 
-def test_other_views_keep_redi_link(db, people, monkeypatch):
+def test_other_views_share_header_redi_copies_number(db, people, monkeypatch):
+    """T-056: რიგის გარეთ / ადმინს — იგივე T-049 სათაური; REDI აკოპირებს ოქმის ნომერს (REDI-ზე არ გადადის)."""
     it, _ = _qo(db, people, monkeypatch)
     url = f'{BASE}6190049'
-    for who, role in (("op", D.QC_OPERATOR), ("admin", D.ADMIN)):           # queue-ის გარეშე / ადმინი — ძველი ხედი
+    for who, role in (("op", D.QC_OPERATOR), ("admin", D.ADMIN)):
         html = login(people[who], role).get(f"/items/{it.id}").text
-        assert "qo-info" not in html and "qo-redi" not in html, who
-        assert f'href="{url}" target="_blank" rel="noopener noreferrer"' in html, who
-        assert f'class="copy-btn redi-copy" data-copy="{url}"' in html, who
+        assert "qo-info" in html and 'class="qo-uni"' in html and 'class="qo-ws"' not in html, who
+        assert 'class="qo-redi" data-copy="6190049"' in html, who
+        assert f'href="{url}"' not in html and "redi-copy" not in html, who

@@ -28,6 +28,9 @@
     CSS — მხოლოდ .qo-ws-ის ქვეშ. -#}
 {%- set qo_ws = ctx.role == D.QC_OPERATOR and queue and 'save_review' in acts -%}
 {%- set redi = redi_url(item.protocol_number) -%}
+{#- T-056: T-049-ის სათაური და „ოქმის ინფორმაცია“ ყველა სხვა ხედზე (G1–G4, G7): .qo-uni. ველის / QC-ის / მხოლოდ ნახვის
+    განსხვავება — არსებული პირობებით (show_operator, show_qc_error, acts, ctx.viewer). ფორმები, უფლებები და მონაცემი უცვლელია. -#}
+{%- set show_version = ctx.role == D.ADMIN -%}
 {#- ხელახალი ჩვენება POST-ის მისამართზეა (/items/N/action) — JS ოქმის ჩვეულებრივ მისამართს აბრუნებს, რომ F5-მა ფორმა თავიდან არ გაგზავნოს -#}
 {% if qo_ws %}
 <div class="qo-ws">
@@ -38,21 +41,10 @@
     {% else %}<span class="btn btn-secondary btn-sm qo-nav-btn qo-next is-off" role="link" aria-disabled="true" title="რიგში შემდეგი გასავლელი ოქმი არ არის">შემდეგი ოქმი <span aria-hidden="true">→</span></span>{% endif %}
   </nav>
 {% else %}
-<div class="page-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
+<div class="qo-uni">
+<div class="page-head qo-uni-head"{% if form_restore %} data-canon-url="/items/{{ item.id }}?back={{ back|urlencode }}{% if queue %}&queue=1{% endif %}"{% endif %}>
   <div>
     <div class="small head-links"><a href="{{ back }}">← უკან სიაში</a>{% if next_id %} · <a href="/items/{{ next_id }}?back={{ back|urlencode }}&queue=1">შემდეგი ოქმი →</a>{% endif %}{% if skip_url %} · <a class="skip-next" href="{{ skip_url }}" title="ეს ოქმი სიაში რჩება გადაუწყვეტელი — სტატუსი არ იცვლება">შემდეგი დაბრუნებული ოქმი (გამოტოვება) →</a>{% endif %}{% if change_card and not ctx.viewer and (change_card.verdict.ok or change_card.decision.ok) %} · <a class="dc-jump" href="#change-request">გადაწყვეტილების შეცვლის მოთხოვნა ↓</a>{% elif decision_change and not change_card and not ctx.viewer and (decision_change.can_request or decision_change.can_change or decision_change.can_decide) %} · <a class="dc-jump" href="#decision-change">{{ 'გადაწყვეტილების შეცვლის მოთხოვნა განსახილველია ↓' if decision_change.can_decide else 'გადაწყვეტილების შეცვლა ↓' }}</a>{% endif %}</div>
-    <h1 class="mono">ოქმი {{ item.protocol_number }}{% set redi = redi_url(item.protocol_number) %}{% if redi %} <a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener noreferrer" title="ოქმი REDI-ში — ახალ ჩანართში">REDI ↗</a><button type="button" class="copy-btn redi-copy" data-copy="{{ redi }}" data-copy-ok="REDI ბმული დაკოპირდა — ჩასვით REDI-ის ჩანართში" aria-label="REDI ბმულის კოპირება" title="REDI ბმულის კოპირება (თუ REDI ავტორიზაციას ითხოვს — ჩასვით უკვე გახსნილ REDI-ის ჩანართში)"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}</h1>
-    <div class="ws-cad" title="საკადასტრო კოდი" style="margin-top:8px">{% for part in (item.cadcode or '').split('.') %}<span>{{ part }}</span>{% endfor %}</div>
-    <div class="sub" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
-      {{ state_chip(item.state, view, item.close_reason, item.is_draft) }}
-      <span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span>
-      {% if legacy_label %}<span class="tag legacy" title="ჩანაწერი ისტორიული მონაცემებიდან გადმოვიდა">{{ legacy_label }}</span>{% endif %}
-      {% if item.qc_error and show_qc_error %}<span class="tag tag-bad">ოპერატორის შეცდომა</span>{% endif %}
-      {% if item.both_right and show_qc_error %}<span class="tag">ორივე მართალია</span>{% endif %}
-      {% if pending_req and qc_side %}<span class="tag tag-warn">მოთხოვნილია სტატუსის შეცვლა</span>{% endif %}
-      {% if item.clarified %}<span class="tag">დაზუსტების შემდეგ</span>{% endif %}
-      {% if unresolved_surveyor and unresolved_surveyor.assigned %}<span class="tag" title="ფაილში მითითებული ამზომველი პლატფორმაში ვერ მოიძებნა">ამზომველი მიეთითა ხელით{% if unresolved_surveyor.file_name %} (ფაილში: {{ unresolved_surveyor.file_name }}){% endif %}</span>{% endif %}
-    </div>
   </div>
 {% endif %}
   {% if unresolved_surveyor and not unresolved_surveyor.assigned %}
@@ -86,7 +78,7 @@
     {% if item.dispute_count %}<span class="counter" title="რამდენჯერ არ დაეთანხმა ველი (დადასტურებული)">არ დათანხმება: <b>{{ item.dispute_count }}</b></span>{% endif %}
     {% if item.return_count %}<span class="counter">QC-მ დააბრუნა: <b>{{ item.return_count }}</b></span>{% endif %}
     {% if show_false_fix and item.false_fix_count %}<span class="counter" title="„შესწორდა“ მოინიშნა, QC-მ კი გაუსწორებელი ნახა — მხოლოდ მენეჯერებს და ადმინს უჩანს">ცრუ „შესწორდა“: <b>{{ item.false_fix_count }}</b></span>{% endif %}
-    {% if not qo_ws %}<span class="counter" title="ერთდროული ცვლილებისგან დაცვა">ვერსია {{ item.version }}</span>{% endif %}
+    {% if show_version %}<span class="counter" title="ერთდროული ცვლილებისგან დაცვა">ვერსია {{ item.version }}</span>{% endif %}
   </div>
 </div>
 {# Pre-QC ბმული — მხოლოდ Admin: QC როლს Pre-QC არ უჩანს. მდგომარეობას static/js/preqc-bridge.js ადგენს. #}
@@ -140,7 +132,6 @@
 
 <div class="split">
 <div>
-  {% if qo_ws %}
   {#- T-049 §5: Header + „ოქმის ინფორმაცია“ — ერთი კომპაქტური სექცია. დამალულია (არა წაშლილი): ბლოკი, ზონა / სექტორი,
       საველე წარმოება, ოქმის შემდგენის ცალკე ველი, „(პასუხისმგებელი)“, დანიშვნის თარიღი, „(D)“. -#}
   <section class="card qo-info" aria-labelledby="qo-cad">
@@ -158,7 +149,7 @@
         </div>
       </div>
       <div class="qo-flags">
-        <span class="qo-pair">{{ state_chip(item.state, view, item.close_reason, item.is_draft) }}<span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span></span>{% if item.checked_at %}<span class="muted small" title="შემოწმდა">{{ item.checked_at|dt }}</span>{% endif %}
+        <span class="qo-pair">{{ state_chip(item.state, view, item.close_reason, item.is_draft) }}<span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span></span>{% if item.checked_at %}<span class="muted small" title="შემოწმდა">{{ item_dt(item, 'checked_at') }}</span>{% endif %}
         {% if legacy_label %}<span class="tag legacy" title="ჩანაწერი ისტორიული მონაცემებიდან გადმოვიდა">{{ legacy_label }}</span>{% endif %}
         {% if item.qc_error and show_qc_error %}<span class="tag tag-bad">ოპერატორის შეცდომა</span>{% endif %}
         {% if item.both_right and show_qc_error %}<span class="tag">ორივე მართალია</span>{% endif %}
@@ -166,43 +157,36 @@
         {% if item.clarified %}<span class="tag">დაზუსტების შემდეგ</span>{% endif %}
         {% if unresolved_surveyor and unresolved_surveyor.assigned %}<span class="tag" title="ფაილში მითითებული ამზომველი პლატფორმაში ვერ მოიძებნა">ამზომველი მიეთითა ხელით{% if unresolved_surveyor.file_name %} (ფაილში: {{ unresolved_surveyor.file_name }}){% endif %}</span>{% endif %}
         <span class="presence inline" data-presence="{{ item.id }}" data-self="1" hidden><i class="presence-dot" aria-hidden="true"></i><span class="presence-who"></span></span>
-        <a class="btn btn-sm btn-ghost qo-note-btn" href="/notes?item={{ item.id }}">შენიშვნის დატოვება</a>
+        {% if qo_ws or ctx.role in ('surveyor', 'qc_operator', 'field_manager', 'qc_manager', 'admin') %}<a class="btn btn-sm btn-ghost qo-note-btn" href="/notes?item={{ item.id }}">შენიშვნის დატოვება</a>{% endif %}
       </div>
     </div>
     <dl class="qo-kv">
       <div><dt>ნახაზის შეტანა</dt><dd>{{ item.drawing_date|dt or '—' }}</dd></div>
       <div class="qo-kv-sv"><dt id="qo-sv-dt">ამზომველები</dt>
-        <dd class="qo-sv-dd"><span class="qo-sv-list" id="qo-sv-list" data-saved="{{ item.surveyors|selectattr('user_id')|map(attribute='user_id')|join(',') }}">{% for p in item.surveyors %}<span class="qo-sv-name">{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">მიუბმელი</span>{% endif %}</span>{% else %}—{% endfor %}</span>
-          <span class="tag tag-warn qo-sv-dirty" id="qo-sv-dirty" hidden title="ამზომველები შეინახება შეფასებასთან ერთად">შეუნახავი</span>
-          <button type="button" class="copy-btn qo-sv-edit" data-open-dialog="qo-sv-dlg" aria-haspopup="dialog" aria-label="ამზომველების რედაქტირება" title="ამზომველების რედაქტირება"><span aria-hidden="true">✎</span></button></dd></div>
+        <dd class="qo-sv-dd"><span class="qo-sv-list" id="qo-sv-list"{% if qo_ws %} data-saved="{{ item.surveyors|selectattr('user_id')|map(attribute='user_id')|join(',') }}"{% endif %}>{% for p in item.surveyors %}<span class="qo-sv-name">{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">მიუბმელი</span>{% endif %}</span>{% else %}—{% endfor %}</span>
+          {% if qo_ws %}<span class="tag tag-warn qo-sv-dirty" id="qo-sv-dirty" hidden title="ამზომველები შეინახება შეფასებასთან ერთად">შეუნახავი</span>
+          <button type="button" class="copy-btn qo-sv-edit" data-open-dialog="qo-sv-dlg" aria-haspopup="dialog" aria-label="ამზომველების რედაქტირება" title="ამზომველების რედაქტირება"><span aria-hidden="true">✎</span></button>{% endif %}</dd></div>
       <div><dt>საველე მენეჯერი</dt><dd>{% for p in item.managers %}{{ p.display_name }}{% if not p.is_primary %} <span class="muted small">(CC)</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}{{ item.field_manager.full_name if item.field_manager else '—' }}{% endfor %}</dd></div>
       {% if show_operator %}<div><dt>QC ოპერატორი</dt><dd>{{ item.operator.full_name if item.operator else '—' }}</dd></div>{% endif %}
       {% if item.sporadic_meta %}{% set m = item.sporadic_meta %}
       <div><dt>დათვალიერება</dt><dd>{{ m.survey_day|date }}{% if m.survey_time %} {{ m.survey_time }}{% endif %}{% if m.tr_name %} · {{ m.tr_name }}{% endif %}{% if m.scheduler %} <span class="muted small">· დაგეგმა {{ m.scheduler }}</span>{% endif %}</dd></div>
       {% endif %}
     </dl>
-  </section>
-  {% else %}
-  <div class="card">
-    <div class="card-head"><h2>ოქმის ინფორმაცია <span class="presence inline" data-presence="{{ item.id }}" data-self="1" hidden><i class="presence-dot" aria-hidden="true"></i><span class="presence-who"></span></span></h2>{% if ctx.role in ('surveyor', 'qc_operator', 'field_manager', 'qc_manager', 'admin') %}<a class="btn btn-sm btn-ghost" href="/notes?item={{ item.id }}">შენიშვნის დატოვება</a>{% endif %}</div>
-    <div class="card-body">
-      <dl class="kv">
-        <dt>საკადასტრო კოდი</dt><dd class="mono"><span class="cad-code">{{ item.cadcode }}</span><button type="button" class="copy-btn" data-copy="{{ item.cadcode|trim }}" aria-label="საკადასტრო კოდის კოპირება" title="კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span> <span class="muted small">ბლოკი {{ item.block_key }}</span></dd>
-        <dt>ზონა / სექტორი</dt><dd>{{ item.zone or '—' }}{% if zone_name %} — {{ zone_name }}{% endif %}{% if item.sector %} · სექტორი {{ item.sector }}{% endif %}</dd>
-        <dt>ნახაზის შეტანა</dt><dd>{{ item.drawing_date|dt or '—' }}</dd>
-        {% if item.field_status %}<dt>საველე წარმოება</dt><dd>{{ item.field_status }}</dd>{% endif %}
-        {% if item.protocol_creator_name %}<dt>ოქმის შემდგენი</dt><dd>{{ item.protocol_creator_name }}</dd>{% endif %}
-        <dt>ამზომველები</dt><dd>{% for p in item.surveyors %}{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">მიუბმელი</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</dd>
-        <dt>საველე მენეჯერი</dt><dd>{% for p in item.managers %}{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(პასუხისმგებელი)</span>{% else %} <span class="muted small">(CC)</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}{{ item.field_manager.full_name if item.field_manager else '—' }}{% endfor %}</dd>
-        {% if show_operator %}<dt>QC ოპერატორი</dt><dd>{{ item.operator.full_name if item.operator else '—' }}{% if item.assigned_at %} <span class="muted small">· დაინიშნა {{ item.assigned_at|date }}</span>{% endif %}</dd>{% endif %}
-        <dt>შემოწმდა (D)</dt><dd>{{ item_dt(item, 'checked_at') or '—' }}{% if item.first_sent_at and item.first_sent_at != item.checked_at %} <span class="muted small">· პირველად გაიგზავნა {{ item_dt(item, 'first_sent_at') }}</span>{% endif %}</dd>
-        {% if item.sporadic_meta %}{% set m = item.sporadic_meta %}
-        <dt>დათვალიერება</dt><dd>{{ m.survey_day|date }}{% if m.survey_time %} {{ m.survey_time }}{% endif %}{% if m.tr_name %} · {{ m.tr_name }}{% endif %}{% if m.scheduler %} <span class="muted small">· დაგეგმა {{ m.scheduler }}</span>{% endif %}</dd>
-        {% endif %}
+    {% if not qo_ws %}
+    {#- T-056: დანარჩენი ველები (ადრე „ოქმის ინფორმაციაში“) — ჩაკეცილ ბლოკში, იგივე პირობებით -#}
+    <details class="qo-more">
+      <summary>სრული ინფორმაცია</summary>
+      <dl class="qo-kv">
+        <div><dt>ბლოკი</dt><dd class="mono">{{ item.block_key or '—' }}</dd></div>
+        <div><dt>ზონა / სექტორი</dt><dd>{{ item.zone or '—' }}{% if zone_name %} — {{ zone_name }}{% endif %}{% if item.sector %} · სექტორი {{ item.sector }}{% endif %}</dd></div>
+        {% if item.field_status %}<div><dt>საველე წარმოება</dt><dd>{{ item.field_status }}</dd></div>{% endif %}
+        {% if item.protocol_creator_name %}<div><dt>ოქმის შემდგენი</dt><dd>{{ item.protocol_creator_name }}</dd></div>{% endif %}
+        {% if show_operator and item.assigned_at %}<div><dt>დაინიშნა</dt><dd>{{ item.assigned_at|date }}</dd></div>{% endif %}
+        <div><dt>შემოწმდა (D)</dt><dd>{{ item_dt(item, 'checked_at') or '—' }}{% if item.first_sent_at and item.first_sent_at != item.checked_at %} <span class="muted small">· პირველად გაიგზავნა {{ item_dt(item, 'first_sent_at') }}</span>{% endif %}</dd></div>
       </dl>
-    </div>
-  </div>
-  {% endif %}
+    </details>
+    {% endif %}
+  </section>
 
   {# ── QC შეფასება ───────────────────────────────────────────── #}
 
@@ -787,9 +771,7 @@
 
   {% if 'comment' in acts %}
   {#- T-049 §11: QC ოპერატორის სამუშაო სივრცეში — დახურული collapsible; ფორმა, უფლებები და ისტორია უცვლელია -#}
-  {% if qo_ws %}<details class="card qo-comm"><summary class="qo-comm-sum"><span class="qo-comm-ico" aria-hidden="true">{{ icon('notes', 16) }}</span>კომუნიკაცია<span class="qo-comm-chev" aria-hidden="true">{{ icon('chevron', 14) }}</span></summary>
-  {% else %}<div class="card">
-    <div class="card-head"><h2>კომუნიკაცია</h2><span class="muted small">კომენტარი სტატუსს არ ცვლის</span></div>{% endif %}
+  <details class="card qo-comm"><summary class="qo-comm-sum"><span class="qo-comm-ico" aria-hidden="true">{{ icon('notes', 16) }}</span>კომუნიკაცია<span class="qo-comm-chev" aria-hidden="true">{{ icon('chevron', 14) }}</span></summary>
     <div class="card-body">
       <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data">
         <input type="hidden" name="action" value="comment"><input type="hidden" name="back" value="{{ back }}">
@@ -802,7 +784,7 @@
         </div>
       </form>
     </div>
-  {% if qo_ws %}</details>{% else %}</div>{% endif %}
+  </details>
   {% endif %}
 </div>
 
@@ -915,6 +897,6 @@
   </div>
 </div>
 </div>
-{% if qo_ws %}</div>{% endif %}
+</div>
 {% endblock %}
 {% block scripts %}{% if ctx.role == D.ADMIN %}<script src="/static/js/preqc-bridge.js?v={{ ASSET_V }}"></script>{% endif %}<script src="/static/js/qc-rules.js?v={{ ASSET_V }}"></script><script src="/static/js/presence.js?v={{ ASSET_V }}"></script>{% endblock %}

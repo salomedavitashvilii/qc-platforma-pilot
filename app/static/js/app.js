@@ -290,19 +290,40 @@
       .then(function (html) {
         if (!drawerEl || drawerRow !== btn) return;
         const doc = new DOMParser().parseFromString(html, 'text/html');
+        // T-056: საერთო სათაური (.qo-info) — საკადასტრო კოდი მთავარია, ოქმის ნომერი მეორეხარისხოვანი; ძველი .page-head — სარეზერვოდ
+        const info = doc.querySelector('.qo-info');
         const head = doc.querySelector('.page-head');
-        const h1 = head && head.querySelector('h1');
-        const cad = head && head.querySelector('.ws-cad');
-        const sub = head && head.querySelector('.sub');
+        const h1 = info ? info.querySelector('.qo-cad') : (head && head.querySelector('h1'));
+        let cad = info ? null : head && head.querySelector('.ws-cad');
+        let sub = info ? null : head && head.querySelector('.sub');
         const parts = [];
+        let infoCard = '';
+        if (info) {
+          const proto = info.querySelector('.qo-proto');
+          if (proto) { cad = document.createElement('div'); cad.className = 'muted small'; cad.textContent = proto.textContent.trim(); }
+          const flags = info.querySelector('.qo-flags');
+          if (flags) {
+            sub = flags.cloneNode(true);
+            sub.querySelectorAll('.presence, .qo-note-btn, .copy-msg, button, a').forEach(function (n) { n.remove(); });
+          }
+          const kv = info.querySelector(':scope > .qo-kv');
+          if (kv) {
+            const k = kv.cloneNode(true);
+            k.querySelectorAll('button, .qo-sv-dirty').forEach(function (n) { n.remove(); });
+            k.className = 'kv';
+            k.querySelectorAll(':scope > div').forEach(function (d) { d.replaceWith.apply(d, Array.prototype.slice.call(d.childNodes)); });
+            infoCard = ('<div class="card"><div class="card-head"><h2>ოქმის ინფორმაცია</h2></div><div class="card-body">' + k.outerHTML + '</div></div>');
+          }
+        }
         ['.stepper', '.resp-banner'].forEach(function (q) { const n = doc.querySelector(q); if (n) parts.push(n.outerHTML); });
+        if (infoCard) parts.push(infoCard);
         doc.querySelectorAll('.split > div:first-child > .card').forEach(function (c) {
           if (c.querySelector('.kv, .quote') && !c.querySelector('form#review-form:not(details form)')) parts.push(c.outerHTML);
         });
         const tl = doc.querySelector('.timeline');
         if (tl) { tl.querySelectorAll('li:nth-child(n+6)').forEach(function (li) { li.remove(); }); parts.push('<div class="card"><div class="card-head"><h2>ისტორია</h2><span class="muted small">ბოლო 5</span></div><div class="card-body">' + tl.outerHTML + '</div></div>'); }
         const lost = drawerEl.contains(document.activeElement) && drawerEl.querySelector('.drawer-body').contains(document.activeElement);
-        drawerEl.querySelector('.drawer-head .grow').innerHTML = '<div class="eyebrow">სწრაფი ნახვა</div><h2 id="drawer-title">' + esc(h1 ? h1.textContent.trim() : '') + '</h2>' +
+        drawerEl.querySelector('.drawer-head .grow').innerHTML = '<div class="eyebrow">სწრაფი ნახვა</div><h2 id="drawer-title">' + esc(h1 ? Array.prototype.map.call(h1.childNodes, function (n) { return n.classList && n.classList.contains('sr-only') ? '' : n.textContent; }).join('').trim() : '') + '</h2>' +
           (cad ? cad.outerHTML : '') + (sub ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + sub.innerHTML + '</div>' : '');
         drawerEl.querySelector('.drawer-body').innerHTML = parts.join('') || '<div class="empty">ინფორმაცია ვერ მოიძებნა.</div>';
         if (lost) drawerEl.querySelector('[data-dclose]').focus();

@@ -19,25 +19,16 @@ def test_url_only_for_digit_protocols(monkeypatch):
     assert redi_url("6100001") is None
 
 
-def test_detail_page_links_to_redi_in_new_tab(db, people, monkeypatch):
+def test_detail_page_redi_copies_protocol_number(db, people, monkeypatch):
+    """T-056 (სალომე): ოქმის დეტალზე REDI ყველა ხედში აკოპირებს ოქმის ნომერს; ხილვადობის პირობა — უცვლელი (REDI_ITEM_URL)."""
     monkeypatch.setattr(config, "REDI_ITEM_URL", BASE)
     it = make_item(db, people, protocol="6123456")
     apply(db, it, people["op"], D.QC_OPERATOR, "send", {"version": it.version, "verdict": D.NEGATIVE, "qc_comment": "x"})
     db.commit()                                                     # ველს მხოლოდ გაგზავნილი ოქმი უჩანს
     for who, role in (("op", D.QC_OPERATOR), ("sv", D.SURVEYOR)):
         html = login(people[who], role).get(f"/items/{it.id}").text
-        assert f'href="{BASE.replace("&", "&amp;")}6123456" target="_blank" rel="noopener noreferrer"' in html, who
+        assert 'class="qo-redi" data-copy="6123456"' in html, who
+        assert f'href="{BASE.replace("&", "&amp;")}6123456"' not in html, who   # ცოცხალი REDI ბმული / URL-ის კოპირება — აღარ
     monkeypatch.setattr(config, "REDI_ITEM_URL", "")
-    assert "redi-link" not in login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text
-
-
-def test_copy_fallback_has_exact_url(db, people, monkeypatch):
-    """სათადარიგო: „REDI ბმულის კოპირება“ — ზუსტად იგივე URL, რაც ბმულში (data-copy), cookie / ტოკენის გარეშე."""
-    monkeypatch.setattr(config, "REDI_ITEM_URL", BASE)
-    it = make_item(db, people, protocol="6184831")
     html = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text
-    url = f'{BASE.replace("&", "&amp;")}6184831'
-    assert f'href="{url}" target="_blank"' in html and f'data-copy="{url}"' in html
-    assert 'aria-label="REDI ბმულის კოპირება"' in html
-    monkeypatch.setattr(config, "REDI_ITEM_URL", "")
-    assert "redi-copy" not in login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}").text
+    assert "qo-redi" not in html and "redi-link" not in html and "redi-copy" not in html
