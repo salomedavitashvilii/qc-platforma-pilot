@@ -112,3 +112,29 @@ def test_quick_peek_contract(db, people):
     assert 'class="stepper"' in html and 'class="timeline' in html
     js = open("app/static/js/app.js", encoding="utf-8").read()
     assert "doc.querySelector('.qo-info')" in js and "':scope > .qo-kv'" in js
+
+
+def test_quick_peek_full_info_six_fields_and_primary_manager(db, people):
+    """Codex NO-GO 52d886c: სწრაფი ნახვა იღებს .qo-more-ის ექვს ველს (სერვერის პირობებით); „(პასუხისმგებელი)“ + CC."""
+    import datetime as dt
+    it = _sent(db, people, protocol="6156008", managers=("mgr", "mgr2"))
+    it.field_status, it.protocol_creator_name = "საველე X", "შემდგენი Y"
+    it.assigned_at = dt.datetime(2026, 11, 1, 9, 0)
+    it.first_sent_at = it.checked_at + dt.timedelta(hours=1)
+    db.commit()
+    js = open("app/static/js/app.js", encoding="utf-8").read()
+    assert "'.qo-more > .qo-kv > div'" in js
+    qcm = _info(login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text)
+    more = qcm[qcm.index('<details class="qo-more">'):]
+    for label in ("ბლოკი", "ზონა / სექტორი", "საველე წარმოება", "ოქმის შემდგენი", "დაინიშნა", "პირველად გაიგზავნა"):
+        assert f"{label}" in more, label
+    assert "(პასუხისმგებელი)" in qcm and "(CC)" in qcm
+    field = _info(login(people["sv"], D.SURVEYOR).get(f"/items/{it.id}").text)
+    assert "დაინიშნა" not in field and "ოქმის შემდგენი" in field                     # show_operator — ველს არა
+    assert "(პასუხისმგებელი)" in field
+
+
+def test_queue_keeps_t049_manager_label(db, people):
+    it = make_item(db, people, protocol="6156009", cad=CAD, managers=("mgr", "mgr2"))
+    info = _info(login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}?back=%2Fqc%3Ftab%3Dtodo&queue=1").text)
+    assert "(პასუხისმგებელი)" not in info and "(CC)" in info

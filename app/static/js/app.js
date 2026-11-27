@@ -310,6 +310,9 @@
           if (kv) {
             const k = kv.cloneNode(true);
             k.querySelectorAll('button, .qo-sv-dirty').forEach(function (n) { n.remove(); });
+            // T-056 (Codex NO-GO 52d886c): ჩაკეცილი „სრული ინფორმაციის“ ველები (ბლოკი, ზონა / სექტორი, საველე წარმოება,
+            // შემდგენი, დაინიშნა, შემოწმდა / პირველად გაიგზავნა) — სერვერის პირობებით უკვე დარენდერებული, როგორც ძველ პანელში
+            info.querySelectorAll('.qo-more > .qo-kv > div').forEach(function (d) { k.appendChild(d.cloneNode(true)); });
             k.className = 'kv';
             k.querySelectorAll(':scope > div').forEach(function (d) { d.replaceWith.apply(d, Array.prototype.slice.call(d.childNodes)); });
             infoCard = ('<div class="card"><div class="card-head"><h2>ოქმის ინფორმაცია</h2></div><div class="card-body">' + k.outerHTML + '</div></div>');
