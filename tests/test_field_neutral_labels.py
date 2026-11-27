@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from app import domain as D
 from app.main import app
 from app.models import PreqcCheck
-from app.services import notify
+from app.services import guide, notify
 from app.workflow import apply as workflow_apply
 from conftest import make_item, make_user
 
@@ -189,14 +189,33 @@ def test_queued_mail_uses_field_labels(db, neutral_world, kind, dual_role):
     assert_neutral(msg.subject, "mail subject")
 
 
+ABOUT_DEMO_ACCOUNTS = f"„{D.ROLE_SHORT[D.QC_MANAGER]}“ და „{D.ROLE_SHORT[D.COORDINATOR]}“ — დემო ანგარიშები"
+
+
 @pytest.mark.parametrize("who,role", FIELD)
 def test_about_is_an_explicit_exception(db, neutral_world, who, role):
+    """/about stays open to the field, but its demo-accounts line (QC role names) is hidden there;
+    the role-specific /help stays available. Checks page content, not menu labels."""
     p, _, _, _ = neutral_world
     with client(p[who], role) as c:
-        r = c.get("/about")
-    assert r.status_code == 200
-    # This exception must not trigger a global replacement of QC role labels.
-    assert D.ROLE_SHORT[D.QC_MANAGER] in r.text
+        about = c.get("/about")
+        help_page = c.get("/help")
+    assert about.status_code == 200
+    about_text = clean(about.text)
+    assert "სისტემის შესახებ" in about_text and "რა არის სადემონსტრაციო" in about_text
+    assert ABOUT_DEMO_ACCOUNTS not in about_text and "დემო ანგარიშები" not in about_text
+    assert D.ROLE_SHORT[D.QC_MANAGER] not in about_text
+    assert help_page.status_code == 200
+    own_topic = guide.guide_for(role)[0].topics[0].title
+    assert " ".join(own_topic.split()) in clean(help_page.text)
+
+
+def test_about_keeps_qc_demo_accounts_for_admin(db, neutral_world):
+    p, _, _, _ = neutral_world
+    with client(p["admin"], D.ADMIN) as c:
+        about = c.get("/about")
+    assert about.status_code == 200
+    assert ABOUT_DEMO_ACCOUNTS in clean(about.text)
 
 
 def test_qc_manager_keeps_full_labels_and_history(db, neutral_world):
