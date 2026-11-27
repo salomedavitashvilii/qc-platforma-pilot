@@ -2534,22 +2534,40 @@ table.rep td.r-sum { background: var(--sunk); }
 .qo-ws .qo-info { padding: 14px 18px 12px; }
 .qo-ws .qo-info-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;
   padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--hairline); }
-.qo-ws .qo-id { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
-.qo-ws .qo-proto { font-family: var(--font-mono); font-size: 19px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25; margin: 0; }
-.qo-ws .qo-id .redi-link { margin-left: 4px; }
-.qo-ws .qo-cad-wrap { display: inline-flex; align-items: center; margin-left: 10px; }
-.qo-ws .qo-cad-wrap .ws-cad { font-size: 14px; }
+.qo-ws .qo-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* T-049 (საბოლოო): საკადასტრო კოდი — მთავარი, ერთიანი ტექსტი; ოქმის ნომერი — მეორეხარისხოვანი */
+.qo-ws .qo-cad-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.qo-ws .qo-cad { font-family: inherit; font-size: 22px; font-weight: 650; letter-spacing: .01em; line-height: 1.25; margin: 0;
+  font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere; }
+.qo-ws .qo-cad-copy { width: 34px; height: 34px; margin: 0; color: var(--accent); background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.qo-ws .qo-cad-copy:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
+.qo-ws .qo-proto-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 26px; }
+.qo-ws .qo-proto { font-size: 12.5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qo-ws .qo-redi { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border: 0; border-radius: 7px;
+  font: inherit; font-size: 12px; font-weight: 600; color: var(--link); background: none; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--border); }
+.qo-ws .qo-redi:hover { background: var(--sunk); }
+.qo-ws .qo-redi:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .qo-ws .qo-flags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+/* „გასავლელი“ + „სისტემური“ — ერთად, ერთიანი chip-ის სტილით */
+.qo-ws .qo-pair { display: inline-flex; align-items: center; gap: 4px; }
+.qo-ws .qo-pair .tag { min-height: 24px; padding: 2px 10px; font-size: 12px; line-height: 18px; font-weight: 550;
+  box-shadow: inset 0 0 0 1px var(--border); }
 .qo-ws .qo-note-btn { margin-left: 2px; }
 .qo-ws .qo-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 20px; margin: 0; font-size: 13.5px; }
 .qo-ws .qo-kv > div { min-width: 0; }
 .qo-ws .qo-kv dt { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
 .qo-ws .qo-kv dd { margin: 0; overflow-wrap: anywhere; }
 .qo-ws .qo-kv-sv { grid-column: span 2; }
-.qo-ws .qo-kv-sv dd { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
-.qo-ws .qo-sv-list { display: inline-flex; flex-wrap: wrap; gap: 2px 0; }
-.qo-ws .qo-sv-name:not(:last-child)::after { content: ","; margin-right: 6px; color: var(--muted); }
-.qo-ws .qo-sv-edit { margin: -4px 0; color: var(--link); font-size: 15px; }
+/* ამზომველები: სია მარცხნივ (სახელი — განუყოფელი ერთეული, სრულად), ✎ ფიქსირებულად მარჯვნივ, „შეუნახავი“ — სიის ქვეშ */
+.qo-ws .qo-kv-sv dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "list edit" "dirty dirty";
+  align-items: start; gap: 2px 8px; }
+.qo-ws .qo-sv-list { grid-area: list; display: flex; flex-wrap: wrap; gap: 2px 0; min-width: 0; line-height: 1.45; padding-top: 3px; }
+.qo-ws .qo-sv-name { min-width: 0; }
+.qo-ws .qo-sv-name:not(:last-child)::after { content: ","; margin-right: 8px; color: var(--muted); }
+.qo-ws .qo-sv-dirty { grid-area: dirty; justify-self: start; }
+.qo-ws .qo-sv-edit { grid-area: edit; margin: 0; color: var(--link); font-size: 15px; }
 
 /* სტატუსი — კომპაქტური ღილაკები, ფერების სემანტიკა უცვლელია */
 .qo-ws .qc-review .form-row { margin-bottom: 12px; }
@@ -2601,9 +2619,9 @@ table.rep td.r-sum { background: var(--sunk); }
 .qo-ws .qo-comm[open] > summary { border-bottom: 1px solid var(--hairline); }
 
 @media (max-width: 640px) {
-  .qo-ws .qo-kv-sv { grid-column: auto; }
+  .qo-ws .qo-kv-sv { grid-column: 1 / -1; }
   .qo-ws .qo-kv { grid-template-columns: 1fr 1fr; }
-  .qo-ws .qo-cad-wrap { margin-left: 0; }
+  .qo-ws .qo-cad { font-size: 19px; }
   .qo-ws .qo-nav > .counters { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .qo-ws .qo-comm-chev { transition: none; } }

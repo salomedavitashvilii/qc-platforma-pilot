@@ -143,15 +143,22 @@
   {% if qo_ws %}
   {#- T-049 §5: Header + „ოქმის ინფორმაცია“ — ერთი კომპაქტური სექცია. დამალულია (არა წაშლილი): ბლოკი, ზონა / სექტორი,
       საველე წარმოება, ოქმის შემდგენის ცალკე ველი, „(პასუხისმგებელი)“, დანიშვნის თარიღი, „(D)“. -#}
-  <section class="card qo-info" aria-labelledby="qo-proto">
+  <section class="card qo-info" aria-labelledby="qo-cad">
     <div class="qo-info-head">
+      {#- T-049 (საბოლოო): საკადასტრო კოდი — მთავარი, ერთიანი ტექსტით (სეგმენტების გარეშე) + კოპირება; ოქმის ნომერი — მეორეხარისხოვანი,
+          ცალკე copy აიქონის გარეშე; REDI ამ ხედში მხოლოდ ოქმის ნომერს აკოპირებს (REDI-ზე არ გადადის). სხვა ხედების REDI ბმული უცვლელია. -#}
       <div class="qo-id">
-        <h1 class="qo-proto mono" id="qo-proto">ოქმი {{ item.protocol_number }}</h1>
-        {% if redi %}<a class="redi-link" href="{{ redi }}" target="_blank" rel="noopener noreferrer" title="ოქმი REDI-ში — ახალ ჩანართში">REDI ↗</a><button type="button" class="copy-btn redi-copy" data-copy="{{ redi }}" data-copy-ok="REDI ბმული დაკოპირდა — ჩასვით REDI-ის ჩანართში" aria-label="REDI ბმულის კოპირება" title="REDI ბმულის კოპირება (თუ REDI ავტორიზაციას ითხოვს — ჩასვით უკვე გახსნილ REDI-ის ჩანართში)"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}
-        <span class="qo-cad-wrap"><span class="ws-cad cad-code" title="საკადასტრო კოდი">{% for part in (item.cadcode or '').split('.') %}<span>{{ part }}</span>{% endfor %}</span><button type="button" class="copy-btn" data-copy="{{ item.cadcode|trim }}" aria-label="საკადასტრო კოდის კოპირება" title="საკადასტრო კოდის კოპირება"><span class="i-copy">{{ icon('copy', 15) }}</span><span class="i-done">{{ icon('check', 15) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span></span>
+        <div class="qo-cad-line">
+          <h1 class="qo-cad cad-code" id="qo-cad"><span class="sr-only">საკადასტრო კოდი </span>{{ item.cadcode|trim or '—' }}</h1>
+          {% if item.cadcode %}<button type="button" class="copy-btn qo-cad-copy" data-copy="{{ item.cadcode|trim }}" data-copy-ok="კოდი დაკოპირდა" aria-label="საკადასტრო კოდის კოპირება" title="საკადასტრო კოდის კოპირება"><span class="i-copy">{{ icon('copy', 16) }}</span><span class="i-done">{{ icon('check', 16) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}
+        </div>
+        <div class="qo-proto-line">
+          <span class="qo-proto">ოქმი {{ item.protocol_number }}</span>
+          {% if redi %}<button type="button" class="qo-redi" data-copy="{{ item.protocol_number|trim }}" data-copy-ok="ნომერი დაკოპირდა" aria-label="REDI — ოქმის ნომრის კოპირება" title="ოქმის ნომრის კოპირება REDI-ში ჩასასმელად">REDI</button><span class="copy-msg small" role="status" aria-live="polite"></span>{% endif %}
+        </div>
       </div>
       <div class="qo-flags">
-        <span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span>
+        <span class="qo-pair">{{ state_chip(item.state, view, item.close_reason, item.is_draft) }}<span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span></span>{% if item.checked_at %}<span class="muted small" title="შემოწმდა">{{ item.checked_at|dt }}</span>{% endif %}
         {% if legacy_label %}<span class="tag legacy" title="ჩანაწერი ისტორიული მონაცემებიდან გადმოვიდა">{{ legacy_label }}</span>{% endif %}
         {% if item.qc_error and show_qc_error %}<span class="tag tag-bad">ოპერატორის შეცდომა</span>{% endif %}
         {% if item.both_right and show_qc_error %}<span class="tag">ორივე მართალია</span>{% endif %}
@@ -163,10 +170,9 @@
       </div>
     </div>
     <dl class="qo-kv">
-      <div><dt>სტატუსი</dt><dd>{{ state_chip(item.state, view, item.close_reason, item.is_draft) }}{% if item.checked_at %} <span class="muted small">{{ item.checked_at|dt }}</span>{% endif %}</dd></div>
       <div><dt>ნახაზის შეტანა</dt><dd>{{ item.drawing_date|dt or '—' }}</dd></div>
       <div class="qo-kv-sv"><dt id="qo-sv-dt">ამზომველები</dt>
-        <dd><span class="qo-sv-list" id="qo-sv-list" data-saved="{{ item.surveyors|selectattr('user_id')|map(attribute='user_id')|join(',') }}">{% for p in item.surveyors %}<span class="qo-sv-name">{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">მიუბმელი</span>{% endif %}</span>{% else %}—{% endfor %}</span>
+        <dd class="qo-sv-dd"><span class="qo-sv-list" id="qo-sv-list" data-saved="{{ item.surveyors|selectattr('user_id')|map(attribute='user_id')|join(',') }}">{% for p in item.surveyors %}<span class="qo-sv-name">{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">მიუბმელი</span>{% endif %}</span>{% else %}—{% endfor %}</span>
           <span class="tag tag-warn qo-sv-dirty" id="qo-sv-dirty" hidden title="ამზომველები შეინახება შეფასებასთან ერთად">შეუნახავი</span>
           <button type="button" class="copy-btn qo-sv-edit" data-open-dialog="qo-sv-dlg" aria-haspopup="dialog" aria-label="ამზომველების რედაქტირება" title="ამზომველების რედაქტირება"><span aria-hidden="true">✎</span></button></dd></div>
       <div><dt>საველე მენეჯერი</dt><dd>{% for p in item.managers %}{{ p.display_name }}{% if not p.is_primary %} <span class="muted small">(CC)</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}{{ item.field_manager.full_name if item.field_manager else '—' }}{% endfor %}</dd></div>
