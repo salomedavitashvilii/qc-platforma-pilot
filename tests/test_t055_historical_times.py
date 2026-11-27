@@ -34,7 +34,7 @@ def ev(action, at, data=None, actor_id=7, approx=False):
 
 
 def item(**kw):
-    base = dict(is_legacy=False, legacy_source=None, legacy_row=None, checked_at=None, first_sent_at=None,
+    base = dict(is_legacy=False, legacy_source=None, legacy_row=None, legacy_extra=None, checked_at=None, first_sent_at=None,
                 field_responded_at=None, events=[])
     base.update(kw)
     return NS(**base)
@@ -49,8 +49,8 @@ def test_utc_dt_independent_of_server_zone(server):
 
 # ── QcEvent.at ───────────────────────────────────────────────────────────────────────────────────────
 def test_platform_event_converted(server):
-    assert T.event_dt(ev("qc_sent", NIGHT)) == _platform(server)
-    assert T.event_dt(ev("pool_assigned", NIGHT, actor_id=None)) == _platform(server)   # სისტემური (pool.py, now())
+    assert T.event_dt(ev("sent", NIGHT)) == _platform(server)
+    assert T.event_dt(ev("assigned", NIGHT, actor_id=None)) == _platform(server)        # სისტემური (pool.py, now())
 
 
 def test_legacy_source_date_unchanged(server):
@@ -97,22 +97,38 @@ def test_platform_item_fields_converted(server, field):
 @pytest.mark.parametrize("field", TD.ITEM_FIELDS)
 def test_legacy_source_value_unchanged(server, field):
     it = item(is_legacy=True, legacy_source="xlsx:A", legacy_row=4, **{field: SRC},
-              events=[ev("qc_sent", SRC + dt.timedelta(seconds=5))])        # შემთხვევითი დამთხვევაც: წყაროს დრო µs-ის გარეშე
+              events=[ev("sent", SRC + dt.timedelta(seconds=5))])        # შემთხვევითი დამთხვევაც: წყაროს დრო µs-ის გარეშე
     assert TD.item_zone(it, field) == TD.UNKNOWN and T.item_dt(it, field) == "10.03.2026 23:45"
 
 
-def test_legacy_item_platform_written_value_needs_event(server):
-    later = NIGHT + dt.timedelta(milliseconds=40)
-    it = item(is_legacy=True, legacy_source="xlsx:A", legacy_row=4, field_responded_at=NIGHT,
-              events=[ev("legacy_import", SRC, {"import_run": 3, "date_unknown": False}, actor_id=None),
-                      ev("field_responded", later, {"response": "corrected"})])
-    assert TD.item_zone(it, "field_responded_at") == TD.PLATFORM
-    assert T.item_dt(it, "field_responded_at") == _platform(server)
-    # დაკავშირებული მოვლენის გარეშე / ავტორის გარეშე / სკრიპტის მოვლენით — გაურკვეველი, უცვლელი
-    for evs in ([], [ev("field_responded", later, actor_id=None)], [ev("state_migrated", later)],
-                [ev("field_responded", NIGHT + dt.timedelta(minutes=5))], [ev("field_responded", NIGHT - dt.timedelta(seconds=1))]):
-        it.events = evs
-        assert T.item_dt(it, "field_responded_at") == "26.11.2026 21:30"
+def test_import_machine_first_sent_not_shifted_by_nearby_comment(server):
+    """Codex NO-GO eaaec55: იმპორტის მანქანის now() (sent_at_import_time) + 20 წამში ჩვეულებრივი კომენტარი → უცვლელი."""
+    v = dt.datetime(2026, 11, 26, 12, 0, 0, 234567)
+    it = item(is_legacy=True, legacy_source="xlsx:A", legacy_row=4, legacy_extra={"sent_at_import_time": True},
+              first_sent_at=v, events=[ev("comment", v + dt.timedelta(seconds=20))])
+    assert TD.item_zone(it, "first_sent_at") == TD.UNKNOWN
+    assert T.item_dt(it, "first_sent_at") == "26.11.2026 12:00"
+
+
+def test_legacy_value_kept_by_matching_action_stays_unchanged(server):
+    # workflow `checked_at = item.checked_at or now` — ძველი მნიშვნელობა რჩება; შესაბამისი მოვლენა ახლოს — მაინც უცვლელი
+    it = item(is_legacy=True, legacy_source="xlsx:A", legacy_row=4, checked_at=NIGHT,
+              events=[ev("sent", NIGHT + dt.timedelta(milliseconds=40)),
+                      ev("field_responded", NIGHT + dt.timedelta(seconds=1), {"response": "corrected"})])
+    for f in TD.ITEM_FIELDS:
+        it.__dict__[f] = NIGHT
+        assert TD.item_zone(it, f) == TD.UNKNOWN and T.item_dt(it, f) == "26.11.2026 21:30", f
+
+
+@pytest.mark.parametrize("action", ["", None, "mystery_action", "user_imported"])
+def test_unknown_or_empty_action_unconfirmed(server, action):
+    e = ev(action, NIGHT)
+    assert TD.event_zone(e) == TD.UNKNOWN and T.event_dt(e) == "26.11.2026 21:30"
+
+
+def test_platform_item_with_legacy_extra_not_platform(server):
+    it = item(legacy_extra={"sent_at_import_time": True}, first_sent_at=NIGHT)
+    assert TD.item_zone(it, "first_sent_at") == TD.UNKNOWN
 
 
 def test_is_legacy_alone_is_not_evidence(server):
@@ -132,7 +148,7 @@ def test_item_page_utc_server(db, people, monkeypatch):
     it = make_item(db, people, protocol="6155001")
     it.state, it.verdict = D.AWAITING_FIELD, D.NEGATIVE
     it.checked_at = it.first_sent_at = NIGHT
-    db.add_all([QcEvent(item_id=it.id, at=NIGHT, actor_id=people["op"].id, actor_role=D.QC_OPERATOR, action="qc_sent",
+    db.add_all([QcEvent(item_id=it.id, at=NIGHT, actor_id=people["op"].id, actor_role=D.QC_OPERATOR, action="sent",
                         from_state=D.PENDING, to_state=D.AWAITING_FIELD),
                 QcEvent(item_id=it.id, at=SRC, approx=True, action="legacy_history",
                         data={"import_run": 1, "row": "A:2", "date_unknown": False}),
