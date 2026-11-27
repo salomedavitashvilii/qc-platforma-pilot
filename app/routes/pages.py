@@ -11,7 +11,7 @@ from ..db import get_db
 from ..models import (DistributionRun, ImportRun, PreqcCheck, QcEvent, QcItem, User, UserRole,
                       VerdictRequest)
 from ..security import current
-from ..services import code_decisions
+from ..services import code_decisions, home_field
 from ..services import stats as S
 from ..services.distribution import source
 from .common import render
@@ -74,13 +74,10 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db, scope="funct
                                                                       User.email.is_(None)))
         data["import"] = db.scalar(select(ImportRun).where(ImportRun.kind == "legacy_control").order_by(ImportRun.id.desc()))
         data["source"] = source.source_info()
-    recent = db.execute(select(QcEvent).join(QcItem).where(scope.item_filter(ctx),
-                                                          scope.event_filter(ctx),
-                                                          QcEvent.action != "legacy_import",
-                                                          QcItem.state != D.ARCHIVED)      # არქივი — მთავარზე არა
-                        .order_by(QcEvent.id.desc()).limit(8)).scalars().all() \
-        if r not in (D.COORDINATOR, D.HEAD_OF_SERVICE) else []
-    return render(request, ctx, "home.html", active="home", data=data, recent=recent)
+    if r == D.FIELD_MANAGER:                # ამზომველების სტატისტიკა — მხოლოდ საველე მენეჯერს (2026-11-27)
+        data["surveyors"] = home_field.surveyor_stats(db, ctx)
+    # „ბოლო მოქმედებები“ მთავარიდან მოხსნილია (ლუკა, 2026-11-27) — მისი მოთხოვნაც აღარ სრულდება
+    return render(request, ctx, "home.html", active="home", data=data)
 
 
 @router.get("/about")

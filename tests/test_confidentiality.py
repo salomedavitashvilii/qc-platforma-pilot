@@ -274,7 +274,7 @@ def test_home_html_field_no_qc_names(db, w, who, role):
 
 # T-029 ნაწ. 4: ველს QC-ის როლის აღნიშვნაც არ უჩანს (QC მენეჯერი 1–2 ადამიანია — როლი ვინაობას ამხელს)
 QC_SHORT = [D.ROLE_SHORT[r] for r in D.QC_ROLES]
-# ავტორის ხაზი: ბარათის ისტორია (.who) და მთავარის „ბოლო მოქმედებები“ (.f-meta)
+# ავტორის ხაზი: ბარათის ისტორია (.who). მთავარის „ბოლო მოქმედებები“ (.f-meta) მოხსნილია 2026-11-27
 ACTOR_LINE = re.compile(r'<div class="(?:who|f-meta)">(.*?)</div>', re.S)
 
 
@@ -284,7 +284,7 @@ def actor_lines(html):
     return lines
 
 
-@pytest.mark.parametrize("path", ["/items/{a}", "/"])
+@pytest.mark.parametrize("path", ["/items/{a}"])
 @pytest.mark.parametrize("who,role", FIELD)
 def test_html_field_no_qc_role_labels(db, w, who, role, path):
     r = client(w["p"][who], role).get(path.format(a=w["a"].id))
@@ -295,7 +295,7 @@ def test_html_field_no_qc_role_labels(db, w, who, role, path):
     assert not leaked, f"{path}: ველის მნახველს QC-ის როლი უჩანს: {leaked}"
 
 
-@pytest.mark.parametrize("path", ["/items/{a}", "/"])
+@pytest.mark.parametrize("path", ["/items/{a}"])
 def test_html_qc_manager_keeps_role_labels(db, w, path):
     r = client(w["p"]["qcm"], D.QC_MANAGER).get(path.format(a=w["a"].id))
     assert r.status_code == 200
@@ -311,9 +311,11 @@ def test_home_context_field(db, w, who, role):
     r = client(w["p"][who], role).get("/")
     assert r.status_code == 200
     assert "pending" not in r.context["data"]["kpi"]
-    fn = r.context["actor_name"]
-    qc_ev = [e for e in r.context["recent"] if e.actor_role in D.QC_ROLES]
-    assert qc_ev and all(fn(e.actor, e.actor_role) == D.QC_ANON_LABEL for e in qc_ev)
+    # „ბოლო მოქმედებები“ მოხსნილია (2026-11-27): მთავარზე ავტორის ხაზი და მოვლენების სია აღარ არის
+    assert "recent" not in r.context and 'class="f-meta"' not in r.text
+    assert_no_qc_names(w, r.text, "/")
+    for s in QC_SHORT:
+        assert f"({s})" not in r.text
 
 
 # ── 7. სტატისტიკა ველისთვის ──────────────────────────────────────────────

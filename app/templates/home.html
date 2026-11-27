@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "_macros.html" import state_chip with context %}
 {% from "_icons.html" import icon %}
 {% block title %}მთავარი{% endblock %}
 {% block content %}
@@ -33,10 +32,13 @@
   </div>
 </section>
 
-<div class="bento">
-<div class="bento-main">
+{# ── განლაგება (2026-11-27): ზედა ზოლი (ნაკადი, ოპერატორები) → რიგი [სამი ბარათი | მოქმედების ბარათები, იმავე
+   ზედა და ქვედა კიდით] → ქვედა ზოლი (ადმინის წყაროები, საველე მენეჯრის ამზომველები) ── #}
+{% set c = data.colors %}{% set ctot = (c.gray + c.draft + c.yellow + c.lightgreen + c.green) if c else 0 %}
+{% set show_ops = r in (D.QC_MANAGER, D.ADMIN) and data.operators %}
+{% if ctot or show_ops %}
+<div class="home-stack">
   {# ── ნაკადი: ოქმები ფერის (მდგომარეობის) მიხედვით — ის ფერები, რაც QC სიაშია ── #}
-  {% if data.colors %}{% set c = data.colors %}{% set ctot = c.gray + c.draft + c.yellow + c.lightgreen + c.green %}
   {% if ctot %}
   <section class="card flow" aria-label="ოქმები მდგომარეობის მიხედვით">
     <div class="flow-head"><h2>{% if r == D.QC_OPERATOR %}ჩემი ოქმები{% else %}ყველა ოპერატორის ოქმები{% endif %} — სად არის ახლა</h2><span class="muted small">სულ {{ ctot|num }}</span></div>
@@ -50,9 +52,9 @@
       {% endfor %}
     </div>
   </section>
-  {% endif %}{% endif %}
+  {% endif %}
 
-  {% if r in (D.QC_MANAGER, D.ADMIN) and data.operators %}
+  {% if show_ops %}
   <div class="card">
     <div class="card-head"><h2>ოპერატორების დატვირთვა ახლა</h2><span class="muted small">{% if data.last_run %}ბოლო განაწილება: {{ data.last_run.created_at|local_dt }} · {{ data.last_run.item_count|num }} ოქმი{% endif %}</span></div>
     <div class="card-body flush table-wrap">
@@ -75,7 +77,10 @@
     </div>
   </div>
   {% endif %}
+</div>
+{% endif %}
 
+<div class="bento">
   <div class="sections">
     <section class="section-card">
       <h2><span class="ico preqc">P</span>Pre-QC ხარვეზები</h2>
@@ -152,6 +157,37 @@
     </section>
   </div>
 
+  <aside class="bento-side" aria-label="მოქმედებას საჭიროებს">
+    {# ── რა მოითხოვს მოქმედებას — ყოველი ბარათი რეალურ სიაზე გადადის; სვეტი სამი ბარათის სიმაღლისაა ── #}
+    <div class="attention">
+      {% if r == D.QC_OPERATOR %}
+        <a class="att att--go" href="/qc/next"><span class="att__v">{{ data.colors.gray|num }}</span><span class="att__t">გასავლელი რიგში</span><span class="att__h">„შემდეგი ოქმი“ — რიგის მიხედვით</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        <a class="att att--warn" href="/qc?tab=returned"><span class="att__v">{{ data.colors.yellow|num }}</span><span class="att__t">ველმა უპასუხა</span><span class="att__h">გადასამოწმებელი პასუხები</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        <a class="att att--qcm" href="/qc?tab=todo"><span class="att__v">{{ data.colors.draft|num }}</span><span class="att__t">შენახული — გასაგზავნი</span><span class="att__h">მონიშნეთ და გაგზავნეთ ერთად</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+      {% elif r in (D.QC_MANAGER, D.ADMIN) %}
+        <a class="att att--crit" href="/qc/disagreements"><span class="att__v">{{ data.disputes|num }}</span><span class="att__t">არ დათანხმებული</span><span class="att__h">QC მენეჯერის გადაწყვეტილება</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        <a class="att att--qcm" href="/qc/requests"><span class="att__v">{{ data.requests|num }}</span><span class="att__t">სტატუსის მოთხოვნა</span><span class="att__h">ოპერატორების მოთხოვნები</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        <a class="att att--warn" href="/qc?tab=returned"><span class="att__v">{{ data.colors.yellow|num }}</span><span class="att__t">გადასამოწმებელი პასუხი</span><span class="att__h">ველმა უპასუხა</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        <a class="att att--go" href="/distribution"><span class="att__v">{{ data.colors.gray|num }}</span><span class="att__t">გასავლელი ოპერატორებთან</span><span class="att__h">განაწილება და დატვირთვა</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+      {% elif r in (D.FIELD_MANAGER, D.SURVEYOR) %}
+        {% set fs = data.field %}
+        <a class="att att--crit" href="/field"><span class="att__v">{{ (fs.get(D.AWAITING_FIELD, 0))|num }}</span><span class="att__t">პასუხი სჭირდება</span><span class="att__h">ხარვეზი, რეკომენდაცია ან კითხვა</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        {% if r == D.FIELD_MANAGER %}<a class="att att--qcm" href="/field?tab=disagree"><span class="att__v">{{ data.sections.disagree|num }}</span><span class="att__t">„არ ვეთანხმები“</span><span class="att__h">ჩემს დადასტურებას ელოდება</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        <a class="att att--qcm" href="/field?tab=visa"><span class="att__v">{{ data.sections.visa|num }}</span><span class="att__t">დაბრუნებული — დასავიზებელი</span><span class="att__h">ამზომველმა უპასუხა, ჩემს ვიზას ელოდება</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
+        {% if data.sections.legacy %}<a class="att att--warn" href="/field?tab=legacy"><span class="att__v">{{ data.sections.legacy|num }}</span><span class="att__t">ძველი — მენეჯერთან დაბრუნებული</span><span class="att__h">პასუხს მენეჯერი აგზავნის</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
+        <a class="att att--ok" href="/field"><span class="att__v">{{ (fs.get(D.AWAITING_QC, 0) + fs.get(D.AWAITING_QCM, 0))|num }}</span><span class="att__t">QC-ის გადამოწმებაზე</span><span class="att__h">პასუხი გაგზავნილია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+      {% elif k %}
+        <a class="att att--warn" href="/stats"><span class="att__v">{{ k.in_field|num }}</span><span class="att__t">ველზე ღია</span><span class="att__h">პასუხის მოლოდინში</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        <a class="att att--crit" href="/stats"><span class="att__v">{{ k.awaiting_qcm|num }}</span><span class="att__t">არ დათანხმებული</span><span class="att__h">QC მენეჯერთან</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
+        {% if CLARIFICATION_ENABLED %}<a class="att att--qcm" href="/stats"><span class="att__v">{{ k.in_clarification|num }}</span><span class="att__t">დაზუსტების პროცესში</span><span class="att__h">კითხვა გაგზავნილია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
+        {% if r == D.COORDINATOR %}<a class="att att--go" href="/checked"><span class="att__v">{{ k.checked|num }}</span><span class="att__t">გავლილი ოქმები</span><span class="att__h">სრული სია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
+      {% endif %}
+    </div>
+  </aside>
+</div>
+
+{% if r == D.ADMIN or data.surveyors %}
+<div class="home-stack">
   {% if r == D.ADMIN %}
   <div class="grid-2">
     <div class="card">
@@ -179,54 +215,33 @@
     </div>
   </div>
   {% endif %}
-</div>
-
-<aside class="bento-side" aria-label="ყურადღება და ბოლო მოქმედებები">
-  {# ── ყურადღება: რა მოითხოვს მოქმედებას — ყოველი ბარათი რეალურ სიაზე გადადის ── #}
-  <div class="panel-title">ყურადღება</div>
-  <div class="attention">
-    {% if r == D.QC_OPERATOR %}
-      <a class="att att--go" href="/qc/next"><span class="att__v">{{ data.colors.gray|num }}</span><span class="att__t">გასავლელი რიგში</span><span class="att__h">„შემდეგი ოქმი“ — რიგის მიხედვით</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      <a class="att att--warn" href="/qc?tab=returned"><span class="att__v">{{ data.colors.yellow|num }}</span><span class="att__t">ველმა უპასუხა</span><span class="att__h">გადასამოწმებელი პასუხები</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      <a class="att att--qcm" href="/qc?tab=todo"><span class="att__v">{{ data.colors.draft|num }}</span><span class="att__t">შენახული — გასაგზავნი</span><span class="att__h">მონიშნეთ და გაგზავნეთ ერთად</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-    {% elif r in (D.QC_MANAGER, D.ADMIN) %}
-      <a class="att att--crit" href="/qc/disagreements"><span class="att__v">{{ data.disputes|num }}</span><span class="att__t">არ დათანხმებული</span><span class="att__h">QC მენეჯერის გადაწყვეტილება</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      <a class="att att--qcm" href="/qc/requests"><span class="att__v">{{ data.requests|num }}</span><span class="att__t">სტატუსის მოთხოვნა</span><span class="att__h">ოპერატორების მოთხოვნები</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      <a class="att att--warn" href="/qc?tab=returned"><span class="att__v">{{ data.colors.yellow|num }}</span><span class="att__t">გადასამოწმებელი პასუხი</span><span class="att__h">ველმა უპასუხა</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      <a class="att att--go" href="/distribution"><span class="att__v">{{ data.colors.gray|num }}</span><span class="att__t">გასავლელი ოპერატორებთან</span><span class="att__h">განაწილება და დატვირთვა</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-    {% elif r in (D.FIELD_MANAGER, D.SURVEYOR) %}
-      {% set fs = data.field %}
-      <a class="att att--crit" href="/field"><span class="att__v">{{ (fs.get(D.AWAITING_FIELD, 0))|num }}</span><span class="att__t">პასუხი სჭირდება</span><span class="att__h">ხარვეზი, რეკომენდაცია ან კითხვა</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      {% if r == D.FIELD_MANAGER %}<a class="att att--qcm" href="/field?tab=disagree"><span class="att__v">{{ data.sections.disagree|num }}</span><span class="att__t">„არ ვეთანხმები“</span><span class="att__h">ჩემს დადასტურებას ელოდება</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      <a class="att att--qcm" href="/field?tab=visa"><span class="att__v">{{ data.sections.visa|num }}</span><span class="att__t">დაბრუნებული — დასავიზებელი</span><span class="att__h">ამზომველმა უპასუხა, ჩემს ვიზას ელოდება</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
-      {% if data.sections.legacy %}<a class="att att--warn" href="/field?tab=legacy"><span class="att__v">{{ data.sections.legacy|num }}</span><span class="att__t">ძველი — მენეჯერთან დაბრუნებული</span><span class="att__h">პასუხს მენეჯერი აგზავნის</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
-      <a class="att att--ok" href="/field"><span class="att__v">{{ (fs.get(D.AWAITING_QC, 0) + fs.get(D.AWAITING_QCM, 0))|num }}</span><span class="att__t">QC-ის გადამოწმებაზე</span><span class="att__h">პასუხი გაგზავნილია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-    {% elif k %}
-      <a class="att att--warn" href="/stats"><span class="att__v">{{ k.in_field|num }}</span><span class="att__t">ველზე ღია</span><span class="att__h">პასუხის მოლოდინში</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      <a class="att att--crit" href="/stats"><span class="att__v">{{ k.awaiting_qcm|num }}</span><span class="att__t">არ დათანხმებული</span><span class="att__h">QC მენეჯერთან</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>
-      {% if CLARIFICATION_ENABLED %}<a class="att att--qcm" href="/stats"><span class="att__v">{{ k.in_clarification|num }}</span><span class="att__t">დაზუსტების პროცესში</span><span class="att__h">კითხვა გაგზავნილია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
-      {% if r == D.COORDINATOR %}<a class="att att--go" href="/checked"><span class="att__v">{{ k.checked|num }}</span><span class="att__t">გავლილი ოქმები</span><span class="att__h">სრული სია</span><span class="att__go">{{ icon('arrow', 16) }}</span></a>{% endif %}
-    {% endif %}
+  {% if data.surveyors %}
+  {# ── საველე მენეჯრის ამზომველები (2026-11-27): ორი დამოუკიდებელი ცხრილი — სისტემური / სპორადული
+     (services/home_field.surveyor_stats; QC-ის სახელები აქ არ ჩანს) ── #}
+  <div class="grid-2">
+    {% for kind in (D.SYSTEMATIC, D.SPORADIC) %}{% set t = data.surveyors[kind] %}
+    <section class="card" aria-labelledby="sv-{{ kind }}">
+      <div class="card-head"><h2 id="sv-{{ kind }}">ჩემი ამზომველები — {{ KIND_LABELS[kind] }}</h2><span class="muted small">{{ t.rows|length|num }} ამზომველი</span></div>
+      {% if t.rows %}
+      <div class="card-body flush table-wrap">
+        <table class="data compact">
+          <thead><tr><th scope="col">ამზომველი</th><th scope="col" class="num">პასუხის მოლოდინში</th><th scope="col" class="num">ცრუ შესწორდა</th></tr></thead>
+          <tbody>
+          {% for s in t.rows %}
+            <tr><td>{{ s.name }}</td><td class="num">{{ s.awaiting|num }}</td><td class="num">{% if s.false_fix %}<b class="v-negative">{{ s.false_fix|num }}</b>{% else %}{{ s.false_fix|num }}{% endif %}</td></tr>
+          {% endfor %}
+            <tr><td><b>სულ — უნიკალური ოქმი</b></td><td class="num"><b>{{ t.total.awaiting|num }}</b></td><td class="num"><b>{{ t.total.false_fix|num }}</b></td></tr>
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="card-body"><p class="muted">ამ სახეობაში პასუხის მომლოდინე ან გასასწორებლად დაბრუნებული ოქმი არ არის.</p></div>
+      {% endif %}
+    </section>
+    {% endfor %}
   </div>
-
-  {% if recent %}
-  <div class="card">
-    <div class="card-head"><h2>ბოლო მოქმედებები</h2><span class="muted small">{{ recent|length }}</span></div>
-    <ul class="feed">
-      {% for e in recent %}
-      <li class="c-{{ operator_color(e.to_state) if e.to_state else 'gray' }}">
-        <a class="f-link" href="/items/{{ e.item_id }}">
-          <div class="f-what">{{ EVENT_LABELS.get(e.action, e.action) }}</div>
-          <div class="f-id">{{ e.item.protocol_number }} · {{ e.item.cadcode }}</div>
-          {% set who = actor_name(e.actor, e.actor_role) if e.actor else '—' %}
-          <div class="f-meta">{{ e|event_dt }} · {{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} ({{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}){% endif %}</div>
-          {% if e.to_state %}<div style="margin-top:6px">{{ state_chip(e.to_state) }}</div>{% endif %}
-        </a>
-      </li>
-      {% endfor %}
-    </ul>
-  </div>
+  <p class="small muted">„პასუხის მოლოდინში“ — ხარვეზი ან რეკომენდაცია, პასუხი ამზომველზეა. „ცრუ შესწორდა“ — ამზომველმა მონიშნა „შესწორდა“ ან „გავითვალისწინებთ“, კონტროლმა კი დააბრუნა გასასწორებლად (ოქმი ერთხელ ითვლება, მთელი დროის). რამდენიმე ამზომველიანი ოქმი თითოეულთან ჩანს, ამიტომ „სულ“ უნიკალურ ოქმებს ითვლის.</p>
   {% endif %}
-</aside>
 </div>
+{% endif %}
 {% endblock %}
