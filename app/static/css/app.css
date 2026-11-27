@@ -2480,6 +2480,10 @@ table.rep td.r-sum { background: var(--sunk); }
 .pool-rule-form > .btn { margin-bottom: 10px; }
 .pool-danger .pool-form { border-color: color-mix(in srgb, var(--crit-ink) 30%, var(--hairline)); }
 .pool-balance { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+/* T-046-UI — შევსების სიჩქარე (მონიტორინგი) */
+.pool-perf .notice { margin-bottom: 12px; }
+.pool-perf .kpi .v small { font-size: 0.55em; font-weight: 500; color: var(--muted); }
+.pool-perf-t .pool-over { color: var(--warn-ink); font-weight: 600; }
 .pool-rp-row > td { background: var(--sunk); }
 .pool-rp-in { padding: 6px 4px 10px; }
 .pool-rp-h { font-size: 14px; font-weight: 650; margin-bottom: 8px; }

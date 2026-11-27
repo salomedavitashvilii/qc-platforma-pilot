@@ -35,6 +35,7 @@
   <a class="wtab" href="#p-operators">ოპერატორები{% set short = operators|selectattr('deficit')|list %}{% if short %} <span class="cnt hot" title="ოპერატორი, რომელსაც min_visible-ზე ნაკლები უჩანს">{{ short|length }}</span>{% endif %}</a>
   <a class="wtab" href="#p-missions">მივლინებები</a><a class="wtab" href="#p-rules">პრიორიტეტი / შეჩერება</a>
   <a class="wtab" href="#p-settings">პარამეტრები</a><a class="wtab" href="#p-uploads">ატვირთვები</a>
+  <a class="wtab" href="#p-perf">სიჩქარე</a>
 </nav>
 
 {# ── 1. მიმოხილვა ─────────────────────────────────────────────── #}
@@ -236,6 +237,9 @@
   </table></div>
   {% else %}<div class="card-body"><div class="empty"><h2>ატვირთვა ჯერ არ ყოფილა</h2><p>Desktop-იდან პირველი ატვირთვის შემდეგ აქ გამოჩნდება: ვინ, როდის, დიაპაზონი, რაოდენობა და რამდენი დარჩა ღია.</p></div></div>{% endif %}
 </section>
+
+{# ── 8. შევსების სიჩქარე (T-046-UI, მონიტორინგი; მხოლოდ ნახვა) ──── #}
+{% include "distribution/_pool_refill_stats.html" %}
 <script src="/static/js/pool.js?v={{ ASSET_V }}" defer></script>
 {% endblock %}
 
