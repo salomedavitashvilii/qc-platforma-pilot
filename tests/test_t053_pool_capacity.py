@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """T-053 P1/P2 — აუზის მოცულობა (Hosted ავტორიტეტი), admission 409 pool_full, replay, ერთდროული ატვირთვა;
 მთლიანად ღია ბლოკის ამოღების საფუძველი. SQLite; PostgreSQL — QCP_TEST_FULL_PG=1. მხოლოდ გამოგონილი მონაცემი."""
+import json
 import uuid
 
 import pytest
@@ -195,39 +196,6 @@ def test_removed_code_banned_for_new_upload_key_and_replay_recreates_nothing(pw,
     assert _open(db) == 0                                                                    # მთელი პარტია — უარი
 
 
-def test_authorized_restore_needs_new_key_fresh_pid_once(pw, db, monkeypatch):
-    from app import config
-    monkeypatch.setattr(config, "DIST_STORE_PID", True)
-    assert _pid_upload(pw, "202.99.01.01.001", 2, 9000000).status_code == 201
-    _remove(pw, db, ["202.99.01.01.001"], "source_error")
-    assert _count(db, DistPoolPid) == 0
-    rp = P.restore_plan(db, ["202.99.01.01.001"])
-    assert rp["restorable_blocks"] == 1 and rp["restorable_codes"] == 2
-    with pytest.raises(P.RemovalError):
-        P.allow_restore(db, pw["admin"], ["202.99.01.01.001"], "0" * 64)                     # არასწორი hash — არა
-    P.allow_restore(db, pw["admin"], ["202.99.01.01.001"], rp["plan_hash"])
-    assert _open(db) == 0                                                                    # დაშვება ოქმს არ აბრუნებს
-    r = _pid_upload(pw, "202.99.01.01.001", 2, 9000000)                                      # ახალი key, წყაროდან PID
-    assert r.status_code == 201, r.text
-    assert _open(db) == 2 and _count(db, DistPoolPid) == 2
-    assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm_done:source_error"}
-    _remove(pw, db, ["202.99.01.01.001"])                                                    # დაშვება ერთჯერადია
-    assert _pid_upload(pw, "202.99.01.01.001", 2, 9000000).json()["error"] == "removed_requires_manual_restore"
-    assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "pool_restore_allowed")) == 1
-
-
-def test_restore_upload_keeps_limit_guard(pw, db, cap5):
-    upload(pw, block(pw, "202.99.01.01.001", 2))
-    _remove(pw, db, ["202.99.01.01.001"])
-    rp = P.restore_plan(db, ["202.99.01.01.001"])
-    P.allow_restore(db, pw["admin"], ["202.99.01.01.001"], rp["plan_hash"])
-    upload(pw, block(pw, "202.99.01.01.009", 4, proto0=9300000))                            # open 4
-    r = pput(pw, pbody(block(pw, "202.99.01.01.001", 2), uk=str(uuid.uuid4())))              # 4 + 2 > 5
-    assert r.json()["error"] == "pool_full"
-    assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm_ok:wrong_upload"}   # დაშვება არ დაიხარჯა
-
-
-# ── აკრძალვა კონკრეტულ ოქმზე, არა მთლიან კოდზე (Codex QA 2a975ab / სალომე) ──────────────────────
 def _it1(pw, cad, proto, created="2026-11-17T10:02:00+04:00"):
     from test_pool import it as pit
     return pit(pw, cad, proto, protocol_created_at=created)
@@ -254,7 +222,7 @@ def test_ambiguous_identity_goes_to_review(pw, db):
     _remove(pw, db, ["202.99.01.01.001"])
     for created in ("2026-11-17T10:02:00+04:00", "2026-11-10T10:02:00+04:00"):            # იგივე / ადრეული თარიღი
         r = _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000888", created=created)])
-        assert r.status_code == 409 and r.json()["error"] == "removed_requires_manual_restore"
+        assert r.status_code == 409 and r.json()["error"] == "removed_identity_review"
     bad = _it1(pw, "202.99.01.01.001.001", "9000888")
     bad["protocol_created_at"] = "2026-11-17T10:02:00+04:00"                                 # თარიღი არ ადასტურებს სიახლეს
     assert _put1(pw, [bad]).status_code == 409                                              # (სისტემა — სქემით მხოლოდ REGFIELDALL)
@@ -271,12 +239,91 @@ def test_code_change_or_normalization_cannot_bypass_ban(pw, db):
     assert _open(db) == 0
 
 
-def test_restore_grant_bound_to_exact_protocols(pw, db):
-    assert _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000001"),
-                      _it1(pw, "202.99.01.01.001.002", "9000002")]).status_code == 201
-    _remove(pw, db, ["202.99.01.01.001"])
-    rp = P.restore_plan(db, ["202.99.01.01.001"])
-    P.allow_restore(db, pw["admin"], ["202.99.01.01.001"], rp["plan_hash"])
-    r = _put1(pw, [_it1(pw, "202.99.01.01.001.001", "9000001"), _it1(pw, "202.99.01.01.001.002", "9000002")])
+# ── ავტორიზებული აღდგენა: ერთჯერადი, სერვერზე შემოწმებადი კოდი (Codex QA b7d834a) ─────────────────────
+def _gput(pw, items, code=None, uk=None, secret=None):
+    """PUT ახალი key-ით; code → X-QC-Restore-Grant header."""
+    b = pbody(items, uk=uk or str(uuid.uuid4()))
+    hdr = {"Content-Type": "application/json", "Idempotency-Key": S.canonical_key(b)}
+    if code:
+        hdr["X-QC-Restore-Grant"] = code
+    return pw["c"].put(f"{URL}/pool/{b['upload_key']}", content=json.dumps(b), headers=H(pw, secret=secret, **hdr)), b
+
+
+def _grant(pw, db, keys, token_id=None):
+    rp = P.restore_plan(db, keys)
+    return P.create_restore_grant(db, pw["admin"], keys, rp["plan_hash"], token_id or pw["token_id"])
+
+
+def test_authorized_restore_one_time_code_new_key_fresh_pid(pw, db, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "DIST_STORE_PID", True)
+    assert _pid_upload(pw, "202.99.01.01.001", 2, 9000000).status_code == 201
+    _remove(pw, db, ["202.99.01.01.001"], "source_error")
+    assert _count(db, DistPoolPid) == 0
+    g = _grant(pw, db, ["202.99.01.01.001"])
+    assert g["restorable_codes"] == 2 and len(g["code"]) > 20
+    from test_distribution_api import perf
+    from test_pool import it as pit
+    items = [pit(pw, f"202.99.01.01.001.{i:03d}", str(9000000 + i), performers=[perf("ამზომველი ა", "00000000001")])
+             for i in (1, 2)]
+    plain, _ = _gput(pw, items)                                                              # ჩვეულებრივი PUT — არა
+    assert plain.status_code == 409 and plain.json()["error"] == "removed_requires_manual_restore"
+    r, b = _gput(pw, items, code=g["code"])                                                  # კოდით, ახალი key, ახალი PID
     assert r.status_code == 201, r.text
-    assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm_done:wrong_upload"}
+    assert _open(db) == 2 and _count(db, DistPoolPid) == 2
+    assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm_done:source_error"}
+    from app.models import DistPoolRestoreGrant
+    db.expire_all()
+    gr = db.get(DistPoolRestoreGrant, g["grant_id"])
+    assert gr.used_at is not None and gr.used_upload_key == b["upload_key"] and g["code"] not in str(gr.__dict__)
+    again = pw["c"].put(f"{URL}/pool/{b['upload_key']}", content=json.dumps(b),                # replay — შენახული პასუხი
+                        headers=H(pw, **{"Content-Type": "application/json", "Idempotency-Key": S.canonical_key(b)}))
+    assert again.status_code == 200 and again.json() == r.json() and _open(db) == 2
+    r2, _ = _gput(pw, items, code=g["code"])                                                 # ერთჯერადი
+    assert r2.status_code == 409 and r2.json()["error"] == "restore_grant_invalid"
+    a = db.scalars(select(AuditLog).where(AuditLog.action == "pool_restore_granted")).one()
+    assert g["code"] not in str(a.detail)
+
+
+def test_grant_bound_to_token_items_and_consumed_only_on_success(pw, db, cap5):
+    from app.models import DistPoolRestoreGrant
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    _remove(pw, db, ["202.99.01.01.001"])
+    g = _grant(pw, db, ["202.99.01.01.001"])
+    _, other_secret = S.issue_token(db, "other-pc", pw["admin"])
+    db.commit()
+    r, _ = _gput(pw, block(pw, "202.99.01.01.001", 2), code=g["code"], secret=other_secret)  # სხვა გამგზავნი
+    assert r.json()["error"] == "restore_grant_invalid"
+    r, _ = _gput(pw, block(pw, "202.99.01.01.001", 1), code=g["code"])                       # ნაწილი — არა
+    assert r.json()["error"] == "restore_grant_mismatch"
+    r, _ = _gput(pw, block(pw, "202.99.01.01.001", 2), code="x" * 32)                        # ყალბი კოდი
+    assert r.json()["error"] == "restore_grant_invalid"
+    upload(pw, block(pw, "202.99.01.01.009", 4, proto0=9300000))                            # open 4 → 4 + 2 > 5
+    r, _ = _gput(pw, block(pw, "202.99.01.01.001", 2), code=g["code"])
+    assert r.json()["error"] == "pool_full"
+    db.expire_all()
+    assert db.get(DistPoolRestoreGrant, g["grant_id"]).used_at is None                      # წარუმატებელზე — არ დაიხარჯა
+    assert {x.removed_reason for x in pool_rows(db, status="removed")} == {"adm:wrong_upload"}
+
+
+def test_unused_grant_revoked_when_same_protocols_removed_again(pw, db):
+    from app.models import DistPoolRestoreGrant
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    _remove(pw, db, ["202.99.01.01.001"])
+    g = _grant(pw, db, ["202.99.01.01.001"])
+    assert P._revoke_grants(db, [x.id for x in pool_rows(db, block_key="202.99.01.01.001")]) == 1
+    db.commit()
+    db.expire_all()
+    assert db.get(DistPoolRestoreGrant, g["grant_id"]).revoked_at is not None
+    r, _ = _gput(pw, block(pw, "202.99.01.01.001", 2), code=g["code"])
+    assert r.json()["error"] == "restore_grant_invalid"
+
+
+def test_admin_revoke_grant(pw, db):
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    _remove(pw, db, ["202.99.01.01.001"])
+    g = _grant(pw, db, ["202.99.01.01.001"])
+    assert P.revoke_restore_grant(db, pw["admin"], g["grant_id"]) is True
+    assert P.revoke_restore_grant(db, pw["admin"], g["grant_id"]) is False
+    r, _ = _gput(pw, block(pw, "202.99.01.01.001", 2), code=g["code"])
+    assert r.json()["error"] == "restore_grant_invalid"

@@ -63,7 +63,11 @@ async def put_pool(upload_key: str, request: Request, db=Depends(get_db, scope="
         if len(keys) != 1:
             raise S.ApiError(422, {"error": "idempotency_key_mismatch"})
         key = await run_in_threadpool(P.validate_upload, db, upload_key, body, keys[0].strip().lower(), user)
-        status, res = await run_in_threadpool(P.put_pool, db, token, user, upload_key, body, key)
+        grants = request.headers.getlist(P.RESTORE_HEADER)        # T-053: ერთჯერადი აღდგენის კოდი (არასავალდებულო)
+        if len(grants) > 1:
+            raise S.ApiError(409, {"error": "restore_grant_invalid", "capacity_version": P.CAPACITY_VERSION})
+        status, res = await run_in_threadpool(P.put_pool, db, token, user, upload_key, body, key,
+                                              grants[0].strip() if grants else None)
         return _json(status, res)
     finally:
         S.run_guard.release()
@@ -308,7 +312,11 @@ def _remove_err(e: "P.RemovalError") -> str:
     if b.get("reason") == "nothing_to_remove":
         return "მონიშნულ ბლოკებში მთლიანად ღია ბლოკი აღარ არის — არაფერი ამოღებულა."
     if b.get("reason") == "nothing_to_restore":
-        return "მონიშნულ ბლოკებზე აღსადგენი აკრძალვა აღარ არის — არაფერი შეცვლილა."
+        return "მონიშნულ ბლოკებზე აღსადგენი ჩანაწერი აღარ არის (ან უკვე აქვს მოქმედი კოდი) — არაფერი შეცვლილა."
+    if b.get("field") == "token":
+        return "აირჩიეთ აქტიური Desktop ტოკენი (ვინ ატვირთავს აღდგენილ ოქმებს)."
+    if b.get("reason") == "grants_table_missing":
+        return "აღდგენის ცხრილი ჯერ არ არის შექმნილი (scripts/migrate_t053_restore_grants.py)."
     if b.get("error") == "too_large":
         return f"ერთ ჯერზე მაქსიმუმ {P.REMOVE_MAX_BLOCKS} ბლოკი."
     return "ქმედება ვერ შესრულდა — არაფერი შეცვლილა."
@@ -321,15 +329,16 @@ def _remove_gate():
 
 
 def _remove_render(request, ctx, db, **kw):
-    base = dict(cand=None, history=None, plan=None, rplan=None, selected=[],
-                reasons=list(P.REMOVE_REASON_LABELS.items()))
+    base = dict(cand=None, history=None, plan=None, rplan=None, selected=[], grants=None, granted=None,
+                reasons=list(P.REMOVE_REASON_LABELS.items()), tokens=[], grants_ready=P.grants_present())
     return render(request, ctx, "distribution/pool_remove.html", active="distribution", **{**base, **kw})
 
 
 @router.get(REMOVE_URL)
 def remove_page(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
     _remove_gate()
-    return _remove_render(request, ctx, db, cand=P.removal_candidates(db), history=P.removal_history(db))
+    return _remove_render(request, ctx, db, cand=P.removal_candidates(db), history=P.removal_history(db),
+                          grants=P.restore_grants(db))
 
 
 async def _plan(request, db, fn):
@@ -375,17 +384,27 @@ async def restore_preview(request: Request, ctx=Depends(require(D.ADMIN)), db=De
     rplan, _, keys, err = await _plan(request, db, P.restore_plan)
     if err:
         return redirect(REMOVE_URL, err=err)
-    return _remove_render(request, ctx, db, rplan=rplan, selected=keys)
+    return _remove_render(request, ctx, db, rplan=rplan, selected=keys, tokens=P.restore_tokens(db))
 
 
 @router.post(REMOVE_URL + "/restore/apply")
 async def restore_apply(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
+    """ერთჯერადი აღდგენის კოდის გაცემა. კოდი ჩანს **მხოლოდ ერთხელ**, ამ პასუხში (redirect / ლოგი / audit — არა)."""
     form = await _form(request)
     _remove_gate()
     keys = [k for k in form.getlist("block") if k]
     try:
-        res = await run_in_threadpool(P.allow_restore, db, ctx.user, keys, (form.get("plan_hash") or "").strip(), request)
+        res = await run_in_threadpool(P.create_restore_grant, db, ctx.user, keys, (form.get("plan_hash") or "").strip(),
+                                      form.get("token_id"), request)
     except P.RemovalError as e:
         return redirect(REMOVE_URL, err=_remove_err(e))
-    return redirect(REMOVE_URL, ok=f"აღდგენა დაშვებულია: {res['restorable_blocks']} ბლოკი, {res['allowed_codes']} კოდი. "
-                                   "ოქმები აუზში დაბრუნდება Desktop-ის ახალი ატვირთვით.")
+    return _remove_render(request, ctx, db, granted=res)
+
+
+@router.post(REMOVE_URL + "/restore/{grant_id}/revoke")
+async def restore_revoke(grant_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
+    await _form(request)
+    _remove_gate()
+    ok = await run_in_threadpool(P.revoke_restore_grant, db, ctx.user, grant_id, request)
+    return redirect(REMOVE_URL, ok="აღდგენის კოდი გაუქმდა." if ok else None,
+                    err=None if ok else "კოდი უკვე გამოყენებულია ან გაუქმებულია.")

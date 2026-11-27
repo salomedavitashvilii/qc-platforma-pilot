@@ -1051,6 +1051,25 @@ class DistPoolItem(Base):
     )
 
 
+class DistPoolRestoreGrant(Base):
+    """T-053 P2 — ადმინის ერთჯერადი აღდგენის ავტორიზაცია: ზუსტი ამოღებული ჩანაწერები (item_ids), უფლებამოსილი Desktop
+    ტოკენი (გამგზავნი), ვადა. ტექსტური კოდი არ ინახება — მხოლოდ sha256; გამოიყენება ერთხელ, მხოლოდ წარმატებულ ტრანზაქციაში
+    (used_at + used_upload_key). განმეორებითი ამოღება / გაუქმება → revoked_at. 🔐 PID / სახელები აქ არ ინახება.
+    migration: scripts/migrate_t053_restore_grants.py (additive)."""
+    __tablename__ = "dist_pool_restore_grants"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    token_id: Mapped[int] = mapped_column(ForeignKey("dist_api_tokens.id"), index=True)
+    item_ids: Mapped[list] = mapped_column(JSON)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime)
+    used_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    used_upload_key: Mapped[str | None] = mapped_column(String(36))
+    revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+
+
 class DistPoolPid(Base):
     """🔐 T-045 (საბოლოო) — აუზის შემსრულებლის PID, ღია ტექსტი; position = record.performers[].position."""
     __tablename__ = "dist_pool_pids"

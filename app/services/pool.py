@@ -253,7 +253,7 @@ def validate_upload(db, upload_key, body, header_key, user):
     return key
 
 
-def put_pool(db, token, user, upload_key, body, key):
+def put_pool(db, token, user, upload_key, body, key, restore_code=None):
     """ერთი ტრანზაქცია; → (status, response). T-046a a4: საკეტის გარეთ — მხოლოდ სუფთა ნორმალიზაცია (ბაზის გარეშე,
     _normalize_upload); საკეტის ქვეშ, 57725ae-ის რიგით — idempotency / replay, კონფლიქტი, შემდეგ ამზომველების ამოცნობა
     (users / roles — საკეტის შიგნით, ჩაწერის წინ) და ჩაწერა. გარეთ ჩავარდნილი ნორმალიზაცია საკეტის ქვეშ, replay-ის
@@ -274,7 +274,7 @@ def put_pool(db, token, user, upload_key, body, key):
                 db.rollback()
                 return 200, prev.response
             _admission(db, len(body["items"]))           # T-053: replay-ის შემდეგ, ჩაწერამდე, იმავე საკეტში
-            granted = _removed_ban(db, body)              # T-053 P2: ამოღებული კონკრეტული ოქმი — აღდგენის დაშვებამდე 409
+            grant, restored = _removed_ban(db, body, token, restore_code)   # T-053 P2: ამოღებული ოქმი / ავტორიზაცია
             hits = G.existing_by_code(db, [it["cadcode"] for it in body["items"]])
             if hits:
                 conf = sorted(({"cadcode": r.cadcode, "protocol_number": r.protocol_number, "reason": "exists"}
@@ -282,8 +282,8 @@ def put_pool(db, token, user, upload_key, body, key):
                 raise S.ApiError(409, {"error": "conflict", "conflicts": conf[:S.RUN_MAX]})
             prep = _resolve_upload(db, body, norm if norm is not None else _normalize_upload(body))
             res = _write_upload(db, token, user, upload_key, body, key, prep)
-            if granted:
-                _consume_grants(db, granted)             # დაშვება ერთჯერადია, იმავე ტრანზაქციაში
+            if grant is not None:
+                _consume_grant(db, grant, restored, upload_key)   # ერთჯერადი, მხოლოდ ამ (წარმატებულ) ტრანზაქციაში
             db.commit()
             return 201, res
         except S.ApiError:
@@ -1092,14 +1092,10 @@ def overview_context(db) -> dict:
 # ბლოკი დაცულია (skipped_partial). dry-run → plan_hash ზუსტ იდენტობებზე; apply მხოლოდ იგივე hash-ით, საერთო საკეტის
 # ქვეშ ხელახალი გადამოწმებით, ერთ ტრანზაქციაში: soft-remove + DistPoolPid-ის წაშლა (მხოლოდ ამოღებული open-ების) + audit.
 #
-# აკრძალვა (Codex QA 3a5f0f1, P1) — migration-ის გარეშე: ამოღებული ჩანაწერი თავადაა მდგრადი აკრძალვის ჩანაწერი
-# canonical კოდზე (cad_key). removed_reason:
-#   "adm:<code>"      — ადმინმა ამოიღო; ახალი ატვირთვა ამ cad_key-ით (ნებისმიერი upload_key, ხელით / ავტომატური)
-#                       → 409 removed_requires_manual_restore, საკეტის ქვეშ, ჩაწერის გარეშე;
-#   "adm_ok:<code>"   — ადმინმა აღდგენა დაუშვა (ცალკე, აუდიტით); შემდეგი ახალი ატვირთვა (ახალი upload_key, წყაროდან ახალი
-#                       PID) მიიღება ჩვეულებრივი დაცვით (დუბლიკატი, ლიმიტი, ბლოკის მთლიანობა);
-#   "adm_done:<code>" — დაშვება გამოყენებულია (ატვირთვა მიღებულია) — ისტორია რჩება.
-# ძველი წარმატებული upload_key-ის replay მხოლოდ შენახულ პასუხს აბრუნებს — ჩანაწერს არ ქმნის და არ აღადგენს.
+# აკრძალვა: ამოღებული ჩანაწერი (status=removed, removed_reason "adm:<code>") — მდგრადი აკრძალვა მის **წყაროს ოქმზე**
+# (იხ. _removed_ban). "adm_done:<code>" — ოქმი აღდგენილია ავტორიზებული ატვირთვით, ისტორია რჩება. აღდგენის ავტორიზაცია —
+# ცალკე ცხრილი dist_pool_restore_grants (ერთჯერადი, სერვერზე შემოწმებადი კოდი). ძველი upload_key-ის replay მხოლოდ შენახულ
+# პასუხს აბრუნებს — ჩანაწერს არ ქმნის და არ აღადგენს.
 REMOVE_MAX_BLOCKS = 500
 REMOVE_LIST_MAX = 500
 
@@ -1109,7 +1105,7 @@ def remove_enabled() -> bool:
     ლოკალური / სინთეზური Preview: QCP_POOL_REMOVE=1. ატვირთვისას აკრძალვის შემოწმება ფლაგისგან დამოუკიდებელია."""
     import os
     return os.environ.get("QCP_POOL_REMOVE", "0") == "1"
-BAN, GRANT, DONE = "adm:", "adm_ok:", "adm_done:"
+BAN, DONE = "adm:", "adm_done:"
 # სტრუქტურირებული მიზეზები (თავისუფალი ტექსტი არ ინახება — Codex QA P1). საბოლოო სია — დასამტკიცებელი (D-6).
 REMOVE_REASON_LABELS = {
     "wrong_upload": "არასწორი ატვირთვა (შერჩევის შეცდომა)",
@@ -1197,10 +1193,11 @@ def remove_blocks(db, actor, block_keys, expect_hash, reason, request=None) -> d
                                    .execution_options(synchronize_session=False)).rowcount
             if done != len(ids):                       # საკეტის ქვეშ არ უნდა მოხდეს — უსაფრთხოდ უკან
                 raise RemovalError(409, {"error": "conflict", "reason": "plan_changed"})
+            revoked = _revoke_grants(db, ids)              # ხელახალი ამოღება — ძველი გამოუყენებელი ავტორიზაცია უქმდება
             # 🔐 audit — მიზეზის კოდი, რაოდენობები, ბლოკები და hash; თავისუფალი ტექსტი / PID / სახელები / ოქმები არა
             _audit(db, actor, "pool_blocks_removed", "dist_pool", None,
                    {"reason": reason, "blocks": [b["block_key"] for b in plan["blocks"] if b["removable"]],
-                    "items": done, "pids_deleted": pids, "skipped_partial": plan["skipped_partial"],
+                    "items": done, "pids_deleted": pids, "grants_revoked": revoked, "skipped_partial": plan["skipped_partial"],
                     "plan_hash": plan["plan_hash"]}, request)
             db.commit()
         except Exception:
@@ -1212,14 +1209,29 @@ def remove_blocks(db, actor, block_keys, expect_hash, reason, request=None) -> d
 
 
 # ── აკრძალვა ატვირთვისას (put_pool, საკეტის ქვეშ, admission-ის შემდეგ, ჩაწერამდე) ─────────────────────────
-# T-053 (Codex QA 2a975ab / სალომე): აკრძალვა მიბმულია **კონკრეტულ ამოღებულ ოქმზე** — წყაროს სისტემა + წყაროს ოქმის
-# ნომერი + canonical საკადასტრო კოდი — და არა მთლიან კოდზე. ახალი ჩანაწერი r ამოღებულ (adm:) ჩანაწერთან x:
-#   * იგივე წყაროს ოქმი (სისტემა + ნომერი; x-ის სისტემა უცნობი → ნომრით) — კოდის / ნორმალიზაციის მიუხედავად → 409;
+# T-053: აკრძალვა მიბმულია **კონკრეტულ ამოღებულ ოქმზე** — წყაროს სისტემა + წყაროს ოქმის ნომერი + canonical კოდი.
+# ახალი ჩანაწერი r ამოღებულ (adm:) ჩანაწერთან x:
+#   * იგივე წყაროს ოქმი (სისტემა + ნომერი; კოდის / ნორმალიზაციის მიუხედავად) → 409 removed_requires_manual_restore,
+#     თუ ატვირთვას არ ახლავს ამ ზუსტ ჩანაწერებზე გაცემული, ამ ტოკენის, მოქმედი ერთჯერადი აღდგენის ავტორიზაცია;
 #   * იგივე canonical კოდი, სხვა ნომერი: ახალი ოქმი მხოლოდ მაშინ, როცა r.protocol_created_at > x.protocol_created_at
-#     (ორივე ცნობილია) → ჩვეულებრივი დუბლიკატისა და ტევადობის შემოწმება; სხვა შემთხვევა (თარიღი უცნობია, იგივე ან
-#     ადრეული, სხვა სისტემა) → გაურკვეველი იდენტობა → 409 (ადმინის განხილვა / ავტორიზებული აღდგენა);
+#     → ჩვეულებრივი დუბლიკატისა და ტევადობის შემოწმება; სხვა შემთხვევა → 409 removed_identity_review (ადმინის განხილვა);
 #   * სხვა კოდი და სხვა ნომერი → აკრძალვა არ ეხება.
-# adm_ok: (დაშვებული) ჩანაწერთან იგივე წყაროს ოქმი → მიიღება და დაშვება იხარჯება (adm_done:).
+# აღდგენის ავტორიზაცია (dist_pool_restore_grants): ადმინი გასცემს ზუსტ ამოღებულ ჩანაწერებზე და კონკრეტულ Desktop ტოკენზე;
+# სერვერი აძლევს ერთჯერად კოდს (ინახება მხოლოდ sha256). Desktop აგზავნის header-ით `X-QC-Restore-Grant` ახალ upload_key-ზე.
+# boolean / client-ის დეკლარაცია არ ითვლება. ავტორიზაცია იხარჯება მხოლოდ წარმატებული ტრანზაქციისას (used_at + upload_key);
+# ძველი key-ის replay ინახავს შენახულ პასუხს (replay — ყველა შემოწმებაზე ადრე). ხელახალი ამოღება აუქმებს გამოუყენებელს.
+GRANT_TTL_H = 72
+RESTORE_HEADER = "x-qc-restore-grant"
+
+
+def grants_present() -> bool:
+    from sqlalchemy import inspect as _inspect
+    try:
+        return "dist_pool_restore_grants" in set(_inspect(engine).get_table_names())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _pnum(v):
     return "".join(str(v or "").split()).upper()
 
@@ -1231,8 +1243,12 @@ def _ts(v):
         return None
 
 
-def _removed_ban(db, body):
-    items, system = body["items"], ((body.get("source") or {}).get("system") or "").strip().upper()
+def _code_hash(code):
+    import hashlib
+    return hashlib.sha256((code or "").strip().encode()).hexdigest()
+
+
+def _removed_rows(db, items):
     keys = sorted({G.norm_code(it["cadcode"]) for it in items} - {""})
     protos = sorted({str(it["protocol_number"]).strip() for it in items} - {""})
     rows = {}
@@ -1241,103 +1257,204 @@ def _removed_ban(db, body):
             for x in db.execute(select(DistPoolItem.id, DistPoolItem.cad_key, DistPoolItem.protocol_number,
                                        DistPoolItem.removed_reason, DistPoolItem.record, DistPoolItem.upload_id)
                                 .where(col.in_(vals[i:i + 500]), DistPoolItem.status == "removed",
-                                       DistPoolItem.removed_reason.like("adm%"))):
-                if x.removed_reason.startswith((BAN, GRANT)):
-                    rows[x.id] = x
-    if not rows:
-        return []
-    up_sys = {}
+                                       DistPoolItem.removed_reason.like(BAN + "%"))):
+                rows[x.id] = x
+    return rows
+
+
+def _systems(db, upload_ids):
+    out = {}
+    if not upload_ids:
+        return out
     for uid_, info in db.execute(select(DistPoolUpload.id, DistributionRun.source_info)
                                  .join(DistributionRun, DistributionRun.id == DistPoolUpload.distribution_run_id)
-                                 .where(DistPoolUpload.id.in_({x.upload_id for x in rows.values()}))):
-        up_sys[uid_] = ((info or {}).get("system") or "").strip().upper()
+                                 .where(DistPoolUpload.id.in_(set(upload_ids)))):
+        out[uid_] = ((info or {}).get("system") or "").strip().upper()
+    return out
+
+
+def _removed_ban(db, body, token=None, restore_code=None):
+    """→ (grant | None, [ამოღებული id-ები, რომლებსაც ეს ატვირთვა აღადგენს]); აკრძალვა → ApiError 409."""
+    items, system = body["items"], ((body.get("source") or {}).get("system") or "").strip().upper()
+    rows = _removed_rows(db, items)
+    grant = None
+    if restore_code:
+        if not grants_present():
+            raise S.ApiError(409, {"error": "restore_grant_invalid", "capacity_version": CAPACITY_VERSION})
+        from ..models import DistPoolRestoreGrant
+        grant = db.scalar(select(DistPoolRestoreGrant).where(DistPoolRestoreGrant.code_hash == _code_hash(restore_code)))
+        if (grant is None or grant.used_at is not None or grant.revoked_at is not None
+                or grant.expires_at < dt.datetime.now() or token is None or grant.token_id != token.id):
+            log.warning("pool upload rejected reason=restore_grant_invalid")
+            raise S.ApiError(409, {"error": "restore_grant_invalid", "capacity_version": CAPACITY_VERSION})
+    if not rows and grant is None:
+        return None, []
+    up_sys = _systems(db, [x.upload_id for x in rows.values()])
     by_proto, by_cad = defaultdict(list), defaultdict(list)
     for x in rows.values():
         by_proto[_pnum(x.protocol_number)].append(x)
         by_cad[x.cad_key].append(x)
-    banned, granted = set(), set()
+    exact, review, restored = set(), set(), set()
+    allowed = set(grant.item_ids or []) if grant is not None else set()
     for it in items:
         ck, pn = G.norm_code(it["cadcode"]), _pnum(it["protocol_number"])
         same = [x for x in by_proto.get(pn, []) if up_sys.get(x.upload_id, "") in ("", system)]
-        if same:                                       # იგივე წყაროს ოქმი
-            if any(x.removed_reason.startswith(BAN) for x in same) and \
-                    not any(x.removed_reason.startswith(GRANT) for x in same):
-                banned.add(it["cadcode"])
+        if same:
+            ids = {x.id for x in same}
+            if ids <= allowed:
+                restored |= ids
             else:
-                granted.update(x.id for x in same if x.removed_reason.startswith(GRANT))
+                exact.add(it["cadcode"])
             continue
         new_at = _ts(it.get("protocol_created_at"))
-        for x in by_cad.get(ck, []):                   # იგივე კოდი, სხვა ნომერი
-            if not x.removed_reason.startswith(BAN):
-                continue
+        for x in by_cad.get(ck, []):
             old_at = _ts((x.record or {}).get("protocol_created_at"))
             if not (new_at and old_at and new_at > old_at and up_sys.get(x.upload_id, "") in ("", system)):
-                banned.add(it["cadcode"])              # გაურკვეველი იდენტობა — ადმინის განხილვა
+                review.add(it["cadcode"])
                 break
-    if banned:
-        out = sorted(banned)
-        log.warning("pool upload rejected reason=removed_requires_manual_restore codes=%d", len(out))
-        raise S.ApiError(409, {"error": "removed_requires_manual_restore", "capacity_version": CAPACITY_VERSION,
-                               "cadcodes": out[:BAN_LIST_MAX], "count": len(out)})
-    return sorted(granted)
+    for err, codes in (("removed_requires_manual_restore", exact), ("removed_identity_review", review)):
+        if codes:
+            out = sorted(codes)
+            log.warning("pool upload rejected reason=%s codes=%d", err, len(out))
+            raise S.ApiError(409, {"error": err, "capacity_version": CAPACITY_VERSION,
+                                   "cadcodes": out[:BAN_LIST_MAX], "count": len(out)})
+    if grant is not None and restored != allowed:              # ავტორიზაცია — ზუსტად მის ჩანაწერებზე, მთლიანად
+        log.warning("pool upload rejected reason=restore_grant_mismatch")
+        raise S.ApiError(409, {"error": "restore_grant_mismatch", "capacity_version": CAPACITY_VERSION,
+                               "expected": len(allowed), "matched": len(restored)})
+    return grant, sorted(restored)
 
 
-def _consume_grants(db, ids):
-    """ატვირთვა მიღებულია (იმავე ტრანზაქციაში): მატჩირებული adm_ok:<code> → adm_done:<code> — დაშვება ერთჯერადია."""
+def _consume_grant(db, grant, restored_ids, upload_key):
+    """იმავე ტრანზაქციაში (ჩაწერის შემდეგ, commit-მდე): ავტორიზაცია გამოყენებულია; ამოღებული ჩანაწერები → adm_done:."""
     from sqlalchemy import update
+    grant.used_at, grant.used_upload_key = dt.datetime.now(), upload_key
     for pid_, rr in db.execute(select(DistPoolItem.id, DistPoolItem.removed_reason)
-                               .where(DistPoolItem.id.in_(ids), DistPoolItem.removed_reason.like(GRANT + "%"))).all():
-        db.execute(update(DistPoolItem).where(DistPoolItem.id == pid_)
+                               .where(DistPoolItem.id.in_(restored_ids))).all():
+        db.execute(update(DistPoolItem).where(DistPoolItem.id == pid_, DistPoolItem.removed_reason == rr)
                    .values(removed_reason=DONE + _code(rr)).execution_options(synchronize_session=False))
 
 
-# ── ავტორიზებული აღდგენა (ადმინი, ცალკე ქმედება): ბლოკის აკრძალვის მოხსნა შემდეგი ახალი ატვირთვისთვის ──────────────
+def _revoke_grants(db, removed_ids, now=None):
+    """ხელახალი ამოღება: გამოუყენებელი ავტორიზაცია, რომლის ჩანაწერების წყაროს ოქმი ახლა ხელახლა ამოიღეს → გაუქმდება."""
+    if not grants_present() or not removed_ids:
+        return 0
+    from sqlalchemy import update
+    from ..models import DistPoolRestoreGrant
+    now = now or dt.datetime.now()
+    idents = {(_pnum(p), c) for p, c in db.execute(select(DistPoolItem.protocol_number, DistPoolItem.cad_key)
+                                                   .where(DistPoolItem.id.in_(removed_ids)))}
+    n = 0
+    for g in db.scalars(select(DistPoolRestoreGrant).where(DistPoolRestoreGrant.used_at.is_(None),
+                                                           DistPoolRestoreGrant.revoked_at.is_(None))):
+        gi = {(_pnum(p), c) for p, c in db.execute(select(DistPoolItem.protocol_number, DistPoolItem.cad_key)
+                                                   .where(DistPoolItem.id.in_(g.item_ids or [0])))}
+        if gi & idents:
+            n += db.execute(update(DistPoolRestoreGrant).where(DistPoolRestoreGrant.id == g.id)
+                            .values(revoked_at=now).execution_options(synchronize_session=False)).rowcount
+    return n
+
+
+# ── ავტორიზებული აღდგენა (ადმინი): ერთჯერადი კოდის გაცემა ზუსტ ამოღებულ ჩანაწერებზე და კონკრეტულ Desktop ტოკენზე ──────
 def restore_plan(db, block_keys) -> dict:
-    """READ-ONLY: ამოღებული (adm:) ბლოკები — რამდენი კოდი იქნება დაშვებული ხელახალი ატვირთვისთვის; plan_hash."""
+    """READ-ONLY: ამოღებული (adm:) ჩანაწერები მონიშნულ ბლოკებში, რომლებსაც მოქმედი ავტორიზაცია ჯერ არ აქვს; plan_hash."""
     keys = _keys(block_keys)
+    covered = set()
+    if grants_present():
+        from ..models import DistPoolRestoreGrant
+        now = dt.datetime.now()
+        for g in db.scalars(select(DistPoolRestoreGrant).where(DistPoolRestoreGrant.used_at.is_(None),
+                                                               DistPoolRestoreGrant.revoked_at.is_(None),
+                                                               DistPoolRestoreGrant.expires_at > now)):
+            covered |= set(g.item_ids or [])
     per = {k: [] for k in keys}
     for i in range(0, len(keys), 500):
         for pid_, bk in db.execute(select(DistPoolItem.id, DistPoolItem.block_key)
                                    .where(DistPoolItem.block_key.in_(keys[i:i + 500]), DistPoolItem.status == "removed",
                                           DistPoolItem.removed_reason.like(BAN + "%"))):
-            per[bk].append(pid_)
+            if pid_ not in covered:
+                per[bk].append(pid_)
     ident = [[k, sorted(v)] for k, v in per.items() if v]
     return {"blocks": [{"block_key": k, "codes": len(per[k]), "restorable": bool(per[k])} for k in keys],
             "restorable_blocks": len(ident), "restorable_codes": sum(len(v) for _, v in ident),
             "plan_hash": _plan_hash(["restore"] + ident), "_ids": [x for _, v in ident for x in v]}
 
 
-def allow_restore(db, actor, block_keys, expect_hash, request=None) -> dict:
-    """საკეტის ქვეშ: adm:<code> → adm_ok:<code> მთელ ბლოკზე. ჩანაწერი open-ად არ ბრუნდება და PID არ ჩნდება — ოქმები
-    აუზში ბრუნდება მხოლოდ ახალი Desktop ატვირთვით (ახალი upload_key, წყაროდან PID), ჩვეულებრივი დაცვით."""
-    from sqlalchemy import update
+def restore_tokens(db) -> list:
+    """აქტიური Desktop ტოკენები (გამგზავნის არჩევანი): id + label. secret / digest არა."""
+    from ..models import DistApiToken
+    return [{"id": t.id, "label": t.label} for t in db.scalars(select(DistApiToken).where(DistApiToken.revoked.is_(False))
+                                                               .order_by(DistApiToken.id))]
+
+
+def create_restore_grant(db, actor, block_keys, expect_hash, token_id, request=None) -> dict:
+    """საკეტის ქვეშ: plan ხელახლა → hash → ტოკენი აქტიურია → ერთჯერადი კოდი (sha256 ინახება) → audit (კოდის გარეშე).
+    ამოღებული ჩანაწერი აკრძალული რჩება; ოქმები ბრუნდება მხოლოდ ამ ტოკენის ახალი ატვირთვით, ამ კოდით."""
+    import secrets
+    from ..models import DistApiToken, DistPoolRestoreGrant
+    if not grants_present():
+        raise RemovalError(503, {"error": "unavailable", "reason": "grants_table_missing"})
     with S._lock:
         try:
             G.begin_locked(db, "pool_restore")
             plan = restore_plan(db, block_keys)
             if not expect_hash or plan["plan_hash"] != expect_hash:
                 raise RemovalError(409, {"error": "conflict", "reason": "plan_changed"})
-            ids = plan["_ids"]
-            if not ids:
+            if not plan["_ids"]:
                 raise RemovalError(409, {"error": "conflict", "reason": "nothing_to_restore"})
-            n = 0
-            for pid_, rr in db.execute(select(DistPoolItem.id, DistPoolItem.removed_reason)
-                                       .where(DistPoolItem.id.in_(ids))).all():
-                n += db.execute(update(DistPoolItem).where(DistPoolItem.id == pid_, DistPoolItem.status == "removed",
-                                                           DistPoolItem.removed_reason == rr)
-                                .values(removed_reason=GRANT + _code(rr))
-                                .execution_options(synchronize_session=False)).rowcount
-            if n != len(ids):
-                raise RemovalError(409, {"error": "conflict", "reason": "plan_changed"})
-            _audit(db, actor, "pool_restore_allowed", "dist_pool", None,
-                   {"blocks": [b["block_key"] for b in plan["blocks"] if b["restorable"]], "codes": n,
-                    "plan_hash": plan["plan_hash"]}, request)
+            tok = db.get(DistApiToken, int(token_id)) if str(token_id or "").isdigit() else None
+            if tok is None or tok.revoked:
+                raise RemovalError(422, {"error": "validation", "field": "token"})
+            code = secrets.token_urlsafe(24)
+            now = dt.datetime.now()
+            g = DistPoolRestoreGrant(code_hash=_code_hash(code), token_id=tok.id, item_ids=plan["_ids"],
+                                     created_by_id=actor.id if actor is not None else None, created_at=now,
+                                     expires_at=now + dt.timedelta(hours=GRANT_TTL_H))
+            db.add(g)
+            db.flush()
+            _audit(db, actor, "pool_restore_granted", "dist_pool_restore_grant", g.id,
+                   {"blocks": [b["block_key"] for b in plan["blocks"] if b["restorable"]], "codes": len(plan["_ids"]),
+                    "token_id": tok.id, "expires_hours": GRANT_TTL_H, "plan_hash": plan["plan_hash"]}, request)
             db.commit()
         except Exception:
             db.rollback()
             raise
-    log.warning("pool restore allowed blocks=%d codes=%d", plan["restorable_blocks"], n)
-    return {k: v for k, v in plan.items() if k != "_ids"} | {"allowed_codes": n}
+    log.warning("pool restore granted blocks=%d codes=%d", plan["restorable_blocks"], len(plan["_ids"]))
+    return {k: v for k, v in plan.items() if k != "_ids"} | {"code": code, "grant_id": g.id, "token_label": tok.label,
+                                                            "expires_at": g.expires_at}
+
+
+def revoke_restore_grant(db, actor, grant_id, request=None) -> bool:
+    from sqlalchemy import update
+    from ..models import DistPoolRestoreGrant
+    with S._lock:
+        try:
+            G.begin_locked(db, "pool_restore")
+            n = db.execute(update(DistPoolRestoreGrant).where(DistPoolRestoreGrant.id == grant_id,
+                                                              DistPoolRestoreGrant.used_at.is_(None),
+                                                              DistPoolRestoreGrant.revoked_at.is_(None))
+                           .values(revoked_at=dt.datetime.now()).execution_options(synchronize_session=False)).rowcount
+            if n:
+                _audit(db, actor, "pool_restore_revoked", "dist_pool_restore_grant", grant_id, {"grant_id": grant_id}, request)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    return bool(n)
+
+
+def restore_grants(db, limit=50) -> list:
+    if not grants_present():
+        return []
+    from ..models import DistPoolRestoreGrant
+    names = dict(db.execute(select(User.id, User.full_name)).all())
+    now = dt.datetime.now()
+    out = []
+    for g in db.scalars(select(DistPoolRestoreGrant).order_by(DistPoolRestoreGrant.id.desc()).limit(limit)):
+        st = ("used" if g.used_at else "revoked" if g.revoked_at else "expired" if g.expires_at < now else "active")
+        out.append({"id": g.id, "codes": len(g.item_ids or []), "token_id": g.token_id, "by": names.get(g.created_by_id),
+                    "created_at": g.created_at, "expires_at": g.expires_at, "used_at": g.used_at, "status": st})
+    return out
 
 
 # ── ადმინის სიები (READ-ONLY) ─────────────────────────────────────────────────────────────────────
@@ -1357,16 +1474,23 @@ def removal_candidates(db, limit=REMOVE_LIST_MAX) -> dict:
         r = {"block_key": bk, "zone": zone, "manager": names.get(mid), "open": int(n_open or 0),
              "assigned": int(n_all - (n_open or 0)), "since": first}
         (partial if r["assigned"] else full).append(r)
+    covered = set()
+    if grants_present():
+        from ..models import DistPoolRestoreGrant
+        now = dt.datetime.now()
+        for g in db.scalars(select(DistPoolRestoreGrant).where(DistPoolRestoreGrant.used_at.is_(None),
+                                                               DistPoolRestoreGrant.revoked_at.is_(None),
+                                                               DistPoolRestoreGrant.expires_at > now)):
+            covered |= set(g.item_ids or [])
     removed = {}
-    for bk, zone, rr, n in db.execute(
-            select(DistPoolItem.block_key, func.min(DistPoolItem.zone), DistPoolItem.removed_reason, func.count())
-            .where(DistPoolItem.status == "removed", DistPoolItem.removed_reason.like("adm%"))
-            .group_by(DistPoolItem.block_key, DistPoolItem.removed_reason).order_by(DistPoolItem.block_key)):
-        r = removed.setdefault(bk, {"block_key": bk, "zone": zone, "banned": 0, "allowed": 0, "done": 0, "reason": None})
-        key = "banned" if rr.startswith(BAN) else "allowed" if rr.startswith(GRANT) else "done"
-        r[key] += n
+    for pid_, bk, zone, rr in db.execute(
+            select(DistPoolItem.id, DistPoolItem.block_key, DistPoolItem.zone, DistPoolItem.removed_reason)
+            .where(DistPoolItem.status == "removed", DistPoolItem.removed_reason.like(BAN + "%"))
+            .order_by(DistPoolItem.block_key)):
+        r = removed.setdefault(bk, {"block_key": bk, "zone": zone, "banned": 0, "allowed": 0, "reason": None})
+        r["allowed" if pid_ in covered else "banned"] += 1
         r["reason"] = r["reason"] or REMOVE_REASON_LABELS.get(_code(rr), _code(rr))
-    removed = [r for r in removed.values() if r["banned"] or r["allowed"]]
+    removed = list(removed.values())
     return {"full": full[:limit], "full_total": len(full), "full_items": sum(r["open"] for r in full),
             "partial": partial[:limit], "partial_total": len(partial), "limit": limit, "removed": removed[:limit]}
 
@@ -1374,12 +1498,13 @@ def removal_candidates(db, limit=REMOVE_LIST_MAX) -> dict:
 def removal_history(db, limit=50) -> list:
     """ამოღება / აღდგენის დაშვება — AuditLog-იდან: ვინ, როდის, მიზეზი, ბლოკები, რაოდენობა."""
     out = []
-    for a in db.scalars(select(AuditLog).where(AuditLog.action.in_(("pool_blocks_removed", "pool_restore_allowed")))
+    labels = {"pool_blocks_removed": "ამოღება", "pool_restore_granted": "აღდგენის კოდი გაიცა",
+              "pool_restore_revoked": "აღდგენის კოდი გაუქმდა"}
+    for a in db.scalars(select(AuditLog).where(AuditLog.action.in_(tuple(labels)))
                         .order_by(AuditLog.id.desc()).limit(limit)):
         d = a.detail or {}
-        restore = a.action == "pool_restore_allowed"
-        out.append({"id": a.id, "at": a.at, "actor": a.actor.full_name if a.actor else None,
-                    "action": "აღდგენა დაშვებულია" if restore else "ამოღება",
-                    "reason": None if restore else REMOVE_REASON_LABELS.get(d.get("reason"), d.get("reason")),
-                    "blocks": d.get("blocks") or [], "items": d.get("codes" if restore else "items") or 0})
+        rem = a.action == "pool_blocks_removed"
+        out.append({"id": a.id, "at": a.at, "actor": a.actor.full_name if a.actor else None, "action": labels[a.action],
+                    "reason": REMOVE_REASON_LABELS.get(d.get("reason"), d.get("reason")) if rem else None,
+                    "blocks": d.get("blocks") or [], "items": d.get("items" if rem else "codes") or 0})
     return out

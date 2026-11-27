@@ -110,7 +110,7 @@ def test_rights_non_admin_and_view_as(pw, db):
     assert a.post(URL + "/apply", data={}, follow_redirects=False).status_code in (400, 403)  # origin-ის გარეშე
 
 
-def test_restore_ui_flow_and_safe_logs(pw, db, caplog):
+def test_restore_ui_one_time_code_and_safe_logs(pw, db, caplog):
     _setup(pw, db)
     a = login(pw["admin"], D.ADMIN)
     r = a.post(URL + "/preview", data={"block": ["202.99.01.01.001"]}, headers=ORIGIN)
@@ -118,14 +118,20 @@ def test_restore_ui_flow_and_safe_logs(pw, db, caplog):
     caplog.set_level("WARNING")
     a.post(URL + "/apply", data={"block": ["202.99.01.01.001"], "plan_hash": h, "reason": "wrong_upload"}, headers=ORIGIN)
     rp = a.post(URL + "/restore/preview", data={"block": ["202.99.01.01.001"]}, headers=ORIGIN)
-    assert rp.status_code == 200 and "დაიშვება: <b>1</b> ბლოკი · <b>3</b> კოდი" in rp.text and "data-confirm=" in rp.text
+    assert rp.status_code == 200 and "აღდგება: <b>1</b> ბლოკი · <b>3</b> ოქმი" in rp.text and 'name="token_id"' in rp.text
     h2 = re.search(r'name="plan_hash" value="([0-9a-f]{64})"', rp.text).group(1)
-    ok = a.post(URL + "/restore/apply", data={"block": ["202.99.01.01.001"], "plan_hash": h2}, headers=ORIGIN,
-                follow_redirects=False)
-    assert "აღდგენა დაშვებულია: 1 ბლოკი, 3 კოდი" in _msg(ok)
-    assert {x.removed_reason for x in pool_rows(db, block_key="202.99.01.01.001")} == {"adm_ok:wrong_upload"}
+    miss = a.post(URL + "/restore/apply", data={"block": ["202.99.01.01.001"], "plan_hash": h2}, headers=ORIGIN,
+                  follow_redirects=False)
+    assert miss.status_code == 303 and "Desktop" in _msg(miss)                              # გამგზავნის გარეშე — არა
+    ok = a.post(URL + "/restore/apply", data={"block": ["202.99.01.01.001"], "plan_hash": h2,
+                                              "token_id": str(pw["token_id"])}, headers=ORIGIN)
+    assert ok.status_code == 200 and "აღდგენის კოდი გაიცა" in ok.text
+    code = re.search(r'data-copy="([A-Za-z0-9_\-]{20,})"', ok.text).group(1)
     page = a.get(URL).text
-    assert "დაშვებულია · 3 — ელოდება ატვირთვას" in page and "აღდგენა დაშვებულია" in page
+    assert code not in page and "მოქმედი კოდი · 3" in page and "აღდგენის კოდი გაიცა" in page
     logs = " ".join(r.getMessage() for r in caplog.records)
-    assert "pool blocks removed" in logs and "pool restore allowed" in logs
-    assert "00000000001" not in logs and "ამზომველი" not in logs and "202.99" not in logs   # PID / სახელი / კოდი არა
+    assert "pool blocks removed" in logs and "pool restore granted" in logs
+    assert code not in logs and "00000000001" not in logs and "ამზომველი" not in logs and "202.99" not in logs
+    g = re.search(r'/distribution/pool/remove/restore/(\d+)/revoke', page).group(1)
+    rv = a.post(URL + f"/restore/{g}/revoke", headers=ORIGIN, follow_redirects=False)
+    assert "გაუქმდა" in _msg(rv)
