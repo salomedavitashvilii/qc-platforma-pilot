@@ -1,11 +1,14 @@
 {#- T-045 §8.1 — პირადი ნომრის ადმინისტრაციული რედაქტირება (მხოლოდ admin): admin/user_edit.html, POST pid_edit.url
     (routes/admin.py: same_origin, audit PID-ის გარეშე, D-7 მიბმა მხოლოდ ცარიელ user_id-ზე; View As — ცენტრალურად დაბლოკილი).
     კონტექსტი: pid_edit = {url, has_pid, masked (mask_pid), duplicate: int, err}; ok / err redirect-იდან — base.html.
-    🔐 სრული ნომერი გვერდზე არასოდეს ბრუნდება: ველი ყოველთვის ცარიელია (შეცდომის შემდეგაც), autocomplete გამორთულია. -#}
+    🔐 რედაქტირების ველი ყოველთვის ცარიელია (შეცდომის შემდეგაც), autocomplete გამორთულია. სრული ნომერი — მხოლოდ რეალურ ადმინს,
+    ჩაკეცილ ბლოკში (T-058, pid_edit.full); View As-ში / სხვა როლში — არა. -#}
 <section class="card pid-edit" aria-labelledby="pid-edit-h">
   <div class="card-head"><h2 id="pid-edit-h">პირადი ნომერი</h2><span class="tag">მხოლოდ ადმინი</span></div>
   <div class="card-body">
-    <dl class="kv"><dt>ახლა</dt><dd>{% if pid_edit.has_pid %}<span class="pid-now">{{ pid_edit.masked }}</span>{% else %}<span class="muted">—</span>{% endif %}</dd></dl>
+    <dl class="kv"><dt>ახლა</dt><dd>{% if pid_edit.has_pid %}<span class="pid-now">{{ pid_edit.masked }}</span>
+      {%- if pid_edit.full %} <details class="pid-full"><summary class="small">სრულად ჩვენება</summary><span class="mono">{{ pid_edit.full }}</span></details>{% endif %}
+      {%- else %}<span class="muted">—</span>{% endif %}</dd></dl>
     {% if pid_edit.err %}<div class="notice err" role="alert">{{ pid_edit.err }}</div>{% endif %}
     {% if pid_edit.duplicate %}
     <div class="notice warn" role="alert"><b>დუბლიკატი:</b> იგივე პირადი ნომერი აქვს კიდევ <b>{{ pid_edit.duplicate|num }}</b> ანგარიშს.

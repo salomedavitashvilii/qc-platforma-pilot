@@ -1070,6 +1070,34 @@ class DistPoolRestoreGrant(Base):
     revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
 
+class SourceProtocolSet(Base):
+    """T-058 §3–4 — წყაროს მეტამონაცემი: canonical საკადასტრო კოდის ყველა სტაბილური ოქმის ID (FLD_PAPER_ID) წყაროს snapshot-ში.
+    QC ოქმს არ ქმნის და lookup / conflict / D3 / T-053-ის აკრძალვას / უფლებებს არ ცვლის. 🔐 PID / სახელი აქ არ ინახება.
+    migration: scripts/migrate_t058_protocol_meta.py (additive)."""
+    __tablename__ = "source_protocol_sets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_system: Mapped[str] = mapped_column(String(32))
+    cad_key: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[str | None] = mapped_column(String(200))
+    snapshot_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    checksum: Mapped[str] = mapped_column(String(64))
+    protocol_count: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (UniqueConstraint("source_system", "cad_key", name="uq_source_protocol_set"),)
+
+
+class SourceProtocolNumber(Base):
+    __tablename__ = "source_protocol_numbers"
+
+    set_id: Mapped[int] = mapped_column(ForeignKey("source_protocol_sets.id", ondelete="CASCADE"), primary_key=True)
+    protocol_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+    __table_args__ = (Index("ix_source_protocol_numbers_pid", "protocol_id"),)
+
+
 class DistPoolPid(Base):
     """🔐 T-045 (საბოლოო) — აუზის შემსრულებლის PID, ღია ტექსტი; position = record.performers[].position."""
     __tablename__ = "dist_pool_pids"

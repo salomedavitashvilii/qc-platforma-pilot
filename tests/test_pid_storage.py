@@ -145,12 +145,12 @@ def test_admin_personal_id_edit(w, db, monkeypatch):
     au = db.scalars(select(AuditLog).where(AuditLog.action.in_(["user_personal_id_set", "pid_linked"]))).all()
     assert {a.action for a in au} == {"user_personal_id_set", "pid_linked"}
     assert all(PID_U not in json.dumps(a.detail) for a in au)
-    # GET — pid_edit კონტექსტი (ნიღბით); გვერდზე სრული ნომერი არა
+    # GET — T-058 (ლუკა): სრული ნომერი მხოლოდ რეალურ ადმინს (ჩაკეცილ ბლოკში); კონტექსტის გარეშე / სხვა როლში — არა
     page = adm.get(f"/admin/users/{u.id}")
-    assert page.status_code == 200 and PID_U not in page.text
+    assert page.status_code == 200 and f'<span class="mono">{PID_U}</span>' in page.text
     from app.routes.admin import _pid_edit
     pe = _pid_edit(db, db.get(User, u.id))
-    assert pe == {"url": f"/admin/users/{u.id}/personal-id", "has_pid": True, "masked": "•••••••0077",
+    assert pe == {"url": f"/admin/users/{u.id}/personal-id", "has_pid": True, "masked": "•••••••0077", "full": None,
                   "duplicate": 0, "err": None}
     # დუბლიკატი → გაფრთხილება, მიბმა არა
     other = make_user(db, "სხვა ანგარიში Y", D.SURVEYOR)

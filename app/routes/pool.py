@@ -43,6 +43,29 @@ async def pool_capacity(request: Request, db=Depends(get_db, scope="function")):
     return _json(200, await run_in_threadpool(P.capacity, db))
 
 
+# ── T-058: ისტორიული backfill (capability — capacity GET-ის write_versions) ──────────────────────────
+@router.post(S.BASE + "/protocols/backfill", include_in_schema=False)
+@_guard
+async def protocols_backfill(request: Request, db=Depends(get_db, scope="function")):
+    """dry-run (ნაგულისხმევი) → რაოდენობები + digest + seen_version; apply — `?apply=1` + header-ები
+    X-QC-Manifest-Digest / X-QC-Seen-Version (იგივე, რაც dry-run-მა დააბრუნა). PUT /pool-ისგან დამოუკიდებელია."""
+    from ..services import protocol_meta as PM
+    P.gate()
+    S.authenticate(request, db)
+    _check_content_type(request)
+    body = await _body(request, S.RUN_BODY)
+    try:
+        if request.query_params.get("apply") == "1":
+            res = await run_in_threadpool(PM.backfill_apply, db, body,
+                                          (request.headers.get("x-qc-manifest-digest") or "").strip(),
+                                          (request.headers.get("x-qc-seen-version") or "").strip())
+        else:
+            res = await run_in_threadpool(PM.backfill_plan, db, body)
+    except PM.BackfillError as e:
+        return _json(e.status, e.body)
+    return _json(200, res)
+
+
 # ── Desktop: PUT /api/v1/distribution/pool/{upload_key} (§2) ────────────────
 @router.put(S.BASE + "/pool/{upload_key}", include_in_schema=False)
 @_guard

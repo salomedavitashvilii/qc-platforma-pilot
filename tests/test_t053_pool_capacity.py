@@ -30,7 +30,7 @@ def test_capacity_get_contract(pw, db, cap5):
     r = pw["c"].get(f"{URL}/pool/capacity", headers=H(pw))
     assert r.status_code == 200 and "no-store" in r.headers.get("cache-control", "")
     assert r.json() == {"capacity_version": 1, "open_limit": 5, "open_count": 3, "available": 2,
-                        "max_items": 5000, "max_body_bytes": 24 * 1024 * 1024}
+                        "max_items": 5000, "max_body_bytes": 24 * 1024 * 1024, "write_versions": ["1.3", "1.4"]}
     assert pw["c"].get(f"{URL}/pool/capacity").status_code == 401                          # ტოკენის გარეშე
     assert pw["c"].get(f"{URL}/pool/capacity", headers=H(pw, secret="x" * 43)).status_code == 401
 

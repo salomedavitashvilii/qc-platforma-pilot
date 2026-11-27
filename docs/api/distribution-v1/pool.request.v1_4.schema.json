@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "qc.distribution.pool.v1.4 (contract v1.4 — T-058: protocol_numbers)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "upload_key",
+    "decided_by",
+    "decided_at",
+    "source",
+    "params",
+    "items"
+  ],
+  "properties": {
+    "schema": {
+      "const": "qc.distribution.pool.v1.4"
+    },
+    "upload_key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "decided_by": {
+      "type": "string",
+      "format": "email",
+      "maxLength": 254
+    },
+    "decided_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|[+-]\\d{2}:\\d{2})$",
+      "maxLength": 40
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "system",
+        "snapshot",
+        "snapshot_at",
+        "rule"
+      ],
+      "properties": {
+        "system": {
+          "const": "REGFIELDALL"
+        },
+        "snapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "snapshot_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "(Z|[+-]\\d{2}:\\d{2})$",
+          "maxLength": 40
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ranges"
+      ],
+      "properties": {
+        "ranges": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 31,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cadcode",
+          "protocol_number",
+          "block_key",
+          "drawing_created_at",
+          "protocol_created_at",
+          "field_status",
+          "protocol_count",
+          "drawing_author",
+          "protocol_author",
+          "manager_id",
+          "performers",
+          "protocol_numbers"
+        ],
+        "properties": {
+          "cadcode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "protocol_number": {
+            "type": "string",
+            "pattern": "^\\d{4,9}$"
+          },
+          "block_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "drawing_created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "(Z|[+-]\\d{2}:\\d{2})$",
+            "maxLength": 40
+          },
+          "protocol_created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "(Z|[+-]\\d{2}:\\d{2})$",
+            "maxLength": 40
+          },
+          "field_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120
+          },
+          "protocol_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "drawing_author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "protocol_author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "manager_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "performers": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "personal_id",
+                "role"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "personal_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^\\d{9,11}$"
+                },
+                "role": {
+                  "enum": [
+                    "field_executor"
+                  ],
+                  "description": "role code (contract v1.2): field_executor = REDI D2 'field works authorised person'; agreed with Desktop"
+                }
+              }
+            }
+          },
+          "protocol_numbers": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,32}$"
+            }
+          }
+        }
+      }
+    }
+  },
+  "x-limits": "items > 5000 or body > 25165824 bytes (24 MiB, UTF-8) -> 413 - independent limits; all optional fields are always sent (null); Idempotency-Key = v1.2 section 7.2"
+}

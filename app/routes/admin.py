@@ -71,7 +71,7 @@ def user_edit(user_id: int, request: Request, ctx=Depends(ADMIN), db=Depends(get
     current_team = db.scalar(select(TeamMember).where(TeamMember.user_id == u.id,
                                                       TeamMember.valid_to.is_(None)))
     return render(request, ctx, "admin/user_edit.html", active="admin", u=u, teams=teams,
-                  current_team=current_team, pid_edit=_pid_edit(db, u))
+                  current_team=current_team, pid_edit=_pid_edit(db, u, ctx))
 
 
 def _pid_dupes(db, u, pid) -> int:
@@ -83,13 +83,15 @@ def _pid_dupes(db, u, pid) -> int:
     return sum(1 for x in pid_store.same_pid_owners(db, pid) if x.id != u.id)
 
 
-def _pid_edit(db, u) -> dict:
-    """T-045 §8.1 — UI (admin/_pid_edit.html): {url, has_pid, masked, duplicate, err}. სრული ნომერი — არა."""
+def _pid_edit(db, u, ctx=None) -> dict:
+    """T-045 §8.1 — UI (admin/_pid_edit.html): {url, has_pid, masked, full, duplicate, err}.
+    T-058 (ლუკა): სრული ნომერი (`full`) — მხოლოდ **რეალურ** ადმინს (აქტიური როლი admin, არა View As); სხვაგან — არა."""
     from ..services import pid_store
     from ..templating import mask_pid
     pid = pid_store.normalize(u.personal_id)
+    real_admin = ctx is not None and ctx.role == D.ADMIN and getattr(ctx, "viewer", None) is None
     return {"url": f"/admin/users/{u.id}/personal-id", "has_pid": bool(pid), "masked": mask_pid(pid) if pid else "",
-            "duplicate": _pid_dupes(db, u, pid), "err": None}
+            "full": pid if (pid and real_admin) else None, "duplicate": _pid_dupes(db, u, pid), "err": None}
 
 
 @router.post("/admin/users/{user_id}/personal-id")

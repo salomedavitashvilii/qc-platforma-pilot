@@ -133,7 +133,9 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         "requests" if back.startswith(("/qc/requests", "/qc/delete-requests", "/qc/decision-changes")) else view
     qcm_card = ctx.role == D.QC_MANAGER and bool(item.dispute_count or item.state == D.AWAITING_QCM)
     dc_ctx = decision_change.detail_context(db, ctx, item)
+    from ..services import protocol_meta                  # T-058: კოდის ყველა ოქმი (წყაროს მეტამონაცემი, READ-ONLY)
     return render(request, ctx, "items/detail.html", active=active, view=view,
+        source_protocols=protocol_meta.for_item(db, item.cadcode),
         item=legacy_privacy.item_for(ctx.role, db, item), events=events, atts=atts, acts=acts, emails=emails,
         responses=allowed_responses(db, item.verdict) if item.verdict else [],
         manager_responses=allowed_responses(db, item.verdict) if item.verdict else [],

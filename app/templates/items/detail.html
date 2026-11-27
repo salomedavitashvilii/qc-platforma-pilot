@@ -168,6 +168,28 @@
           <button type="button" class="copy-btn qo-sv-edit" data-open-dialog="qo-sv-dlg" aria-haspopup="dialog" aria-label="ამზომველების რედაქტირება" title="ამზომველების რედაქტირება"><span aria-hidden="true">✎</span></button>{% endif %}</dd></div>
       <div><dt>საველე მენეჯერი</dt><dd>{% for p in item.managers %}{{ p.display_name }}{% if p.is_primary %}{% if not qo_ws %} <span class="muted small">(პასუხისმგებელი)</span>{% endif %}{% else %} <span class="muted small">(CC)</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}{{ item.field_manager.full_name if item.field_manager else '—' }}{% endfor %}</dd></div>
       {% if show_operator %}<div><dt>QC ოპერატორი</dt><dd>{{ item.operator.full_name if item.operator else '—' }}</dd></div>{% endif %}
+      {#- T-058: კოდის ყველა ოქმი წყაროდან (REGFIELDALL snapshot; route context `source_protocols`, Backend) — ყველა როლი, მხოლოდ
+          წაკითხვა; სია არ არის → ხაზები არ ჩანს (ნულად არ ითვლება). UI: პირველი 6 ხაზში + ყველას კოპირება; „სრული სია“ — ჩაკეცილი
+          ბადე, პირველი 200, დანარჩენი — „+N“ (გაშლით; route context სრულ სიას აწვდის). მიმდინარე ოქმი (ზუსტი ტექსტი, წამყვანი ნულებით) გამოკვეთილია. -#}
+      {% if source_protocols %}{% set sp = source_protocols %}{% set nums = sp.numbers or [] %}{% set cur = item.protocol_number|string|trim %}
+      {%- set PN_INLINE, PN_CAP = 6, 200 %}
+      <div class="qo-kv-pc"><dt>ოქმების რაოდენობა</dt><dd class="qo-pc-n">{{ sp.count|num }}</dd></div>
+      {% if nums %}<div class="qo-kv-pn"><dt id="qo-pn-dt">ოქმების ნომრები</dt>
+        <dd class="qo-pn">
+          <span class="qo-pn-list mono">{% for n in nums[:PN_INLINE] %}<span class="qo-pn-n{% if n == cur %} is-cur{% endif %}"{% if n == cur %} title="მიმდინარე ოქმი"{% endif %}>{{ n }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% if sp.count > PN_INLINE %}<span class="muted">, …</span>{% endif %}</span>
+          <button type="button" class="copy-btn qo-pn-copy" data-copy="{{ nums|join(', ') }}" data-copy-ok="ნომრები დაკოპირდა" aria-label="ოქმების ნომრების კოპირება" title="ნომრების კოპირება"><span class="i-copy">{{ icon('copy', 16) }}</span><span class="i-done">{{ icon('check', 16) }}</span></button><span class="copy-msg small" role="status" aria-live="polite"></span>
+          {% if sp.count > PN_INLINE %}{% set rest = nums[PN_CAP:] %}
+          <details class="qo-pn-more">
+            <summary>სრული სია ({{ sp.count|num }})</summary>
+            <ol class="qo-pn-all mono" aria-labelledby="qo-pn-dt" tabindex="0">{% for n in nums[:PN_CAP] %}<li{% if n == cur %} class="is-cur" title="მიმდინარე ოქმი"{% endif %}>{{ n }}</li>{% endfor %}</ol>
+            {% if rest %}<details class="qo-pn-rest"><summary>+{{ rest|length|num }} — დანარჩენის ჩვენება</summary>
+              <ol class="qo-pn-all mono" start="{{ PN_CAP + 1 }}" tabindex="0" aria-label="ოქმების ნომრები — დანარჩენი">{% for n in rest %}<li{% if n == cur %} class="is-cur" title="მიმდინარე ოქმი"{% endif %}>{{ n }}</li>{% endfor %}</ol>
+            </details>{% endif %}
+          </details>
+          {% endif %}
+        </dd>
+      </div>{% endif %}
+      {% endif %}
       {% if item.sporadic_meta %}{% set m = item.sporadic_meta %}
       <div><dt>დათვალიერება</dt><dd>{{ m.survey_day|date }}{% if m.survey_time %} {{ m.survey_time }}{% endif %}{% if m.tr_name %} · {{ m.tr_name }}{% endif %}{% if m.scheduler %} <span class="muted small">· დაგეგმა {{ m.scheduler }}</span>{% endif %}</dd></div>
       {% endif %}

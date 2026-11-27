@@ -94,8 +94,9 @@ def open_count(db) -> int:
 def capacity(db) -> dict:
     """Desktop-ის პროგნოზი (ადგილს არ ჯავშნის): ლიმიტი, ღია, თავისუფალი, მოთხოვნის ტექნიკური ზღვრები."""
     lim, n = open_limit(), open_count(db)
+    from . import protocol_meta as PM                    # T-058: ჩაწერის ვერსიები (Codex-ის შეთანხმებული ფორმა)
     return {"capacity_version": CAPACITY_VERSION, "open_limit": lim, "open_count": n, "available": max(0, lim - n),
-            "max_items": S.RUN_MAX, "max_body_bytes": S.RUN_BODY}
+            "max_items": S.RUN_MAX, "max_body_bytes": S.RUN_BODY, "write_versions": PM.write_versions()}
 
 
 def _admission(db, incoming: int):
@@ -206,7 +207,8 @@ def validate_upload(db, upload_key, body, header_key, user):
     key = S.canonical_key(body)
     if header_key != key:
         raise S.ApiError(422, {"error": "idempotency_key_mismatch"})
-    errs = S._schema_errors("pool.request", body)
+    from . import protocol_meta as PM                    # T-058: v1.3 / v1.4 (protocol_numbers) — სქემა body["schema"]-ით
+    errs = S._schema_errors(PM.schema_file(body), body)
     if errs:
         raise S._validation_error(errs)
     if (body["decided_by"] or "").strip().casefold() != (user.email or "").strip().casefold() or not user.email:
@@ -248,6 +250,7 @@ def validate_upload(db, upload_key, body, header_key, user):
                 errs.append(S._err(body, ["items", i, "performers", j, "name"], "empty_after_clean"))
         if it["manager_id"] not in mgrs:
             errs.append(S._err(body, ["items", i, "manager_id"], "unknown_manager"))
+    errs += PM.validate_v14(body)
     if errs:
         raise S._validation_error(errs)
     return key
@@ -284,6 +287,8 @@ def put_pool(db, token, user, upload_key, body, key, restore_code=None):
             res = _write_upload(db, token, user, upload_key, body, key, prep)
             if grant is not None:
                 _consume_grant(db, grant, restored, upload_key)   # ერთჯერადი, მხოლოდ ამ (წარმატებულ) ტრანზაქციაში
+            from . import protocol_meta as PM
+            PM.store_upload(db, body)                    # T-058: წყაროს მეტამონაცემი, იმავე ტრანზაქციაში (v1.3 → არაფერი)
             db.commit()
             return 201, res
         except S.ApiError:

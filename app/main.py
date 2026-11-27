@@ -98,6 +98,8 @@ app.include_router(report_adjustments_routes.router)
 app.include_router(distribution_api_routes.router)
 from .routes import pool as pool_routes  # noqa: E402
 app.include_router(pool_routes.router)
+from .routes import pid_import as pid_import_routes  # noqa: E402
+app.include_router(pid_import_routes.router)
 
 
 @app.middleware("http")

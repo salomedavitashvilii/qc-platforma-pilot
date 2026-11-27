@@ -378,10 +378,15 @@ class _People:
             self.by_key.setdefault(name_key(full), set()).add(uid)
 
     def resolve(self, name, pid):
-        """§8.4: (1) PID — ზუსტად ერთი → (2) სახელი — ზუსტად ერთი → (3) დაუკავშირებელი."""
-        npid = pid_store.normalize(pid)
-        if npid and len(self.by_pid.get(npid, ())) == 1:
-            return next(iter(self.by_pid[npid])), "by_personal_id"
+        """§8.4 + D-013 (T-058, ორივე მხარე): (1) PID — ზუსტად ერთი აქტიური → PID-ით; (2) PID **მოწოდებულია**, მაგრამ
+        არასწორია / არ ემთხვევა / ორაზროვანია → დაუკავშირებელი (სახელით fallback **არა**); (3) PID არ არის → სახელი, მხოლოდ
+        ზუსტად ერთი კანდიდატი; (4) დაუკავშირებელი. არსებული მიბმა (user_id) აქ არ იცვლება."""
+        raw = "".join(str(pid or "").split())
+        if raw:
+            npid = pid_store.normalize(raw)
+            if npid and len(self.by_pid.get(npid, ())) == 1:
+                return next(iter(self.by_pid[npid])), "by_personal_id"
+            return None, "unlinked"
         cands = self.by_key.get(name_key(name), ())
         if len(cands) == 1:
             return next(iter(cands)), "by_name"

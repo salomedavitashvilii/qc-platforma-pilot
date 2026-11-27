@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}პირადი ნომრების იმპორტი{% endblock %}
+{% block content %}
+{#- T-058 §1 — PID-ის XLSX იმპორტი, სტრიქონ-სტრიქონ. 🔐 პირადი ნომერი ამ გვერდზე არსად ჩანს: მხოლოდ სტრიქონი, ფაილის სახელი,
+    მომხმარებელი და შედეგი. წინასწარი შემოწმება ბაზაში არაფერს წერს; ჩაიწერება მხოლოდ მონიშნული სტრიქონები, ერთად (Backend).
+    T-058 UI: ფორმის კონტრაქტი უცვლელია — token, inc_<row>=1, pick_<row>=<user_id>. ჯგუფები — Backend-ის `group`; ქვეტიპი
+    (ზუსტი / ნულებით შევსებული / მსგავსი სახელი / დაუმთხვეველი / ორაზროვანი / კონფლიქტი) — `codes`-იდან, თუ Backend აწვდის,
+    თორემ შენიშვნის ტექსტიდან (services/pid_import.LABELS). JS-ის გარეშეც მუშაობს. -#}
+{%- set RO = ctx is defined and ctx and ctx.viewer %}
+{%- macro kinds(r) -%}
+  {%- set c = r.codes if r.codes is defined else [] -%}
+  {%- set t = (r.notes or [])|join(' ') -%}
+  {%- set out = [] -%}
+  {%- if 'padded' in c or 'ნულებით' in t %}{% set _ = out.append('padded') %}{% endif -%}
+  {%- if 'name_suggest' in c or 'მსგავსი სახელი' in t %}{% set _ = out.append('soft') %}{% endif -%}
+  {%- if 'name_unknown' in c or 'unknown_user' in c or 'ვერ მოიძებნა' in t %}{% set _ = out.append('unknown') %}{% endif -%}
+  {%- if 'inactive_user' in c or 'არააქტიური' in t %}{% set _ = out.append('inactive') %}{% endif -%}
+  {%- if 'name_ambiguous' in c or 'dup_user' in c or 'რამდენიმე მომხმარებელი' in t or 'იგივე მომხმარებელი რამდენიმე' in t %}{% set _ = out.append('ambiguous') %}{% endif -%}
+  {{- out|join(' ') -}}
+{%- endmacro -%}
+{%- set GROUPS = [
+  ('choose', 'აირჩიეთ მომხმარებელი', 'c-yellow', 'დაუმთხვეველი ან ორაზროვანი სახელი. აირჩიეთ მომხმარებელი — სტრიქონი მაშინ მოინიშნება ჩასაწერად. თუ არ ირჩევთ, სტრიქონი გამოტოვდება.'),
+  ('confirm', 'საჭიროებს დადასტურებას', 'c-yellow', 'ნულებით შევსებული ნომერი ან მსგავსი სახელი. ჩაიწერება მხოლოდ თქვენი მონიშვნით.'),
+  ('ready', 'ზუსტი დამთხვევა — მზადაა', 'c-blue', 'მონიშნულია ავტომატურად. მონიშვნის მოხსნით სტრიქონი გამოტოვდება.'),
+  ('blocked', 'კონფლიქტი — ვერ ჩაიწერება', 'c-orange', 'გაასწორეთ ფაილში და ატვირთეთ ხელახლა. ეს სტრიქონები არ ჩაიწერება.'),
+  ('same', 'უცვლელი', 'c-gray', 'მომხმარებელს უკვე აქვს იგივე ნომერი — ჩასაწერი არაფერია.'),
+] %}
+<div class="page-head"><div><h1>პირადი ნომრების იმპორტი</h1>
+  <div class="sub">XLSX-იდან თანამშრომლების პირადი ნომრების შევსება. მომხმარებელი არ იქმნება, როლი არ იცვლება, არსებული განსხვავებული
+    ნომერი არ გადაიწერება. ოქმებზე ავტომატური მიბმა — მხოლოდ ამზომველებსა და საველე მენეჯერებზე.</div></div></div>
+{% include "admin/_nav.html" %}
+{% if RO %}<div class="notice info" role="note">მომხმარებლის ხედი — მხოლოდ ნახვა: იმპორტი მიუწვდომელია.</div>{% endif %}
+
+<ol class="stepper pi-steps" aria-label="იმპორტის ეტაპები">
+  {% for t, h in [('ფაილი', 'XLSX-ის არჩევა'), ('შემოწმება', 'სტრიქონების გადაწყვეტა'), ('დადასტურება', 'შეჯამება და ჩაწერა')] %}
+  {%- set i = loop.index0 -%}{%- set now = (1 if pv else 0) -%}
+  <li class="step-i {% if i < now %}done{% elif i == now %}now{% endif %}"{% if i == now %} aria-current="step"{% endif %}>
+    <span class="dot" aria-hidden="true">{% if i < now %}✓{% else %}{{ loop.index }}{% endif %}</span>
+    <span class="lbl">{{ t }}</span><span class="hint">{{ h }}</span>
+  </li>{% endfor %}
+</ol>
+
+{% if pv %}
+{%- set by = {} -%}
+{%- for r in pv.rows %}{% set _ = by.setdefault(r.group, []).append(r) %}{% endfor -%}
+<form method="post" action="/admin/pid-import/apply" class="pi-form" id="pi-form" data-pi>
+  <input type="hidden" name="token" value="{{ token }}">
+
+  <section class="card" aria-labelledby="pi-pv-h">
+    <div class="card-head"><h2 id="pi-pv-h">წინასწარი შემოწმება</h2><span class="muted small">ჯერ არაფერი ჩაწერილა · 15 წუთი, ერთჯერადი</span></div>
+    <div class="card-body">
+      <ul class="pi-tiles" aria-label="სტრიქონები ჯგუფების მიხედვით">
+        {% for g, label, cls, _ in GROUPS %}<li><a class="pi-tile{% if not by.get(g) %} is-empty{% endif %}" href="#pi-g-{{ g }}"><span class="chip {{ cls }}">{{ label }}</span><b>{{ (by.get(g) or [])|length|num }}</b></a></li>{% endfor %}
+      </ul>
+      {% if not (by.get('ready') or by.get('confirm') or by.get('choose')) %}<p class="notice info" role="note">ჩასაწერი სტრიქონი არ არის.</p>{% endif %}
+    </div>
+  </section>
+
+  {% for g, label, cls, help in GROUPS if by.get(g) %}
+  {%- set rows = by[g] -%}{%- set actionable = g in ('ready', 'confirm', 'choose') and not RO -%}
+  <section class="card pi-group pi-{{ g }}" id="pi-g-{{ g }}" aria-labelledby="pi-h-{{ g }}">
+    {%- if g == 'same' %}<details class="pi-fold"><summary class="card-head"><h2 id="pi-h-{{ g }}"><span class="chip {{ cls }}">{{ label }}</span> <span class="muted small">{{ rows|length|num }}</span></h2></summary>{% else %}
+    <div class="card-head"><h2 id="pi-h-{{ g }}"><span class="chip {{ cls }}">{{ label }}</span> <span class="muted small">{{ rows|length|num }}</span></h2></div>{% endif %}
+    <div class="card-body">
+      <p class="hint pi-help">{{ help }}</p>
+      <div class="table-wrap"><table class="data compact pi-table">
+        <thead><tr>{% if actionable %}<th class="pi-c-inc">ჩაწერა</th>{% endif %}<th class="num">სტრიქონი</th><th>ფაილში</th><th>მომხმარებელი</th><th>შედეგი</th></tr></thead>
+        <tbody>{% for r in rows %}{% set k = kinds(r) %}
+        <tr class="pi-row" data-row="{{ r.row }}" data-group="{{ g }}" data-kind="{{ k }}">
+          {% if actionable %}<td class="pi-c-inc">
+            <input type="checkbox" name="inc_{{ r.row }}" value="1" id="pi-{{ r.row }}"{% if g == 'ready' %} checked{% endif %} aria-describedby="pi-res-{{ r.row }}">
+            <label for="pi-{{ r.row }}" class="pi-inc-lbl">{% if g == 'confirm' and 'padded' in k %}ვადასტურებ ნულებით შევსებას{% elif g == 'confirm' %}ვადასტურებ შეთავაზებას{% else %}ჩაწერა{% endif %}</label>
+          </td>{% endif %}
+          <td class="num">{{ r.row }}</td>
+          <td>{{ r.name or '—' }}{% if r.user_id %} <span class="muted small mono">#{{ r.user_id }}</span>{% endif %}</td>
+          <td>{% if g == 'choose' and not RO %}
+              <label class="sr" for="pk-{{ r.row }}">მომხმარებელი — სტრიქონი {{ r.row }}</label>
+              <select id="pk-{{ r.row }}" name="pick_{{ r.row }}" class="pi-pick" data-for="pi-{{ r.row }}"><option value="">— აირჩიეთ —</option>
+                {% if r.candidates %}<optgroup label="შეთავაზება">{% for cid, cname in r.candidates %}<option value="{{ cid }}">{{ cname }}</option>{% endfor %}</optgroup>{% endif %}
+                <optgroup label="ყველა მომხმარებელი">{% for uid, uname in pv.users %}<option value="{{ uid }}">{{ uname }}</option>{% endfor %}</optgroup>
+              </select>
+            {% elif r.suggested %}{% for cid, cname in r.candidates %}{% if cid == r.suggested %}<span class="pi-user">{{ cname }}</span>{% endif %}{% endfor %}
+              {% if r.group in ('ready', 'confirm') %}<input type="hidden" name="pick_{{ r.row }}" value="{{ r.suggested }}">{% endif %}
+            {% else %}<span class="muted">—</span>{% endif %}</td>
+          <td id="pi-res-{{ r.row }}">
+            {%- if 'padded' in k %}<span class="tag tag-warn">ნულებით შევსება</span> {% endif -%}
+            {%- if 'soft' in k %}<span class="tag tag-warn">მსგავსი სახელი</span> {% endif -%}
+            {%- if 'unknown' in k %}<span class="tag">დაუმთხვეველი</span> {% endif -%}
+            {%- if 'ambiguous' in k %}<span class="tag">ორაზროვანი</span> {% endif -%}
+            {%- if 'inactive' in k %}<span class="tag" title="PID შეინახება; გააქტიურება და ოქმებზე მიბმა არ მოხდება">არააქტიური</span> {% endif -%}
+            {%- if g == 'ready' %}<span class="tag">ზუსტი</span> {% endif -%}
+            {%- if g == 'blocked' %}<span class="tag tag-bad">კონფლიქტი</span> {% endif -%}
+            {% if r.notes %}<div class="small muted">{{ r.notes|join(' · ') }}</div>{% endif %}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+    {%- if g == 'same' %}</details>{% endif %}
+  </section>
+  {% endfor %}
+
+  {% if not RO and (by.get('ready') or by.get('confirm') or by.get('choose')) %}
+  <section class="card pi-summary" aria-labelledby="pi-sum-h">
+    <div class="card-head"><h2 id="pi-sum-h">შეჯამება და დადასტურება</h2></div>
+    <div class="card-body">
+      <p class="pi-sum-line" id="pi-sum" role="status" aria-live="polite">ჩაიწერება მონიშნული სტრიქონები. სერვერი დადასტურებისას ყველა მათგანს ხელახლა ამოწმებს.</p>
+      <p class="field-err" id="pi-err" hidden></p>
+      <div class="form-actions">
+        <a class="btn btn-secondary btn-sm" href="/admin/pid-import">გაუქმება</a>
+        <button class="btn btn-primary btn-sm" type="submit" id="pi-apply" data-confirm="ჩაიწეროს პირადი ნომერი მონიშნულ სტრიქონებზე? თუ რომელიმე სტრიქონი შეცდომას შეიცავს, არაფერი ჩაიწერება.">მონიშნულის ჩაწერა</button>
+      </div>
+      <p class="hint">თუ შემოწმების შემდეგ მომხმარებლების მონაცემი შეიცვალა ან რომელიმე მონიშნული სტრიქონი არასწორია, არაფერი ჩაიწერება.</p>
+    </div>
+  </section>
+  {% elif not RO %}<div class="form-actions"><a class="btn btn-secondary btn-sm" href="/admin/pid-import">სხვა ფაილის ატვირთვა</a></div>{% endif %}
+</form>
+{% else %}
+<section class="card" aria-labelledby="pi-up-h">
+  <div class="card-head"><h2 id="pi-up-h">ფაილის არჩევა</h2></div>
+  <div class="card-body pi-upload">
+    <dl class="kv pi-format">
+      <dt>ფურცელი</dt><dd>ერთი; პირველ სტრიქონში სვეტების სახელები</dd>
+      <dt>პირადი ნომერი</dt><dd><span class="mono">personal_id</span> ან „პირადი ნომერი“ — 11 ციფრი</dd>
+      <dt>მომხმარებელი</dt><dd><span class="mono">user_id</span> ან <span class="mono">name</span> („სახელი“, „სახელი გვარი“) — სახელით მოძებნა მხოლოდ შეთავაზებაა</dd>
+      <dt>ზომა</dt><dd>მაქსიმუმ {{ 5000|num }} სტრიქონი, 2 MB</dd>
+    </dl>
+    <p class="hint">რიცხვად შენახული ნომერი, რომელიც 11 ციფრზე მოკლეა, მარცხნიდან ნულებით შეივსება. დამატებითი დადასტურება
+      საჭიროა მხოლოდ მაშინ, როცა შევსებით მნიშვნელობა რეალურად იცვლება; 11-ციფრიანი ნომერი დადასტურებას არ ითხოვს.
+      ფორმულა, წილადი და ცარიელი უჯრა არ მიიღება.</p>
+    {% if not RO %}<form method="post" action="/admin/pid-import/preview" enctype="multipart/form-data" class="pi-up-form" data-pi-up>
+      <span class="label" id="pi-file-l">XLSX ფაილი</span>
+      <div class="form-actions pi-file-row">
+        {#- ბრაუზერის ჩაშენებული (ინგლისური) წარწერების ნაცვლად — ქართული ღილაკი; input ხელმისაწვდომი რჩება (ფოკუსი, კლავიატურა) -#}
+        <input id="pi-file" class="pi-file-input" type="file" name="file" accept=".xlsx" required aria-labelledby="pi-file-l pi-file-name">
+        <label for="pi-file" class="btn btn-secondary btn-sm pi-file-btn">ფაილის არჩევა</label>
+        <span class="pi-file-name muted small" id="pi-file-name">ფაილი არ არის არჩეული</span>
+        <button class="btn btn-primary btn-sm" type="submit" id="pi-up-go">წინასწარი შემოწმება</button>
+      </div>
+      <p class="hint">ამ ეტაპზე ბაზაში არაფერი იწერება.</p>
+    </form>{% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if not RO %}<script src="/static/js/pid-import.js?v={{ ASSET_V }}"></script>{% endif %}{% endblock %}
