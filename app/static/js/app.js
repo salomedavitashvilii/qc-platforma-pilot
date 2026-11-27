@@ -1046,6 +1046,7 @@ document.addEventListener('click', function (e) {
     const chosen = dlg.querySelector('.sv-chosen'), all = dlg.querySelector('.sv-all');
     const mark = document.getElementById('qo-sv-dirty');
     const saved = (list.dataset.saved || '').split(',').filter(Boolean).sort().join(',');
+    const savedView = Array.from(list.childNodes).map(function (n) { return n.cloneNode(true); });   // სერვერის სია (შემდგენი / მიუბმელი)
     let snap = null, states = [], allWas = false;
     function sync() {
       if (!chosen) return;
@@ -1061,7 +1062,11 @@ document.addEventListener('click', function (e) {
         const s = document.createElement('span'); s.className = 'qo-sv-name muted'; s.textContent = p.textContent.trim(); frag.appendChild(s);
       });
       const changed = ids.slice().sort().join(',') !== saved;
-      if (changed) { list.textContent = ''; if (frag.childNodes.length) list.appendChild(frag); else list.textContent = '—'; }
+      // სია ყოველთვის მიმდინარე არჩევანს ასახავს: შენახულზე დაბრუნებისას — სერვერის სია, სხვა შემთხვევაში — არჩეულიდან აწყობილი
+      list.textContent = '';
+      if (!changed) list.replaceChildren.apply(list, savedView.map(function (n) { return n.cloneNode(true); }));
+      else if (frag.childNodes.length) list.appendChild(frag);
+      else list.textContent = '—';
       if (mark) mark.hidden = !changed;
     }
     document.querySelectorAll('[data-open-dialog="qo-sv-dlg"]').forEach(function (b) {
