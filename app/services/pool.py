@@ -60,7 +60,7 @@ def _log_refill(db, trigger, t0, lock_wait_ms, given, filling):
 # T-046-MON — ბოლო N refill მეხსიერებაში (worker-ზე ცალკე, restart-ზე იშლება; migration არა).
 # 🔐 მხოლოდ: ts, trigger, duration_ms, lock_wait_ms, filling, open_count, assigned_count.
 REFILL_BUFFER_N = 200
-REFILL_LIMITS = {"open_max": 1000, "median_ms": 1500, "max_ms": 3000}   # პილოტის შეთანხმებული ზღვრები
+REFILL_LIMITS = {"open_max": config.POOL_OPEN_MAX, "median_ms": 1500, "max_ms": 3000}   # open_max — QCP_POOL_OPEN_MAX
 _REFILLS = deque(maxlen=REFILL_BUFFER_N)
 _REFILL_LOCK = threading.Lock()
 
@@ -132,7 +132,7 @@ def refill_stats(db=None):
             "duration_ms": _agg([r[2] for r in rows]), "lock_wait_ms": _agg([r[3] for r in rows]),
             "skipped": skipped, "skipped_pct": round(100 * skipped / len(rows), 1),
             "open_count": last[5], "assigned_count": last[6],
-            "by_trigger": by_trigger, "limits": dict(REFILL_LIMITS),
+            "by_trigger": by_trigger, "limits": {**REFILL_LIMITS, "open_max": open_limit()},
             "rejected_pool_full": _REJECTS["pool_full"], "rejected_last_at": _REJECTS["last_at"]}
 
 TABLES = ("dist_pool_uploads", "dist_pool_items", "dist_pool_pids", "dist_pool_missions", "dist_pool_rules",

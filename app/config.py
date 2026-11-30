@@ -201,6 +201,24 @@ DIST_API = os.environ.get("QCP_DIST_API", "0") == "1"
 DIST_STORE_PID = os.environ.get("QCP_DIST_STORE_PID", "0") == "1"
 # T-044 — განაწილების აუზი (docs/api/distribution-pool-v1.3.md). 0 → /pool, ადმინის გვერდი, polling — 404.
 DIST_POOL = os.environ.get("QCP_DIST_POOL", "0") == "1"
+# T-053 — აუზის ღია ოქმების ზღვარი (Capacity GET, PUT admission, refill მონიტორინგი — pool.open_limit()).
+#   არ არის → 1000. მხოლოდ მთელი 1–5000; ცარიელი / არარიცხვითი / დიაპაზონს გარეთ → გაშვება ჩერდება.
+#   ლიმიტის შემცირება არსებულ ღია მარაგს არ შლის — ახალი ატვირთვა უბრალოდ ელოდება.
+POOL_OPEN_MAX_DEFAULT, POOL_OPEN_MAX_RANGE = 1000, (1, 5000)
+
+
+def _pool_open_max(raw: str | None) -> int:
+    if raw is None:
+        return POOL_OPEN_MAX_DEFAULT
+    s = raw.strip()
+    lo, hi = POOL_OPEN_MAX_RANGE
+    if not (s.isascii() and s.isdigit()) or not lo <= int(s) <= hi:
+        raise RuntimeError(f"QCP_POOL_OPEN_MAX must be a whole number {lo}-{hi} (got {raw!r}); "
+                           f"unset it to use {POOL_OPEN_MAX_DEFAULT}")
+    return int(s)
+
+
+POOL_OPEN_MAX = _pool_open_max(os.environ.get("QCP_POOL_OPEN_MAX"))
 # ოქმის წაშლის მოთხოვნა / არქივირება (services/archive) — მხოლოდ migration-ის (scripts/migrate_archive.py) შემდეგ
 ARCHIVE_ENABLED = os.environ.get("QCP_ARCHIVE", "0") == "1"
 # REDI — ოქმის გახსნა გარე სისტემაში (2026-11-17): მხოლოდ ბმული ახალ ჩანართში; ავტორიზაცია — REDI-ის საკუთარი ბრაუზერული
