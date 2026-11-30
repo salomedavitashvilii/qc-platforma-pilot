@@ -18,18 +18,25 @@ def normalize(pid) -> str | None:
 
 
 def owners_by_pid(db) -> dict:
-    """D-7: {normalize(users.personal_id): user_id} — მხოლოდ თუ ნომერი ზუსტად ერთ აქტიურ surveyor / field_manager-ს აქვს."""
+    """D-7: {normalize(users.personal_id): user_id} — მხოლოდ თუ ნომერი ზუსტად ერთ აქტიურ surveyor / field_manager-ს აქვს.
+
+    T-053-POOL-PERFORMANCE-FIX: **ერთი JOIN მოთხოვნა**. ადრე `select(User)` + თითო მომხმარებელზე lazy `user_roles`
+    (`User.has_role`) = 1 + N SQL ყოველ refill-ზე (Production: 275 SQL). წესი უცვლელია: აქტიური, personal_id არაცარიელი,
+    surveyor ან field_manager როლი (ორი როლი — ერთხელ), normalize, მხოლოდ ერთადერთი მფლობელი. `User.roles`-ის loading
+    strategy არ იცვლება."""
     from collections import defaultdict
 
     from sqlalchemy import select
 
     from .. import domain as D
-    from ..models import User
+    from ..models import User, UserRole
     owners = defaultdict(set)
-    for u in db.scalars(select(User).where(User.active.is_(True), User.personal_id.is_not(None))):
-        p = normalize(u.personal_id)
-        if p and u.has_role(D.SURVEYOR, D.FIELD_MANAGER):
-            owners[p].add(u.id)
+    for uid, pid in db.execute(select(User.id, User.personal_id).join(UserRole, UserRole.user_id == User.id)
+                               .where(User.active.is_(True), User.personal_id.is_not(None),
+                                      UserRole.role.in_((D.SURVEYOR, D.FIELD_MANAGER))).distinct()):
+        p = normalize(pid)
+        if p:
+            owners[p].add(uid)
     return {p: next(iter(ids)) for p, ids in owners.items() if len(ids) == 1}
 
 
