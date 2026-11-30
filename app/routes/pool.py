@@ -26,10 +26,10 @@ BASE = "/distribution/pool"
 log = logging.getLogger("qcp.pool")
 
 
-def _page_gate():
+def _page_gate(db):
     if not P.enabled():
         raise HTTPException(404, "Not Found")
-    if not P.present():
+    if not P.present(db):
         raise HTTPException(503, "აუზის ცხრილები ჯერ არ არის შექმნილი (scripts/migrate_dist_pool.py).")
 
 
@@ -38,7 +38,7 @@ def _page_gate():
 @router.get(S.BASE + "/pool/capacity", include_in_schema=False)
 @_guard
 async def pool_capacity(request: Request, db=Depends(get_db, scope="function")):
-    P.gate()
+    P.gate(db)
     S.authenticate(request, db)
     return _json(200, await run_in_threadpool(P.capacity, db))
 
@@ -50,7 +50,7 @@ async def protocols_backfill(request: Request, db=Depends(get_db, scope="functio
     """dry-run (ნაგულისხმევი) → რაოდენობები + digest + seen_version; apply — `?apply=1` + header-ები
     X-QC-Manifest-Digest / X-QC-Seen-Version (იგივე, რაც dry-run-მა დააბრუნა). PUT /pool-ისგან დამოუკიდებელია."""
     from ..services import protocol_meta as PM
-    P.gate()
+    P.gate(db)
     S.authenticate(request, db)
     _check_content_type(request)
     body = await _body(request, S.RUN_BODY)
@@ -70,7 +70,7 @@ async def protocols_backfill(request: Request, db=Depends(get_db, scope="functio
 @router.put(S.BASE + "/pool/{upload_key}", include_in_schema=False)
 @_guard
 async def put_pool(upload_key: str, request: Request, db=Depends(get_db, scope="function")):
-    P.gate()
+    P.gate(db)
     if not S.RUN_KEY_RE.fullmatch(upload_key):
         raise S.ApiError(404, {"error": "not_found"})
     token, user = S.authenticate(request, db)
@@ -101,7 +101,7 @@ async def put_pool(upload_key: str, request: Request, db=Depends(get_db, scope="
 async def qc_pool_refill(request: Request, ctx=Depends(require(D.QC_OPERATOR)), db=Depends(get_db, scope="function")):
     if not P.enabled():
         return _json(404, {"error": "not_found"})
-    if not P.present():
+    if not P.present(db):
         return _json(503, {"error": "unavailable"}, {"Retry-After": str(P.RETRY_AFTER_S)})
     same_origin(request)
     if getattr(ctx, "viewer", None) is not None:                     # P1-3 (main.csrf_guard-იც ბლოკავს)
@@ -115,7 +115,7 @@ async def qc_pool_refill(request: Request, ctx=Depends(require(D.QC_OPERATOR)), 
 
 def list_context(db, ctx, request) -> dict:
     """QC სიის GET (qc.qc_list, სიის აგებამდე): {pool_filling, pool_poll} ან {} (დროშა / როლი / View As)."""
-    if not (P.enabled() and P.present()) or ctx.role != D.QC_OPERATOR:
+    if not (P.enabled() and P.present(db)) or ctx.role != D.QC_OPERATOR:
         return {}
     if getattr(ctx, "viewer", None) is not None:                     # P1-3 — მხოლოდ კითხვა
         return {}
@@ -134,7 +134,7 @@ def list_context(db, ctx, request) -> dict:
 
 def after_send(db, ctx):
     """პირველი გაგზავნის შემდეგ (commit-ის შემდეგ, ცალკე ტრანზაქცია) — შეცდომა გაგზავნას არ აგდებს."""
-    if not (P.enabled() and P.present()) or ctx.role != D.QC_OPERATOR or getattr(ctx, "viewer", None) is not None:
+    if not (P.enabled() and P.present(db)) or ctx.role != D.QC_OPERATOR or getattr(ctx, "viewer", None) is not None:
         return
     try:
         if ctx.user.id in P.participant_ids(db):
@@ -147,7 +147,7 @@ def after_send(db, ctx):
 # ── ადმინი: /distribution/pool (§7) ───────────────────────────────────────
 @router.get(BASE)
 def pool_page(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    _page_gate()
+    _page_gate(db)
     c = P.overview_context(db)
     return render(request, ctx, "distribution/pool.html", active="distribution", **c,
                   refill_stats=P.refill_stats(), remove_enabled=P.remove_enabled(), zone_options=sorted(zone_names().items()), sector_options=sector_options())
@@ -155,21 +155,21 @@ def pool_page(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db
 
 @router.get(BASE + "/operators/{op_id}/return-plan")
 def return_plan(op_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    _page_gate()
+    _page_gate(db)
     if op_id not in P.participant_ids(db) and not P._op_blocks(db, op_id):
         raise HTTPException(404, "ოპერატორი ვერ მოიძებნა.")
     return render(request, ctx, "distribution/_pool_return_plan.html", rp=P.return_plan(db, op_id))
 
 
-async def _form(request):
+async def _form(request, db):
     same_origin(request)
-    _page_gate()
+    _page_gate(db)
     return await request.form()
 
 
 @router.post(BASE + "/settings")
 async def post_settings(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    form = await _form(request)
+    form = await _form(request, db)
     try:
         P.save_settings(db, form, ctx.user, request)
         db.commit()
@@ -198,7 +198,7 @@ def _mission_fields(form):
 
 @router.post(BASE + "/missions")
 async def mission_create(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    form = await _form(request)
+    form = await _form(request, db)
     try:
         f = _mission_fields(form)
     except ValueError as e:
@@ -215,7 +215,7 @@ async def mission_create(request: Request, ctx=Depends(require(D.ADMIN)), db=Dep
 
 @router.post(BASE + "/missions/{mid}")
 async def mission_update(mid: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    form = await _form(request)
+    form = await _form(request, db)
     m = db.get(DistPoolMission, mid)
     if m is None:
         return redirect(BASE, err="მივლინება ვერ მოიძებნა.")
@@ -234,7 +234,7 @@ async def mission_update(mid: int, request: Request, ctx=Depends(require(D.ADMIN
 
 @router.post(BASE + "/missions/{mid}/toggle")
 async def mission_toggle(mid: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    await _form(request)
+    await _form(request, db)
     m = db.get(DistPoolMission, mid)
     if m is None:
         return redirect(BASE, err="მივლინება ვერ მოიძებნა.")
@@ -247,7 +247,7 @@ async def mission_toggle(mid: int, request: Request, ctx=Depends(require(D.ADMIN
 
 @router.post(BASE + "/rules")
 async def rule_create(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    form = await _form(request)
+    form = await _form(request, db)
     kind, value, level = (str(form.get(k) or "").strip() for k in ("kind", "value", "level"))
     if kind not in ("zone", "sector", "manager") or level not in ("priority", "paused") or not value:
         return redirect(BASE, err="აირჩიეთ ტიპი, მნიშვნელობა და დონე.")
@@ -270,7 +270,7 @@ async def rule_create(request: Request, ctx=Depends(require(D.ADMIN)), db=Depend
 
 @router.post(BASE + "/rules/{rid}/delete")
 async def rule_delete(rid: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    await _form(request)
+    await _form(request, db)
     r = db.get(DistPoolRule, rid)
     if r is None:
         return redirect(BASE, err="წესი ვერ მოიძებნა.")
@@ -283,7 +283,7 @@ async def rule_delete(rid: int, request: Request, ctx=Depends(require(D.ADMIN)),
 
 @router.post(BASE + "/refill-all")
 async def refill_all(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    await _form(request)
+    await _form(request, db)
     try:
         res = await run_in_threadpool(P.refill_all, db, ctx.user, request)
     except P.PoolBusy:
@@ -294,7 +294,7 @@ async def refill_all(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends
 
 @router.post(BASE + "/operators/{op_id}/return")
 async def operator_return(op_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    form = await _form(request)
+    form = await _form(request, db)
     if (form.get("confirm") or "").strip() != f"დაბრუნება #{op_id}":
         return redirect(BASE, err=f"დასადასტურებლად ზუსტად ჩაწერეთ: დაბრუნება #{op_id}")
     res = await run_in_threadpool(P.return_operator, db, op_id, ctx.user, request)
@@ -308,7 +308,7 @@ async def operator_return(op_id: int, request: Request, ctx=Depends(require(D.AD
 
 @router.post(BASE + "/uploads/{up_id}/rollback")
 async def upload_rollback(up_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    form = await _form(request)
+    form = await _form(request, db)
     if (form.get("confirm") or "").strip() != f"წაშლა #{up_id}":
         return redirect(BASE, err=f"დასადასტურებლად ზუსტად ჩაწერეთ: წაშლა #{up_id}")
     try:
@@ -345,8 +345,8 @@ def _remove_err(e: "P.RemovalError") -> str:
     return "ქმედება ვერ შესრულდა — არაფერი შეცვლილა."
 
 
-def _remove_gate():
-    _page_gate()
+def _remove_gate(db):
+    _page_gate(db)
     if not P.remove_enabled():
         raise HTTPException(404, "Not Found")
 
@@ -359,14 +359,14 @@ def _remove_render(request, ctx, db, **kw):
 
 @router.get(REMOVE_URL)
 def remove_page(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    _remove_gate()
+    _remove_gate(db)
     return _remove_render(request, ctx, db, cand=P.removal_candidates(db), history=P.removal_history(db),
                           grants=P.restore_grants(db))
 
 
 async def _plan(request, db, fn):
-    form = await _form(request)
-    _remove_gate()
+    form = await _form(request, db)
+    _remove_gate(db)
     keys = [k for k in form.getlist("block") if k]
     if not keys:
         return None, form, keys, "მონიშნეთ მინიმუმ ერთი ბლოკი."
@@ -387,8 +387,8 @@ async def remove_preview(request: Request, ctx=Depends(require(D.ADMIN)), db=Dep
 
 @router.post(REMOVE_URL + "/apply")
 async def remove_apply(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    form = await _form(request)
-    _remove_gate()
+    form = await _form(request, db)
+    _remove_gate(db)
     keys = [k for k in form.getlist("block") if k]
     try:
         res = await run_in_threadpool(P.remove_blocks, db, ctx.user, keys, (form.get("plan_hash") or "").strip(),
@@ -413,8 +413,8 @@ async def restore_preview(request: Request, ctx=Depends(require(D.ADMIN)), db=De
 @router.post(REMOVE_URL + "/restore/apply")
 async def restore_apply(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
     """ერთჯერადი აღდგენის კოდის გაცემა. კოდი ჩანს **მხოლოდ ერთხელ**, ამ პასუხში (redirect / ლოგი / audit — არა)."""
-    form = await _form(request)
-    _remove_gate()
+    form = await _form(request, db)
+    _remove_gate(db)
     keys = [k for k in form.getlist("block") if k]
     try:
         res = await run_in_threadpool(P.create_restore_grant, db, ctx.user, keys, (form.get("plan_hash") or "").strip(),
@@ -426,8 +426,8 @@ async def restore_apply(request: Request, ctx=Depends(require(D.ADMIN)), db=Depe
 
 @router.post(REMOVE_URL + "/restore/{grant_id}/revoke")
 async def restore_revoke(grant_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    await _form(request)
-    _remove_gate()
+    await _form(request, db)
+    _remove_gate(db)
     ok = await run_in_threadpool(P.revoke_restore_grant, db, ctx.user, grant_id, request)
     return redirect(REMOVE_URL, ok="აღდგენის კოდი გაუქმდა." if ok else None,
                     err=None if ok else "კოდი უკვე გამოყენებულია ან გაუქმებულია.")

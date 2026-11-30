@@ -305,3 +305,97 @@ def test_concurrent_same_key_v14_one_write_then_replay(pw, db):
     with SessionLocal() as s:
         assert s.scalar(select(func.count()).select_from(DistPoolUpload)) == 1
         assert s.scalar(select(func.count()).select_from(SourceProtocolSet)) == 1
+
+
+# ── 7. ცივი cache (pool.present / S.present), lookup_rows / on_reassign, გაჯერებული pool ────────────
+def _cold(monkeypatch):
+    monkeypatch.setattr(P, "_present", False)
+    monkeypatch.setattr(S, "_present", False)
+
+
+def _cold_calls(s):
+    return (P.present(s), S.present(s), P.lookup_rows(s, {"202.99.01.01.001.001"}, set()) != [],
+            P.on_reassign(s, 0, 0) is None)
+
+
+def test_cold_presence_cache_uses_the_session_connection(pw, db, monkeypatch):
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    db.close()
+    _cold(monkeypatch)
+    out = {}
+
+    def run():
+        with SessionLocal() as s:
+            s.execute(select(1))                                                             # სესიას კავშირი უჭირავს
+            r = _cold_calls(s)
+            P.gate(s)
+            S.gate(s)
+            s.rollback()
+            return r
+    with Nested() as nst:
+        t = _thread(run, out, "r")
+        t.start()
+        t.join()
+    assert out["r"] == (True, True, True, True), out
+    assert not nst.hits, nst.hits[0]
+
+
+def test_navigation_without_session_never_opens_a_connection(pw, db, monkeypatch):
+    _cold(monkeypatch)
+    co = []
+
+    def on_co(*a):
+        co.append(1)
+    event.listen(engine, "checkout", on_co)
+    try:
+        assert P.present() is False and S.present() is False                                # cache ცივია → კავშირი არა
+    finally:
+        event.remove(engine, "checkout", on_co)
+    assert not co
+    from app.main import _warm_presence
+    _warm_presence()                                                                         # startup → cache
+    assert P.present() is True and S.present() is True
+
+
+def test_negative_presence_is_not_cached_migration_seen_next_call(pw, db, monkeypatch):
+    _cold(monkeypatch)
+    answers = iter([False, True])
+    monkeypatch.setattr(G, "has_tables", lambda dbx, *n: next(answers))
+    assert P.present(db) is False                                                            # migration-მდე
+    assert P.present(db) is True and P.present(db) is True                                   # migration-ის შემდეგ; მერე cache
+
+
+@pg_only
+def test_cold_cache_with_saturated_pool_no_wait_no_timeout(pw, db, monkeypatch):
+    upload(pw, block(pw, "202.99.01.01.001", 2))
+    db.close()
+    _cold(monkeypatch)
+    size = engine.pool.size() + engine.pool._max_overflow                                     # Production: 3 + 2
+    hold, ready, out = threading.Event(), threading.Barrier(size), {}
+
+    def holder(i):
+        with SessionLocal() as s:
+            s.execute(select(1))
+            ready.wait()
+            hold.wait(60)
+            s.rollback()
+
+    def subject():
+        with SessionLocal() as s:
+            s.execute(select(1))
+            ready.wait()                                                                     # pool სრულად დაკავებულია
+            t = time.perf_counter()
+            r = _cold_calls(s)
+            return r, time.perf_counter() - t
+    hs = [threading.Thread(target=holder, args=(i,)) for i in range(size - 1)]
+    for h in hs:
+        h.start()
+    t = _thread(subject, out, "s")
+    t.start()
+    t.join(60)
+    hold.set()
+    for h in hs:
+        h.join(60)
+    assert not isinstance(out.get("s"), Exception), out
+    r, secs = out["s"]
+    assert r == (True, True, True, True) and secs < 2, (r, secs)                             # ადრე: 30 წმ → TimeoutError

@@ -15,8 +15,26 @@ from ..templating import templates
 PER_PAGE = 50
 
 
+def _warm_presence(request):
+    """T-053: ადმინის ნავიგაცია (templating.dist_subnav) ცხრილების შემოწმებისას კავშირს არ ხსნის და cache-ს კითხულობს.
+    ცივი cache — აქ, დახატვამდე, **მოთხოვნის საკუთარი სესიით** (request.state.db; pool-ის მეორე კავშირი არა).
+    შეცდომა გვერდს არ აგდებს (როგორც ნავიგაციაში ადრე) და უარყოფითად არ ინახება."""
+    db = getattr(getattr(request, "state", None), "db", None)
+    if db is None:
+        return
+    from ..services import distribution_api as S, pool as P
+    try:
+        if P.enabled():
+            P.present(db)
+        S.present(db)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def render(request: Request, ctx, name: str, status_code=200, **kw):
     viewer_role = getattr(ctx, "role", None)
+    if viewer_role == D.ADMIN:
+        _warm_presence(request)
 
     def actor_name(user, actor_role=None):
         """შაბლონისთვის: სახელი ან „ხარისხის კონტროლი" — ამ მოთხოვნის მნახველის როლით."""

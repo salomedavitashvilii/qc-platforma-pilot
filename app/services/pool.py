@@ -148,11 +148,12 @@ _present = False
 
 
 # ── დროშა / ცხრილები / პარამეტრები ──────────────────────────────────────
-def present() -> bool:
+def present(db=None) -> bool:
+    """T-053: ცივ cache-ზე — მხოლოდ სესიის კავშირით (G.has_tables); db=None — კავშირს არ ხსნის, მხოლოდ cache
+    (ივსება startup-ზე და პირველივე db-იან შემოწმებაზე). დადებითი ინახება, უარყოფითი — არა (migration-თან თავსებადი)."""
     global _present
-    if not _present:
-        names = set(inspect(engine).get_table_names())
-        _present = all(t in names for t in TABLES)
+    if not _present and db is not None:
+        _present = G.has_tables(db, *TABLES)
     return _present
 
 
@@ -160,10 +161,10 @@ def enabled() -> bool:
     return bool(config.DIST_API and config.DIST_POOL)
 
 
-def gate():
+def gate(db):
     if not enabled():
         raise S.ApiError(404, {"error": "not_found"})
-    if not present():
+    if not present(db):
         raise S.ApiError(503, {"error": "unavailable"})
 
 
@@ -379,7 +380,7 @@ def _write_upload(db, token, user, upload_key, body, key, prep=None):
 
 def lookup_rows(db, codes, protos) -> list:
     """§2.4: მხოლოდ ღია (open) აუზის ჩანაწერები → state = "pool"."""
-    if not present():
+    if not present(db):
         return []
     out = []
     keys = sorted(codes)
@@ -838,7 +839,7 @@ def _fill_one(db, op, need, blocks, strata, paused, prio, ratio, actor, people, 
 
 def on_reassign(db, qc_item_id, new_op):
     """P2-3: workflow `reassign` — იმავე ტრანზაქციაში assigned_to_id-ის სინქრონი (ცხრილი არ არის → არაფერი)."""
-    if present():
+    if present(db):
         db.execute(DistPoolItem.__table__.update().where(DistPoolItem.qc_item_id == qc_item_id,
                                                          DistPoolItem.status == "assigned")
                    .values(assigned_to_id=new_op))

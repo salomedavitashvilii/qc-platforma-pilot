@@ -108,12 +108,15 @@ def canonical_key(body) -> str:
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
-def present() -> bool:
-    """სამივე ცხრილი არსებობს? (migration-only). დადებითი პასუხი ინახება — ცხრილი აღარ ქრება."""
+def present(db=None) -> bool:
+    """სამივე ცხრილი არსებობს? (migration-only). დადებითი პასუხი ინახება — ცხრილი აღარ ქრება.
+    T-053: ცივ cache-ზე — **მხოლოდ სესიის კავშირით** (`cad_guard.has_tables`), არასოდეს pool-ის მეორე კავშირით.
+    db=None (ნავიგაცია) — კავშირს არ ხსნის, მხოლოდ cache (ივსება startup-ზე, main._lifespan, და პირველივე db-იან
+    შემოწმებაზე). უარყოფითი პასუხი არ ინახება → migration შემდეგივე db-იან შემოწმებაზე ჩანს."""
     global _present
-    if not _present:
-        names = set(inspect(engine).get_table_names())
-        _present = all(t in names for t in TABLES)
+    if not _present and db is not None:
+        from .cad_guard import has_tables
+        _present = has_tables(db, *TABLES)
     return _present
 
 
@@ -193,10 +196,10 @@ def to_tbilisi_naive(t: dt.datetime) -> dt.datetime:
 
 
 # ── ავტორიზაცია ───────────────────────────────────────────────────────────
-def gate():
+def gate(db):
     if not config.DIST_API:
         raise ApiError(404, {"error": "not_found"})
-    if not present():
+    if not present(db):
         raise ApiError(503, {"error": "unavailable"})
 
 

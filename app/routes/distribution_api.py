@@ -80,7 +80,7 @@ def _guard(fn):
 @router.get(S.BASE + "/context", include_in_schema=False)
 @_guard
 async def context(request: Request, db=Depends(get_db, scope="function")):
-    S.gate()
+    S.gate(db)
     S.authenticate(request, db)
     return _json(200, await run_in_threadpool(S.context, db))
 
@@ -88,7 +88,7 @@ async def context(request: Request, db=Depends(get_db, scope="function")):
 @router.post(S.BASE + "/lookup", include_in_schema=False)
 @_guard
 async def lookup(request: Request, db=Depends(get_db, scope="function")):
-    S.gate()
+    S.gate(db)
     S.authenticate(request, db)
     body = await _body(request, S.LOOKUP_BODY)
     return _json(200, await run_in_threadpool(S.lookup, db, body))
@@ -97,7 +97,7 @@ async def lookup(request: Request, db=Depends(get_db, scope="function")):
 @router.put(S.BASE + "/runs/{run_key}", include_in_schema=False)
 @_guard
 async def put_run(run_key: str, request: Request, db=Depends(get_db, scope="function")):
-    S.gate()
+    S.gate(db)
     if not S.RUN_KEY_RE.fullmatch(run_key):
         raise S.ApiError(404, {"error": "not_found"})
     token, user = S.authenticate(request, db)
@@ -124,14 +124,14 @@ async def put_run(run_key: str, request: Request, db=Depends(get_db, scope="func
 # ── ადმინი: Desktop run-ის გაუქმება (§9) ──────────────────────────────────
 @router.get(ADMIN_BASE)
 def admin_runs(request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    ready = S.present()
+    ready = S.present(db)
     runs = S.desktop_runs(db) if ready else []
     return render(request, ctx, "admin/desktop_runs.html", active="distribution", ready=ready, runs=runs, pl=None)
 
 
 @router.get(ADMIN_BASE + "/{run_id}")
 def admin_run(run_id: int, request: Request, ctx=Depends(require(D.ADMIN)), db=Depends(get_db, scope="function")):
-    if not S.present():
+    if not S.present(db):
         raise HTTPException(404, "Desktop run ვერ მოიძებნა.")
     pl = S.rollback_plan(db, run_id)
     if pl is None:
@@ -146,7 +146,7 @@ async def admin_rollback(run_id: int, request: Request, ctx=Depends(require(D.AD
     same_origin(request)
     form = await request.form()
     back = f"{ADMIN_BASE}/{run_id}"
-    if not S.present():
+    if not S.present(db):
         raise HTTPException(404, "Desktop run ვერ მოიძებნა.")
     if (form.get("confirm") or "").strip() != f"წაშლა #{run_id}":
         return redirect(back, err=f"დასადასტურებლად ზუსტად ჩაწერეთ: წაშლა #{run_id}")

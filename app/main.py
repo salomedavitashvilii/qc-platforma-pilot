@@ -72,9 +72,25 @@ from .services import stats_snapshots as _snap  # noqa: E402
 _base_lifespan = app.router.lifespan_context
 
 
+def _warm_presence():
+    """T-053: აუზის / Desktop API-ს ცხრილების cache — startup-ზე, ერთი სესიით (სხვა მოთხოვნა ჯერ არ არის). მოთხოვნისას
+    ცივი cache მხოლოდ მოთხოვნის კავშირით მოწმდება; ნავიგაცია (db=None) კავშირს არ ხსნის და ამ cache-ს კითხულობს.
+    შეცდომა ჩართვას არ აგდებს — მაშინ cache პირველივე db-იან შემოწმებაზე ივსება."""
+    from .db import SessionLocal
+    from .services import distribution_api as _S, pool as _P
+    try:
+        with SessionLocal() as s:
+            _S.present(s)
+            _P.present(s)
+            s.rollback()
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("qcp.pool").warning("presence warm-up failed: %s", type(e).__name__)
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(a):
     async with _base_lifespan(a) as state:
+        _warm_presence()
         _snap.background.start()
         try:
             yield state
