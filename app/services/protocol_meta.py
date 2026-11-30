@@ -18,9 +18,8 @@ import datetime as dt
 import hashlib
 import json
 
-from sqlalchemy import delete, func, inspect, select
+from sqlalchemy import delete, func, select
 
-from ..db import engine
 from ..models import SourceProtocolNumber, SourceProtocolSet
 from . import cad_guard as G
 from . import distribution_api as S
@@ -32,22 +31,23 @@ BACKFILL_MAX = 5000
 TABLES = ("source_protocol_sets", "source_protocol_numbers")
 
 
-def present() -> bool:
-    try:
-        names = set(inspect(engine).get_table_names())
-    except Exception:  # noqa: BLE001
-        return False
-    return all(t in names for t in TABLES)
+class MetadataUnavailable(RuntimeError):
+    """v1.4: მეტამონაცემის საცავი ვერ დადასტურდა ჩაწერისას → ატვირთვა ატომურად უქმდება (არა ჩუმი 201)."""
 
 
-def write_versions() -> list:
+def present(db) -> bool:
+    """T-053: სესიის კავშირით (საკეტის ქვეშ მეორე checkout არა). კავშირის შეცდომა გადაეცემა — „ცხრილი არ არის“ არ არის."""
+    return G.has_tables(db, *TABLES)
+
+
+def write_versions(db) -> list:
     """capacity GET-ის `write_versions` (Codex-ის შეთანხმებული ერთადერთი capability): v1.4 — მხოლოდ საცავის არსებობისას."""
-    return ["1.3", "1.4"] if present() else ["1.3"]
+    return ["1.3", "1.4"] if present(db) else ["1.3"]
 
 
-def schema_file(body) -> str:
+def schema_file(body, db) -> str:
     s = body.get("schema") if isinstance(body, dict) else None
-    if s == V14 and not present():
+    if s == V14 and not present(db):
         raise S.ApiError(422, {"error": "validation", "errors": [
             {"index": None, "cadcode": None, "field": "schema", "reason": "unsupported"}]})
     return SCHEMA_FILE.get(s, "pool.request")
@@ -105,9 +105,13 @@ def _upsert(db, system, cad_key, nums, snapshot, snapshot_at, now) -> str:
 
 
 def store_upload(db, body):
-    """put_pool-ის ტრანზაქციაში (საკეტის ქვეშ, ჩაწერის შემდეგ): v1.4 ელემენტების სია → საცავი. v1.3 → არაფერი."""
-    if body.get("schema") != V14 or not present():
+    """put_pool-ის ტრანზაქციაში (საკეტის ქვეშ, ჩაწერის შემდეგ): v1.4 ელემენტების სია → საცავი. v1.3 → არაფერი.
+    T-053: v1.4 და საცავი ვერ დადასტურდა / ჩაწერა ჩავარდა → შეცდომა → put_pool მთელ ტრანზაქციას აბრუნებს (ოქმი, PID,
+    grant, idempotency ჩანაწერი — არაფერი რჩება) და იგივე key / bytes უსაფრთხოდ მეორდება. 201 მეტამონაცემის გარეშე — არა."""
+    if body.get("schema") != V14:
         return {}
+    if not present(db):
+        raise MetadataUnavailable("protocol metadata tables are not present")
     src = body["source"]
     snap_at = S.to_tbilisi_naive(S._parse_ts(src["snapshot_at"]))
     now = dt.datetime.now()
@@ -169,7 +173,7 @@ def _validate_manifest(m):
 
 def backfill_plan(db, manifest) -> dict:
     """READ-ONLY: თითო კოდზე new / update / same / older + manifest digest და ნანახი ვერსიები."""
-    if not present():
+    if not present(db):
         raise BackfillError(503, {"error": "unavailable", "reason": "tables_missing"})
     src = _validate_manifest(manifest)
     snap_at = S.to_tbilisi_naive(S._parse_ts(src["snapshot_at"]))
@@ -236,7 +240,7 @@ def for_item(db, cadcode, system="REGFIELDALL"):
     """ოქმის გვერდის route context (READ-ONLY; UI-ს — UI Claude ფლობს items/detail.html-ს): კოდის ყველა ოქმის რაოდენობა
     და **სრული** სია (ტექსტად, წამყვანი ნულებით, რიცხვითი რიგით) — ან None, თუ წყაროს მეტამონაცემი არ არის (არა 0).
     კომპაქტური „+N“ მხოლოდ UI-ში, თუ სრული სიის ნახვაც შესაძლებელია. 🔐 მხოლოდ წყაროს ოქმის ID-ები; PID / სახელი არა."""
-    if not present() or not cadcode:
+    if not cadcode or not present(db):
         return None
     s = db.scalar(select(SourceProtocolSet).where(SourceProtocolSet.source_system == system,
                                                   SourceProtocolSet.cad_key == G.norm_code(cadcode)))
@@ -250,7 +254,7 @@ def for_item(db, cadcode, system="REGFIELDALL"):
 
 
 def totals(db) -> dict:
-    if not present():
+    if not present(db):
         return {"sets": 0, "numbers": 0}
     return {"sets": db.scalar(select(func.count()).select_from(SourceProtocolSet)) or 0,
             "numbers": db.scalar(select(func.count()).select_from(SourceProtocolNumber)) or 0}

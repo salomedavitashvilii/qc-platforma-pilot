@@ -96,7 +96,7 @@ def capacity(db) -> dict:
     lim, n = open_limit(), open_count(db)
     from . import protocol_meta as PM                    # T-058: ჩაწერის ვერსიები (Codex-ის შეთანხმებული ფორმა)
     return {"capacity_version": CAPACITY_VERSION, "open_limit": lim, "open_count": n, "available": max(0, lim - n),
-            "max_items": S.RUN_MAX, "max_body_bytes": S.RUN_BODY, "write_versions": PM.write_versions()}
+            "max_items": S.RUN_MAX, "max_body_bytes": S.RUN_BODY, "write_versions": PM.write_versions(db)}
 
 
 def _admission(db, incoming: int):
@@ -208,7 +208,7 @@ def validate_upload(db, upload_key, body, header_key, user):
     if header_key != key:
         raise S.ApiError(422, {"error": "idempotency_key_mismatch"})
     from . import protocol_meta as PM                    # T-058: v1.3 / v1.4 (protocol_numbers) — სქემა body["schema"]-ით
-    errs = S._schema_errors(PM.schema_file(body), body)
+    errs = S._schema_errors(PM.schema_file(body, db), body)
     if errs:
         raise S._validation_error(errs)
     if (body["decided_by"] or "").strip().casefold() != (user.email or "").strip().casefold() or not user.email:
@@ -1228,12 +1228,9 @@ GRANT_TTL_H = 72
 RESTORE_HEADER = "x-qc-restore-grant"
 
 
-def grants_present() -> bool:
-    from sqlalchemy import inspect as _inspect
-    try:
-        return "dist_pool_restore_grants" in set(_inspect(engine).get_table_names())
-    except Exception:  # noqa: BLE001
-        return False
+def grants_present(db) -> bool:
+    """T-053: სესიის კავშირით (საკეტის ქვეშ მეორე checkout არა); კავშირის შეცდომა გადაეცემა — „არ არის“ არ არის."""
+    return G.has_tables(db, "dist_pool_restore_grants")
 
 
 def _pnum(v):
@@ -1283,7 +1280,7 @@ def _removed_ban(db, body, token=None, restore_code=None):
     rows = _removed_rows(db, items)
     grant = None
     if restore_code:
-        if not grants_present():
+        if not grants_present(db):
             raise S.ApiError(409, {"error": "restore_grant_invalid", "capacity_version": CAPACITY_VERSION})
         from ..models import DistPoolRestoreGrant
         grant = db.scalar(select(DistPoolRestoreGrant).where(DistPoolRestoreGrant.code_hash == _code_hash(restore_code)))
@@ -1351,7 +1348,7 @@ def _consume_grant(db, grant, restored_ids, upload_key):
 
 def _revoke_grants(db, removed_ids, now=None):
     """ხელახალი ამოღება: გამოუყენებელი ავტორიზაცია, რომლის ჩანაწერების წყაროს ოქმი ახლა ხელახლა ამოიღეს → გაუქმდება."""
-    if not grants_present() or not removed_ids:
+    if not grants_present(db) or not removed_ids:
         return 0
     from sqlalchemy import update
     from ..models import DistPoolRestoreGrant
@@ -1374,7 +1371,7 @@ def restore_plan(db, block_keys) -> dict:
     """READ-ONLY: ამოღებული (adm:) ჩანაწერები მონიშნულ ბლოკებში, რომლებსაც მოქმედი ავტორიზაცია ჯერ არ აქვს; plan_hash."""
     keys = _keys(block_keys)
     covered = set()
-    if grants_present():
+    if grants_present(db):
         from ..models import DistPoolRestoreGrant
         now = dt.datetime.now()
         for g in db.scalars(select(DistPoolRestoreGrant).where(DistPoolRestoreGrant.used_at.is_(None),
@@ -1406,7 +1403,7 @@ def create_restore_grant(db, actor, block_keys, expect_hash, token_id, request=N
     ამოღებული ჩანაწერი აკრძალული რჩება; ოქმები ბრუნდება მხოლოდ ამ ტოკენის ახალი ატვირთვით, ამ კოდით."""
     import secrets
     from ..models import DistApiToken, DistPoolRestoreGrant
-    if not grants_present():
+    if not grants_present(db):
         raise RemovalError(503, {"error": "unavailable", "reason": "grants_table_missing"})
     with S._lock:
         try:
@@ -1458,7 +1455,7 @@ def revoke_restore_grant(db, actor, grant_id, request=None) -> bool:
 
 
 def restore_grants(db, limit=50) -> list:
-    if not grants_present():
+    if not grants_present(db):
         return []
     from ..models import DistPoolRestoreGrant
     names = dict(db.execute(select(User.id, User.full_name)).all())
@@ -1489,7 +1486,7 @@ def removal_candidates(db, limit=REMOVE_LIST_MAX) -> dict:
              "assigned": int(n_all - (n_open or 0)), "since": first}
         (partial if r["assigned"] else full).append(r)
     covered = set()
-    if grants_present():
+    if grants_present(db):
         from ..models import DistPoolRestoreGrant
         now = dt.datetime.now()
         for g in db.scalars(select(DistPoolRestoreGrant).where(DistPoolRestoreGrant.used_at.is_(None),

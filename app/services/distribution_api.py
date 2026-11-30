@@ -118,7 +118,8 @@ def present() -> bool:
 
 
 def _has_table(db, name) -> bool:
-    return inspect(db.get_bind()).has_table(name)
+    from .cad_guard import has_tables                      # T-053: სესიის კავშირით — საკეტის ქვეშ მეორე checkout არ ხდება
+    return has_tables(db, name)
 
 
 # ── JSON Schema ──────────────────────────────────────────────────────────

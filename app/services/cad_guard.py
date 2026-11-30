@@ -128,12 +128,21 @@ def _after_transaction_end(session, transaction):
         _released(session, session.info.pop("cad_lock_outcome", "rollback"))
 
 
+def has_tables(db, *names) -> bool:
+    """🔐 T-053: ცხრილები არსებობს? — **სესიის საკუთარი კავშირით** (`db.connection()`), არასოდეს pool-ის მეორე კავშირით:
+    საერთო საკეტის ფლობისას მეორე checkout pool-ს ჩიხში აგდებდა (საკეტის მომლოდინეები ყველა კავშირს ფლობენ → ~30 წმ
+    pool_timeout). Cache არ არის: ერთი catalog მოთხოვნა იმავე კავშირზე; სხვა ბაზა / migration შემდეგივე გამოძახებაზე ჩანს.
+    კავშირის / catalog-ის შეცდომა გადაეცემა გამომძახებელს — „ცხრილი არ არის“-ად არ ითვლება."""
+    from sqlalchemy import inspect as _inspect
+    insp = _inspect(db.connection())
+    return all(insp.has_table(n) for n in names)
+
+
 def existing_by_code(db, codes, exclude_pool_ids=()) -> dict:
     """{ნორმალიზებული კოდი: [Row(id, cadcode, protocol_number, kind, state, is_legacy)]} — `qc_items` (ყველა kind / state)
     + T-044: აუზის ჩანაწერები `status != 'removed'` (state = "pool"), თუ ცხრილი არსებობს. `exclude_pool_ids` — აუზიდან
     მიცემისას საკუთარი ჩანაწერები კონფლიქტად არ ითვლება (P1 / §4.6)."""
     import collections as _c
-    from sqlalchemy import inspect as _inspect
     keys = sorted({norm_code(c) for c in codes} - {""})
     out = {}
     expr = norm_code_sql(QcItem.cadcode)
@@ -141,7 +150,7 @@ def existing_by_code(db, codes, exclude_pool_ids=()) -> dict:
     for i in range(0, len(keys), CHUNK):
         for r in db.execute(select(*cols).where(expr.in_(keys[i:i + CHUNK]))):
             out.setdefault(norm_code(r.cadcode), []).append(r)
-    if keys and _inspect(db.get_bind()).has_table("dist_pool_items"):
+    if keys and has_tables(db, "dist_pool_items"):                  # T-053: სესიის კავშირით (საკეტის ქვეშაც)
         from ..models import DistPoolItem
         PoolRow = _c.namedtuple("PoolRow", "id cadcode protocol_number kind state is_legacy pool_id")
         ex = set(exclude_pool_ids)

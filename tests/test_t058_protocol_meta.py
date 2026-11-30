@@ -45,7 +45,7 @@ def test_capability_and_v13_unchanged(pw, db):
 
 
 def test_capability_off_without_tables(pw, monkeypatch):
-    monkeypatch.setattr(PM, "present", lambda: False)
+    monkeypatch.setattr(PM, "present", lambda db: False)
     assert pw["c"].get(f"{URL}/pool/capacity", headers=H(pw)).json()["write_versions"] == ["1.3"]
     r = pput(pw, v14(pw, [item14(pw, "202.99.01.01.001.001", "9000001", ["9000001"])]))
     assert r.status_code == 422 and r.json()["errors"][0]["reason"] == "unsupported"

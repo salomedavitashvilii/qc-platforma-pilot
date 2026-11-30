@@ -353,7 +353,7 @@ def _remove_gate():
 
 def _remove_render(request, ctx, db, **kw):
     base = dict(cand=None, history=None, plan=None, rplan=None, selected=[], grants=None, granted=None,
-                reasons=list(P.REMOVE_REASON_LABELS.items()), tokens=[], grants_ready=P.grants_present())
+                reasons=list(P.REMOVE_REASON_LABELS.items()), tokens=[], grants_ready=P.grants_present(db))
     return render(request, ctx, "distribution/pool_remove.html", active="distribution", **{**base, **kw})
 
 
