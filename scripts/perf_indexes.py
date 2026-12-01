@@ -217,9 +217,8 @@ def sizes():
     """T-061 (READ-ONLY): რა ქმნის ცხრილის მოცულობას. მხოლოდ კატალოგი და `pg_stats` (ANALYZE-ის ნიმუშის სტატისტიკა:
     avg_width / null_frac) — ცხრილი არ იკითხება, მნიშვნელობები (most_common_vals და სხვ.), id, PII არ იბეჭდება.
     live bytes = n_live_tup × (24 B header + null bitmap + Σ avg_width × (1 − null_frac) + 4 B line pointer) — შეფასება;
-    heap − live ≈ ცარიელი ადგილი + padding + გვერდის header. pgstattuple_approx — მხოლოდ თუ extension უკვე არსებობს."""
+    heap − live ≈ ცარიელი ადგილი + padding + გვერდის header. pgstattuple არ გამოიყენება (ის ცხრილის გვერდებს კითხულობს)."""
     with _connect() as conn, conn.cursor() as cur:
-        has_pgst = _rows(cur, "SELECT count(*) FROM pg_extension WHERE extname = 'pgstattuple'")[0][0] > 0
         print("== T-061 sizes (catalog + pg_stats only; no table scan, no values) ==")
         for t in SIZE_TABLES:
             meta = _rows(cur, """
@@ -252,15 +251,7 @@ def sizes():
                     continue
                 share = 100 * b / body if body else 0
                 print(f"     {name:28s} avg_width={w:>5} B null={float(nf or 0):4.0%}  ≈{b:7.1f} B/row  {share:4.1f}%")
-            if has_pgst and heap:
-                try:
-                    r = _rows(cur, "SELECT round(approx_free_percent::numeric, 1), round(dead_tuple_percent::numeric, 1) "
-                                   "FROM pgstattuple_approx(%s::regclass)", (t,))[0]
-                    print(f"  {'':13s} pgstattuple_approx: free={r[0]}% dead={r[1]}%")
-                except Exception:               # noqa: BLE001 — უფლება შეიძლება არ იყოს
-                    conn.rollback()
-        if not has_pgst:
-            print("  (pgstattuple not installed — free space is the heap−live estimate above)")
+        print("  (free space = the heap−live estimate above; pgstattuple is not used — it would read table pages)")
         conn.rollback()
 
 

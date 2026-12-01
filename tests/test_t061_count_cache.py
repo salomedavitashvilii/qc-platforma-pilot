@@ -135,3 +135,19 @@ def test_access_change_during_compute_is_not_stored(db, people, items):
     finally:
         db.execute = real
     assert not CC._data
+
+
+def test_view_as_never_reads_or_writes_the_cache(db, people, items):
+    """Codex P2: ადმინი → View As QC მენეჯერი — ორი წაკითხვა, hit და ჩანაწერი არ არის."""
+    from tests.test_workflow_2026_11 import ORIGIN
+    a = login(people["admin"], D.ADMIN)
+    assert a.post("/view-as/start", data={"user_id": str(people["qcm"].id), "role": D.QC_MANAGER}, headers=ORIGIN,
+                  follow_redirects=False).status_code in (302, 303)
+    CC.clear()
+    for path in ("/qc", "/qc", "/", "/"):
+        r = a.get(path)
+        assert r.status_code == 200
+    assert CC.stats["hit"] == 0 and not CC._data
+    va = type("C", (), {"role": D.QC_MANAGER, "user": people["qcm"], "viewer": people["admin"], "deputy_for": None})()
+    assert CC.scalar(db, va, DISPUTES) == 0 and CC.scalar(db, va, DISPUTES) == 0
+    assert CC.stats["hit"] == 0 and not CC._data

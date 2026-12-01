@@ -27,6 +27,7 @@ def test_sizes_reads_only_catalog_and_stats():
     assert "_connect()" in body and "read_only=False" not in body          # read-only session
     assert "pg_stats" in body and "most_common" not in body and "histogram" not in body
     assert "SELECT *" not in body and "FROM qc_items" not in body           # no table scan, no values
+    assert "pgstattuple" not in body.replace("pgstattuple is not used", "")  # Codex: it would read table pages
     assert set(_module().SIZE_TABLES) >= {"qc_items", "qc_events", "item_people"}
 
 

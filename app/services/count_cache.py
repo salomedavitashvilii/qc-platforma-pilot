@@ -7,8 +7,12 @@
   • In-process, thread-safe, TTL = 30 წმ, ზომის ზღვარი `MAX_ENTRIES` (LRU). 1 worker (Render) — ერთი ქეში.
   • 🔐 მხოლოდ როლები, რომელთა scope = ყველა ოქმი (`list_cache.cacheable`: ადმინი, QC მენეჯერი, კოორდინატორი,
     სამსახურის უფროსი, View As-ის გარეშე). ოპერატორი / საველე როლები — ქეშის გარეშე (მათი დათვლა ინდექსით, საკუთარ
-    scope-ზე სრულდება). გასაღები: მნახველის იდენტობა (`list_cache.viewer_key`) + საბოლოო SQL-ის ტექსტი და პარამეტრები.
-  • ინახება მხოლოდ რიცხვების tuple-ები — ORM ობიექტი / სესია არა. სიები (სტრიქონები) არ ქეშირდება.
+    scope-ზე სრულდება). View As (`ctx.viewer`) — ცხადად ქეშის გარეშე: არც კითხვა, არც ჩაწერა.
+    გასაღები: მნახველის იდენტობა (`list_cache.viewer_key`) + საბოლოო SQL-ის ტექსტი და პარამეტრები.
+  • რა ინახება (მხოლოდ აგრეგატების შედეგი, tuple-ები; ORM ობიექტი / სესია არა; ოქმების სიები არ ქეშირდება):
+      – მთავარი გვერდი: ფერები (state, kind, draft, რაოდენობა); ოპერატორების ცხრილი — **ოპერატორის id და სახელი**
+        + 4 რაოდენობა; დავების და მოთხოვნების რაოდენობა;
+      – /qc: ჩანართების და სტატუსების რაოდენობები; /qc და /checked: `total`.
   • რბილი invalidation (ლუკა, 2026-12-01): ქეში იწმინდება მხოლოდ წვდომის / მფლობელის / მონაწილის ცვლილებისას —
     `list_cache`-ის იგივე **თაობა** (users, user_roles, teams, team_members, item_people, manager_deputies; ოქმის
     field_manager_id / operator_id / protocol_creator_id; ოქმის წაშლა). ოქმის სტატუსის / მოვლენის / verdict-ის ჩაწერა
@@ -39,7 +43,7 @@ def clear() -> None:
 
 def rows(db, ctx, stmt) -> list:
     """`db.execute(stmt).all()` როგორც tuple-ების სია; ქეშირებადი როლისთვის — ქეშიდან (ასლი)."""
-    if ctx is None or not LC.cacheable(ctx):
+    if ctx is None or getattr(ctx, "viewer", None) is not None or not LC.cacheable(ctx):     # View As → არასოდეს
         return [tuple(r) for r in db.execute(stmt).all()]
     key = LC.viewer_key(ctx) + (LC.sql_key(db, stmt),)
     t = _now()

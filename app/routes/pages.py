@@ -41,7 +41,7 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db, scope="funct
         data["colors"], data["kinds"] = _color_counts(db, QcItem.operator_id == ctx.user.id)
         data["daily"] = S.operator_daily(db, ctx.user.id)
     if r in (D.QC_MANAGER, D.ADMIN):
-        rows = CC.rows(db, ctx, 
+        rows = CC.rows(db, ctx,
             select(User.id, User.full_name,
                    func.sum(case((QcItem.state == D.PENDING, 1), else_=0)),
                    func.sum(case((QcItem.state == D.AWAITING_QC, 1), else_=0)),
