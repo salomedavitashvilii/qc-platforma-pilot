@@ -114,11 +114,54 @@ def store_upload(db, body):
         raise MetadataUnavailable("protocol metadata tables are not present")
     src = body["source"]
     snap_at = S.to_tbilisi_naive(S._parse_ts(src["snapshot_at"]))
-    now = dt.datetime.now()
-    out = {}
-    for it in body["items"]:
-        r = _upsert(db, src["system"], G.norm_code(it["cadcode"]), list(it["protocol_numbers"]), src["snapshot"], snap_at, now)
+    rows = [(G.norm_code(it["cadcode"]), list(it["protocol_numbers"])) for it in body["items"]]
+    return _upsert_many(db, src["system"], rows, src["snapshot"], snap_at, dt.datetime.now())
+
+
+def _upsert_many(db, system, rows, snapshot, snapshot_at, now) -> dict:
+    """T-053-SCALE-5000: `_upsert`-ის იგივე წესი (new / updated / same / older), პაკეტად — PUT-ის საკეტი მოკლდება.
+    ადრე თითო კოდზე SELECT + INSERT set + INSERT numbers (5000 ელემენტი → ~15 000 SQL, ~8 წმ საკეტი); ახლა: SELECT 500
+    კოდზე, ახალი ნაკრებები ერთი INSERT … RETURNING-ით (1000-იანი ნაწილებით), ნომრები executemany-ით.
+    rows = [(cad_key, nums)] — cad_key ერთ ატვირთვაში უნიკალურია (validate_upload: duplicate → 422). საკეტი — გამომძახებლის."""
+    from sqlalchemy import insert
+    out, cur = {}, {}
+    keys = [k for k, _ in rows]
+    for i in range(0, len(keys), 500):
+        for s in db.scalars(select(SourceProtocolSet).where(SourceProtocolSet.source_system == system,
+                                                            SourceProtocolSet.cad_key.in_(keys[i:i + 500]))):
+            cur[s.cad_key] = s
+    new, upd = [], []
+    for ck, nums in rows:
+        s, chk = cur.get(ck), _checksum(nums)
+        if s is None:
+            r = "new"
+            new.append((ck, nums, chk))
+        elif s.snapshot_at and snapshot_at and snapshot_at < s.snapshot_at:
+            r = "older"                                   # ძველი snapshot ახალს ვერ გადაწერს
+        elif s.checksum == chk:
+            r = "same"
+        else:
+            r = "updated"
+            upd.append((s, nums, chk))
         out[r] = out.get(r, 0) + 1
+    numbers = []
+    for i in range(0, len(new), 1000):
+        part = new[i:i + 1000]
+        ids = dict(db.execute(insert(SourceProtocolSet).returning(SourceProtocolSet.cad_key, SourceProtocolSet.id),
+                              [{"source_system": system, "cad_key": ck, "snapshot": snapshot, "snapshot_at": snapshot_at,
+                                "version": 1, "checksum": chk, "protocol_count": len(nums), "updated_at": now}
+                               for ck, nums, chk in part]).all())
+        numbers += [{"set_id": ids[ck], "protocol_id": n} for ck, nums, _ in part for n in nums]
+    if upd:
+        sids = [s.id for s, _, _ in upd]
+        for i in range(0, len(sids), 500):
+            db.execute(delete(SourceProtocolNumber).where(SourceProtocolNumber.set_id.in_(sids[i:i + 500])))
+        for s, nums, chk in upd:
+            numbers += [{"set_id": s.id, "protocol_id": n} for n in nums]
+            s.snapshot, s.snapshot_at, s.checksum, s.protocol_count = snapshot, snapshot_at, chk, len(nums)
+            s.version, s.updated_at = (s.version or 1) + 1, now
+    for i in range(0, len(numbers), 5000):
+        db.execute(insert(SourceProtocolNumber), numbers[i:i + 5000])
     return out
 
 
