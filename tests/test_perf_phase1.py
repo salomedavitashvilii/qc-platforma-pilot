@@ -284,10 +284,12 @@ def test_slow_log_has_db_and_no_secrets(db, people, monkeypatch, caplog):
         assert bad not in line
 
 
-def test_metrics_isolated_between_parallel_requests(db, people):
+def test_metrics_isolated_between_parallel_requests(db, people, monkeypatch):
     """პარალელური მოთხოვნები — თითო საკუთარი მრიცხველით; შეცდომის შემდეგ context ცარიელია."""
     import threading
+    from app.services import count_cache as CC
     from app.services import request_metrics as RM
+    monkeypatch.setattr(CC, "TTL", 0.0)          # T-061: დათვლების ქეში SQL-ის რაოდენობას მეორე მოთხოვნიდან ამცირებს
     _field_item(db, people, "6940003")
     a, b = login(people["admin"], D.ADMIN), login(people["mgr"], D.FIELD_MANAGER)
     res = {}

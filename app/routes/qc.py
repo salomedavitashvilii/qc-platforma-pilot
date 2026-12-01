@@ -18,6 +18,7 @@ from ..models import ItemPerson, QcEvent, QcItem, VerdictRequest
 from ..security import require
 from ..services import operator_return as OR
 from ..services import qc_notes
+from ..services import count_cache as CC
 from ..services import stats as S
 from ..services.listfilter import ListFilter
 from .common import paginate_items, qs, redirect, render
@@ -324,7 +325,7 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     else:
         stmt = stmt.order_by(QcItem.updated_at.desc(), QcItem.id.desc())
     rows, total, page, pages = (paginate_operator_queue(db, stmt, page, f.per, ctx) if operator_queue
-                                else paginate_items(db, stmt, page, f.per))
+                                else paginate_items(db, stmt, page, f.per, ctx=ctx))
 
     tpl = "qc/_table.html" if request.headers.get("hx-request") else "qc/list.html"
     if tpl == "qc/_table.html":
@@ -334,11 +335,11 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
                       tab=tab, tabs=TABS, p=p, qs=lambda **o: qs(p, **o), draft=draft, sub_state=sub_state,
                       states=states, flt=f.context(db, None, names=False), limited=limited)
     kind_cond = QcItem.kind == p["kind"] if p.get("kind") in (D.SYSTEMATIC, D.SPORADIC) else true()
-    vals = db.execute(select(*[func.sum(case((TABS[t][1](), 1), else_=0)) for t in TABS])
-                      .where(own, kind_cond)).one()
+    vals = CC.one(db, ctx, select(*[func.sum(case((TABS[t][1](), 1), else_=0)) for t in TABS])   # T-061: ქეში
+                  .where(own, kind_cond))
     counts = {t: (v or 0) for t, v in zip(TABS, vals)}
-    sub = db.execute(select(*[func.sum(case((state_condition(s_), 1), else_=0)) for s_ in EXPORT_STATES])
-                     .where(own, kind_cond)).one()
+    sub = CC.one(db, ctx, select(*[func.sum(case((state_condition(s_), 1), else_=0)) for s_ in EXPORT_STATES])
+                 .where(own, kind_cond))
     counts["states"] = {s_: (v or 0) for s_, v in zip(EXPORT_STATES, sub)}       # „ყველას“ ჩიპები (სულ = counts.all)
     counts["unsaved"] = counts["states"]["pending_unsaved"]
     counts["sent_states"] = {s_: counts["states"][s_] for s_ in SENT_STATES}
@@ -461,7 +462,7 @@ def checked(request: Request, page: int = 1,
                                  selectinload(QcItem.operator),
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(QcItem.first_sent_at.desc(), QcItem.id.desc())
-    rows, total, page, pages = paginate_items(db, stmt, page, f.per)
+    rows, total, page, pages = paginate_items(db, stmt, page, f.per, ctx=ctx)
     flt = f.context(db, base)
     return render(request, ctx, "qc/checked.html", active="checked", rows=rows, total=total,
                   page=page, pages=pages, tab="checked", p=p, operators=flt["operators"],
