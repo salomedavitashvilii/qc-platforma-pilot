@@ -191,6 +191,8 @@ def test_5000_realistic_items_http_utf8(w, db):
     from conftest import make_user
     from app import domain as D
     svs = [make_user(db, f"ამზომველი რ{i}", D.SURVEYOR) for i in range(200)]
+    for k, u in enumerate(svs):          # D-013 (T-058): მოწოდებული PID უნდა ემთხვეოდეს — სინთეზური, იგივე რაც performers[0]
+        u.personal_id = f"{k:011d}"
     db.commit()
     items = [item(w, f"202.93.{i // 1000:02d}.{(i // 100) % 10:02d}.{i % 100:03d}.001", str(9300000 + i),
                   author=svs[i % 200].full_name,

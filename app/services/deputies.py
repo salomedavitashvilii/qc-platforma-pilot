@@ -17,6 +17,7 @@
 import datetime as dt
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import selectinload
 
 from .. import domain as D
 from ..models import AuditLog, ManagerDeputy, Team, TeamMember, User
@@ -175,10 +176,16 @@ def listing(db, ctx) -> list:
     """მოქმედი და მომავალი (+ ბოლო 20 დასრულებული) — ადმინს ყველა, მენეჯერს — საკუთარი (მისი როლის ტიპით)."""
     if not present(db):
         return []
-    q = select(ManagerDeputy).order_by(ManagerDeputy.starts_at.desc(), ManagerDeputy.id.desc()).limit(200)
+    q = select(ManagerDeputy).options(selectinload(ManagerDeputy.principal), selectinload(ManagerDeputy.deputy)).order_by(ManagerDeputy.starts_at.desc(), ManagerDeputy.id.desc()).limit(200)
     if ctx.role != D.ADMIN:
         q = q.where(ManagerDeputy.principal_id == ctx.user.id, ManagerDeputy.kind == ctx.role)
     return db.scalars(q).all()
+
+
+def _active_users_q():
+    """აქტიური მომხმარებლები როლებით ერთად (T-053-SLOW A): `u.role_set` თითო მომხმარებელზე ცალკე SQL-ს აღარ უშვებს
+    (/deputies — 828 SQL → რამდენიმე)."""
+    return select(User).where(User.active.is_(True)).options(selectinload(User.roles)).order_by(User.full_name)
 
 
 def candidates(db, kind, principal_id=None) -> list:
@@ -193,11 +200,11 @@ def candidates(db, kind, principal_id=None) -> list:
         team = team_surveyor_ids(db, principal_id) if principal_id else set(db.scalars(
             select(TeamMember.user_id).join(Team, Team.id == TeamMember.team_id)
             .where(Team.kind == "field", Team.active.is_(True))))
-    return [u for u in db.scalars(select(User).where(User.active.is_(True)).order_by(User.full_name))
+    return [u for u in db.scalars(_active_users_q())
             if need in u.role_set and kind not in u.role_set and (team is None or u.id in team)]
 
 
 def candidates_principal(db, kind) -> list:
     """ადმინის ფორმისთვის: აქტიური მენეჯერები ამ როლით."""
-    return [u for u in db.scalars(select(User).where(User.active.is_(True)).order_by(User.full_name))
+    return [u for u in db.scalars(_active_users_q())
             if kind in u.role_set]
