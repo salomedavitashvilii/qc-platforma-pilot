@@ -63,7 +63,8 @@ def test_real_refill_recorded_page_shows_and_no_identifiers(pw, db, monkeypatch)
     for bad in (PID_A, "202.99.01.01.001", "9000001", "ამზომველი", "ოპერატორი", "@example.com"):
         assert bad not in blob
     assert set(s) == {"count", "since", "duration_ms", "lock_wait_ms", "skipped", "skipped_pct", "open_count",
-                      "assigned_count", "by_trigger", "limits"}
+                      "assigned_count", "by_trigger", "limits",
+                      "rejected_pool_full", "rejected_last_at"}           # T-053 (3a5f0f1): 409 pool_full მთვლელი — რიცხვი / დრო
     for row in P._REFILLS:
         assert len(row) == 7 and all(isinstance(v, (int, float, bool, str, type(None))) or hasattr(v, "tzinfo")
                                      for v in row)
