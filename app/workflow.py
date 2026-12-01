@@ -258,6 +258,10 @@ def available_actions(db, item, user, role) -> list[str]:
             acts += ["approve_verdict_change", "reject_verdict_change"]
         if s != D.CLOSED:
             acts += (["assign_manager"] if locked else ["reassign", "assign_manager"])   # იმავე ოპერატორთან რჩება
+        # 2026-12-01 (სალომე): QC მენეჯერი / ადმინი ამზომველებს ცვლის იქაც, სადაც „რედაქტირება“ დაბლოკილია
+        # (ოპერატორთან დაბრუნებული). მხოლოდ ამზომველები — გადაწყვეტილება, კომენტარი, კოდები უცვლელია.
+        if s != D.PENDING and "edit" not in acts:
+            acts.append("set_surveyors")
         if item.checked_at is not None and not locked:
             acts.append("review")
     # საველე მენეჯრის ჩართულობით დაბრუნებაზე (manager_required) პასუხობს ამზომველი, მენეჯერი — მხოლოდ ადასტურებს / აბრუნებს
@@ -698,6 +702,17 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
             data["surveyors"] = sv_change                      # 🔐 BEFORE / AFTER (P1, 2026-11-20)
         if item.field_manager_id != old_fm:                    # სპორადული, ამზომველის გარეშე → მისი მენეჯერი
             data["field_manager"] = {"from": old_fm, "to": item.field_manager_id}
+        ev_action, to = "edited", item.state
+
+    elif action == "set_surveyors":                            # QC მენეჯერი / ადმინი — მხოლოდ ამზომველები
+        if form.get("surveyors") is None:
+            raise WorkflowError(REFRESH_MSG)
+        sv_change = _set_surveyors(db, item, form.get("surveyors") or [], user, role)
+        if sv_change is None:
+            raise WorkflowError("ამზომველები არ შეცვლილა.")
+        db.flush()
+        db.refresh(item)
+        data = {"surveyors": sv_change}                        # 🔐 BEFORE / AFTER + audit (_set_surveyors)
         ev_action, to = "edited", item.state
 
     elif action == "change_verdict":                           # QC მენეჯერი — პირდაპირ

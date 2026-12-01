@@ -41,6 +41,20 @@ def returned_clause():
                                                or_(later.action.in_((RESUBMIT_EV, RETURN_FIELD_EV)), reentered))))
 
 
+def waiting_operator_clause():
+    """SQL პირობა `waiting_operator()`-ისთვის: ოქმი ოპერატორთანაა დაბრუნებული და ოპერატორი (აქტიური, QC ოპერატორის
+    როლით) ისევ შეძლებს დამუშავებას. ასეთი ოქმი QC მენეჯერის „გადასაწყვეტში“ არ ითვლება (სალომე, 2026-12-01) —
+    გადაწყვეტილება მისთვის ისედაც დაბლოკილია. ოპერატორი არააქტიურია → დაბლოკვა იხსნება და ოქმი ისევ „გადასაწყვეტშია“."""
+    op_role = exists().where(UserRole.user_id == QcItem.operator_id, UserRole.role == D.QC_OPERATOR)
+    op_active = exists().where(User.id == QcItem.operator_id, User.active.is_(True))
+    return and_(returned_clause(), op_active, op_role)
+
+
+def to_decide_clause():
+    """QC მენეჯერის „გადასაწყვეტი არ დათანხმებული“: AWAITING_QCM, ოპერატორთან მოლოდინში მყოფის გარდა."""
+    return and_(QcItem.state == D.AWAITING_QCM, ~waiting_operator_clause())
+
+
 def is_returned(db, item) -> bool:
     if item.state != D.AWAITING_QCM:
         return False

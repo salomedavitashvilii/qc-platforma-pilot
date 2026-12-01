@@ -187,7 +187,7 @@ def next_returned(db, ctx, after_id, list_url="/qc?tab=returned", wrap=False):
 def next_dispute(db, ctx, after_id):
     """QC მენეჯერის ერთიანი ფორმის შემდეგ — შემდეგი „არ დათანხმებული“ (AWAITING_QCM), /qc/disagreements-ის რიგით
     (field_responded_at ↑ nulls last, id); დამუშავებული სიიდან გადის, ამიტომ არ მეორდება. ბაზაში არაფერი იწერება."""
-    return db.scalar(select(QcItem.id).where(scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM,
+    return db.scalar(select(QcItem.id).where(scope.item_filter(ctx), OR.to_decide_clause(),   # ოპერატორთან მყოფი — არა
                                              QcItem.id != after_id)
                      .order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id).limit(1))
 
@@ -400,15 +400,17 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
     returned_total = db.scalar(select(func.count()).select_from(base.where(OR.returned_clause()).subquery())) or 0
     if sub:
         base = base.where(OR.returned_clause())
+    elif ctx.role in (D.QC_MANAGER, D.ADMIN):
+        # 2026-12-01 (სალომე): ოპერატორთან დაბრუნებული „გადასაწყვეტში“ აღარ ჩანს — ის ქვეჩანართშია (sub=returned)
+        base = base.where(~OR.waiting_operator_clause())
     f = ListFilter(ctx, p)
     stmt = f.apply(base).options(selectinload(QcItem.codes), selectinload(QcItem.operator),
                                  selectinload(QcItem.field_manager),
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
-    by_kind = dict(db.execute(select(QcItem.kind, func.count()).where(scope.item_filter(ctx),
-                                                                      QcItem.state == D.AWAITING_QCM)
-                              .group_by(QcItem.kind)).all())
+    kinds = base.subquery()                                   # იგივე სია, რაც ქვემოთ (ქვეჩანართი / ოპერატორთან მყოფი)
+    by_kind = dict(db.execute(select(kinds.c.kind, func.count()).group_by(kinds.c.kind)).all())
     flt = f.context(db, base)
     returned_ids = set(db.scalars(select(QcItem.id).where(QcItem.id.in_([r.id for r in rows]),
                                                           OR.returned_clause()))) if rows else set()

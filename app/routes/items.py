@@ -84,7 +84,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
     # კონტროლი ველისთვის ანონიმურია (T-015) — ოპერატორი და გადანაწილება ველს არ გადაეცემა
     show_operator = ctx.role not in D.FIELD_ROLES
     surveyor_options, operators, manager_options = [], [], []
-    if "save_review" in acts or "edit" in acts:
+    if "save_review" in acts or "edit" in acts or "set_surveyors" in acts:
         have = {p.user_id for p in item.surveyors}
         # ოქმის მენეჯერ(ებ)ის გუნდი — რეალური წევრობით (team_members), არა სახელით; ერთი დამატებითი მოთხოვნა
         mgr_ids = {item.field_manager_id, *(p.user_id for p in item.managers)} - {None}
@@ -210,7 +210,7 @@ def missing_codes(db, item_id, data) -> list[str]:
 
 MESSAGES = {
     "save_review": "შენახულია (ჯერ არ გაგზავნილა).", "send": "გაიგზავნა.",
-    "edit": "ცვლილება შენახულია.", "change_verdict": "სტატუსი შეიცვალა.",
+    "edit": "ცვლილება შენახულია.", "set_surveyors": "ამზომველები შეიცვალა.", "change_verdict": "სტატუსი შეიცვალა.",
     "request_verdict_change": "მოთხოვნა გაეგზავნა QC მენეჯერს.",
     "approve_verdict_change": "სტატუსის შეცვლა დადასტურდა.",
     "reject_verdict_change": "მოთხოვნა უარყოფილია.",
