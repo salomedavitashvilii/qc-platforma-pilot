@@ -183,3 +183,33 @@ def test_archive_set_surveyors_rejects_comment_and_file(db, people, teams, monke
     r = client(people["admin"], D.ADMIN).post(f"/items/{it.id}/action", headers=ORIGIN, follow_redirects=False,
                                               data=data)
     assert "ok=" in r.headers["location"]
+
+
+# ── Codex NO-GO 3a98470: _assign_unresolved — მენეჯერი user id-ით ─────────────────────────────────────────
+@pytest.mark.parametrize("who,role,action", [("op", D.QC_OPERATOR, "save_review"), ("op", D.QC_OPERATOR, "edit"),
+                                             ("admin", D.ADMIN, "set_surveyors"), ("admin", D.ADMIN, "edit")])
+def test_unresolved_sporadic_namesake_from_other_team_is_not_assigned(db, people, teams, who, role, action):
+    """უპატრონო unresolved სპორადული ოქმი; არჩეულ ამზომველს გუნდი არ აქვს, მისი თანამოსახელე mgr2-ის გუნდშია →
+    უცხო მენეჯერი არც owner-შია (field_manager_id), არც participant-ში; mgr2 ოქმს ვერ ხედავს; data — მიზეზი."""
+    from tests.test_sporadic_unresolved_surveyor import _unresolved_item
+    lone = make_user(db, "ნიკა ორეული", D.SURVEYOR)
+    twin = make_user(db, "ნიკა ორეული", D.SURVEYOR)
+    assert lone.name_key == twin.name_key
+    t2 = db.scalar(select(Team).where(Team.manager_id == people["mgr2"].id))
+    db.add(TeamMember(team_id=t2.id, user_id=twin.id))
+    db.commit()
+    it = _unresolved_item(db, people, "6300011")
+    if action != "save_review":                    # set_surveyors — არქივზე (იქ edit არ არის), edit — ველზე
+        it.state, it.verdict = (D.ARCHIVED if action == "set_surveyors" else D.AWAITING_FIELD), D.POSITIVE
+        db.commit()
+    form = {"surveyors": [str(lone.id)]}
+    if action == "save_review":
+        form.update(verdict=D.POSITIVE, qc_comment="")
+    elif action == "edit":
+        form.update(qc_comment="")
+    _act(db, it, people[who], role, action, **form)
+    assert it.field_manager_id is None
+    assert not [p for p in it.people if p.kind == D.P_MANAGER]
+    assert not _sees(db, people, "mgr2", D.FIELD_MANAGER, it) and _sees(db, people, "op", D.QC_OPERATOR, it)
+    ev = db.scalars(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "surveyor_assigned")).first()
+    assert ev is not None and ev.data["manager_unresolved"] == "no_team"

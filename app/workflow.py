@@ -425,17 +425,19 @@ def _unresolved_sporadic(item) -> bool:
 
 def _assign_unresolved(db, item, ids, before, user, role):
     """სპორადული ოქმი, რომლის ამზომველი იმპორტისას ვერ მოიძებნა (sporadic_meta.surveyor_unresolved): QC ოპერატორმა
-    ხელით მიუთითა (სალომე, 2026-11-17). მენეჯერი — ამზომველის მიმდინარე გუნდიდან (იგივე წესი, რაც განაწილებაში:
-    seed.manager_map), მხოლოდ თუ ოქმს მენეჯერი ჯერ არ ჰყავს — რომ ოქმი ამზომველისა და მისი მენეჯერის ხედში ჩანდეს.
-    QC-ის შიდა მოვლენა (ვინ / როდის / რომელი) + audit. ახალი მომხმარებელი არ იქმნება."""
-    from .services.seed import manager_map
-    mgr_of = manager_map(db)
-    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids)))}
+    ხელით მიუთითა (სალომე, 2026-11-17). მენეჯერი — ამზომველის მიმდინარე გუნდიდან, **user id-ით** (`_team_managers`;
+    Codex NO-GO 3a98470: არა name_key — თანამოსახელე სხვა გუნდიდან owner-ში / participant-ში არ უნდა მოხვდეს), მხოლოდ
+    თუ ოქმს მენეჯერი ჯერ არ ჰყავს. პირველი არჩეულის მენეჯერი ორაზროვანია / გუნდი არ აქვს → მენეჯერი არ ენიჭება,
+    data["manager_unresolved"] = მიზეზი. QC-ის შიდა მოვლენა (ვინ / როდის / რომელი) + audit. ახალი მომხმარებელი არ იქმნება."""
+    found = _team_managers(db, ids)
+    first, why = found[ids[0]] if ids else (None, "no_team")
     managers = []
-    for uid in ids:
-        m = mgr_of.get(users[uid].name_key) if uid in users else None
-        if m is not None and all(m.id != x.id for x in managers):
-            managers.append(m)
+    if first is not None:
+        for uid in ids:
+            m = found[uid][0]
+            if m is not None and all(m.id != x.id for x in managers):
+                managers.append(m)
+    unresolved = why if item.field_manager_id is None and first is None else None
     if item.field_manager_id is None and managers:
         item.field_manager_id = managers[0].id
         have = {p.user_id for p in item.people if p.kind == D.P_MANAGER}
@@ -445,6 +447,8 @@ def _assign_unresolved(db, item, ids, before, user, role):
                                               source="manual"))
     data = {"surveyors": ids, "before": before, "file_surveyor": (item.sporadic_meta or {}).get("file_surveyor"),
             "manager_id": item.field_manager_id}
+    if unresolved:
+        data["manager_unresolved"] = unresolved
     if user is not None:
         _event(db, item, user, role, "surveyor_assigned", item.state, item.state, None, data)
         db.add(AuditLog(actor_id=user.id, action="sporadic_surveyor_assigned", entity="qc_item", entity_id=item.id,
