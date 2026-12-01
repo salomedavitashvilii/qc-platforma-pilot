@@ -210,6 +210,60 @@ def diag():
         conn.rollback()
 
 
+SIZE_TABLES = ("qc_items", "qc_events", "item_people", "dist_pool_items")
+
+
+def sizes():
+    """T-061 (READ-ONLY): რა ქმნის ცხრილის მოცულობას. მხოლოდ კატალოგი და `pg_stats` (ANALYZE-ის ნიმუშის სტატისტიკა:
+    avg_width / null_frac) — ცხრილი არ იკითხება, მნიშვნელობები (most_common_vals და სხვ.), id, PII არ იბეჭდება.
+    live bytes = n_live_tup × (24 B header + null bitmap + Σ avg_width × (1 − null_frac) + 4 B line pointer) — შეფასება;
+    heap − live ≈ ცარიელი ადგილი + padding + გვერდის header. pgstattuple_approx — მხოლოდ თუ extension უკვე არსებობს."""
+    with _connect() as conn, conn.cursor() as cur:
+        has_pgst = _rows(cur, "SELECT count(*) FROM pg_extension WHERE extname = 'pgstattuple'")[0][0] > 0
+        print("== T-061 sizes (catalog + pg_stats only; no table scan, no values) ==")
+        for t in SIZE_TABLES:
+            meta = _rows(cur, """
+                SELECT c.reltuples::bigint, pg_relation_size(c.oid), coalesce(pg_total_relation_size(c.reltoastrelid), 0),
+                       pg_indexes_size(c.oid), coalesce(c.reloptions::text, ''),
+                       (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attisdropped)
+                FROM pg_class c WHERE c.relname = %s AND c.relnamespace = 'public'::regnamespace""", (t,))
+            if not meta:
+                print(f"  {t}: (no table)")
+                continue
+            n, heap, toast, idx, opts, dropped = meta[0]
+            cols = _rows(cur, """
+                SELECT a.attname, s.avg_width, s.null_frac
+                FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+                LEFT JOIN pg_stats s ON s.schemaname = 'public' AND s.tablename = c.relname AND s.attname = a.attname
+                WHERE c.relname = %s AND c.relnamespace = 'public'::regnamespace AND a.attnum > 0 AND NOT a.attisdropped
+                ORDER BY a.attnum""", (t,))
+            per = [(name, (w or 0) * (1 - float(nf or 0)), w, nf) for name, w, nf in cols]
+            body = sum(p[1] for p in per)
+            row = 24 + (len(cols) + 7) // 8 + body + 4
+            live = max(0, n) * row
+            mb = lambda b: f"{b / 2**20:.1f} MB"                                  # noqa: E731
+            print(f"  {t}: rows≈{max(0, n)} heap={mb(heap)} toast={mb(toast)} indexes={mb(idx)} "
+                  f"avg row≈{row:.0f} B live≈{mb(live)} heap−live≈{mb(max(0, heap - live))} "
+                  f"({100 * max(0, heap - live) / heap:.0f}% of heap)" if heap else f"  {t}: empty")
+            print(f"  {'':13s} dropped columns (space kept until rewrite)={dropped} reloptions={opts or '-'}"
+                  + ("" if any(p[2] is not None for p in per) else "  ⚠ no pg_stats (run ANALYZE)"))
+            for name, b, w, nf in sorted(per, key=lambda p: -p[1])[:12]:
+                if w is None:
+                    continue
+                share = 100 * b / body if body else 0
+                print(f"     {name:28s} avg_width={w:>5} B null={float(nf or 0):4.0%}  ≈{b:7.1f} B/row  {share:4.1f}%")
+            if has_pgst and heap:
+                try:
+                    r = _rows(cur, "SELECT round(approx_free_percent::numeric, 1), round(dead_tuple_percent::numeric, 1) "
+                                   "FROM pgstattuple_approx(%s::regclass)", (t,))[0]
+                    print(f"  {'':13s} pgstattuple_approx: free={r[0]}% dead={r[1]}%")
+                except Exception:               # noqa: BLE001 — უფლება შეიძლება არ იყოს
+                    conn.rollback()
+        if not has_pgst:
+            print("  (pgstattuple not installed — free space is the heap−live estimate above)")
+        conn.rollback()
+
+
 def apply(name):
     if name not in INDEXES:
         sys.exit(f"unknown index; one of: {', '.join(INDEXES)}")
@@ -244,9 +298,13 @@ if __name__ == "__main__":
     ap.add_argument("--print-sql", action="store_true", help="print the DDL, no database connection")
     ap.add_argument("--whoami", action="store_true", help="show user / database / host from the URL (no password, "
                                                           "no connection)")
+    ap.add_argument("--sizes", action="store_true", help="T-061: what makes the tables big (read-only, catalog and "
+                                                         "pg_stats only, no values)")
     a = ap.parse_args()
     if a.whoami:
         describe()
+    elif a.sizes:
+        sizes()
     elif a.print_sql:
         for ddl in INDEXES.values():
             print(ddl + ";")
