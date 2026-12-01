@@ -211,12 +211,12 @@ def test_v14_metadata_write_failure_rolls_back_and_retry_succeeds(pw, db, monkey
     from app import config
     monkeypatch.setattr(config, "DIST_STORE_PID", True)
     b = v14(pw, [item14(pw, "202.99.01.01.001.001", "9000001", ["0900", "9000001"])])
-    real = PM._upsert
-    monkeypatch.setattr(PM, "_upsert", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("metadata write failed")))
+    real = PM._upsert_many
+    monkeypatch.setattr(PM, "_upsert_many", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("metadata write failed")))
     r = pput(pw, b)
     assert r.status_code == 500 and r.json() == {"error": "internal"}                        # არა 201
     assert _nothing_written(db)                                                              # ოქმი / PID / სია — არაფერი
-    monkeypatch.setattr(PM, "_upsert", real)
+    monkeypatch.setattr(PM, "_upsert_many", real)
     ok = pput(pw, b)                                                                         # იგივე key / bytes
     assert ok.status_code == 201, ok.text
     db.expire_all()
