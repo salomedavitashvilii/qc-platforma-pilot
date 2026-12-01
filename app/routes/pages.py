@@ -12,6 +12,7 @@ from ..models import (DistributionRun, ImportRun, PreqcCheck, QcEvent, QcItem, U
                       VerdictRequest)
 from ..security import current
 from ..services import code_decisions, home_field
+from ..services import count_cache as CC
 from ..services import stats as S
 from ..services.distribution import source
 from .common import render
@@ -19,10 +20,10 @@ from .common import render
 router = APIRouter()
 
 
-def _color_counts(db, cond):
+def _color_counts(db, cond, ctx=None):
     draft = QcItem.draft_saved_at.is_not(None)
-    rows = db.execute(select(QcItem.state, QcItem.kind, draft, func.count()).where(cond, QcItem.state != D.ARCHIVED)
-                      .group_by(QcItem.state, QcItem.kind, draft)).all()
+    rows = CC.rows(db, ctx, select(QcItem.state, QcItem.kind, draft, func.count())      # T-061: ქეში (ადმინი / QCM)
+                   .where(cond, QcItem.state != D.ARCHIVED).group_by(QcItem.state, QcItem.kind, draft))
     out = {"gray": 0, "draft": 0, "lightgreen": 0, "green": 0, "yellow": 0}
     kinds = {D.SYSTEMATIC: dict(out), D.SPORADIC: dict(out)}
     for st, kind, is_draft, n in rows:
@@ -40,7 +41,7 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db, scope="funct
         data["colors"], data["kinds"] = _color_counts(db, QcItem.operator_id == ctx.user.id)
         data["daily"] = S.operator_daily(db, ctx.user.id)
     if r in (D.QC_MANAGER, D.ADMIN):
-        rows = db.execute(
+        rows = CC.rows(db, ctx,
             select(User.id, User.full_name,
                    func.sum(case((QcItem.state == D.PENDING, 1), else_=0)),
                    func.sum(case((QcItem.state == D.AWAITING_QC, 1), else_=0)),
@@ -48,13 +49,13 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db, scope="funct
                                                     D.AWAITING_QCM, D.RETURNED_TO_MANAGER]), 1), else_=0)),
                    func.sum(case((QcItem.state == D.CLOSED, 1), else_=0)))
             .join(User, User.id == QcItem.operator_id).group_by(User.id, User.full_name)
-            .order_by(User.full_name)).all()
+            .order_by(User.full_name))
         data["operators"] = [{"id": i, "name": n, "gray": a or 0, "yellow": b or 0,
                               "lightgreen": c or 0, "green": d or 0} for i, n, a, b, c, d in rows]
-        data["disputes"] = db.scalar(select(func.count()).where(QcItem.state == D.AWAITING_QCM))
-        data["requests"] = db.scalar(select(func.count()).where(VerdictRequest.status == "pending"))
+        data["disputes"] = CC.scalar(db, ctx, select(func.count()).where(QcItem.state == D.AWAITING_QCM))
+        data["requests"] = CC.scalar(db, ctx, select(func.count()).where(VerdictRequest.status == "pending"))
         data["last_run"] = db.scalar(select(DistributionRun).order_by(DistributionRun.id.desc()))
-        data["colors"], data["kinds"] = _color_counts(db, scope.item_filter(ctx))
+        data["colors"], data["kinds"] = _color_counts(db, scope.item_filter(ctx), ctx)
     if r in (D.FIELD_MANAGER, D.SURVEYOR):
         cond = scope.item_filter(ctx) & scope.field_visible() & (QcItem.state != D.ARCHIVED)
         rows = dict(db.execute(select(QcItem.state, func.count()).where(cond)
