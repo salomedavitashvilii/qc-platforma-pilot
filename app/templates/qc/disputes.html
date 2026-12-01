@@ -12,23 +12,20 @@
   </div>
   <div class="head-actions">
     {% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost btn-sm" href="/qc/my-comments">ჩემი კომენტარები →</a>{% endif %}
-    <span class="chip c-blue">{{ total|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else ("ოპერატორთან" if sub is defined and sub == 'returned' else "გადასაწყვეტი") }}</span>
+    <span class="chip c-blue">{{ total|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else "გადასაწყვეტი" }}</span>
   </div>
 </div>
 {#- QC ოპერატორი (2026-11-20): ორი ქვეჩანართი — „ყველა არდათანხმებული“ (View Mode, უცვლელი) და „ხელახლა გასავლელი“
     (sub=returned — QC მენეჯერის დაბრუნებული, აქტიური სამუშაო; Backend: returned_total, returned_ids). -#}
-{#- QCM-RETURNED-SV (სალომე, 2026-12-01): QC მენეჯერი / ადმინი — „გადასაწყვეტი“ (ოპერატორთან მოლოდინში მყოფის გარეშე) და
-    „ოპერატორთან“ (sub=returned; Backend: to_decide_clause / returned_clause). ოპერატორთან მყოფზე — „ნახვა →“. -#}
-{%- set is_op = ctx.role == D.QC_OPERATOR %}
-{%- set rw = sub is defined and (is_op or ctx.role in (D.QC_MANAGER, D.ADMIN)) %}
+{%- set rw = ctx.role == D.QC_OPERATOR and sub is defined %}
 {%- set rework = rw and sub == 'returned' %}
 {%- set rids = returned_ids if returned_ids is defined else [] %}
 {% if rw %}{% set rwn = returned_total if returned_total is defined else 0 %}
 <nav class="wtabs dsp-sub" aria-label="არ დათანხმებულები">
-  <a class="wtab{% if not rework %} active{% endif %}"{% if not rework %} aria-current="page"{% endif %} href="/qc/disagreements">{{ 'ყველა არდათანხმებული' if is_op else 'გადასაწყვეტი' }}</a>
-  <a class="wtab{% if rework %} active{% endif %}"{% if rework %} aria-current="page"{% endif %} href="/qc/disagreements?sub=returned">{{ 'ხელახლა გასავლელი' if is_op else 'ოპერატორთან' }}{% if rwn %} <span class="cnt{% if is_op %} hot{% endif %}" title="{{ 'დასამუშავებელი' if is_op else 'ოპერატორთან დაბრუნებული' }}">{{ rwn|num }}</span>{% endif %}</a>
+  <a class="wtab{% if not rework %} active{% endif %}"{% if not rework %} aria-current="page"{% endif %} href="/qc/disagreements">ყველა არდათანხმებული</a>
+  <a class="wtab{% if rework %} active{% endif %}"{% if rework %} aria-current="page"{% endif %} href="/qc/disagreements?sub=returned">ხელახლა გასავლელი{% if rwn %} <span class="cnt hot" title="დასამუშავებელი">{{ rwn|num }}</span>{% endif %}</a>
 </nav>
-{% if rework %}<div class="notice {{ 'warn' if is_op else 'info' }} dsp-rework-note">{% if is_op %}QC მენეჯერმა ეს ოქმები ხელახლა განსახილველად დაგიბრუნათ — აქტიური სამუშაოა. გახსენით, წაიკითხეთ დაბრუნების მიზეზი, საჭიროებისას შეცვალეთ და დაუბრუნეთ ამზომველს შენიშვნით.{% else %}ეს ოქმები QC ოპერატორთანაა ხელახლა განსახილველად. გადაწყვეტილება დაბლოკილია, სანამ ოპერატორი არ დაასრულებს; ოქმის გვერდზე შეგიძლიათ ნახვა და ამზომველების შეცვლა.{% endif %}</div>{% endif %}
+{% if rework %}<div class="notice warn dsp-rework-note">QC მენეჯერმა ეს ოქმები ხელახლა განსახილველად დაგიბრუნათ — აქტიური სამუშაოა. გახსენით, წაიკითხეთ დაბრუნების მიზეზი, საჭიროებისას შეცვალეთ და დაუბრუნეთ ამზომველს შენიშვნით.</div>{% endif %}
 {% endif %}
 <div class="wtabs">
   <a class="wtab {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}active{% endif %}" href="/qc/disagreements?kind=all{% if rework %}&sub=returned{% endif %}">ყველა <span class="cnt">{{ ((by_kind.get(D.SYSTEMATIC) or 0) + (by_kind.get(D.SPORADIC) or 0))|num }}</span></a>
@@ -56,7 +53,7 @@
       <div><div class="label">ველის სტატუსი —{{ response(i.field_response) }}</div><div class="quote field" style="margin-top:6px">{{ i.field_comment or '—' }}</div></div>
       <div><div class="label">მენეჯერის დადასტურება / წინა ახსნა</div><div class="quote qcm" style="margin-top:6px">{{ i.manager_visa_comment or i.qcm_explanation or '—' }}</div></div>
     </div>
-    <div class="form-actions" style="margin-top:12px"><a class="btn {{ 'btn-secondary' if (i.id in rids and not is_op) else 'btn-primary' }} btn-sm" href="/items/{{ i.id }}?back={{ ('/qc/disagreements?sub=returned' if rework else '/qc/disagreements')|urlencode }}">{% if i.id in rids and is_op %}ხელახლა განხილვა →{% elif is_op %}ნახვა / კომენტარი →{% elif i.id in rids %}ნახვა →{% else %}გადაწყვეტილების მიღება →{% endif %}</a><span class="muted small">ამზომველი: {{ surveyors(i) }}</span></div>
+    <div class="form-actions" style="margin-top:12px"><a class="btn btn-primary btn-sm" href="/items/{{ i.id }}?back={{ ('/qc/disagreements?sub=returned' if rework else '/qc/disagreements')|urlencode }}">{% if i.id in rids and ctx.role == D.QC_OPERATOR %}ხელახლა განხილვა →{% elif ctx.role == D.QC_OPERATOR %}ნახვა / კომენტარი →{% else %}გადაწყვეტილების მიღება →{% endif %}</a><span class="muted small">ამზომველი: {{ surveyors(i) }}</span></div>
   </div>
 </div>
 {% else %}

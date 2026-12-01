@@ -60,3 +60,46 @@ def test_disputes_subtab_and_view_label_for_qcm(db, people, two, who, role):
 def test_operator_disputes_labels_unchanged(db, people, two):
     html = login(people["op"], D.QC_OPERATOR).get("/qc/disagreements?kind=all&sub=returned").text
     assert "ხელახლა გასავლელი" in html and "ხელახლა განხილვა →" in html and "ოპერატორთან<" not in html
+
+
+# --- req2 (ლუკა, 2026-12-01): ამზომველის შეცვლა ნებისმიერ მდგომარეობაში — დახურული და არქივიც ---------------------------
+from tests.test_qcm_returned_sv_req2 import _item  # noqa: E402
+
+HINT_SV = "იცვლება მხოლოდ ამზომველი; ოქმი ახალ ამზომველზე გადადის."
+HINT_EDIT = "ამზომველის შეცვლისას ოქმი ახალ ამზომველზე გადადის."
+
+
+@pytest.mark.parametrize("who,role", [("qcm", D.QC_MANAGER), ("admin", D.ADMIN)])
+def test_closed_item_surveyors_via_edit_box(db, people, who, role):
+    it = _item(db, people, "7980101", D.CLOSED)
+    html = login(people[who], role).get(f"/items/{it.id}").text
+    assert 'id="edit-box"' in html and 'data-open-details="edit-box"' in html and HINT_EDIT in html
+    assert 'id="sv-box"' not in html                 # დუბლი ფორმა არა — ამზომველები „რედაქტირებაშია“
+
+
+@pytest.mark.parametrize("who,role", [("qcm", D.QC_MANAGER), ("admin", D.ADMIN)])
+def test_archived_item_shows_surveyor_box(db, people, who, role):
+    it = _item(db, people, "7980102", D.ARCHIVED)
+    html = login(people[who], role).get(f"/items/{it.id}").text
+    assert 'id="sv-box"' in html and 'value="set_surveyors"' in html and HINT_SV in html
+    assert 'data-open-details="sv-box"' in html and 'value="edit"' not in html
+
+
+def test_pending_item_pencil_targets_review_form(db, people):
+    it = _item(db, people, "7980103", D.PENDING)
+    html = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text
+    assert 'data-open-details="review-form"' in html and 'id="review-form"' in html and 'id="sv-box"' not in html
+
+
+@pytest.mark.parametrize("state", [D.CLOSED, D.ARCHIVED])
+@pytest.mark.parametrize("who,role", [("op", D.QC_OPERATOR), ("mgr", D.FIELD_MANAGER), ("sv", D.SURVEYOR)])
+def test_closed_archived_hidden_from_operator_and_field(db, people, who, role, state):
+    it = _item(db, people, "79802" + str(len(state)).zfill(2), state)
+    html = login(people[who], role).get(f"/items/{it.id}").text
+    assert 'value="set_surveyors"' not in html and 'id="sv-box"' not in html and "data-open-details" not in html
+    assert HINT_EDIT not in html and HINT_SV not in html
+
+
+def test_disputes_has_no_operator_subtab_for_qcm(db, people, two):
+    html = login(people["qcm"], D.QC_MANAGER).get("/qc/disagreements?kind=all").text
+    assert "dsp-sub" not in html and "ოპერატორთან<" not in html and "ნახვა →" not in html
