@@ -340,16 +340,57 @@ def _set_surveyors(db, item, ids, user=None, role=None):
     change = {"before": snap_before, "after": snap_after,
               "removed_unlinked": [x["name"] for x in snap_before if not x["linked"]
                                    and x not in snap_after]}
-    # ლუკა, 2026-12-01: QC მენეჯერის / ადმინის შეცვლისას ოქმი ძველი ამზომველიდან ახალზე **გადადის** — ხილვადობა,
-    # სტატისტიკა, KPI (scope.items_of: შემდგენი ან ამზომველი). შემდგენი (protocol_creator_id), თუ ის აღარ არის
-    # ამზომველებში → პირველი არჩეული. წყაროს სახელი (protocol_creator_name) უცვლელია; BEFORE / AFTER — ისტორიასა და audit-ში.
-    if role in (D.QC_MANAGER, D.ADMIN) and ids and item.protocol_creator_id is not None             and item.protocol_creator_id not in ids:
-        change["creator"] = {"before": item.protocol_creator_id, "after": ids[0]}
-        item.protocol_creator_id = ids[0]
+    _move_to_new_surveyor(db, item, ids, change)
     if user is not None:
         db.add(AuditLog(actor_id=user.id, action="surveyors_changed", entity="qc_item", entity_id=item.id,
                         detail={"role": role, **change}))
     return change
+
+
+def _move_to_new_surveyor(db, item, ids, change):
+    """ლუკა, 2026-12-01: ამზომველის შეცვლისას (ნებისმიერი გზა — edit / set_surveyors / save_review, ნებისმიერი როლი)
+    ოქმი ძველი ამზომველიდან ახალზე **გადადის** — ხილვადობა, სტატისტიკა, KPI, T-057 (scope: შემდგენი ან ამზომველი;
+    საველე მენეჯერი — field_manager_id ან მენეჯერის მონაწილეობა):
+      • შემდგენი (protocol_creator_id), თუ ის აღარ არის ამზომველებში → პირველი არჩეული (protocol_creator_name — წყაროს
+        სახელი — უცვლელია);
+      • საველე მენეჯერი: თუ ამჟამინდელი მენეჯერი არცერთი ახალი ამზომველის მენეჯერი არ არის (ამზომველი სხვა გუნდიდანაა)
+        → პირველი არჩეულის მენეჯერი (seed.manager_map — იგივე წესი, რაც განაწილებაში: მიმდინარე წევრობა, აქტიური გუნდი).
+        ვერ დადგინდა → ძველი რჩება, შენიშვნა `field_manager_unresolved`. მენეჯერის მონაწილეობაც (item_people, kind=manager —
+        scope.items_of ამასაც ითვლის) ძველიდან ახალზე გადადის, რომ ძველს ოქმი აღარ უჩანდეს;
+    `change` (BEFORE / AFTER) — მოვლენის data["surveyors"]-სა და AuditLog-ში (_set_surveyors)."""
+    if not ids:
+        return
+    if item.protocol_creator_id is not None and item.protocol_creator_id not in ids:
+        change["creator"] = {"before": item.protocol_creator_id, "after": ids[0]}
+        item.protocol_creator_id = ids[0]
+    from .services.seed import manager_map
+    mgr_of = manager_map(db)
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids)))}
+    managers = [mgr_of.get(users[i].name_key) if i in users else None for i in ids]
+    if item.field_manager_id is not None and any(m is not None and m.id == item.field_manager_id for m in managers):
+        return                                            # მენეჯერი ისევ ერთ-ერთი ამზომველის მენეჯერია — უცვლელი
+    first = managers[0]
+    if first is None:
+        change["field_manager_unresolved"] = {"kept": item.field_manager_id, "surveyor": ids[0]}
+    elif first.id != item.field_manager_id:
+        old = item.field_manager_id
+        change["field_manager"] = {"before": old, "after": first.id}
+        item.field_manager_id = first.id
+        rows = [p for p in item.people if p.kind == D.P_MANAGER]
+        has_new = any(p.user_id == first.id for p in rows)
+        moved = False
+        for p in rows:
+            if old is not None and p.user_id == old:
+                if has_new or moved:
+                    item.people.remove(p)                 # ახალი მენეჯერი უკვე მონაწილეა — დუბლი არა
+                else:
+                    p.user_id, p.name, moved = first.id, None, True
+        if not has_new and not moved:
+            item.people.append(ItemPerson(kind=D.P_MANAGER, user_id=first.id, position=len(rows),
+                                          source="surveyor_change"))
+        for p in item.people:                             # მთავარი მენეჯერი = field_manager_id (ერთადერთი)
+            if p.kind == D.P_MANAGER:
+                p.is_primary = p.user_id == first.id
 
 
 def _unresolved_sporadic(item) -> bool:
