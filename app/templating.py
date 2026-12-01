@@ -456,8 +456,11 @@ def nav_counts(ctx, request=None):
     if role == D.QC_MANAGER:
         try:
             with _session(request) as db:
+                # QCM-RETURNED-SV (2026-12-01): ოპერატორთან დაბრუნებული (მოლოდინში) „გადასაწყვეტში“ არ ითვლება —
+                # იგივე წესი, რაც მთავარ გვერდზე და /qc/disagreements-ზე (services/operator_return.to_decide_clause)
+                from .services import operator_return
                 out["disputes"] = db.scalar(select(func.count(QcItem.id)).where(
-                    scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)) or 0
+                    scope.item_filter(ctx), operator_return.to_decide_clause())) or 0
         except Exception:
             pass
     return out
