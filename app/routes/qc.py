@@ -395,30 +395,34 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
     if "kind" not in p and default_kind(ctx):
         p["kind"] = default_kind(ctx)
     base = select(QcItem).where(scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)
-    # ქვეჩანართი (2026-11-20): sub=returned — QC მენეჯერის მიერ ოპერატორთან დაბრუნებული (ოპერატორის აქტიური სამუშაო);
-    # ნაგულისხმევი — ყველა (როგორც დღემდე, მხოლოდ სანახავად). ერთი წესი: services/operator_return.returned_clause
-    sub = "returned" if p.get("sub") == "returned" else ""
-    returned_total = db.scalar(select(func.count()).select_from(base.where(OR.returned_clause()).subquery())) or 0
-    if sub:
-        base = base.where(OR.returned_clause())
-    elif ctx.role in (D.QC_MANAGER, D.ADMIN):
-        # 2026-12-01 (სალომე): ოპერატორთან დაბრუნებული „გადასაწყვეტში“ აღარ ჩანს — ის ქვეჩანართშია (sub=returned)
+    extra = {}
+    if ctx.role in (D.QC_MANAGER, D.ADMIN):
+        # ლუკა, 2026-12-01: QC მენეჯერს ჩანს **მხოლოდ** პასუხგასაცემი „არ ვეთანხმები“ (to_decide_clause): ოპერატორთან
+        # დაბრუნებული (აქტიური ოპერატორი) — არა, სანამ ოპერატორი ხელახლა არ წარადგენს ან არააქტიური არ გახდება.
+        # ქვეჩანართი „ოპერატორთან“ (sub=returned) აღარ არის — `sub` შაბლონს არ გადაეცემა. ოქმი ძებნით / გვერდით რჩება.
         base = base.where(~OR.waiting_operator_clause())
+    else:
+        # QC ოპერატორი: sub=returned — QC მენეჯერის მიერ მისთვის დაბრუნებული (ხელახლა გასავლელი, 2026-11-20)
+        sub = "returned" if p.get("sub") == "returned" else ""
+        extra = {"sub": sub, "returned_total": db.scalar(select(func.count()).select_from(
+            base.where(OR.returned_clause()).subquery())) or 0}
+        if sub:
+            base = base.where(OR.returned_clause())
     f = ListFilter(ctx, p)
     stmt = f.apply(base).options(selectinload(QcItem.codes), selectinload(QcItem.operator),
                                  selectinload(QcItem.field_manager),
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
-    kinds = base.subquery()                                   # იგივე სია, რაც ქვემოთ (ქვეჩანართი / ოპერატორთან მყოფი)
+    kinds = base.subquery()                                   # იგივე სია, რაც ზემოთ (ჩანართების რიცხვები)
     by_kind = dict(db.execute(select(kinds.c.kind, func.count()).group_by(kinds.c.kind)).all())
     flt = f.context(db, base)
+    # „ოპერატორთანაა“ / „ხელახლა გასავლელი“ — მხოლოდ ის, რაც ნამდვილად ოპერატორთანაა (აქტიური QC ოპერატორი)
     returned_ids = set(db.scalars(select(QcItem.id).where(QcItem.id.in_([r.id for r in rows]),
-                                                          OR.returned_clause()))) if rows else set()
+                                                          OR.waiting_operator_clause()))) if rows else set()
     return render(request, ctx, "qc/disputes.html", active="disputes", rows=rows, total=total,
                   page=page, pages=pages, p=p, operators=flt["operators"], by_kind=by_kind,
-                  flt=flt, qs=lambda **o: qs(p, **o),
-                  sub=sub, returned_total=returned_total, returned_ids=returned_ids)
+                  flt=flt, qs=lambda **o: qs(p, **o), returned_ids=returned_ids, **extra)
 
 
 @router.get("/api/qc/returned-to-operator/count")

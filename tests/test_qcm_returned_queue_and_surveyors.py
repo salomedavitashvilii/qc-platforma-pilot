@@ -33,7 +33,8 @@ def page(people, who, role, url="/qc/disagreements?kind=all"):
 def test_returned_item_leaves_the_qcm_queue(db, people, two, who, role):
     html = page(people, who, role)
     assert "ოქმი 7970002" in html and "ოქმი 7970001" not in html
-    assert "ოქმი 7970001" in page(people, who, role, "/qc/disagreements?kind=all&sub=returned")
+    # ლუკა, 2026-12-01: ქვეჩანართი „ოპერატორთან“ აღარ არის — sub=returned QC მენეჯერისთვის იგივე სიაა
+    assert "ოქმი 7970001" not in page(people, who, role, "/qc/disagreements?kind=all&sub=returned")
     assert next_dispute(db, Ctx(people[who], role), None) == two[1]
 
 

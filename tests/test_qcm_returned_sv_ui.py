@@ -48,11 +48,12 @@ def test_surveyor_box_hidden_from_operator_and_field(db, people, two, who, role)
 
 @pytest.mark.parametrize("who,role", [("qcm", D.QC_MANAGER), ("admin", D.ADMIN)])
 def test_disputes_subtab_and_view_label_for_qcm(db, people, two, who, role):
+    # ლუკა, 2026-12-01: QC მენეჯერს / ადმინს ქვეჩანართი „ოპერატორთან“ აღარ აქვს; ჩანს მხოლოდ გადასაწყვეტი
     c = login(people[who], role)
     main = c.get("/qc/disagreements?kind=all").text
-    assert 'href="/qc/disagreements?sub=returned">ოპერატორთან' in main
+    assert "/qc/disagreements?sub=returned" not in main and "ოქმი 7970001" not in main
     sub = c.get("/qc/disagreements?kind=all&sub=returned").text
-    assert "ოქმი 7970001" in sub and "ნახვა →" in sub and "გადაწყვეტილების მიღება →" not in sub
+    assert "ოქმი 7970001" not in sub and "ოქმი 7970002" in sub and "ოპერატორთანაა" not in sub
     assert "გადაწყვეტილების მიღება →" in main
 
 

@@ -214,7 +214,8 @@ def available_actions(db, item, user, role) -> list[str]:
     """რა ღილაკები უნდა გამოჩნდეს ამ მომხმარებლისთვის ამ მდგომარეობაში."""
     s = item.state
     if s == D.ARCHIVED:                                  # არქივი — მხოლოდ ნახვა (კომენტარიც არა)
-        return []
+        # ლუკა, 2026-12-01: QC მენეჯერი / ადმინი ამზომველს ცვლის ნებისმიერ მდგომარეობაში, არქივშიც (მხოლოდ ამზომველები)
+        return ["set_surveyors"] if role in (D.QC_MANAGER, D.ADMIN) else []
     acts = []
     qcm = role in (D.QC_MANAGER, D.ADMIN)
     # „არ დათანხმებული“ → QC ოპერატორთან დაბრუნებული (services/operator_return, 2026-11-20): მოვლენებით, ბაზის ცვლილების გარეშე
@@ -258,9 +259,10 @@ def available_actions(db, item, user, role) -> list[str]:
             acts += ["approve_verdict_change", "reject_verdict_change"]
         if s != D.CLOSED:
             acts += (["assign_manager"] if locked else ["reassign", "assign_manager"])   # იმავე ოპერატორთან რჩება
-        # 2026-12-01 (სალომე): QC მენეჯერი / ადმინი ამზომველებს ცვლის იქაც, სადაც „რედაქტირება“ დაბლოკილია
-        # (ოპერატორთან დაბრუნებული). მხოლოდ ამზომველები — გადაწყვეტილება, კომენტარი, კოდები უცვლელია.
-        if s != D.PENDING and "edit" not in acts:
+        # ლუკა, 2026-12-01: QC მენეჯერი / ადმინი ამზომველს ცვლის **ყოველთვის** — ნებისმიერ მდგომარეობაში (მოლოდინი,
+        # დახურული, დაბლოკილი; არქივი — ზემოთ), მიზეზის გარეშე: „რედაქტირებით“ (თუ არის — იქაც ამზომველები იცვლება)
+        # ან, სადაც ის არ არის, ცალკე „ამზომველების შეცვლით“ (დუბლი ფორმა არა). ორივე → _set_surveyors (+ შემდგენი).
+        if "edit" not in acts:
             acts.append("set_surveyors")
         if item.checked_at is not None and not locked:
             acts.append("review")
@@ -338,6 +340,12 @@ def _set_surveyors(db, item, ids, user=None, role=None):
     change = {"before": snap_before, "after": snap_after,
               "removed_unlinked": [x["name"] for x in snap_before if not x["linked"]
                                    and x not in snap_after]}
+    # ლუკა, 2026-12-01: QC მენეჯერის / ადმინის შეცვლისას ოქმი ძველი ამზომველიდან ახალზე **გადადის** — ხილვადობა,
+    # სტატისტიკა, KPI (scope.items_of: შემდგენი ან ამზომველი). შემდგენი (protocol_creator_id), თუ ის აღარ არის
+    # ამზომველებში → პირველი არჩეული. წყაროს სახელი (protocol_creator_name) უცვლელია; BEFORE / AFTER — ისტორიასა და audit-ში.
+    if role in (D.QC_MANAGER, D.ADMIN) and ids and item.protocol_creator_id is not None             and item.protocol_creator_id not in ids:
+        change["creator"] = {"before": item.protocol_creator_id, "after": ids[0]}
+        item.protocol_creator_id = ids[0]
     if user is not None:
         db.add(AuditLog(actor_id=user.id, action="surveyors_changed", entity="qc_item", entity_id=item.id,
                         detail={"role": role, **change}))
