@@ -30,4 +30,4 @@
 2. გააკეთე → `& $env:QCP_PY -m pytest -q` გადის; გაშვებულ სერვერზე (8201) `& $env:QCP_PY scripts\smoke_pages.py`.
 3. commit (`T-NNN: <რა გაკეთდა>`) → `git push -u origin backend/T-NNN-<სახელი>` → `gh pr create --base pilot/integration`
    → სალომეს მოკლე ანგარიში. პირდაპირ push `pilot/integration`-ში / `main`-ში — არა; merge — დამოუკიდებელი QA-ს,
-   ლუკასა და სალომეს შეთანხმებისა და სალომეს ავტორიზაციის შემდეგ.
+   ლუკას ან სალომეს ავტორიზაციის შემდეგ (ერთის საკმარისია).

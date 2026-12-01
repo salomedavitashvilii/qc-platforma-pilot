@@ -21,6 +21,6 @@
 3. შემოწმება: `& $env:QCP_PY scripts\run_local.py --no-browser` (http://127.0.0.1:8202) — გვერდი იმ როლებით, ვისაც ეხება,
    1366px და 390px სიგანეზე, ღია და მუქ თემაში; `& $env:QCP_PY -m pytest -q`.
 4. commit (`T-NNN: <რა გაკეთდა>`) → `git push -u origin ui/T-NNN-<სახელი>` → `gh pr create --base pilot/integration`.
-   პირდაპირ push `pilot/integration`-ში / `main`-ში — არა; merge — დამოუკიდებელი QA-ს, ლუკასა და სალომეს შეთანხმებისა
-   და სალომეს ავტორიზაციის შემდეგ.
+   პირდაპირ push `pilot/integration`-ში / `main`-ში — არა; merge — დამოუკიდებელი QA-სა
+   და ლუკას ან სალომეს ავტორიზაციის შემდეგ (ერთის საკმარისია).
 5. სალომეს მოკლედ: რა გაკეთდა, სად ნახოს, რა ვერ გააკეთე და რატომ.
