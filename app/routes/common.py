@@ -65,13 +65,18 @@ def paginate(db, stmt, page: int, per_page: int = PER_PAGE):
     return rows, total, page, pages
 
 
-def paginate_items(db, stmt, page: int, per_page: int = PER_PAGE):
+def paginate_items(db, stmt, page: int, per_page: int = PER_PAGE, ctx=None):
     """`paginate` ოქმების სიებისთვის (`select(QcItem)…`): ჯერ მხოლოდ id-ები (WHERE / ORDER BY / LIMIT — იგივე), მერე
     სრული სტრიქონები და ჩატვირთვის options მხოლოდ ამ გვერდის ოქმებზე. შედეგი და რიგი იგივეა; ბაზა აღარ ალაგებს
     ათიათასობით სრულ სტრიქონს (ისტორიული ოქმების JSON / ტექსტი) 50-ის საჩვენებლად (წარმადობა, 2026-11-17)."""
     from ..models import QcItem
     ids_q = stmt.with_only_columns(QcItem.id)
-    total = db.scalar(select(func.count()).select_from(ids_q.order_by(None).subquery())) or 0
+    count_q = select(func.count()).select_from(ids_q.order_by(None).subquery())
+    if ctx is None:
+        total = db.scalar(count_q) or 0
+    else:                                               # T-061: ქეში (მხოლოდ „ყველა ოქმის“ როლები, count_cache)
+        from ..services import count_cache as CC
+        total = CC.scalar(db, ctx, count_q) or 0
     page = max(1, page)
     ids = list(db.scalars(ids_q.limit(per_page).offset((page - 1) * per_page)))
     rows = []
