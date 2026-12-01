@@ -111,5 +111,75 @@ def test_unresolved_manager_is_kept_with_a_note(db, people, teams):
     assert it.field_manager_id == people["mgr"].id and it.protocol_creator_id == lone.id
     data, audit = _last_change(db, it)
     for d in (data, audit):
-        assert d["field_manager_unresolved"] == {"kept": people["mgr"].id, "surveyor": lone.id}
+        assert d["field_manager_unresolved"] == {"kept": people["mgr"].id, "surveyor": lone.id, "reason": "no_team"}
         assert "field_manager" not in d
+
+
+# ── Codex NO-GO c0c79d7 ──────────────────────────────────────────────────────────────────────────────────────
+def test_namesakes_in_two_teams_get_their_own_manager(db, people, teams):
+    """P1: ორი თანამოსახელე (ერთი name_key) სხვადასხვა გუნდში — მენეჯერი არჩეული user id-ის წევრობიდან."""
+    a = make_user(db, "გიორგი თანამოსახელე", D.SURVEYOR)
+    b = make_user(db, "გიორგი თანამოსახელე", D.SURVEYOR)
+    assert a.name_key == b.name_key
+    t1 = db.scalar(select(Team).where(Team.manager_id == people["mgr"].id))
+    t2 = db.scalar(select(Team).where(Team.manager_id == people["mgr2"].id))
+    db.add_all([TeamMember(team_id=t2.id, user_id=a.id), TeamMember(team_id=t1.id, user_id=b.id)])
+    db.commit()
+    it = _item(db, people, "6300007")                                      # mgr-ის ოქმი
+    _act(db, it, people["op"], D.QC_OPERATOR, "edit", qc_comment="", surveyors=[str(a.id)])
+    assert it.field_manager_id == people["mgr2"].id                        # a — mgr2-ის გუნდში
+    assert _sees(db, people, "mgr2", D.FIELD_MANAGER, it) and not _sees(db, people, "mgr", D.FIELD_MANAGER, it)
+    it2 = _item(db, people, "6300008")
+    _act(db, it2, people["op"], D.QC_OPERATOR, "edit", qc_comment="", surveyors=[str(b.id)])
+    assert it2.field_manager_id == people["mgr"].id                        # b — mgr-ის გუნდში: უცვლელი
+    assert _sees(db, people, "mgr", D.FIELD_MANAGER, it2) and not _sees(db, people, "mgr2", D.FIELD_MANAGER, it2)
+
+
+def test_ambiguous_membership_keeps_manager(db, people, teams):
+    """P1: ამზომველი ორი აქტიური გუნდის წევრია → მენეჯერი არ იცვლება + unresolved (ambiguous)."""
+    t2 = db.scalar(select(Team).where(Team.manager_id == people["mgr2"].id))
+    m3 = make_user(db, "მესამე მენეჯერი", D.FIELD_MANAGER)
+    t3 = Team(name="მესამე გუნდი", manager_id=m3.id, kind="field", active=True)
+    db.add(t3)
+    db.flush()
+    both = make_user(db, "ორი გუნდის ამზომველი", D.SURVEYOR)
+    db.add_all([TeamMember(team_id=t2.id, user_id=both.id), TeamMember(team_id=t3.id, user_id=both.id)])
+    db.commit()
+    it = _item(db, people, "6300009")
+    _act(db, it, people["op"], D.QC_OPERATOR, "edit", qc_comment="", surveyors=[str(both.id)])
+    assert it.field_manager_id == people["mgr"].id
+    data, audit = _last_change(db, it)
+    for d in (data, audit):
+        assert d["field_manager_unresolved"]["reason"] == "ambiguous" and "field_manager" not in d
+
+
+@pytest.mark.parametrize("extra", ["comment", "file"])
+def test_archive_set_surveyors_rejects_comment_and_file(db, people, teams, monkeypatch, extra):
+    """P2: არქივზე set_surveyors — მხოლოდ ამზომველები; კომენტარი / ფაილი → უარი, არაფერი არ იწერება."""
+    from app import workflow
+    from app.models import Attachment
+    from tests.test_concurrency import ORIGIN, PNG, client
+    monkeypatch.setattr(workflow, "UPLOADS_ENABLED", True)
+    it = _item(db, people, "6300010", D.ARCHIVED)
+    before = ([p.user_id for p in it.surveyors], it.version, it.qc_comment)
+    n_ev = len(db.scalars(select(QcEvent).where(QcEvent.item_id == it.id)).all())
+    data = {"action": "set_surveyors", "version": str(it.version), "surveyors_present": "1",
+            "surveyors": str(people["other"].id)}
+    kw = {}
+    if extra == "comment":
+        data["comment"] = "არ უნდა ჩაიწეროს"
+    else:
+        kw["files"] = [("files", ("a.png", PNG, "image/png"))]
+    r = client(people["admin"], D.ADMIN).post(f"/items/{it.id}/action", headers=ORIGIN, follow_redirects=False,
+                                              data=data, **kw)
+    assert r.status_code in (303, 302, 400) and "ok=" not in r.headers.get("location", "")
+    db.expire_all()
+    it = db.get(QcItem, it.id)
+    assert ([p.user_id for p in it.surveyors], it.version, it.qc_comment) == before
+    assert len(db.scalars(select(QcEvent).where(QcEvent.item_id == it.id)).all()) == n_ev
+    assert not db.scalars(select(Attachment).where(Attachment.item_id == it.id)).all()
+    # იგივე მხოლოდ ამზომველებით — გადის
+    data.pop("comment", None)
+    r = client(people["admin"], D.ADMIN).post(f"/items/{it.id}/action", headers=ORIGIN, follow_redirects=False,
+                                              data=data)
+    assert "ok=" in r.headers["location"]

@@ -354,7 +354,7 @@ def _move_to_new_surveyor(db, item, ids, change):
       • შემდგენი (protocol_creator_id), თუ ის აღარ არის ამზომველებში → პირველი არჩეული (protocol_creator_name — წყაროს
         სახელი — უცვლელია);
       • საველე მენეჯერი: თუ ამჟამინდელი მენეჯერი არცერთი ახალი ამზომველის მენეჯერი არ არის (ამზომველი სხვა გუნდიდანაა)
-        → პირველი არჩეულის მენეჯერი (seed.manager_map — იგივე წესი, რაც განაწილებაში: მიმდინარე წევრობა, აქტიური გუნდი).
+        → პირველი არჩეულის მენეჯერი (_team_managers — user id-ით, მიმდინარე წევრობა, აქტიური გუნდი; ორაზროვანი → უცვლელი).
         ვერ დადგინდა → ძველი რჩება, შენიშვნა `field_manager_unresolved`. მენეჯერის მონაწილეობაც (item_people, kind=manager —
         scope.items_of ამასაც ითვლის) ძველიდან ახალზე გადადის, რომ ძველს ოქმი აღარ უჩანდეს;
     `change` (BEFORE / AFTER) — მოვლენის data["surveyors"]-სა და AuditLog-ში (_set_surveyors)."""
@@ -363,15 +363,13 @@ def _move_to_new_surveyor(db, item, ids, change):
     if item.protocol_creator_id is not None and item.protocol_creator_id not in ids:
         change["creator"] = {"before": item.protocol_creator_id, "after": ids[0]}
         item.protocol_creator_id = ids[0]
-    from .services.seed import manager_map
-    mgr_of = manager_map(db)
-    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids)))}
-    managers = [mgr_of.get(users[i].name_key) if i in users else None for i in ids]
+    found = _team_managers(db, ids)
+    managers = [found[i][0] for i in ids]
     if item.field_manager_id is not None and any(m is not None and m.id == item.field_manager_id for m in managers):
         return                                            # მენეჯერი ისევ ერთ-ერთი ამზომველის მენეჯერია — უცვლელი
-    first = managers[0]
+    first, why = found[ids[0]]
     if first is None:
-        change["field_manager_unresolved"] = {"kept": item.field_manager_id, "surveyor": ids[0]}
+        change["field_manager_unresolved"] = {"kept": item.field_manager_id, "surveyor": ids[0], "reason": why}
     elif first.id != item.field_manager_id:
         old = item.field_manager_id
         change["field_manager"] = {"before": old, "after": first.id}
@@ -391,6 +389,34 @@ def _move_to_new_surveyor(db, item, ids, change):
         for p in item.people:                             # მთავარი მენეჯერი = field_manager_id (ერთადერთი)
             if p.kind == D.P_MANAGER:
                 p.is_primary = p.user_id == first.id
+
+
+def _team_managers(db, ids) -> dict:
+    """Codex NO-GO (c0c79d7, P1): ამზომველის მენეჯერი — **user id**-ით, გუნდის მიმდინარე წევრობიდან (არა name_key:
+    თანამოსახელეები ერთმანეთს არ ფარავენ). წესი იგივეა, რაც განაწილებაში (seed.manager_map): აქტიური საველე გუნდი,
+    აქტიური მენეჯერი, წევრობა valid_to IS NULL; წევრობა არ აქვს და თავად მენეჯერია → საკუთარი გუნდი.
+    {user_id: (მენეჯერი | None, None | "ambiguous" | "no_team")} — რამდენიმე სხვადასხვა მენეჯერი → None, "ambiguous"."""
+    from .models import Team, TeamMember
+    rows = db.execute(select(TeamMember.user_id, Team.manager_id).join(Team, Team.id == TeamMember.team_id)
+                      .join(User, User.id == Team.manager_id)
+                      .where(TeamMember.user_id.in_(ids), TeamMember.valid_to.is_(None), Team.kind == "field",
+                             Team.active.is_(True), User.active.is_(True))).all()
+    own = db.execute(select(Team.manager_id).join(User, User.id == Team.manager_id)
+                     .where(Team.manager_id.in_(ids), Team.kind == "field", Team.active.is_(True),
+                            User.active.is_(True))).scalars().all()
+    by = {i: set() for i in ids}
+    for uid, mid in rows:
+        by[uid].add(mid)
+    for mid in own:
+        if not by[mid]:
+            by[mid].add(mid)
+    out = {}
+    for i in ids:
+        if len(by[i]) == 1:
+            out[i] = (db.get(User, next(iter(by[i]))), None)
+        else:
+            out[i] = (None, "ambiguous" if by[i] else "no_team")
+    return out
 
 
 def _unresolved_sporadic(item) -> bool:
@@ -682,6 +708,9 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         raise WorkflowError("ფაილის ატვირთვა დროებით გამორთულია — გაგზავნეთ მხოლოდ ტექსტი.")
     if files and role not in D.QC_ROLES:
         raise WorkflowError("ფოტოს ატვირთვა მხოლოდ კონტროლს შეუძლია.")
+    # Codex NO-GO (c0c79d7, P2): set_surveyors (არქივშიც) — მხოლოდ ამზომველები; კომენტარი / ფაილი → უარი, არაფერი იწერება
+    if action == "set_surveyors" and (files or (form.get("comment") or "").strip()):
+        raise WorkflowError("აქ მხოლოდ ამზომველები იცვლება — კომენტარი და ფაილი არ მიიღება.")
     if versioned:
         _bump_version(db, item, v)                   # პირველი ჩაწერა ტრანზაქციაში
     elif action in ("comment", "operator_note_to_qcm"):
