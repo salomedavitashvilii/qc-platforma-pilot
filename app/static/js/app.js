@@ -1038,6 +1038,19 @@ document.addEventListener('click', function (e) {
   if (d) { d.open = false; const s = d.querySelector('summary'); if (s) s.focus(); }
 });
 
+/* [data-open-details="<id>"] — ✎ ღილაკი ხსნის ჩაკეცილ <details>-ს (QCM-RETURNED-SV: „ამზომველები“ → რედაქტირების ველი;
+   სამიზნე შეიძლება ღია ფორმაც იყოს) და ფოკუსს ამზომველების პირველ ველზე გადაიტანს (თუ არ არის — summary-ზე). */
+document.addEventListener('click', function (e) {
+  const b = e.target.closest && e.target.closest('[data-open-details]');
+  if (!b) return;
+  const d = document.getElementById(b.getAttribute('data-open-details'));
+  if (!d) return;
+  if (d.tagName === 'DETAILS') d.open = true;
+  const f = d.querySelector('.sv-select input, .sv-select select, .sv-add input, .sv-add select') || d.querySelector('summary');
+  d.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  if (f) f.focus({ preventScroll: true });
+});
+
 /* T-049: QC ოპერატორის გასავლელი ოქმი (.qo-ws) — ამზომველების dialog და შეუნახავი ცვლილებების დაცვა.
    dialog ფორმის შიგნითაა: ველები იგივეა და შეინახება შეფასებასთან ერთად; „გაუქმება“ / Esc აბრუნებს გახსნამდე მდგომარეობას.
    „სიაში დაბრუნება“ / „შემდეგი ოქმი“ — შეუნახავ ცვლილებაზე data-confirm (საერთო დადასტურების დამმუშავებელი). */

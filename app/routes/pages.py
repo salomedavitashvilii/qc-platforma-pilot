@@ -11,7 +11,7 @@ from ..db import get_db
 from ..models import (DistributionRun, ImportRun, PreqcCheck, QcEvent, QcItem, User, UserRole,
                       VerdictRequest)
 from ..security import current
-from ..services import code_decisions, home_field
+from ..services import code_decisions, home_field, operator_return
 from ..services import count_cache as CC
 from ..services import stats as S
 from ..services.distribution import source
@@ -52,7 +52,8 @@ def home(request: Request, ctx=Depends(current), db=Depends(get_db, scope="funct
             .order_by(User.full_name))
         data["operators"] = [{"id": i, "name": n, "gray": a or 0, "yellow": b or 0,
                               "lightgreen": c or 0, "green": d or 0} for i, n, a, b, c, d in rows]
-        data["disputes"] = CC.scalar(db, ctx, select(func.count()).where(QcItem.state == D.AWAITING_QCM))
+        # ოპერატორთან დაბრუნებული (მოლოდინში) „გადასაწყვეტში“ არ ითვლება — services/operator_return (2026-12-01)
+        data["disputes"] = CC.scalar(db, ctx, select(func.count()).where(operator_return.to_decide_clause()))
         data["requests"] = CC.scalar(db, ctx, select(func.count()).where(VerdictRequest.status == "pending"))
         data["last_run"] = db.scalar(select(DistributionRun).order_by(DistributionRun.id.desc()))
         data["colors"], data["kinds"] = _color_counts(db, scope.item_filter(ctx), ctx)

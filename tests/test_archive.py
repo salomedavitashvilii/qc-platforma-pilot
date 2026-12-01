@@ -152,7 +152,9 @@ def test_archived_item_is_invisible_in_the_active_platform(db, people, on, tmp_p
     db.expire_all()
     assert db.get(QcItem, gone.id).state == D.ARCHIVED
     from app.workflow import available_actions
-    assert available_actions(db, db.get(QcItem, gone.id), people["qcm"], D.QC_MANAGER) == []
+    # ლუკა, 2026-12-01: არქივშიც QC მენეჯერს / ადმინს მხოლოდ ამზომველის შეცვლა შეუძლია (სხვა არაფერი)
+    assert available_actions(db, db.get(QcItem, gone.id), people["qcm"], D.QC_MANAGER) == ["set_surveyors"]
+    assert available_actions(db, db.get(QcItem, gone.id), people["op"], D.QC_OPERATOR) == []
     # ხელახალი იმპორტი — იბლოკება გასაგები მიზეზით, დუბლიკატი არ იქმნება
     _team(db, people)
     recs = sporadic.read_file(_xlsx(tmp_path / "s.xlsx", [(8000032, "202.40.01.01.002.001", people["sv"].full_name)]))

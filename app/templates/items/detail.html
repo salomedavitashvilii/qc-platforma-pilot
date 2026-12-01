@@ -165,7 +165,12 @@
       <div class="qo-kv-sv"><dt id="qo-sv-dt">ამზომველები</dt>
         <dd class="qo-sv-dd"><span class="qo-sv-list" id="qo-sv-list"{% if qo_ws %} data-saved="{{ item.surveyors|selectattr('user_id')|map(attribute='user_id')|join(',') }}"{% endif %}>{% for p in item.surveyors %}<span class="qo-sv-name">{{ p.display_name }}{% if p.is_primary %} <span class="muted small">(შემდგენი)</span>{% endif %}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება — ადმინი ასწორებს">მიუბმელი</span>{% endif %}</span>{% else %}—{% endfor %}</span>
           {% if qo_ws %}<span class="tag tag-warn qo-sv-dirty" id="qo-sv-dirty" hidden title="ამზომველები შეინახება შეფასებასთან ერთად">შეუნახავი</span>
-          <button type="button" class="copy-btn qo-sv-edit" data-open-dialog="qo-sv-dlg" aria-haspopup="dialog" aria-label="ამზომველების რედაქტირება" title="ამზომველების რედაქტირება"><span aria-hidden="true">✎</span></button>{% endif %}</dd></div>
+          <button type="button" class="copy-btn qo-sv-edit" data-open-dialog="qo-sv-dlg" aria-haspopup="dialog" aria-label="ამზომველების რედაქტირება" title="ამზომველების რედაქტირება"><span aria-hidden="true">✎</span></button>
+          {%- elif ctx.role in (D.QC_MANAGER, D.ADMIN) and ('edit' in acts or 'set_surveyors' in acts) %}
+          {#- QCM-RETURNED-SV (ლუკა, 2026-12-01): QC მენეჯერი / ადმინი ამზომველს ცვლის ნებისმიერ მდგომარეობაში. ✎ ხსნის იმ ველს,
+              სადაც ამზომველები ამ ოქმზეა: „რედაქტირება“, შეფასების ფორმა (მოლოდინი) ან „ამზომველების შეცვლა“ -#}
+          {%- set sv_target = 'edit-box' if 'edit' in acts else ('review-form' if 'save_review' in acts else 'sv-box') %}
+          <button type="button" class="copy-btn sv-open" data-open-details="{{ sv_target }}" aria-controls="{{ sv_target }}" aria-label="ამზომველების შეცვლა" title="ამზომველების შეცვლა"><span aria-hidden="true">✎</span></button>{% endif %}</dd></div>
       <div><dt>საველე მენეჯერი</dt><dd>{% for p in item.managers %}{{ p.display_name }}{% if p.is_primary %}{% if not qo_ws %} <span class="muted small">(პასუხისმგებელი)</span>{% endif %}{% else %} <span class="muted small">(CC)</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}{{ item.field_manager.full_name if item.field_manager else '—' }}{% endfor %}</dd></div>
       {% if show_operator %}<div><dt>QC ოპერატორი</dt><dd>{{ item.operator.full_name if item.operator else '—' }}</dd></div>{% endif %}
       {#- T-058: კოდის ყველა ოქმი წყაროდან (REGFIELDALL snapshot; route context `source_protocols`, Backend) — ყველა როლი, მხოლოდ
@@ -254,7 +259,7 @@
       {% if item.qc_comment %}<div class="quote" style="margin-top:10px">{{ item.qc_comment|qc_text }}</div>{% endif %}
 
       {% if 'edit' in acts %}
-      <details class="edit-box">
+      <details class="edit-box" id="edit-box">
         <summary>კომენტარის, კოდების, ამზომველების ან ფოტოს შეცვლა</summary>
         <form method="post" action="/items/{{ item.id }}/action" enctype="multipart/form-data" id="review-form">
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
@@ -262,9 +267,22 @@
             <textarea id="qc_comment" name="qc_comment" data-classify="#codebox" data-quote>{{ item.qc_comment or '' }}</textarea></div>
           {% include "items/_codes_field.html" %}
           {% include "items/_surveyors_field.html" %}
+          {% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<p class="hint">ამზომველის შეცვლისას ოქმი ახალ ამზომველზე გადადის.</p>{% endif %}
           {% if UPLOADS_ENABLED %}<div class="form-row"><label class="label" for="files-e">ფოტო / ფაილი</label><input id="files-e" type="file" name="files" multiple accept="image/*,application/pdf"></div>{% endif %}
           <button class="btn btn-secondary" name="action" value="edit" type="submit">ცვლილების შენახვა</button>
           <span class="hint">სტატუსი აქ არ იცვლება.</span>
+        </form>
+      </details>
+      {% endif %}
+      {% if 'set_surveyors' in acts %}
+      {#- QCM-RETURNED-SV (ლუკა): სადაც „რედაქტირება“ არ არის (დაბლოკილი, არქივი) — QC მენეჯერი / ადმინი მხოლოდ ამზომველს ცვლის -#}
+      <details class="edit-box" id="sv-box">
+        <summary>ამზომველების შეცვლა</summary>
+        <form method="post" action="/items/{{ item.id }}/action">
+          <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+          {% include "items/_surveyors_field.html" %}
+          <button class="btn btn-secondary" name="action" value="set_surveyors" type="submit">ამზომველების შენახვა</button>
+          <span class="hint">იცვლება მხოლოდ ამზომველი; ოქმი ახალ ამზომველზე გადადის.</span>
         </form>
       </details>
       {% endif %}
