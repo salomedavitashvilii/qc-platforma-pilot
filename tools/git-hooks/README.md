@@ -19,7 +19,7 @@ Copy-Item tools\git-hooks\pre-commit, tools\git-hooks\pre-push $hooks -Force
 ## წესები
 
 - `--no-verify` **აკრძალულია** (`AGENTS.md`). hook-მა თუ შეაჩერა, ფაილი ან ცვლილება გამოიტანეთ; წესის შეცვლა — მხოლოდ PR-ით, მფლობელის (სალომე) თანხმობით, ამ საქაღალდეში.
-- `main`-ში push — მხოლოდ მფლობელის (სალომე) თანხმობით, ერთი ბრძანებისთვის: `$env:QCP_ALLOW_MAIN_PUSH = "1"; git push origin main; Remove-Item Env:QCP_ALLOW_MAIN_PUSH`.
-- `pilot/integration` = Production (Render Auto-Deploy). ცვლილება შედის მხოლოდ PR-ით: დამოუკიდებელი QA (სხვა აგენტი, არა ავტორი) და მფლობელის (სალომე) თანხმობის შემდეგ merge-ს აკეთებს თანხმობაში დასახელებული აგენტი (`gh pr merge`, სერვერზე — hook-ს არ ეხება). პირდაპირი push — მხოლოდ საგანგებო შემთხვევაში, თანხმობით, ერთი ბრძანებისთვის: `$env:QCP_ALLOW_PROD_PUSH = "1"; git push origin <sha>:refs/heads/pilot/integration; Remove-Item Env:QCP_ALLOW_PROD_PUSH`.
+- `main`-ში push — მხოლოდ ლუკას ან სალომეს თანხმობით (ერთის საკმარისია), ერთი ბრძანებისთვის: `$env:QCP_ALLOW_MAIN_PUSH = "1"; git push origin main; Remove-Item Env:QCP_ALLOW_MAIN_PUSH`.
+- `pilot/integration` = Production (Render Auto-Deploy). ცვლილება შედის მხოლოდ PR-ით: დამოუკიდებელი QA (სხვა აგენტი, არა ავტორი) და ლუკას ან სალომეს თანხმობის (ერთის საკმარისია) შემდეგ merge-ს აკეთებს თანხმობაში დასახელებული აგენტი (`gh pr merge`, სერვერზე — hook-ს არ ეხება). პირდაპირი push — მხოლოდ საგანგებო შემთხვევაში, თანხმობით, ერთი ბრძანებისთვის: `$env:QCP_ALLOW_PROD_PUSH = "1"; git push origin <sha>:refs/heads/pilot/integration; Remove-Item Env:QCP_ALLOW_PROD_PUSH`.
 - hook-ის ტექსტი მხოლოდ ASCII და LF (`.gitattributes`: `tools/git-hooks/* text eol=lf`).
 - hook-ი დამხმარეა და არა ერთადერთი დაცვა: რეალური მონაცემი ყოველთვის რეპოს **გარეთ** ინახება.
