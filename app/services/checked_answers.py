@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 T-063 §5: „შემოწმებული პასუხების სტატისტიკა“ (QC მენეჯერი + ადმინი). ფორმატი = „სპეციალისტების სტატისტიკა“:
-სპეციალისტი | დღეები სვეტებად (მიმდინარე კვირა, ორშ–პარ) | სულ გადამოწმებული პასუხი. „1 ივლისიდან“ / „ხარვეზი %“ — არა.
+სპეციალისტი | ორშ…პარ | კვირის ჯამი; რამდენიმე კვირა — ცალკე ბლოკებად + მთლიანი პერიოდი (T-064). „ხარვეზი %“ — არა.
 
   უჯრა = QC ოპერატორის მოქმედებების რაოდენობა:
     • ველიდან დაბრუნებული პასუხის გადამოწმება (AWAITING_QC): „შესწორდა“ (qc_confirmed), „არ შესწორდა“ (qc_returned),
@@ -44,18 +44,23 @@ def item_conditions(ctx, f, db):
     return S.conditions(ctx, clean, checked_only=False, db=db)
 
 
-def build(db, lo: dt.date, hi: dt.date, total_from: dt.date, f=None, ctx=None) -> dict:
-    """{"columns": [{key, label}] (lo..hi, ორშ–პარ), "rows": [{operator_id, label, values, total}],
-    "date_from", "date_to", "total_from"}. total — [total_from, hi]. ctx-ით — ოქმის ფილტრებიც (item_conditions)."""
+WEEKDAYS = ("ორშაბათი", "სამშაბათი", "ოთხშაბათი", "ხუთშაბათი", "პარასკევი")
+
+
+def _monday(d):
+    return d - dt.timedelta(days=d.weekday())
+
+
+def build(db, lo: dt.date, hi: dt.date, f=None, ctx=None) -> dict:
+    """T-064 (ლუკა, 2026-12-02): კვირის შედეგი. პერიოდი [lo, hi] → თითო კვირა ცალკე ბლოკად:
+      {"weeks": [{"key", "label" (dd.mm–dd.mm), "columns": [ორშ…პარ — {key, label, in_range}],
+                  "rows": [{operator_id, label, values (5; პერიოდის გარეთ — None), total (კვირის ჯამი)}]}],
+       "period": {"date_from", "date_to", "rows": [{operator_id, label, total}]},
+       "columns" / "rows" — ბოლო კვირა (თავსებადობა), "date_from", "date_to"}.
+    შაბათი / კვირა — არც სვეტი, არც ჯამი. ctx-ით — ოქმის ფილტრებიც (item_conditions); დღე = მოქმედება, თბილისი."""
     f = f or {}
-    days = []
-    cur = lo
-    while cur <= hi:
-        if cur.weekday() < 5:
-            days.append(cur)
-        cur += dt.timedelta(days=1)
-    start = S._date(min(total_from, lo).isoformat())
-    end = S._date(hi.isoformat(), end=True)
+    hi = max(hi, lo)
+    start, end = S._date(lo.isoformat()), S._date(hi.isoformat(), end=True)
     q = (select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id)
          .where(QcEvent.action.in_(ACTIONS), QcEvent.actor_role == D.QC_OPERATOR, QcEvent.actor_id.is_not(None),
                 QcEvent.at >= start, QcEvent.at <= end, QcItem.state != D.ARCHIVED))
@@ -64,42 +69,72 @@ def build(db, lo: dt.date, hi: dt.date, total_from: dt.date, f=None, ctx=None) -
     ops = _operators(f)
     if ops:
         q = q.where(QcEvent.actor_id.in_(ops))
-    per = defaultdict(lambda: defaultdict(int))
-    tot = defaultdict(int)
-    keys = {d.isoformat() for d in days}
+    per = defaultdict(lambda: defaultdict(int))                   # actor → დღე → რაოდენობა (მხოლოდ ორშ–პარ)
     for actor, at in db.execute(q):
         day = S.tbilisi_date(at)
-        if day < total_from:
-            continue
-        tot[actor] += 1
-        if day.isoformat() in keys:
-            per[actor][day.isoformat()] += 1
-    names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(list(tot) or [-1]))).all())
-    rows = [{"operator_id": i, "label": names.get(i, "—"),
-             "values": [per[i][d.isoformat()] for d in days], "total": tot[i]}
-            for i in sorted(tot, key=lambda x: (names.get(x) or "", x))]
-    return {"columns": [{"key": d.isoformat(), "label": f"{d:%d.%m}"} for d in days], "rows": rows,
-            "date_from": lo.isoformat(), "date_to": hi.isoformat(), "total_from": total_from.isoformat()}
+        if lo <= day <= hi and day.weekday() < 5:
+            per[actor][day] += 1
+    names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(list(per) or [-1]))).all())
+    order = sorted(per, key=lambda x: (names.get(x) or "", x))
+    weeks = []
+    mon = _monday(lo)
+    while mon <= hi:
+        days = [mon + dt.timedelta(days=k) for k in range(5)]
+        inr = [lo <= d <= hi for d in days]
+        active = [a for a in order if any(per[a][d] for d, ok in zip(days, inr) if ok)]
+        rows = []
+        for a in active:
+            vals = [per[a][d] if ok else None for d, ok in zip(days, inr)]
+            rows.append({"operator_id": a, "label": names.get(a, "—"), "values": vals,
+                         "total": sum(v for v in vals if v)})
+        weeks.append({"key": mon.isoformat(), "label": f"{mon:%d.%m}–{days[-1]:%d.%m}",
+                      "columns": [{"key": d.isoformat(), "label": f"{WEEKDAYS[k]} {d:%d.%m}", "in_range": ok}
+                                  for k, (d, ok) in enumerate(zip(days, inr))],
+                      "rows": rows})
+        mon += dt.timedelta(days=7)
+    period = [{"operator_id": a, "label": names.get(a, "—"), "total": sum(per[a].values())} for a in order]
+    last = weeks[-1] if weeks else {"columns": [], "rows": []}
+    return {"weeks": weeks, "period": {"date_from": lo.isoformat(), "date_to": hi.isoformat(), "rows": period},
+            "columns": last["columns"], "rows": last["rows"], "date_from": lo.isoformat(), "date_to": hi.isoformat()}
 
 
 def for_filters(db, f, ctx=None) -> dict:
-    """იგივე პერიოდი, რაც ერთიან რეპორტში (stat_reports.full_period): მიმდინარე კვირა ორშ–პარ (ან date_to-ს კვირა);
-    „სულ“ — date_from-იდან ან მთელი დრო."""
+    """პერიოდი: date_to (ან დღეს; შაბათ-კვირას — წინა პარასკევი, stat_reports.full_period) და date_from (ან date_to-ს
+    კვირის ორშაბათი). რამდენიმე კვირა → რამდენიმე ბლოკი + მთლიანი პერიოდი."""
     from . import stat_reports as SR
     lo, hi, _since = SR.full_period(f)
-    start = S._day(f.get("date_from")) or SR.ALL_TIME
-    return build(db, lo, hi, start, f, ctx)
+    return build(db, S._day(f.get("date_from")) or lo, hi, f, ctx)
 
 
 def write_sheet(wb, data):
-    """Excel: ცალკე შიტი TITLE (სპეციალისტი | დღეები | სულ გადამოწმებული პასუხი)."""
+    """Excel: შიტი CHECKED_SHEET — თითო კვირა ცალკე ბლოკად (სპეციალისტი | ორშ…პარ | კვირის ჯამი), ბოლოს — მთლიანი
+    პერიოდი (სპეციალისტი | ჯამი)."""
+    from openpyxl.styles import Font
     from .stat_reports import CHECKED_SHEET            # Excel-ის 31-სიმბოლოიანი ზღვარი — შემოკლებული სახელი
     ws = wb.create_sheet(CHECKED_SHEET)
-    ws.append(["სპეციალისტი"] + [c["label"] for c in data["columns"]] + ["სულ გადამოწმებული პასუხი"])
-    for r in data["rows"]:
-        ws.append([r["label"]] + list(r["values"]) + [r["total"]])
+    bold = Font(bold=True)
+    for w in data["weeks"]:
+        ws.append([f"კვირა {w['label']}"])
+        ws.cell(ws.max_row, 1).font = bold
+        ws.append(["სპეციალისტი"] + [c["label"] for c in w["columns"]] + ["კვირის ჯამი"])
+        for c in ws[ws.max_row]:
+            c.font = bold
+        for r in w["rows"]:
+            ws.append([r["label"]] + list(r["values"]) + [r["total"]])
+        ws.append([])
+    p = data["period"]
+    ws.append([f"მთლიანი პერიოდი {p['date_from']} — {p['date_to']}"])
+    ws.cell(ws.max_row, 1).font = bold
+    ws.append(["სპეციალისტი", "ჯამი"])
+    for c in ws[ws.max_row]:
+        c.font = bold
+    for r in p["rows"]:
+        ws.append([r["label"], r["total"]])
     ws.append([])
-    ws.append([f"უჯრა = QC ოპერატორის გადამოწმებული პასუხები: ველიდან დაბრუნებული პასუხი (შესწორდა / არ შესწორდა / "
-               f"დაიხურა გამოსწორების გარეშე) + „არ ვეთანხმები“-ზე ოპერატორის გადაწყვეტილება. დღე = მოქმედების დრო, "
-               f"თბილისის დროით. „სულ“ — {data['total_from']}-იდან {data['date_to']}-მდე. არქივირებული ოქმი არ ითვლება."])
+    ws.append(["უჯრა = QC ოპერატორის გადამოწმებული პასუხები: ველიდან დაბრუნებული პასუხი (შესწორდა / არ შესწორდა / "
+               "დაიხურა გამოსწორების გარეშე) + „არ ვეთანხმები“-ზე ოპერატორის გადაწყვეტილება. დღე = მოქმედების დრო, "
+               "თბილისის დროით; შაბათი / კვირა არ ითვლება. არქივირებული ოქმი არ ითვლება."])
+    ws.column_dimensions["A"].width = 28
+    for col in "BCDEFG":
+        ws.column_dimensions[col].width = 16
     return ws

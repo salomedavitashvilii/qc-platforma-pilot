@@ -125,7 +125,7 @@ def detail_context(db, ctx, item):
     return {"returned": ret,
             "return_comment": ev.comment if ev else None, "returned_at": ev.at if ev else None,
             "returned_by_id": ev.actor_id if ev else None,
-            "can_return": ctx.role == D.QC_MANAGER and block_reason(db, item, ctx.role) is None,
-            "why_not": block_reason(db, item, ctx.role) if ctx.role == D.QC_MANAGER else None,
+            "can_return": False,                    # T-064: qcm_return_to_operator მოხსნილია
+            "why_not": None,
             "waiting_operator": ret and operator_problem(db, item) is None,
             "operator_problem": operator_problem(db, item) if ret else None}

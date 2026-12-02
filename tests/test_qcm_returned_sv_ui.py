@@ -101,5 +101,7 @@ def test_closed_archived_hidden_from_operator_and_field(db, people, who, role, s
 
 
 def test_disputes_has_no_operator_subtab_for_qcm(db, people, two):
-    html = login(people["qcm"], D.QC_MANAGER).get("/qc/disagreements?kind=all").text
-    assert "dsp-sub" not in html and "ოპერატორთან<" not in html and "ნახვა →" not in html
+    # T-064 (ლუკა, 2026-12-02): QC მენეჯერს ქვე-ჩანართები აქვს (review — ნაგულისხმევი / operator / all); ძველი
+    # „დაბრუნებული“ (sub=returned) — არა
+    r = login(people["qcm"], D.QC_MANAGER).get("/qc/disagreements?kind=all")
+    assert r.context["sub"] == "review" and "sub=returned" not in r.text

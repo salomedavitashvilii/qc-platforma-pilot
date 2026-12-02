@@ -161,3 +161,19 @@ def trust_all_preqc_rules(monkeypatch):
     from app.services import preqc_review
     monkeypatch.setattr(preqc_review, "rule_of",
                         lambda table, code: {"tier": preqc_review.TRUSTED, "since": preqc_review.EPOCH, "source": "test"})
+
+
+def inflight_return(db, item, qcm_user, reason):
+    """T-064: `qcm_return_to_operator` მოქმედება მოხსნილია. ძველი (in-flight) დაბრუნების მონაცემი — ისე, როგორც მას
+    ძველი მოქმედება წერდა: QC-ის შიდა მოვლენა + audit + version+1 (ოპერატორის ნაკადის ტესტებისთვის)."""
+    import datetime as _dt
+    from app.models import AuditLog, QcEvent
+    db.refresh(item)
+    db.add(QcEvent(item_id=item.id, at=_dt.datetime.now(), actor_id=qcm_user.id, actor_role=D.QC_MANAGER,
+                   action="qcm_returned_to_operator", from_state=item.state, to_state=item.state,
+                   comment=reason, data={"operator_id": item.operator_id}))
+    db.add(AuditLog(actor_id=qcm_user.id, action="qcm_returned_to_operator", entity="qc_item", entity_id=item.id,
+                    detail={"operator_id": item.operator_id, "reason": reason}))
+    item.version += 1
+    db.commit()
+    db.refresh(item)

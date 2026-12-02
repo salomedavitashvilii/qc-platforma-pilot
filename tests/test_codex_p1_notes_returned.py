@@ -15,6 +15,7 @@ from app.workflow import WorkflowError, apply, available_actions
 from tests.test_decision_change import _do, confirmed, post
 from tests.test_preqc_access import login
 from tests.test_qcm_code_decisions import disputed
+from tests.conftest import inflight_return  # T-064
 
 INTERNAL, MGR = "შიდა: მხოლოდ QC მენეჯერს", "მენეჯერის შიდა კომენტარი"
 
@@ -93,7 +94,7 @@ def test_returned_item_locks_every_decision_path_until_resubmit(db, people):
     db.add(VerdictRequest(item_id=iid, requested_by_id=people["op"].id, from_verdict=it.verdict,
                           to_verdict=D.RECOMMENDATION, comment="ღია მოთხოვნა"))
     db.commit()
-    _do(db, it, people["qcm"], D.QC_MANAGER, "qcm_return_to_operator", comment="გადაამოწმე")
+    inflight_return(db, it, people["qcm"], "გადაამოწმე")
     verdict, op = it.verdict, it.operator_id
     for who, role in (("qcm", D.QC_MANAGER), ("admin", D.ADMIN)):
         acts = available_actions(db, it, people[who], role)

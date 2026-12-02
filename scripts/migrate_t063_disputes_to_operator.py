@@ -9,9 +9,9 @@ schema არ იცვლება; ოქმის ველები (state, 
     python -I scripts\\migrate_t063_disputes_to_operator.py --rollback <TAG>                # 🔐 უკან დაბრუნება
 
 წესი (services/dispute_operator — იგივე, რაც ახალ „არ ვეთანხმები“-ზე):
-  • AWAITING_QCM ოქმი გადადის ოპერატორთან, თუ: ოქმი legacy არ არის, operator_id აქვს, ოპერატორი აქტიურია და QC
-    ოპერატორის როლი აქვს;
-  • რჩება QC მენეჯერთან: legacy / ოპერატორი არ ჰყავს / ოპერატორი არააქტიური ან როლის გარეშე / ოქმი QC მენეჯერმა
+  • AWAITING_QCM ოქმი გადადის ოპერატორთან, თუ: operator_id აქვს, ოპერატორი აქტიურია და QC ოპერატორის როლი აქვს
+    (T-064: legacy ცალკე გამონაკლისი აღარ არის — „ყველა ოქმს ჰყავს ოპერატორი“);
+  • რჩება QC მენეჯერთან (fallback, ცალკე რიცხვით): ოპერატორი არ ჰყავს / ოპერატორი არააქტიური ან როლის გარეშე / ოქმი QC მენეჯერმა
     უკვე დაუბრუნა ოპერატორს (qcm_returned_to_operator, აქტიური) / ოპერატორმა ამ დავაზე უკვე გადაწყვიტა;
   • უკვე ოპერატორთანაა (dispute_to_operator, აქტიური) → გამოტოვება (idempotent: მეორე გაშვება 0-ს ცვლის).
 --apply: იგივე კლასიფიკაცია ხელახლა, ჩაკეტვით (FOR UPDATE); გადასატანთა რაოდენობა = --expect და SHA (id:version) =
@@ -47,7 +47,6 @@ CATS = {"move": "გადადის ოპერატორთან",
         "already": "უკვე ოპერატორთანაა (გამოტოვება)",
         "returned": "QC მენეჯერმა უკვე დაუბრუნა ოპერატორს — რჩება",
         "decided": "ოპერატორმა ამ დავაზე უკვე გადაწყვიტა — რჩება QC მენეჯერთან",
-        "legacy": "ისტორიული (legacy) — რჩება QC მენეჯერთან",
         "no_operator": "ოპერატორი არ ჰყავს — რჩება QC მენეჯერთან",
         "operator_inactive": "ოპერატორი არააქტიურია / როლი არ აქვს — რჩება QC მენეჯერთან"}
 
@@ -116,8 +115,6 @@ def classify(cur, ph, lock=False):
             cat = "returned"
         elif any(e["action"] in (STAND_EV, FIELD_RIGHT_EV) for e in ev[arrival + 1:]):
             cat = "decided"
-        elif i["is_legacy"]:
-            cat = "legacy"
         elif i["operator_id"] is None:
             cat = "no_operator"
         elif not active.get(i["operator_id"]) or i["operator_id"] not in ops:
@@ -137,6 +134,8 @@ def report(res):
     print(f"AWAITING_QCM (არ დათანხმებული): {len(res)}")
     for code, label in CATS.items():
         print(f"  {label}: {sum(1 for _i, c in res if c == code)}")
+    fb = sum(1 for _i, c in res if c in ("no_operator", "operator_inactive"))
+    print(f"  fallback (ოპერატორის გარეშე / არააქტიური — მოსალოდნელია 0): {fb}")     # T-064 §5
     fp = fingerprint(move)
     print(f"SHA-256 (გადასატანი: id:version): {fp}")
     return move, fp

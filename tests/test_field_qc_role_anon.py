@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app import domain as D
 from app.models import EmailMessage, QcEvent
 from tests.conftest import make_item
+from tests.conftest import inflight_return  # T-064
 from tests.test_decision_change import _do
 from tests.test_field_operator_identity import FIELD, bodies, login, urls, world  # noqa: F401  (fixture)
 
@@ -27,7 +28,7 @@ def world2(db, people, world):
     _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="არ ვეთანხმები")
     _do(db, it, people["mgr"], D.FIELD_MANAGER, "manager_approve")
     _do(db, it, op, D.QC_OPERATOR, "operator_dispute_stand", comment="რჩება")      # T-063: ჯერ ოპერატორი
-    _do(db, it, people["qcm"], D.QC_MANAGER, "qcm_return_to_operator", comment=INTERNAL)
+    inflight_return(db, it, people["qcm"], INTERNAL)
     _do(db, it, op, D.QC_OPERATOR, "operator_return_to_field", comment=FIELD_NOTE, notify="on")
     assert it.state == D.AWAITING_FIELD
     world["items"].append(it)

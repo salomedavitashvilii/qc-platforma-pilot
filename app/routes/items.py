@@ -272,6 +272,8 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     data["marks"] = form.getlist("marks")
     files = [f for f in form.getlist("files") if getattr(f, "filename", "")]
     act = data.get("action", "")
+    if act == "qcm_return_to_operator":         # T-064: მოქმედება მოხსნილია (ლუკა, 2026-12-02)
+        raise HTTPException(403, "ოპერატორთან ხელახლა დაბრუნება აღარ გამოიყენება.")
     back = safe_path(data.get("back"), f"/items/{item_id}")
     msg, wanted = None, False
     unsent = item.first_sent_at is None

@@ -14,6 +14,7 @@ from app.workflow import WorkflowError, apply, available_actions
 from tests.test_decision_change import _do, post
 from tests.test_preqc_access import login
 from tests.test_qcm_code_decisions import disputed
+from tests.conftest import inflight_return  # T-064
 
 QCM_REASON, NOTE = "შიდა: კოდი 3.2 გადაამოწმე", "ფოტოზე საზღვარი ისევ არ ემთხვევა — გაასწორეთ"
 
@@ -26,7 +27,7 @@ def on(monkeypatch):
 def returned(db, people, proto):
     iid = disputed(db, people, proto)
     it = db.get(QcItem, iid)
-    _do(db, it, people["qcm"], D.QC_MANAGER, "qcm_return_to_operator", comment=QCM_REASON)
+    inflight_return(db, it, people["qcm"], QCM_REASON)
     return it
 
 
