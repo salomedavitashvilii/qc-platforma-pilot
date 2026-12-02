@@ -16,6 +16,7 @@ from .. import scope
 from ..db import get_db
 from ..models import ItemPerson, QcEvent, QcItem, VerdictRequest
 from ..security import require
+from ..services import dispute_operator as DO
 from ..services import operator_return as OR
 from ..services import qc_notes
 from ..services import count_cache as CC
@@ -416,11 +417,15 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
         p["kind"] = default_kind(ctx)
     base = select(QcItem).where(scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)
     extra = {}
-    if ctx.role in (D.QC_MANAGER, D.ADMIN):
-        # ლუკა, 2026-12-01: QC მენეჯერს ჩანს **მხოლოდ** პასუხგასაცემი „არ ვეთანხმები“ (to_decide_clause): ოპერატორთან
-        # დაბრუნებული (აქტიური ოპერატორი) — არა, სანამ ოპერატორი ხელახლა არ წარადგენს ან არააქტიური არ გახდება.
-        # ქვეჩანართი „ოპერატორთან“ (sub=returned) აღარ არის — `sub` შაბლონს არ გადაეცემა. ოქმი ძებნით / გვერდით რჩება.
-        base = base.where(~OR.waiting_operator_clause())
+    qcm = ctx.role in (D.QC_MANAGER, D.ADMIN)
+    count_base = base
+    if qcm:
+        # ლუკა, 2026-12-01: QC მენეჯერთან დაბრუნებული (qcm_returned_to_operator, აქტიური ოპერატორი) — სიაში არა.
+        # T-063b (ლუკა, 2026-12-02): „არ ვეთანხმები“, რომელიც ჯერ ოპერატორის გადასაწყვეტია (services/dispute_operator),
+        # სიაში **ჩანს** (row.at_operator; გადაწყვეტილება დაბლოკილია), მაგრამ რაოდენობაში — არა: decide_total / by_kind =
+        # მხოლოდ მენეჯერის გადასაწყვეტი (OR.to_decide_clause — იგივე, რაც მენიუს badge-სა და მთავარ გვერდზე).
+        base = base.where(~OR.returned_waiting_clause())
+        count_base = select(QcItem).where(scope.item_filter(ctx), OR.to_decide_clause())
     else:
         # QC ოპერატორი: sub=returned — QC მენეჯერის მიერ მისთვის დაბრუნებული (ხელახლა გასავლელი, 2026-11-20)
         sub = "returned" if p.get("sub") == "returned" else ""
@@ -432,11 +437,16 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
     stmt = f.apply(base).options(selectinload(QcItem.codes), selectinload(QcItem.operator),
                                  selectinload(QcItem.field_manager),
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
-    stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
+    # T-063b: ჯერ მენეჯრის გადასაწყვეტი, შემდეგ ოპერატორთან მყოფი; თითოეულში — field_responded_at ↑, id
+    at_op_first = (case((DO.waiting_clause(), 1), else_=0),) if qcm else ()
+    stmt = stmt.order_by(*at_op_first, QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
     mark_rows(db, rows)                                           # T-063
-    kinds = base.subquery()                                   # იგივე სია, რაც ზემოთ (ჩანართების რიცხვები)
+    kinds = count_base.subquery()                             # ჩანართების რიცხვები (QC მენეჯერი — მხოლოდ გადასაწყვეტი)
     by_kind = dict(db.execute(select(kinds.c.kind, func.count()).group_by(kinds.c.kind)).all())
+    if qcm:
+        extra["decide_total"] = db.scalar(select(func.count()).select_from(f.apply(count_base).subquery())) or 0
+        extra["at_operator_total"] = total - extra["decide_total"]
     flt = f.context(db, base)
     # „ოპერატორთანაა“ / „ხელახლა გასავლელი“ — მხოლოდ ის, რაც ნამდვილად ოპერატორთანაა (აქტიური QC ოპერატორი)
     returned_ids = set(db.scalars(select(QcItem.id).where(QcItem.id.in_([r.id for r in rows]),

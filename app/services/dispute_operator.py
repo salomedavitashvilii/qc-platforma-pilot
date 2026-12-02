@@ -38,15 +38,17 @@ def at_operator_clause():
     """SQL: ოქმი ოპერატორის ეტაპზეა (ოპერატორის აქტიურობის შემოწმების გარეშე)."""
     e, later = aliased(QcEvent), aliased(QcEvent)
     reentered = and_(later.to_state == D.AWAITING_QCM, func.coalesce(later.from_state, "") != D.AWAITING_QCM)
+    # .correlate(QcItem) — ORDER BY-შიც (T-063b: CASE რიგისთვის) ოქმთან მიბმული დარჩეს
     return and_(QcItem.state == D.AWAITING_QCM,
                 exists().where(e.item_id == QcItem.id, e.action == ROUTE_EV,
                                ~exists().where(later.item_id == QcItem.id, later.id > e.id,
-                                               or_(later.action.in_(END_EVS), reentered))))
+                                               or_(later.action.in_(END_EVS), reentered)).correlate(QcItem, e)
+                               ).correlate(QcItem))
 
 
 def _operator_ok_clause():
-    op_role = exists().where(UserRole.user_id == QcItem.operator_id, UserRole.role == D.QC_OPERATOR)
-    op_active = exists().where(User.id == QcItem.operator_id, User.active.is_(True))
+    op_role = exists().where(UserRole.user_id == QcItem.operator_id, UserRole.role == D.QC_OPERATOR).correlate(QcItem)
+    op_active = exists().where(User.id == QcItem.operator_id, User.active.is_(True)).correlate(QcItem)
     return and_(op_active, op_role)
 
 

@@ -46,10 +46,15 @@ def waiting_operator_clause():
     როლით) ისევ შეძლებს დამუშავებას. ასეთი ოქმი QC მენეჯერის „გადასაწყვეტში“ არ ითვლება (სალომე, 2026-12-01) —
     გადაწყვეტილება მისთვის ისედაც დაბლოკილია. ოპერატორი არააქტიურია → დაბლოკვა იხსნება და ოქმი ისევ „გადასაწყვეტშია“."""
     from . import dispute_operator as DO
+    # T-063: ველის „არ ვეთანხმები“ ჯერ ოპერატორთანაა (services/dispute_operator) — QC მენეჯრის „გადასაწყვეტში“ ჯერ არა
+    return or_(returned_waiting_clause(), DO.waiting_clause())
+
+
+def returned_waiting_clause():
+    """SQL: QC მენეჯერმა დაუბრუნა ოპერატორს (qcm_returned_to_operator) და აქტიური ოპერატორი ჯერ არ დაასრულა."""
     op_role = exists().where(UserRole.user_id == QcItem.operator_id, UserRole.role == D.QC_OPERATOR)
     op_active = exists().where(User.id == QcItem.operator_id, User.active.is_(True))
-    # T-063: ველის „არ ვეთანხმები“ ჯერ ოპერატორთანაა (services/dispute_operator) — QC მენეჯრის „გადასაწყვეტში“ ჯერ არა
-    return or_(and_(returned_clause(), op_active, op_role), DO.waiting_clause())
+    return and_(returned_clause(), op_active, op_role)
 
 
 def to_decide_clause():

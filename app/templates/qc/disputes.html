@@ -12,7 +12,7 @@
   </div>
   <div class="head-actions">
     {% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost btn-sm" href="/qc/my-comments">ჩემი კომენტარები →</a>{% endif %}
-    <span class="chip c-blue">{{ total|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else "გადასაწყვეტი" }}</span>
+    <span class="chip c-blue">{{ (decide_total if decide_total is defined else total)|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else "გადასაწყვეტი" }}</span>
   </div>
 </div>
 {#- QC ოპერატორი (2026-11-20): ორი ქვეჩანართი — „ყველა არდათანხმებული“ (View Mode, უცვლელი) და „ხელახლა გასავლელი“

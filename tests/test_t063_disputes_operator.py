@@ -68,9 +68,9 @@ def test_dispute_goes_to_operator_first_and_manager_is_blocked(db, people):
         _do(db, it, people["qcm"], D.QC_MANAGER, "qcm_stand", comment="x")
     db.rollback()
     assert OR.returned_count(db, scope_ctx(people["op"], D.QC_OPERATOR)) == 1     # ოპერატორის badge
-    # QC მენეჯრის „არ დათანხმებულების“ სიაში ჯერ არ ჩანს
-    html = login(people["qcm"], D.QC_MANAGER).get("/qc/disagreements").text
-    assert it.protocol_number not in html
+    # T-063b: QC მენეჯრის „არ დათანხმებულების“ სიაში ჩანს (row.at_operator), რაოდენობაში — არა
+    r = login(people["qcm"], D.QC_MANAGER).get("/qc/disagreements")
+    assert it.protocol_number in r.text and r.context["decide_total"] == 0
 
 
 def scope_ctx(user, role):
@@ -340,3 +340,41 @@ def test_checked_answers_counts_by_action_day_tbilisi(db, people, monkeypatch):
     # /api/stats — QC მენეჯერს კი, ოპერატორს არა
     assert "checked_answers" in login(people["qcm"], D.QC_MANAGER).get("/api/stats?date_to=2026-11-13").json()
     assert "checked_answers" not in login(people["op"], D.QC_OPERATOR).get("/api/stats").json()
+
+
+# ── 8. T-063b: QC მენეჯრის სია — ორივე, რაოდენობა — მხოლოდ მენეჯრის ───────────────────────────────────
+def test_t063b_manager_list_shows_both_badge_counts_manager_only(db, people):
+    from app.templating import nav_counts
+    at_op = disagree(db, people, "7630501")                               # ოპერატორთან
+    mine = disagree(db, people, "7630502")                                # ოპერატორმა გაიარა → მენეჯერთან
+    _do(db, mine, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)
+    people["op2"].active = False
+    db.commit()
+    fb = make_item(db, people, protocol="7630503", cad="202.51.12.40.503.001")    # fallback (არააქტიური ოპერატორი)
+    fb.operator_id = people["op2"].id
+    db.commit()
+    fb.state, fb.verdict, fb.first_sent_at, fb.dispute_count = D.AWAITING_QCM, D.NEGATIVE, dt.datetime.now(), 1
+    db.commit()
+    for role in (D.QC_MANAGER, D.ADMIN):
+        who = "qcm" if role == D.QC_MANAGER else "admin"
+        r = login(people[who], role).get("/qc/disagreements")
+        assert r.status_code == 200
+        ids = [x.id for x in r.context["rows"]]
+        assert set(ids) == {at_op.id, mine.id, fb.id}
+        assert ids[-1] == at_op.id                                            # ჯერ მენეჯრის, შემდეგ ოპერატორთან მყოფი
+        flags = {x.id: x.at_operator for x in r.context["rows"]}
+        assert flags == {at_op.id: True, mine.id: False, fb.id: False}
+        assert r.context["decide_total"] == 2 and r.context["at_operator_total"] == 1
+        assert sum(r.context["by_kind"].values()) == 2
+    assert nav_counts(scope_ctx(people["qcm"], D.QC_MANAGER)).get("disputes") == 2      # მენიუს badge
+    assert len(to_decide(db)) == 2
+    # ოპერატორთან მყოფზე მენეჯრის გადაწყვეტილება — უარი (POST), ოქმი უცვლელი
+    c = login(people["qcm"], D.QC_MANAGER)
+    for form in ({"action": "qcm_submit", "decision": "qcm_field_right"},
+                 {"action": "qcm_stand", "comment": "x"},
+                 {"action": "qcm_field_right", "confirm_positive": "on"}):
+        post(c, db, at_op, **form)
+        db.expire_all()
+        cur = db.get(QcItem, at_op.id)
+        assert cur.state == D.AWAITING_QCM and cur.verdict == D.NEGATIVE and DO.waiting(db, cur), form
+    assert "reassign" in available_actions(db, db.get(QcItem, at_op.id), people["qcm"], D.QC_MANAGER)
