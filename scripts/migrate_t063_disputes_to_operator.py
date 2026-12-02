@@ -17,6 +17,8 @@ schema არ იცვლება; ოქმის ველები (state, 
 --apply: იგივე კლასიფიკაცია ხელახლა, ჩაკეტვით (FOR UPDATE); გადასატანთა რაოდენობა = --expect და SHA (id:version) =
   --sha, სხვაგვარად STOP. ერთი ტრანზაქცია: თითო ოქმზე version +1 (WHERE version = წაკითხული) და მოვლენა
   `dispute_to_operator` (actor NULL, actor_role „system“, data: operator_id, source, tag); ერთი audit_log. შეცდომა → ROLLBACK.
+ჩაკეტვის რიგი (Codex NO-GO c2b0685): --apply და --rollback ჯერ კეტავს qc_items-ს (FOR UPDATE), მერე კითხულობს
+  qc_events-ს და მხოლოდ მერე წერს (version CAS) — პარალელური ოპერატორის გადაწყვეტილება ვერ „გაიპარება“.
 --rollback TAG: ამ გაშვების ოქმები, რომლებიც ჯერ ისევ ოპერატორთანაა (გადაწყვეტილება / ხელახლა შესვლა არ ყოფილა) →
   მოვლენა `dispute_operator_reverted` (+ version +1) — ოქმი ისევ QC მენეჯრის „გადასაწყვეტშია“. ისტორია არ იშლება.
   ოპერატორმა უკვე გადაწყვიტა → გამოტოვება (რაოდენობა).
@@ -211,15 +213,23 @@ def rollback(tag):
         done, skipped = [], 0
         now = dt.datetime.now()
         for eid, iid in mine:
+            # 🔐 Codex NO-GO (c2b0685, P1): ჯერ ოქმის ჩაკეტვა (FOR UPDATE), მერე მიმდინარე მოვლენების წაკითხვა — ასე
+            # პარალელურად დაკომიტებული ოპერატორის გადაწყვეტილება (workflow: UPDATE qc_items … version) აუცილებლად ჩანს
+            # (READ COMMITTED: lock-ის შემდეგი SELECT ხედავს დაკომიტებულს); ჩაწერა — მხოლოდ ჩაკეტილ version-ზე (CAS).
+            cur.execute(f"SELECT state, version FROM qc_items WHERE id = {ph}" + ("" if SQLITE else " FOR UPDATE"),
+                        [iid])
+            row = cur.fetchone()
             cur.execute(f"SELECT action, from_state, to_state FROM qc_events WHERE item_id = {ph} AND id > {ph}",
                         [iid, eid])
             later = [{"action": a, "from": f, "to": t} for a, f, t in cur.fetchall()]
-            cur.execute(f"SELECT state FROM qc_items WHERE id = {ph}" + ("" if SQLITE else " FOR UPDATE"), [iid])
-            row = cur.fetchone()
             if row is None or row[0] != STATE or any(e["action"] in END_EVS or _reentered(e) for e in later):
                 skipped += 1                             # ოპერატორმა უკვე გადაწყვიტა / ოქმი შეიცვალა — არ ვეხებით
                 continue
-            cur.execute(f"UPDATE qc_items SET version = version + 1 WHERE id = {ph}", [iid])
+            cur.execute(f"UPDATE qc_items SET version = version + 1 WHERE id = {ph} AND state = {ph} AND version = {ph}",
+                        [iid, STATE, row[1]])
+            if cur.rowcount != 1:
+                skipped += 1
+                continue
             cur.execute(f"INSERT INTO qc_events (item_id, at, actor_id, actor_role, action, from_state, to_state, "
                         f"comment, data, approx) VALUES ({ph}, {ph}, NULL, {ph}, {ph}, {ph}, {ph}, NULL, "
                         f"{_json_ph(ph)}, {ph})",
