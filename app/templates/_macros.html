@@ -69,7 +69,7 @@
     at_operator — „არ ვეთანხმები“ ჯერ QC ოპერატორთანაა (ნიშანი მხოლოდ მენეჯერს / ადმინს). -#}
 {% macro row_flags(item) -%}
 {%- if item.has_manager_note %} <span class="tag tag-note" title="ოქმს აქვს QC მენეჯერის შენიშვნა">შენიშვნა</span>{% endif -%}
-{%- if item.at_operator and ctx.role != D.QC_OPERATOR %} <span class="tag tag-warn" title="„არ ვეთანხმები“ ჯერ QC ოპერატორის გადასაწყვეტია">ოპერატორთან</span>{% endif -%}
+{%- if item.at_operator and ctx.role != D.QC_OPERATOR %} <span class="tag tag-warn" title="ოპერატორს ჯერ არ უპასუხია — შეგიძლიათ ოპერატორამდე გადაწყვიტოთ">ოპერატორთან</span>{% endif -%}
 {%- endmacro %}
 
 {#- შეცვლის მოთხოვნის ორი განმარტება (2026-11-20). qcm — არსებული მიზეზის ველი (სახელი უცვლელი: comment / reason);

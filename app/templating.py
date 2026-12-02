@@ -445,6 +445,30 @@ def rework_count(ctx, request=None) -> int:
         return 0
 
 
+OPERATOR_RACE_MSG = "ოპერატორმა ამ დროს უკვე გადაწყვიტა — განაახლეთ გვერდი."
+_OP_DECISIONS = ("operator_dispute_stand", "operator_dispute_field_right")
+_QCM_DECISIONS = ("qcm_stand", "qcm_field_right", "qcm_both_right")
+
+
+def friendly_err(err, ctx, events=None):
+    """T-064: QC მენეჯერი / ადმინი ოპერატორის ეტაპზე გადაწყვეტს, ოპერატორი კი ამასობაში უკვე გადაწყვიტა → ვერსიის
+    კონფლიქტის ზოგადი ტექსტის ნაცვლად გასაგები მიზეზი. სხვა შემთხვევაში err უცვლელია (მხოლოდ ჩვენება)."""
+    if not err or getattr(ctx, "role", None) not in (D.QC_MANAGER, D.ADMIN):
+        return err
+    try:
+        from .workflow import CONFLICT_MSG
+    except Exception:
+        return err
+    if err != CONFLICT_MSG:
+        return err
+    last = None
+    for e in events or ():
+        if e.action in _OP_DECISIONS or e.action in _QCM_DECISIONS:
+            if last is None or e.id > last.id:
+                last = e
+    return OPERATOR_RACE_MSG if last is not None and last.action in _OP_DECISIONS else err
+
+
 def nav_counts(ctx, request=None):
     """მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე: „არ დათანხმებულები“ (QC მენეჯერი) და
     „სტატუსის მოთხოვნები“ = სამი განყოფილების ჯამი (request_counts; QC მენეჯერი / ადმინი). სხვა როლს — {}."""
@@ -511,6 +535,7 @@ env.globals["viewer_role"] = viewer_role
 env.globals["ui_contract"] = ui_contract
 env.globals["cr_notes"] = cr_notes
 env.globals["rework_count"] = rework_count
+env.globals["friendly_err"] = friendly_err
 env.globals["request_counts"] = request_counts
 env.globals["has_route"] = has_route
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402
