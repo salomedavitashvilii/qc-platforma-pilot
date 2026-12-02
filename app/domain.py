@@ -233,6 +233,12 @@ EVENT_LABELS = {
     "decision_change_void": "გადაწყვეტილების შეცვლის მოთხოვნა ბათილია",
     "decision_changed": "QC-მ გადაწყვეტილება შეცვალა",
     "legacy_import": "გადმოტანილია ძველი ცხრილიდან",
+    # T-063: „არ ვეთანხმები“ → ჯერ QC ოპერატორთან (services/dispute_operator)
+    "dispute_to_operator": "„არ ვეთანხმები“ გადაეცა QC ოპერატორს",
+    "operator_dispute_stand": "QC ოპერატორი: ხარვეზი რჩება — გადაეცა QC მენეჯერს",
+    "operator_dispute_field_right": "QC ოპერატორი: ველი მართალია",
+    "dispute_operator_reverted": "„არ ვეთანხმები“ დაუბრუნდა QC მენეჯერს (ტექნიკური)",
+    "qcm_note_to_operator": "QC მენეჯრის შენიშვნა ოპერატორისთვის",
 }
 
 SEVERITY_LABELS = {"Critical": "კრიტიკული", "Major": "მნიშვნელოვანი"}
@@ -253,6 +259,7 @@ FIELD_EVENT_LABELS = {**EVENT_LABELS,
     # 🔐 P1 (2026-11-21): ველს QC-ის შიდა როლი (ოპერატორი / მენეჯერი) არ უჩანს — მხოლოდ „ხარისხის კონტროლი“
     "operator_returned_to_field": f"{QC_ANON_LABEL}: დაბრუნდა შენიშვნით",
     "return_note_edited": f"{QC_ANON_LABEL}: დაბრუნების შენიშვნა შეიცვალა",   # T-047
+    "operator_dispute_field_right": f"{QC_ANON_LABEL}: ველი მართალია",          # T-063
 }
 FIELD_STATE_LABELS = {**STATE_LABELS, AWAITING_QCM: "არ დათანხმებული — ხარისხის კონტროლთან"}
 FIELD_QCM_DECISION_LABELS = {**QCM_DECISION_LABELS, QCM_FIELD_RIGHT: "ველი მართალია"}

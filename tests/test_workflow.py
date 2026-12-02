@@ -71,6 +71,8 @@ def test_disagreement_needs_manager_then_qcm_stands(db, people, item):
     assert "qcm_stand" not in available_actions(db, item, people["qcm"], D.QC_MANAGER)
     act(db, item, people["mgr"], D.FIELD_MANAGER, "manager_approve", comment="ვადასტურებ")
     assert item.state == D.AWAITING_QCM and item.dispute_count == 1
+    assert "qcm_stand" not in available_actions(db, item, people["qcm"], D.QC_MANAGER)   # T-063: ჯერ ოპერატორი
+    act(db, item, people["op"], D.QC_OPERATOR, "operator_dispute_stand", comment="ხარვეზი რჩება")
     with pytest.raises(WorkflowError):        # ახსნა სავალდებულოა
         act(db, item, people["qcm"], D.QC_MANAGER, "qcm_stand")
     db.rollback()
@@ -100,6 +102,7 @@ def test_field_right_requires_positive_mark_and_counts_as_qc_error(db, people, i
     send_negative(db, item, people["op"])
     act(db, item, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="x")
     act(db, item, people["mgr"], D.FIELD_MANAGER, "manager_approve")
+    act(db, item, people["op"], D.QC_OPERATOR, "operator_dispute_stand", comment="რჩება")   # T-063: ჯერ ოპერატორი
     with pytest.raises(WorkflowError):        # „დადებითი" მონიშვნის გარეშე ვერ შეინახება
         act(db, item, people["qcm"], D.QC_MANAGER, "qcm_field_right")
     db.rollback()
@@ -112,6 +115,7 @@ def test_both_right_closes_positive_without_error(db, people, item):
     send_negative(db, item, people["op"])
     act(db, item, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="x")
     act(db, item, people["mgr"], D.FIELD_MANAGER, "manager_approve")
+    act(db, item, people["op"], D.QC_OPERATOR, "operator_dispute_stand", comment="რჩება")   # T-063: ჯერ ოპერატორი
     act(db, item, people["qcm"], D.QC_MANAGER, "qcm_both_right", confirm_both_right="on")
     assert item.close_reason == D.CR_BOTH_RIGHT and item.verdict == D.POSITIVE
     assert item.both_right and not item.qc_error

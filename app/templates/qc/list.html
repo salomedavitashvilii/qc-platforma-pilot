@@ -46,13 +46,7 @@
   </span>
 </nav>
 
-{% if tab == 'todo' %}
-<div class="draft-chips" role="group" aria-label="შენახვის მიხედვით">
-  <a class="kchip {% if not draft %}on{% endif %}" href="/qc?{{ qs(draft='', saved='', page='') }}">ყველა გასავლელი <span class="muted">{{ counts.todo|num }}</span></a>
-  <a class="kchip {% if draft == 'saved' %}on{% endif %}" href="/qc?{{ qs(draft='saved', saved='', page='') }}">შენახული <span class="muted">{{ counts.saved|num }}</span></a>
-  <a class="kchip {% if draft == 'unsaved' %}on{% endif %}" href="/qc?{{ qs(draft='unsaved', saved='', page='') }}">შეუნახავი <span class="muted">{{ counts.unsaved|num }}</span></a>
-</div>
-{% endif %}
+{# T-063: ქვე-ზოლი „ყველა გასავლელი / შენახული / შეუნახავი“ წაიშალა (შენახული — ცალკე ჩანართი) #}
 <div class="card">
   <div class="card-body">
     <form class="filters qc-filters" method="get" action="/qc" hx-get="/qc" hx-target="#results" hx-push-url="true" hx-trigger="submit, change from:select, change from:.state-multi">

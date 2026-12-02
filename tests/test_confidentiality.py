@@ -72,6 +72,7 @@ def w(db):
                     {"version": a.version, "verdict": D.NEGATIVE, "qc_comment": "ფოტო აკლია"})
     apply(db, a, p["sv"], D.SURVEYOR, "field_respond", {"version": a.version, "response": D.R_DISAGREE, "comment": "ვერ ვეთანხმები"})
     apply(db, a, p["mgr"], D.FIELD_MANAGER, "manager_approve", {"version": a.version})
+    apply(db, a, p["op"], D.QC_OPERATOR, "operator_dispute_stand", {"version": a.version, "comment": "რჩება"})  # T-063
     ev_stand = apply(db, a, p["qcm"], D.QC_MANAGER, "qcm_stand", {"version": a.version, "comment": "ხარვეზი რჩება"})
     ev_admin = apply(db, a, p["admin"], D.ADMIN, "comment", {"once": "test-once-1", "comment": "გთხოვთ გაასწოროთ"})
     apply(db, a, p["op"], D.QC_OPERATOR, "request_verdict_change",

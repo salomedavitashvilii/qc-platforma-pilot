@@ -205,9 +205,15 @@ def _st_disagree(db, it, p):
     _go(db, it, p, "sv", D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="არა")
 
 
+def _st_at_operator(db, it, p):                                   # T-063: „არ ვეთანხმები“ ოპერატორთან
+    _st_disagree(db, it, p)
+    _go(db, it, p, "mgr", D.FIELD_MANAGER, "manager_approve")
+
+
 def _st_awaiting_qcm(db, it, p):
     _st_disagree(db, it, p)
     _go(db, it, p, "mgr", D.FIELD_MANAGER, "manager_approve")
+    _go(db, it, p, "op", D.QC_OPERATOR, "operator_dispute_stand", comment="რჩება")   # T-063: ჯერ ოპერატორი
 
 
 def _st_corrected(db, it, p):
@@ -248,6 +254,8 @@ CASES = [
     ("manager_respond", _st_returned_mgr, "mgr", D.FIELD_MANAGER, {"response": D.R_CORRECTED},
      D.NEGATIVE),
     ("qcm_stand", _st_awaiting_qcm, "qcm", D.QC_MANAGER, {"comment": "რჩება"}, D.NEGATIVE),
+    ("operator_dispute_stand", _st_at_operator, "op", D.QC_OPERATOR, {"comment": "რჩება"}, D.NEGATIVE),   # T-063
+    ("operator_dispute_field_right", _st_at_operator, "op", D.QC_OPERATOR, {}, D.NEGATIVE),               # T-063
     ("qcm_field_right", _st_awaiting_qcm, "qcm", D.QC_MANAGER, {"confirm_positive": "on"},
      D.NEGATIVE),
     ("qcm_both_right", _st_awaiting_qcm, "qcm", D.QC_MANAGER, {"confirm_positive": "on"},
@@ -311,7 +319,8 @@ def test_version_required_and_atomic(db, people, action, setup, who, role, form,
     s = fresh()
     try:
         assert s.get(QcItem, it.id).version == v + 1         # ზუსტად ერთხელ, არა v+2
-        assert count(s, QcEvent, item_id=it.id) == before[-1] + 1
+        # T-063: manager_approve → AWAITING_QCM + `dispute_to_operator` (იმავე ტრანზაქციაში) — ორი მოვლენა
+        assert count(s, QcEvent, item_id=it.id) == before[-1] + (2 if action == "manager_approve" else 1)
     finally:
         s.close()
 

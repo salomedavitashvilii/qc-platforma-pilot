@@ -35,6 +35,9 @@ DRAFT_FILTERS = {"saved": lambda: QcItem.draft_saved_at.is_not(None),
 TABS = {
     "todo": ("გასავლელი", lambda: QcItem.state == D.PENDING),
     "saved": ("შენახული", lambda: (QcItem.state == D.PENDING) & DRAFT_FILTERS["saved"]()),
+    # T-063: „არ დათანხმებული“ (AWAITING_QCM) — ოპერატორის გადასაწყვეტიც და QC მენეჯერთან მყოფიც; row.at_operator —
+    # ოპერატორის გადასაწყვეტი (services/dispute_operator)
+    "disputed": ("არ დათანხმებული", lambda: QcItem.state == D.AWAITING_QCM),
     "returned": ("უკან მობრუნებული", lambda: QcItem.state == D.AWAITING_QC),
     "sent": ("გაგზავნილი", lambda: QcItem.state.in_(SENT_STATES)),
     "closed": ("დასრულებული", lambda: QcItem.state == D.CLOSED),
@@ -124,6 +127,22 @@ def paginate_operator_queue(db, stmt, page, per_page, ctx=None):
         pos = {i: n for n, i in enumerate(chunk)}
         rows = sorted(db.scalars(stmt.where(QcItem.id.in_(chunk))).all(), key=lambda r: pos[r.id])
     return rows, len(ids), page, max(1, (len(ids) + per_page - 1) // per_page)
+
+
+def mark_rows(db, rows):
+    """T-063: სიის სტრიქონების ნიშნები (UI): row.disputed — „არ დათანხმებული“ (გაწითლება); row.at_operator — ოპერატორის
+    გადასაწყვეტი „არ ვეთანხმები“; row.has_manager_note — QC მენეჯრის შენიშვნა ოპერატორისთვის. მხოლოდ კითხვა."""
+    from ..services import dispute_operator as DO
+    from ..services import manager_note
+    ids = [r.id for r in rows]
+    disp = [r.id for r in rows if r.state == D.AWAITING_QCM]
+    at_op = set(db.scalars(select(QcItem.id).where(QcItem.id.in_(disp), DO.waiting_clause()))) if disp else set()
+    notes = manager_note.ids_with_note(db, ids)
+    for r in rows:
+        r.disputed = r.state == D.AWAITING_QCM
+        r.at_operator = r.id in at_op
+        r.has_manager_note = r.id in notes
+    return rows
 
 
 def restricted_filters(ctx, tab) -> bool:
@@ -320,12 +339,13 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
         pass                                                      # რიგი — paginate_operator_queue (ბლოკებით)
     elif tab in ("todo", "saved"):
         stmt = stmt.order_by(*QUEUE_ORDER)
-    elif tab == "returned":
+    elif tab in ("returned", "disputed"):
         stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     else:
         stmt = stmt.order_by(QcItem.updated_at.desc(), QcItem.id.desc())
     rows, total, page, pages = (paginate_operator_queue(db, stmt, page, f.per, ctx) if operator_queue
                                 else paginate_items(db, stmt, page, f.per, ctx=ctx))
+    mark_rows(db, rows)                                           # T-063: row.disputed / at_operator / has_manager_note
 
     tpl = "qc/_table.html" if request.headers.get("hx-request") else "qc/list.html"
     if tpl == "qc/_table.html":
@@ -414,6 +434,7 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
+    mark_rows(db, rows)                                           # T-063
     kinds = base.subquery()                                   # იგივე სია, რაც ზემოთ (ჩანართების რიცხვები)
     by_kind = dict(db.execute(select(kinds.c.kind, func.count()).group_by(kinds.c.kind)).all())
     flt = f.context(db, base)

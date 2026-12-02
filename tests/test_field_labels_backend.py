@@ -44,6 +44,7 @@ def w(db, people):
     _do(db, it, people["op"], D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ფოტო აკლია (ტესტი)")
     _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="არ ვეთანხმები")
     _do(db, it, people["mgr"], D.FIELD_MANAGER, "manager_approve")
+    _do(db, it, people["op"], D.QC_OPERATOR, "operator_dispute_stand", comment="რჩება")   # T-063: ჯერ ოპერატორი
     assert it.state == D.AWAITING_QCM
     return it
 

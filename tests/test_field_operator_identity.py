@@ -59,6 +59,7 @@ def world(db, people, monkeypatch):
     _do(db, b, op, D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="საზღვარი")
     _do(db, b, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="არ ვეთანხმები")
     _do(db, b, people["mgr"], D.FIELD_MANAGER, "manager_approve")
+    _do(db, b, op, D.QC_OPERATOR, "operator_dispute_stand", comment="რჩება")       # T-063: ჯერ ოპერატორი
     _do(db, b, op, D.QC_OPERATOR, "operator_note_to_qcm", comment="შიდა შენიშვნა", once="n1")
     _do(db, b, people["qcm"], D.QC_MANAGER, "qcm_stand", comment="ხარვეზი რჩება")
     # 3) ისტორიული Excel: ფურცელი = ოპერატორის სახელი; სახელი თავისუფალ ტექსტში; მიგრაციის წინა პასუხი

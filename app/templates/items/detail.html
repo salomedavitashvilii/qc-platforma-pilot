@@ -465,6 +465,42 @@
   </div>
   {% endif %}
 
+  {# ── T-063 (Backend, მინიმალური ფუნქციური მიერთება — ვიზუალი UI-ის ცალკე დავალებით):
+       manager_note — „მენეჯერის შენიშვნა“ (QC როლები, ველს არა); dispute_op — „არ ვეთანხმები“ ოპერატორთან. ── #}
+  {% if manager_note is defined and manager_note and ctx.role == D.QC_OPERATOR %}
+  <div class="card" id="manager-note">
+    <div class="card-head"><h2>მენეჯერის შენიშვნა</h2><span class="muted small">{{ manager_note.at|local_dt }}</span></div>
+    <div class="card-body"><div class="quote qcm">{{ manager_note.text }}</div></div>
+  </div>
+  {% endif %}
+  {%- set dop = dispute_op if dispute_op is defined else none -%}
+  {% if dop and dop.stand_note and ctx.role in (D.QC_MANAGER, D.ADMIN) %}
+  <div class="card" id="dispute-op-stand">
+    <div class="card-head"><h2>QC ოპერატორი: ხარვეზი რჩება</h2><span class="muted small">{{ dop.stand_at|local_dt }}</span></div>
+    <div class="card-body"><div class="quote qcm">{{ dop.stand_note }}</div></div>
+  </div>
+  {% endif %}
+  {% if dop and dop.at_operator and ctx.role != D.QC_OPERATOR %}
+  <p class="hint" id="dispute-op-wait">„არ ვეთანხმები“ ჯერ QC ოპერატორთანაა — გადაწყვეტილება მის შემდეგ.</p>
+  {% endif %}
+  {% if dop and dop.can_decide and 'operator_dispute_stand' in acts and not ctx.viewer %}
+  <div class="card" id="dispute-op">
+    <div class="card-head"><h2>„არ ვეთანხმები“ — თქვენი გადაწყვეტილება</h2></div>
+    <div class="card-body">
+      <form method="post" action="/items/{{ item.id }}/action">
+        <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
+        <label class="label" for="dop-c">განმარტება <span class="muted small">(„ხარვეზი რჩება“ — სავალდებულო, ჩანს მხოლოდ QC მენეჯერს; „ველი მართალია“ — არასავალდებულო)</span></label>
+        <textarea id="dop-c" name="comment" maxlength="2000" rows="3"></textarea>
+        {% if item.field_manager_id %}<label class="check small"><input type="checkbox" name="notify" value="on"> ✉ „ველი მართალია“ — მენეჯერს მეილითაც</label>{% endif %}
+        <div class="form-actions">
+          <button class="btn btn-primary" name="action" value="operator_dispute_stand" type="submit">ხარვეზი რჩება → QC მენეჯერს</button>
+          <button class="btn btn-secondary" name="action" value="operator_dispute_field_right" type="submit" data-confirm="ოქმი დადებითით დაიხურება და აღირიცხება QC შეცდომა. გავაგრძელოთ?">ველი მართალია</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
   {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): services/operator_return.detail_context → operator_return (QC როლები).
        ოპერატორი — დაბრუნების მიზეზი + „ამზომველთან დაბრუნება“ (operator_return_to_field, 2026-11-21); გადაწყვეტილებას / კოდებს
        ცვლის არსებულ „რედაქტირებაში“ (edit — მხოლოდ დაბრუნებულზე). QC მენეჯერი — ხედავს, რომ ოქმი ოპერატორთანაა. ── #}

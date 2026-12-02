@@ -26,6 +26,7 @@ def world2(db, people, world):
     _do(db, it, op, D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="საზღვარი")
     _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="არ ვეთანხმები")
     _do(db, it, people["mgr"], D.FIELD_MANAGER, "manager_approve")
+    _do(db, it, op, D.QC_OPERATOR, "operator_dispute_stand", comment="რჩება")      # T-063: ჯერ ოპერატორი
     _do(db, it, people["qcm"], D.QC_MANAGER, "qcm_return_to_operator", comment=INTERNAL)
     _do(db, it, op, D.QC_OPERATOR, "operator_return_to_field", comment=FIELD_NOTE, notify="on")
     assert it.state == D.AWAITING_FIELD

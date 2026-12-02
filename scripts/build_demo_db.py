@@ -239,10 +239,17 @@ def _sent_respond(v, resp):
     return lambda r: (r.send(v), r.field("sv", resp))
 
 
-def _disputed(r, v="negative"):
+def _at_operator(r, v="negative"):
+    """T-063: „არ ვეთანხმები“ → ჯერ QC ოპერატორთან (services/dispute_operator)."""
     r.send(v)
     r.field("sv", "disagree")
     r.do("fm", "manager_approve", comment="ვადასტურებ — ამზომველი მართალია (დემო)")
+
+
+def _disputed(r, v="negative"):
+    """„არ ვეთანხმები“ QC მენეჯერთან: ოპერატორმა გადაწყვიტა „ხარვეზი რჩება“ (T-063)."""
+    _at_operator(r, v)
+    r.do("op", "operator_dispute_stand", comment="ხარვეზი რჩება — საზღვარი ორთოფოტოს არ ემთხვევა (დემო)")
 
 
 def _stand_with_manager(r):
@@ -295,6 +302,9 @@ SCENARIOS = {
                                         r.do("fm", "manager_reject",
                                              comment="ხარვეზი მართლაც არის — გაასწორე (დემო)"))),
     "disagree_at_qcm": ((), _disputed),
+    "disagree_at_operator": ((), _at_operator),                       # T-063
+    "operator_field_right": ((), lambda r: (_at_operator(r), r.do(    # T-063: ოპერატორი — „ველი მართალია“
+        "op", "operator_dispute_field_right", comment="ველი მართალია (დემო)"))),
     "qcm_stand": ((), lambda r: (_disputed(r), r.do("qcm", "qcm_stand",
                                                     comment="ხარვეზი რჩება — იხ. ორთოფოტო (დემო)"),
                                  r.email("qcm_stand"))),

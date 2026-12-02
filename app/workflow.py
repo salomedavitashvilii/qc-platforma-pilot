@@ -220,10 +220,14 @@ def available_actions(db, item, user, role) -> list[str]:
     qcm = role in (D.QC_MANAGER, D.ADMIN)
     # „არ დათანხმებული“ → QC ოპერატორთან დაბრუნებული (services/operator_return, 2026-11-20): მოვლენებით, ბაზის ცვლილების გარეშე
     from .services import operator_return as OR
+    from .services import dispute_operator as DO
     returned = s == D.AWAITING_QCM and OR.is_returned(db, item)
+    # T-063: ველის „არ ვეთანხმები“ ჯერ ოპერატორის გადასაწყვეტია (აქტიური ოპერატორი) — QC მენეჯერს გადაწყვეტილება ჯერ არა
+    op_stage = s == D.AWAITING_QCM and DO.waiting(db, item)
     # Codex NO-GO (2026-11-20): ოპერატორთან აქტიურად დაბრუნებულზე QC მენეჯერს / ადმინს გადაწყვეტილების არცერთი გზა
     # (ვერდიქტი, შეფასება, რედაქტირება, მოთხოვნის დამტკიცება, გადანაწილება) ხელახალ წარდგენამდე; apply იგივეს ამოწმებს
-    locked = returned and qcm and OR.operator_problem(db, item) is None
+    returned_locked = returned and OR.operator_problem(db, item) is None
+    locked = qcm and (returned_locked or op_stage)
     if _qc_side(item, user, role):
         if s == D.PENDING:
             acts += ["save_review", "send"]
@@ -237,7 +241,9 @@ def available_actions(db, item, user, role) -> list[str]:
                 acts.append("change_verdict")
             elif s != D.AWAITING_QCM and pending_request(db, item) is None:
                 acts.append("request_verdict_change")
-            if in_dispute:
+            if in_dispute and op_stage:
+                acts += list(DO.ACTIONS)                 # T-063: „ხარვეზი რჩება“ / „ველი მართალია“ (მხოლოდ საკუთარი)
+            elif in_dispute:
                 acts.append("operator_note_to_qcm")      # მხოლოდ საკუთარი ოქმი (_qc_side → is_item_operator)
             if returned and role == D.QC_OPERATOR and OR.operator_problem(db, item) is None:
                 acts.append("operator_return_to_field")  # 2026-11-21: პირდაპირ ამზომველთან (QC მენეჯრის გარეშე)
@@ -251,14 +257,15 @@ def available_actions(db, item, user, role) -> list[str]:
                 if can_close_no_fix(item):                 # მესამე შედეგი (2026-11-19) — მხოლოდ „გავითვალისწინებთ“-ზე
                     acts.append("qc_close_no_fix")
     if qcm:
-        if s == D.AWAITING_QCM and not (returned and OR.operator_problem(db, item) is None):
+        if s == D.AWAITING_QCM and not (returned_locked or op_stage):
             acts += ["qcm_stand", "qcm_field_right", "qcm_both_right", "qcm_submit"]
         if s == D.AWAITING_QCM and role == D.QC_MANAGER and OR.block_reason(db, item, role) is None:
             acts.append("qcm_return_to_operator")
         if pending_request(db, item) is not None and not locked:
             acts += ["approve_verdict_change", "reject_verdict_change"]
         if s != D.CLOSED:
-            acts += (["assign_manager"] if locked else ["reassign", "assign_manager"])   # იმავე ოპერატორთან რჩება
+            # იმავე ოპერატორთან რჩება; T-063: ოპერატორის ეტაპზე გადანაწილება დასაშვებია (ახალ ოპერატორთან გრძელდება)
+            acts += (["assign_manager"] if qcm and returned_locked else ["reassign", "assign_manager"])
         # ლუკა, 2026-12-01: QC მენეჯერი / ადმინი ამზომველს ცვლის **ყოველთვის** — ნებისმიერ მდგომარეობაში (მოლოდინი,
         # დახურული, დაბლოკილი; არქივი — ზემოთ), მიზეზის გარეშე: „რედაქტირებით“ (თუ არის — იქაც ამზომველები იცვლება)
         # ან, სადაც ის არ არის, ცალკე „ამზომველების შეცვლით“ (დუბლი ფორმა არა). ორივე → _set_surveyors (+ შემდგენი).
@@ -510,9 +517,8 @@ def qcm_submit(db, item, user, role, form):
     raw = form.get("marks") or []
     marks = [m for m in (raw if isinstance(raw, list) else [raw]) if m in D.REVIEW_MARKS]
     # 2026-11-21 (სალომე): შეფასება არასავალდებულოა — ცარიელზე QcReview არ იქმნება (ავტომატური „სწორია“ — არა)
+    # T-063 §4: შენიშვნა ოპერატორისთვის ინახება შეფასების მონიშვნის გარეშეც (→ qcm_note_to_operator, QcReview-ის გარეშე)
     op_note = (form.get("operator_comment") or "").strip()
-    if not marks and op_note:
-        raise WorkflowError("შენიშვნა ოპერატორისთვის შეფასებასთან ერთად ინახება — მონიშნეთ შეფასებაც ან წაშალეთ შენიშვნა.")
     if D.MARK_CORRECT in marks and len(marks) > 1:
         raise WorkflowError("„სწორია“ სხვა შენიშვნასთან ერთად ვერ მოინიშნება.")
     sv = (form.get("surveyor_comment") or "").strip()
@@ -521,7 +527,7 @@ def qcm_submit(db, item, user, role, form):
     ev = apply(db, item, user, role, decision, {
         "version": form.get("version"), "comment": sv, "manager_required": form.get("manager_required"),
         "confirm_positive": "on"})                    # დადებითი — რადიოს არჩევანი + გაგზავნის დადასტურება (UI)
-    if marks:
+    if marks or op_note:
         apply(db, item, user, role, "review", {"marks": marks, "comment": op_note})
     return ev
 
@@ -1054,13 +1060,19 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
 
     elif action == "review":                                   # QC მენეჯერის შეფასება
         marks = [m for m in (form.get("marks") or []) if m in D.REVIEW_MARKS]
-        if not marks:
-            raise WorkflowError("მონიშნეთ შეფასება.")
+        if not marks and not comment:
+            raise WorkflowError("მონიშნეთ შეფასება ან დაწერეთ შენიშვნა ოპერატორისთვის.")
         if D.MARK_CORRECT in marks and len(marks) > 1:
             raise WorkflowError("„სწორია“ სხვა შენიშვნასთან ერთად ვერ მოინიშნება.")
-        _save_review(db, item, user, marks, comment, now)
-        data = {"marks": marks}
-        ev_action, to = "qc_reviewed", frm
+        if marks:
+            _save_review(db, item, user, marks, comment, now)
+            data = {"marks": marks}
+            ev_action, to = "qc_reviewed", frm
+        else:
+            # T-063 §4: შენიშვნა შეფასების გარეშე — QcReview არ იქმნება / არ იცვლება; QC-ის შიდა მოვლენა (ველს არ უჩანს)
+            comment = comment[:RETURN_NOTE_MAX]
+            data = {"note_only": True}
+            ev_action, to = "qcm_note_to_operator", frm
 
     elif action == "comment":
         if not comment and not any(getattr(f, "filename", "") for f in (files or [])):
@@ -1113,6 +1125,33 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         db.add(AuditLog(actor_id=user.id, action="return_note_edited", entity="qc_item", entity_id=item.id,
                         detail={**data, "role": role}))
         ev_action, to = "return_note_edited", frm
+    elif action == "operator_dispute_stand":                   # T-063: ოპერატორი — „ხარვეზი რჩება“ → QC მენეჯერი
+        from .services import dispute_operator as DO
+        if not comment:
+            raise WorkflowError("დაწერეთ განმარტება — რატომ რჩება ხარვეზი (ჩანს მხოლოდ QC მენეჯერს).")
+        if files:
+            raise WorkflowError("ამ გადაწყვეტილებას ფაილი არ ერთვის.")
+        comment = comment[:DO.REASON_MAX]
+        route = DO.last_route(db, item)
+        data = {"route_event_id": route.id if route else None}
+        db.add(AuditLog(actor_id=user.id, action=DO.STAND_EV, entity="qc_item", entity_id=item.id,
+                        detail={**data, "note": comment}))
+        ev_action, to = DO.STAND_EV, frm                       # რჩება AWAITING_QCM-ში — ახლა QC მენეჯრის გადასაწყვეტია
+    elif action == "operator_dispute_field_right":             # T-063: ოპერატორი — „ველი მართალია“ (= qcm_field_right)
+        from .services import dispute_operator as DO
+        if files:
+            raise WorkflowError("ამ გადაწყვეტილებას ფაილი არ ერთვის.")
+        comment = comment[:DO.REASON_MAX]
+        route = DO.last_route(db, item)
+        data = {"before": item.verdict, "route_event_id": route.id if route else None}
+        item.verdict = D.POSITIVE
+        item.checked_at = item.checked_at or now
+        item.qc_error = True
+        item.qcm_decision = D.QCM_FIELD_RIGHT
+        _close(item, D.CR_QC_ERROR)
+        db.add(AuditLog(actor_id=user.id, action=DO.FIELD_RIGHT_EV, entity="qc_item", entity_id=item.id,
+                        detail={**data, "note": comment or None}))
+        ev_action, to = DO.FIELD_RIGHT_EV, item.state
     elif action == "operator_note_to_qcm":
         # „არ ვეთანხმები“: ოპერატორის კომენტარი QC მენეჯერს — QC-ის შიდა მოვლენა (ველს არ ჩანს, scope.QC_INTERNAL_EVENTS);
         # მდგომარეობა / ვერდიქტი / კოდები / რიგი უცვლელია (სალომე, 2026-11-17)
@@ -1131,6 +1170,10 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         raise WorkflowError(NEED_SURVEYOR)
 
     ev = _event(db, item, user, role, ev_action, frm, to, comment, data or None)
+    if item.state == D.AWAITING_QCM and frm != D.AWAITING_QCM:
+        # T-063: „არ ვეთანხმები“ → ჯერ QC ოპერატორთან (შესაფერისი ოპერატორი); სხვაგვარად — QC მენეჯერთან, როგორც დღემდე
+        from .services import dispute_operator as DO
+        DO.route_on_arrival(db, item, lambda a, d: _event(db, item, user, role, a, item.state, item.state, None, d))
     if files:
         save_files(db, item, ev, user, files)
     item.updated_at = now                            # version უკვე გაიზარდა (_bump_version) ან არ იზრდება
