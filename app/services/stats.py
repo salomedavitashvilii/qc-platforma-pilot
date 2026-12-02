@@ -416,7 +416,7 @@ def by_operator(db, ctx, f):
         out.append(d)
     seen = {r.id for r in rows}
     for uid, name in db.execute(select(User.id, User.full_name).where(User.id.in_(set(rc) - seen))):
-        d = dict.fromkeys(out[0].keys(), 0) if out else {}         # პერიოდში მხოლოდ გადამოწმება შეასრულა
+        d = dict.fromkeys(out[0].keys(), 0) if out else {"checked": 0}   # T-063: შემოწმებული ოქმი არცერთს — KeyError აღარ
         d.update({"id": uid, "name": name, "passed": passed.get(uid, 0), "pending": pend.get(uid, 0)})
         d.update({"recheck_" + k: v for k, v in rc[uid].items()})
         out.append(d)

@@ -110,7 +110,7 @@ def test_filters_apply_to_all_sheets_and_match_stats(db, people):
     assert "QC შეცდომა: yes" in [c.value for c in load_workbook(io.BytesIO(
         q.get(URL + "&qc_error=yes").content))[SR.FULL_SHEETS[0]]["A"] if c.value][-1]
     std = load_workbook(io.BytesIO(q.get(URL).content))                           # სტანდარტული — ფილტრის გარეშე
-    assert std.sheetnames == list(SR.FULL_SHEETS)
+    assert std.sheetnames == SR.sheet_names(True)          # T-063: + შემოწმებული პასუხების შიტი (QC მენეჯერი)
 
 
 def test_date_from_limits_totals_and_denominator(db, people):

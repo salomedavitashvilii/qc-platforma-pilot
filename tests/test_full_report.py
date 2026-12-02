@@ -65,7 +65,7 @@ def _table(ws):
 def test_three_sheets_columns_totals_and_percentages(db, people):
     _data(db, people)
     wb = _wb(login(people["qcm"], D.QC_MANAGER))
-    assert wb.sheetnames == list(SR.FULL_SHEETS)
+    assert wb.sheetnames == SR.sheet_names(True)   # T-063: + „შემოწმებული პასუხების სტატისტიკა“ (QC მენეჯერი)
 
     head, rows = _table(wb[SR.FULL_SHEETS[0]])                                  # 1. სპეციალისტები
     assert head == ["სპეციალისტი", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13",

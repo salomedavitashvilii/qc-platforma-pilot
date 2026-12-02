@@ -273,8 +273,8 @@ def nav_items(role):
         items.append(("/field", "ველის შემთხვევები", "field"))
     if role == D.COORDINATOR:
         items.append(("/checked", "გავლილი ოქმები", "checked"))
-    if role == D.QC_OPERATOR:                                      # საკუთარი სადავო ოქმები — მხოლოდ ნახვა (2026-11-17)
-        items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
+    # T-063c (ლუკა, 2026-12-02): QC ოპერატორს მენიუში „არ დათანხმებულები“ აღარ აქვს — „/qc → არ დათანხმებული“ ჩანართი;
+    # „ხელახლა გასავლელის“ ბმული იქვეა (qc/list.html). /qc/disagreements პირდაპირ მისამართზე რჩება (Backend).
     if role in (D.QC_MANAGER, D.ADMIN):
         items.append(("/qc/disagreements", "არ დათანხმებულები", "disputes"))
         from . import config as _cfg                          # ოქმის არქივი (QCP_ARCHIVE) — გამორთულზე არაფერი ჩანს
@@ -398,11 +398,17 @@ def _returned_count(db, ctx):
     return operator_return.returned_count(db, ctx)
 
 
+def _dispute_count(db, ctx):
+    from .services import dispute_operator
+    return dispute_operator.count_for_operator(db, ctx.user.id) if getattr(ctx, "role", None) == D.QC_OPERATOR else 0
+
+
 UI_CONTRACT = {
     "cr_surveyor_field": "surveyor_note",              # POST ველი ორივე მოთხოვნაში
     "cr_surveyor_note": _surveyor_note,                # fn(req, request) -> str | None
     "qcm_return_action": "qcm_return_to_operator",     # available_actions — მხოლოდ QC მენეჯერს
     "rework_count": _returned_count,                   # fn(db, ctx) -> int — ოპერატორის აქტიური დაბრუნებული
+    "dispute_count": _dispute_count,                   # fn(db, ctx) -> int — T-063: ოპერატორის საწყისი „არ ვეთანხმები“
 }
 
 
@@ -445,7 +451,7 @@ def nav_counts(ctx, request=None):
     role = getattr(ctx, "role", None)
     if role == D.QC_OPERATOR:               # „ხელახლა გასავლელი“ — მხოლოდ სამუშაო (Backend-ის კონტრაქტით), არა View Mode
         n = rework_count(ctx, request)
-        return {"disputes": n} if n else {}
+        return {"qc": n} if n else {}        # T-063c: „არ დათანხმებულები“ მენიუში აღარ აქვს — badge „ხარისხის კონტროლზე“
     if role not in (D.QC_MANAGER, D.ADMIN):
         return {}
     from sqlalchemy import func, select

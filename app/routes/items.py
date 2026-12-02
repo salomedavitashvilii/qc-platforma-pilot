@@ -23,6 +23,7 @@ from ..services import repeat_codes
 from ..services import response_history
 from ..templating import item_dt
 from ..services import anon, change_requests, decision_change, legacy_privacy, notify, operator_return, qc_notes
+from ..services import dispute_operator, manager_note
 from ..services.listfilter import team_members
 from ..services import edit_changes
 from ..workflow import (MAX_SURVEYORS, ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
@@ -36,7 +37,7 @@ router = APIRouter()
 
 _ZONES = {}
 NOTIFY_ACTIONS = ("qc_returned", "qcm_stand", "qcm_field_right", "qcm_both_right", "comment",
-                  "operator_returned_to_field")
+                  "operator_returned_to_field", "operator_dispute_field_right")       # T-063 (✉ — მონიშვნით)
 
 
 def zone_names():
@@ -167,6 +168,10 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         response_history=response_history.history(db, ctx, item),
         # „არ დათანხმებული“ → QC ოპერატორთან დაბრუნება (services/operator_return.detail_context — UI კონტრაქტი)
         operator_return=operator_return.detail_context(db, ctx, item),
+        # T-063: „არ ვეთანხმები“ ჯერ QC ოპერატორთან (services/dispute_operator.detail_context — UI კონტრაქტი)
+        dispute_op=dispute_operator.detail_context(db, ctx, item),
+        # T-063 §4: „მენეჯერის შენიშვნა“ ოპერატორისთვის (services/manager_note; ველს — None)
+        manager_note=manager_note.for_detail(db, ctx, item),
         # QC ოპერატორის ერთიანი ბარათი „გადაწყვეტილების შეცვლის მოთხოვნა“ (services/change_requests, 2026-11-19)
         change_card=change_requests.operator_card(db, ctx, item, acts, dc_ctx),
         unresolved_surveyor=({"file_name": (item.sporadic_meta or {}).get("file_surveyor"),
@@ -230,6 +235,8 @@ MESSAGES = {
     "assign_manager": "მენეჯერი მიეწერა.", "review": "შეფასება შენახულია.",
     "comment": "კომენტარი დაემატა.",
     "operator_note_to_qcm": "კომენტარი QC მენეჯერს დაემატა.",
+    "operator_dispute_stand": "ხარვეზი რჩება — ოქმი გადაეცა QC მენეჯერს.",
+    "operator_dispute_field_right": "ველი მართალია — ოქმი დადებითით დაიხურა, აღირიცხა QC შეცდომა.",
     "edit_return_note": "დაბრუნების შენიშვნა შეიცვალა.",
 }
 # ველის როლით QC-ის როლი არ ჩანს (T-031) — მხოლოდ ის, რაც ველს შეიძლება გამოუჩნდეს და განსხვავდება

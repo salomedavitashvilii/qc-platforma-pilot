@@ -114,6 +114,17 @@
     <div class="card"><div class="card-body flush table-wrap" id="rep-table"></div></div>
   </section>
 
+  {# T-063 §5: შემოწმებული პასუხები — Backend checked_answers (მხოლოდ QC მენეჯერი / ადმინი; სხვა როლს ველი არ მოდის → ბლოკი არ ჩანს) #}
+  {% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}
+  <section class="sec" id="chk-ans" hidden aria-labelledby="chk-h">
+    <div class="sec-head">
+      <h2 id="chk-h"><span class="sec-num">ცხრილი</span> შემოწმებული პასუხების სტატისტიკა</h2>
+      <p class="hint" id="chk-sub">ველიდან დაბრუნებული პასუხის გადამოწმება QC ოპერატორის მიერ — დღე, როცა ოპერატორმა იმოქმედა (თბილისის დროით).</p>
+    </div>
+    <div class="card"><div class="card-body flush table-wrap" id="chk-table"></div></div>
+  </section>
+  {% endif %}
+
   {# ოპერატორების შედარება — GET /api/stats/operators (Backend: QC მენეჯერი, ადმინი, კოორდინატორი, სამსახურის უფროსი;
      სხვა როლს 403 → ბლოკი არ ჩანს). მეტრიკის გადართვა — კლიენტზე, ერთი მოთხოვნით. #}
   {% if ctx.role in (D.QC_MANAGER, D.ADMIN, D.COORDINATOR, D.HEAD_OF_SERVICE) %}

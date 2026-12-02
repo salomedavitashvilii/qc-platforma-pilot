@@ -64,7 +64,11 @@ QC_INTERNAL_EVENTS = ("assigned", "review_saved", "reassigned", "verdict_change_
                       "delete_requested", "delete_rejected", "archived",
                       "decision_change_requested", "decision_change_rejected", "decision_change_void",
                       "qcm_returned_to_operator", "operator_resubmitted",   # services/operator_return (2026-11-20)
-                      "state_migrated", "state_migration_reverted")
+                      "state_migrated", "state_migration_reverted",
+                      # T-063: „არ ვეთანხმები“ ოპერატორთან, ოპერატორის „ხარვეზი რჩება“, მენეჯრის შენიშვნა ოპერატორს
+                      "dispute_to_operator", "operator_dispute_stand", "dispute_operator_reverted",
+                      "operator_dispute_note",                       # „ველი მართალია“-ს განმარტება (6af16b1 P1)
+                      "qcm_note_to_operator")
 
 
 def event_filter(ctx):

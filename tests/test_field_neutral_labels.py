@@ -87,6 +87,7 @@ def neutral_world(db, monkeypatch):
         apply(db, i, p["mgr"], D.FIELD_MANAGER, "manager_approve", {})
         key = decision or "awaiting"
         if decision:
+            apply(db, i, p["op"], D.QC_OPERATOR, "operator_dispute_stand", {"comment": "Synthetic stand"})  # T-063
             events[decision] = apply(db, i, p["qcm"], D.QC_MANAGER, decision,
                                      {"confirm_positive": "on", "comment": "Synthetic decision"})
         events[f"comment_{key}"] = apply(db, i, p["admin"], D.ADMIN, "comment",

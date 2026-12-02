@@ -1,4 +1,4 @@
-{% from "_macros.html" import state_chip, verdict, response, codes, pager, legend, surveyors, managers, presence with context %}
+{% from "_macros.html" import state_chip, verdict, response, codes, pager, legend, surveyors, managers, presence, row_flags with context %}
 {% from "_icons.html" import icon %}
 {%- set base = list_url|default('/qc') -%}
 <div class="card">
@@ -16,8 +16,8 @@
       </tr></thead>
       <tbody>
       {% for i in rows %}
-        <tr class="clickable r-{{ operator_color(i.state, i.is_draft) }}" data-id="{{ i.id }}" data-href="/items/{{ i.id }}?back={{ (base ~ '?' ~ qs())|urlencode }}{% if tab == 'todo' %}&queue=1{% endif %}">
-          <td data-label="ოქმის#" class="mono">{{ presence(i) }}<a href="/items/{{ i.id }}?back={{ (base ~ '?' ~ qs())|urlencode }}">{{ i.protocol_number }}</a><button type="button" class="peek" data-peek="/items/{{ i.id }}" aria-label="სწრაფი ნახვა — {{ i.protocol_number }}" title="სწრაფი ნახვა">{{ icon('eye', 15) }}</button>{% if i.kind == D.SPORADIC %} <span class="tag kind-sporadic">სპორ.</span>{% endif %}</td>
+        <tr class="clickable r-{{ 'disputed' if i.disputed else operator_color(i.state, i.is_draft) }}" data-id="{{ i.id }}" data-href="/items/{{ i.id }}?back={{ (base ~ '?' ~ qs())|urlencode }}{% if tab == 'todo' %}&queue=1{% endif %}">
+          <td data-label="ოქმის#" class="mono">{{ presence(i) }}<a href="/items/{{ i.id }}?back={{ (base ~ '?' ~ qs())|urlencode }}">{{ i.protocol_number }}</a><button type="button" class="peek" data-peek="/items/{{ i.id }}" aria-label="სწრაფი ნახვა — {{ i.protocol_number }}" title="სწრაფი ნახვა">{{ icon('eye', 15) }}</button>{% if i.kind == D.SPORADIC %} <span class="tag kind-sporadic">სპორ.</span>{% endif %}{{ row_flags(i) }}</td>
           <td data-label="საკ. კოდი" class="cad">{{ i.cadcode }}</td>
           <td data-label="თარიღი" class="nowrap">{{ i.drawing_date|date }}</td>
           <td data-label="ამზომველი">{{ surveyors(i) }}</td>

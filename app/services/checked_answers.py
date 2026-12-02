@@ -1,0 +1,105 @@
+# -*- coding: utf-8 -*-
+"""
+T-063 §5: „შემოწმებული პასუხების სტატისტიკა“ (QC მენეჯერი + ადმინი). ფორმატი = „სპეციალისტების სტატისტიკა“:
+სპეციალისტი | დღეები სვეტებად (მიმდინარე კვირა, ორშ–პარ) | სულ გადამოწმებული პასუხი. „1 ივლისიდან“ / „ხარვეზი %“ — არა.
+
+  უჯრა = QC ოპერატორის მოქმედებების რაოდენობა:
+    • ველიდან დაბრუნებული პასუხის გადამოწმება (AWAITING_QC): „შესწორდა“ (qc_confirmed), „არ შესწორდა“ (qc_returned),
+      „დაიხურა გამოსწორების გარეშე“ (qc_closed_no_fix);
+    • „არ ვეთანხმები“-ზე ოპერატორის გადაწყვეტილება (services/dispute_operator: ხარვეზი რჩება / ველი მართალია).
+  დღე = ოპერატორის მოქმედების დრო (QcEvent.at), Asia/Tbilisi (stats.tbilisi_date). ავტორი — მოვლენის actor_id,
+  მხოლოდ QC ოპერატორის როლით შესრულებული. არქივირებული ოქმი არ ითვლება (როგორც რეპორტში). მხოლოდ კითხვა.
+"""
+import datetime as dt
+from collections import defaultdict
+
+from sqlalchemy import select
+
+from .. import domain as D
+from ..models import QcEvent, QcItem, User
+from . import dispute_operator as DO
+from . import stats as S
+
+ACTIONS = S.RECHECK_CONFIRM + S.RECHECK_RETURN + S.RECHECK_NO_FIX + (DO.STAND_EV, DO.FIELD_RIGHT_EV)
+TITLE = "შემოწმებული პასუხების სტატისტიკა"
+ROLES = (D.QC_MANAGER, D.ADMIN)
+
+
+def allowed(ctx) -> bool:
+    return getattr(ctx, "role", None) in ROLES
+
+
+def _operators(f):
+    ops = [int(x) for x in (f.get("operators") or []) if str(x).isdigit()]
+    if str(f.get("operator") or "").isdigit():
+        ops.append(int(f["operator"]))
+    return ops
+
+
+def item_conditions(ctx, f, db):
+    """Codex NO-GO (6af16b1, P2): ოქმის აქტიური ფილტრები (სახეობა / წყარო / მენეჯერი / ამზომველი / ზონა / ვერდიქტი /
+    სტატუსი / კოდი / ჯგუფი / სიმძიმე / QC შეცდომა …) — stats.conditions-ით, იგივე წესით, რაც /stats-სა და რეპორტში.
+    თარიღი და ოპერატორი აქ არ მონაწილეობს: დღე = მოქმედების დრო, ოპერატორი = მოქმედების ავტორი (build)."""
+    clean = {**f, "date_from": "", "date_to": "", "operator": "", "operators": [], "operator_by": ""}
+    return S.conditions(ctx, clean, checked_only=False, db=db)
+
+
+def build(db, lo: dt.date, hi: dt.date, total_from: dt.date, f=None, ctx=None) -> dict:
+    """{"columns": [{key, label}] (lo..hi, ორშ–პარ), "rows": [{operator_id, label, values, total}],
+    "date_from", "date_to", "total_from"}. total — [total_from, hi]. ctx-ით — ოქმის ფილტრებიც (item_conditions)."""
+    f = f or {}
+    days = []
+    cur = lo
+    while cur <= hi:
+        if cur.weekday() < 5:
+            days.append(cur)
+        cur += dt.timedelta(days=1)
+    start = S._date(min(total_from, lo).isoformat())
+    end = S._date(hi.isoformat(), end=True)
+    q = (select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id)
+         .where(QcEvent.action.in_(ACTIONS), QcEvent.actor_role == D.QC_OPERATOR, QcEvent.actor_id.is_not(None),
+                QcEvent.at >= start, QcEvent.at <= end, QcItem.state != D.ARCHIVED))
+    if ctx is not None:
+        q = q.where(item_conditions(ctx, f, db))
+    ops = _operators(f)
+    if ops:
+        q = q.where(QcEvent.actor_id.in_(ops))
+    per = defaultdict(lambda: defaultdict(int))
+    tot = defaultdict(int)
+    keys = {d.isoformat() for d in days}
+    for actor, at in db.execute(q):
+        day = S.tbilisi_date(at)
+        if day < total_from:
+            continue
+        tot[actor] += 1
+        if day.isoformat() in keys:
+            per[actor][day.isoformat()] += 1
+    names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(list(tot) or [-1]))).all())
+    rows = [{"operator_id": i, "label": names.get(i, "—"),
+             "values": [per[i][d.isoformat()] for d in days], "total": tot[i]}
+            for i in sorted(tot, key=lambda x: (names.get(x) or "", x))]
+    return {"columns": [{"key": d.isoformat(), "label": f"{d:%d.%m}"} for d in days], "rows": rows,
+            "date_from": lo.isoformat(), "date_to": hi.isoformat(), "total_from": total_from.isoformat()}
+
+
+def for_filters(db, f, ctx=None) -> dict:
+    """იგივე პერიოდი, რაც ერთიან რეპორტში (stat_reports.full_period): მიმდინარე კვირა ორშ–პარ (ან date_to-ს კვირა);
+    „სულ“ — date_from-იდან ან მთელი დრო."""
+    from . import stat_reports as SR
+    lo, hi, _since = SR.full_period(f)
+    start = S._day(f.get("date_from")) or SR.ALL_TIME
+    return build(db, lo, hi, start, f, ctx)
+
+
+def write_sheet(wb, data):
+    """Excel: ცალკე შიტი TITLE (სპეციალისტი | დღეები | სულ გადამოწმებული პასუხი)."""
+    from .stat_reports import CHECKED_SHEET            # Excel-ის 31-სიმბოლოიანი ზღვარი — შემოკლებული სახელი
+    ws = wb.create_sheet(CHECKED_SHEET)
+    ws.append(["სპეციალისტი"] + [c["label"] for c in data["columns"]] + ["სულ გადამოწმებული პასუხი"])
+    for r in data["rows"]:
+        ws.append([r["label"]] + list(r["values"]) + [r["total"]])
+    ws.append([])
+    ws.append([f"უჯრა = QC ოპერატორის გადამოწმებული პასუხები: ველიდან დაბრუნებული პასუხი (შესწორდა / არ შესწორდა / "
+               f"დაიხურა გამოსწორების გარეშე) + „არ ვეთანხმები“-ზე ოპერატორის გადაწყვეტილება. დღე = მოქმედების დრო, "
+               f"თბილისის დროით. „სულ“ — {data['total_from']}-იდან {data['date_to']}-მდე. არქივირებული ოქმი არ ითვლება."])
+    return ws

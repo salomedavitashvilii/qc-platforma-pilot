@@ -266,6 +266,13 @@ def workbook(data):
 #  ნაგულისხმევი: წყარო — ყველა (ახალი + ისტორიული), სვეტები — მხოლოდ ორშ–პარ, „სულ“ / საშუალო — D.REPORT_SINCE-იდან.
 # ══════════════════════════════════════════════════════════════════════
 FULL_SHEETS = ("სპეციალისტების სტატისტიკა", "პერიოდული შედეგები", "QC შედეგების შეჯამება")
+# T-063 §5: მეოთხე შიტი „შემოწმებული პასუხების სტატისტიკა“ — „სპეციალისტების სტატისტიკის“ გვერდით (index 1), მხოლოდ
+# QC მენეჯერს / ადმინს (services/checked_answers.allowed). FULL_SHEETS-ის ინდექსები (0, 1, 2) უცვლელია.
+CHECKED_SHEET = "შემოწმ. პასუხების სტატისტიკა"        # Excel: შიტის სახელი ≤ 31 სიმბოლო
+
+
+def sheet_names(with_checked: bool) -> list:
+    return [FULL_SHEETS[0]] + ([CHECKED_SHEET] if with_checked else []) + list(FULL_SHEETS[1:])
 NO_SOURCE = "წყარო არ არის"
 ALL_TIME = dt.date(2000, 1, 1)                    # „სულ“ — მთელი დრო (სალომე, 2026-11-18); საშუალო — REPORT_SINCE-იდან
 MONTHS_FROM = ("იანვრიდან", "თებერვლიდან", "მარტიდან", "აპრილიდან", "მაისიდან", "ივნისიდან", "ივლისიდან",
@@ -362,7 +369,9 @@ def full_report(db, ctx, f, source=None) -> dict:
         m = dt.date.fromisoformat(c["key"])
         c["label"] = f"{m:%d.%m}–{m + dt.timedelta(days=4):%d.%m}"
     applied = {k: v for k, v in f.items() if v and k in FILTER_LABELS}
-    return {"daily": daily, "weekly": weekly, "decisions": decisions, "date_from": lo.isoformat(),
+    from . import checked_answers as CA                  # T-063 §5 — იგივე კვირა და „სულ“-ის დასაწყისი
+    checked = CA.build(db, lo, hi, tot_from, f, ctx) if CA.allowed(ctx) else None
+    return {"daily": daily, "checked_answers": checked, "weekly": weekly, "decisions": decisions, "date_from": lo.isoformat(),
             "date_to": hi.isoformat(), "since": since.isoformat(), "source": f["source"],
             "total_from": start.isoformat() if start else None, "show_errors": show_err, "filters": applied}
 
@@ -447,6 +456,13 @@ def full_workbook(rep):
               "ფილტრები: " + (", ".join(f"{FILTER_LABELS[k]}: {v}" for k, v in rep.get("filters", {}).items())
                               or "— (სტანდარტული რეპორტი)")):
         ws.append([t])
+
+    # ── 1ბ. შემოწმებული პასუხების სტატისტიკა (T-063 §5; მხოლოდ QC მენეჯერი / ადმინი) ──
+    if rep.get("checked_answers") is not None:
+        from . import checked_answers as CA
+        ca = CA.write_sheet(wb, rep["checked_answers"])
+        wb.move_sheet(ca, offset=1 - wb.index(ca))
+        style(ca, len(rep["checked_answers"]["columns"]) + 2, rows=len(rep["checked_answers"]["rows"]) + 1)
 
     # ── 2. პერიოდული შედეგები ──
     w = rep["weekly"]

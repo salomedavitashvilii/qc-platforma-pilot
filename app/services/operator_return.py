@@ -45,6 +45,13 @@ def waiting_operator_clause():
     """SQL პირობა `waiting_operator()`-ისთვის: ოქმი ოპერატორთანაა დაბრუნებული და ოპერატორი (აქტიური, QC ოპერატორის
     როლით) ისევ შეძლებს დამუშავებას. ასეთი ოქმი QC მენეჯერის „გადასაწყვეტში“ არ ითვლება (სალომე, 2026-12-01) —
     გადაწყვეტილება მისთვის ისედაც დაბლოკილია. ოპერატორი არააქტიურია → დაბლოკვა იხსნება და ოქმი ისევ „გადასაწყვეტშია“."""
+    from . import dispute_operator as DO
+    # T-063: ველის „არ ვეთანხმები“ ჯერ ოპერატორთანაა (services/dispute_operator) — QC მენეჯრის „გადასაწყვეტში“ ჯერ არა
+    return or_(returned_waiting_clause(), DO.waiting_clause())
+
+
+def returned_waiting_clause():
+    """SQL: QC მენეჯერმა დაუბრუნა ოპერატორს (qcm_returned_to_operator) და აქტიური ოპერატორი ჯერ არ დაასრულა."""
     op_role = exists().where(UserRole.user_id == QcItem.operator_id, UserRole.role == D.QC_OPERATOR)
     op_active = exists().where(User.id == QcItem.operator_id, User.active.is_(True))
     return and_(returned_clause(), op_active, op_role)
@@ -88,18 +95,24 @@ def block_reason(db, item, role) -> str | None:
         return "დაბრუნება შეიძლება მხოლოდ „არ დათანხმებულ“ ოქმზე."
     if is_returned(db, item):
         return "ოქმი უკვე დაბრუნებულია QC ოპერატორთან — ელოდება ხელახალ განხილვას."
+    from . import dispute_operator as DO
+    if DO.waiting(db, item):
+        return "ოქმი ჯერ QC ოპერატორთანაა — ელოდება მის გადაწყვეტილებას „არ ვეთანხმები“-ზე."
     return operator_problem(db, item)
 
 
 def waiting_operator(db, item) -> bool:
     """QC მენეჯერის გადაწყვეტილება ჯერ დაბლოკილია: ოქმი ოპერატორთანაა და ოპერატორი ჯერ ისევ შეძლებს დამუშავებას."""
-    return is_returned(db, item) and operator_problem(db, item) is None
+    from . import dispute_operator as DO          # T-063: + „არ ვეთანხმები“ ოპერატორის ეტაპზე
+    return (is_returned(db, item) and operator_problem(db, item) is None) or DO.waiting(db, item)
 
 
 def returned_count(db, ctx) -> int:
     """QC ოპერატორის მენიუს badge: მისთვის დაბრუნებული და ჯერ დაუსრულებელი ოქმები (მიმდინარე მდგომარეობით)."""
     if ctx.role != D.QC_OPERATOR:
         return 0
+    # Codex NO-GO (6af16b1, P2): მხოლოდ QC მენეჯრის დაბრუნება (endpoint / „ხელახლა გასავლელი“ / ?sub=returned).
+    # ოპერატორის საწყისი „არ ვეთანხმები“ — ცალკე რიცხვი: dispute_operator.count_for_operator (UI_CONTRACT dispute_count)
     return db.scalar(select(func.count(QcItem.id)).where(QcItem.operator_id == ctx.user.id, returned_clause())) or 0
 
 

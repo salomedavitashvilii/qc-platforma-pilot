@@ -16,6 +16,7 @@ from .. import scope
 from ..db import get_db
 from ..models import ItemPerson, QcEvent, QcItem, VerdictRequest
 from ..security import require
+from ..services import dispute_operator as DO
 from ..services import operator_return as OR
 from ..services import qc_notes
 from ..services import count_cache as CC
@@ -35,6 +36,9 @@ DRAFT_FILTERS = {"saved": lambda: QcItem.draft_saved_at.is_not(None),
 TABS = {
     "todo": ("გასავლელი", lambda: QcItem.state == D.PENDING),
     "saved": ("შენახული", lambda: (QcItem.state == D.PENDING) & DRAFT_FILTERS["saved"]()),
+    # T-063: „არ დათანხმებული“ (AWAITING_QCM) — ოპერატორის გადასაწყვეტიც და QC მენეჯერთან მყოფიც; row.at_operator —
+    # ოპერატორის გადასაწყვეტი (services/dispute_operator)
+    "disputed": ("არ დათანხმებული", lambda: QcItem.state == D.AWAITING_QCM),
     "returned": ("უკან მობრუნებული", lambda: QcItem.state == D.AWAITING_QC),
     "sent": ("გაგზავნილი", lambda: QcItem.state.in_(SENT_STATES)),
     "closed": ("დასრულებული", lambda: QcItem.state == D.CLOSED),
@@ -124,6 +128,22 @@ def paginate_operator_queue(db, stmt, page, per_page, ctx=None):
         pos = {i: n for n, i in enumerate(chunk)}
         rows = sorted(db.scalars(stmt.where(QcItem.id.in_(chunk))).all(), key=lambda r: pos[r.id])
     return rows, len(ids), page, max(1, (len(ids) + per_page - 1) // per_page)
+
+
+def mark_rows(db, rows):
+    """T-063: სიის სტრიქონების ნიშნები (UI): row.disputed — „არ დათანხმებული“ (გაწითლება); row.at_operator — ოპერატორის
+    გადასაწყვეტი „არ ვეთანხმები“; row.has_manager_note — QC მენეჯრის შენიშვნა ოპერატორისთვის. მხოლოდ კითხვა."""
+    from ..services import dispute_operator as DO
+    from ..services import manager_note
+    ids = [r.id for r in rows]
+    disp = [r.id for r in rows if r.state == D.AWAITING_QCM]
+    at_op = set(db.scalars(select(QcItem.id).where(QcItem.id.in_(disp), DO.waiting_clause()))) if disp else set()
+    notes = manager_note.ids_with_note(db, ids)
+    for r in rows:
+        r.disputed = r.state == D.AWAITING_QCM
+        r.at_operator = r.id in at_op
+        r.has_manager_note = r.id in notes
+    return rows
 
 
 def restricted_filters(ctx, tab) -> bool:
@@ -320,12 +340,13 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
         pass                                                      # რიგი — paginate_operator_queue (ბლოკებით)
     elif tab in ("todo", "saved"):
         stmt = stmt.order_by(*QUEUE_ORDER)
-    elif tab == "returned":
+    elif tab in ("returned", "disputed"):
         stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     else:
         stmt = stmt.order_by(QcItem.updated_at.desc(), QcItem.id.desc())
     rows, total, page, pages = (paginate_operator_queue(db, stmt, page, f.per, ctx) if operator_queue
                                 else paginate_items(db, stmt, page, f.per, ctx=ctx))
+    mark_rows(db, rows)                                           # T-063: row.disputed / at_operator / has_manager_note
 
     tpl = "qc/_table.html" if request.headers.get("hx-request") else "qc/list.html"
     if tpl == "qc/_table.html":
@@ -396,11 +417,15 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
         p["kind"] = default_kind(ctx)
     base = select(QcItem).where(scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)
     extra = {}
-    if ctx.role in (D.QC_MANAGER, D.ADMIN):
-        # ლუკა, 2026-12-01: QC მენეჯერს ჩანს **მხოლოდ** პასუხგასაცემი „არ ვეთანხმები“ (to_decide_clause): ოპერატორთან
-        # დაბრუნებული (აქტიური ოპერატორი) — არა, სანამ ოპერატორი ხელახლა არ წარადგენს ან არააქტიური არ გახდება.
-        # ქვეჩანართი „ოპერატორთან“ (sub=returned) აღარ არის — `sub` შაბლონს არ გადაეცემა. ოქმი ძებნით / გვერდით რჩება.
-        base = base.where(~OR.waiting_operator_clause())
+    qcm = ctx.role in (D.QC_MANAGER, D.ADMIN)
+    count_base = base
+    if qcm:
+        # ლუკა, 2026-12-01: QC მენეჯერთან დაბრუნებული (qcm_returned_to_operator, აქტიური ოპერატორი) — სიაში არა.
+        # T-063b (ლუკა, 2026-12-02): „არ ვეთანხმები“, რომელიც ჯერ ოპერატორის გადასაწყვეტია (services/dispute_operator),
+        # სიაში **ჩანს** (row.at_operator; გადაწყვეტილება დაბლოკილია), მაგრამ რაოდენობაში — არა: decide_total / by_kind =
+        # მხოლოდ მენეჯერის გადასაწყვეტი (OR.to_decide_clause — იგივე, რაც მენიუს badge-სა და მთავარ გვერდზე).
+        base = base.where(~OR.returned_waiting_clause())
+        count_base = select(QcItem).where(scope.item_filter(ctx), OR.to_decide_clause())
     else:
         # QC ოპერატორი: sub=returned — QC მენეჯერის მიერ მისთვის დაბრუნებული (ხელახლა გასავლელი, 2026-11-20)
         sub = "returned" if p.get("sub") == "returned" else ""
@@ -412,10 +437,16 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
     stmt = f.apply(base).options(selectinload(QcItem.codes), selectinload(QcItem.operator),
                                  selectinload(QcItem.field_manager),
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
-    stmt = stmt.order_by(QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
+    # T-063b: ჯერ მენეჯრის გადასაწყვეტი, შემდეგ ოპერატორთან მყოფი; თითოეულში — field_responded_at ↑, id
+    at_op_first = (case((DO.waiting_clause(), 1), else_=0),) if qcm else ()
+    stmt = stmt.order_by(*at_op_first, QcItem.field_responded_at.asc().nulls_last(), QcItem.id)
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
-    kinds = base.subquery()                                   # იგივე სია, რაც ზემოთ (ჩანართების რიცხვები)
+    mark_rows(db, rows)                                           # T-063
+    kinds = count_base.subquery()                             # ჩანართების რიცხვები (QC მენეჯერი — მხოლოდ გადასაწყვეტი)
     by_kind = dict(db.execute(select(kinds.c.kind, func.count()).group_by(kinds.c.kind)).all())
+    if qcm:
+        extra["decide_total"] = db.scalar(select(func.count()).select_from(f.apply(count_base).subquery())) or 0
+        extra["at_operator_total"] = total - extra["decide_total"]
     flt = f.context(db, base)
     # „ოპერატორთანაა“ / „ხელახლა გასავლელი“ — მხოლოდ ის, რაც ნამდვილად ოპერატორთანაა (აქტიური QC ოპერატორი)
     returned_ids = set(db.scalars(select(QcItem.id).where(QcItem.id.in_([r.id for r in rows]),
