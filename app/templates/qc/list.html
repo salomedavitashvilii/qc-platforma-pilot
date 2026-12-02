@@ -47,6 +47,10 @@
 </nav>
 
 {# T-063: ქვე-ზოლი „ყველა გასავლელი / შენახული / შეუნახავი“ წაიშალა (შენახული — ცალკე ჩანართი) #}
+{# T-063c: ოპერატორის მენიუდან „არ დათანხმებულები“ წაიშალა — QC მენეჯერის დაბრუნებული („ხელახლა გასავლელი“) აქედან იხსნება #}
+{% if ctx.role == D.QC_OPERATOR and tab == 'disputed' %}{% set rwk = rework_count(ctx, request) %}{% if rwk %}
+<div class="notice warn dsp-rework-note">QC მენეჯერმა ხელახლა განსახილველად დაგიბრუნათ <b>{{ rwk|num }}</b> ოქმი. <a href="/qc/disagreements?sub=returned">ხელახლა გასავლელი →</a></div>
+{% endif %}{% endif %}
 <div class="card">
   <div class="card-body">
     <form class="filters qc-filters" method="get" action="/qc" hx-get="/qc" hx-target="#results" hx-push-url="true" hx-trigger="submit, change from:select, change from:.state-multi">

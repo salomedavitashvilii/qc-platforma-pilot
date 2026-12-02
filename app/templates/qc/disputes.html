@@ -13,6 +13,7 @@
   <div class="head-actions">
     {% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost btn-sm" href="/qc/my-comments">ჩემი კომენტარები →</a>{% endif %}
     <span class="chip c-blue">{{ (decide_total if decide_total is defined else total)|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else "გადასაწყვეტი" }}</span>
+    {% if at_operator_total is defined and at_operator_total %}<span class="chip c-orange" title="„არ ვეთანხმები“ ჯერ QC ოპერატორის გადასაწყვეტია — თქვენი გადაწყვეტილება დაბლოკილია">{{ at_operator_total|num }} ოპერატორთან</span>{% endif %}
   </div>
 </div>
 {#- QC ოპერატორი (2026-11-20): ორი ქვეჩანართი — „ყველა არდათანხმებული“ (View Mode, უცვლელი) და „ხელახლა გასავლელი“
