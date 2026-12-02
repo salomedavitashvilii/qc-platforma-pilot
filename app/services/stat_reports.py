@@ -370,7 +370,7 @@ def full_report(db, ctx, f, source=None) -> dict:
         c["label"] = f"{m:%d.%m}–{m + dt.timedelta(days=4):%d.%m}"
     applied = {k: v for k, v in f.items() if v and k in FILTER_LABELS}
     from . import checked_answers as CA                  # T-063 §5 — იგივე კვირა და „სულ“-ის დასაწყისი
-    checked = CA.build(db, lo, hi, tot_from, f) if CA.allowed(ctx) else None
+    checked = CA.build(db, lo, hi, tot_from, f, ctx) if CA.allowed(ctx) else None
     return {"daily": daily, "checked_answers": checked, "weekly": weekly, "decisions": decisions, "date_from": lo.isoformat(),
             "date_to": hi.isoformat(), "since": since.isoformat(), "source": f["source"],
             "total_from": start.isoformat() if start else None, "show_errors": show_err, "filters": applied}

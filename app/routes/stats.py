@@ -71,7 +71,7 @@ def _compute(db, ctx, f):
         out["restricted"] = S.restricted(db, ctx, f)
     from ..services import checked_answers as CA          # T-063 §5 — მხოლოდ QC მენეჯერი / ადმინი
     if CA.allowed(ctx):
-        out["checked_answers"] = CA.for_filters(db, f)
+        out["checked_answers"] = CA.for_filters(db, f, ctx)
     if OS.allowed(ctx):          # ოპერატორების შედარება / რეპორტები — QC მენეჯერი, ადმინი, კოორდინატორი, სამსახურის უფროსი
         tb = S.trend_by_operator(db, ctx, f)
         out["trend_by_operator"] = tb["operators"]

@@ -238,6 +238,7 @@ EVENT_LABELS = {
     "operator_dispute_stand": "QC ოპერატორი: ხარვეზი რჩება — გადაეცა QC მენეჯერს",
     "operator_dispute_field_right": "QC ოპერატორი: ველი მართალია",
     "dispute_operator_reverted": "„არ ვეთანხმები“ დაუბრუნდა QC მენეჯერს (ტექნიკური)",
+    "operator_dispute_note": "QC ოპერატორის განმარტება („ველი მართალია“)",
     "qcm_note_to_operator": "QC მენეჯრის შენიშვნა ოპერატორისთვის",
 }
 

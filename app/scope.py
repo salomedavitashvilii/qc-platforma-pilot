@@ -67,6 +67,7 @@ QC_INTERNAL_EVENTS = ("assigned", "review_saved", "reassigned", "verdict_change_
                       "state_migrated", "state_migration_reverted",
                       # T-063: „არ ვეთანხმები“ ოპერატორთან, ოპერატორის „ხარვეზი რჩება“, მენეჯრის შენიშვნა ოპერატორს
                       "dispute_to_operator", "operator_dispute_stand", "dispute_operator_reverted",
+                      "operator_dispute_note",                       # „ველი მართალია“-ს განმარტება (6af16b1 P1)
                       "qcm_note_to_operator")
 
 

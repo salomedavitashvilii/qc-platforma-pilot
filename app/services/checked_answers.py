@@ -36,9 +36,17 @@ def _operators(f):
     return ops
 
 
-def build(db, lo: dt.date, hi: dt.date, total_from: dt.date, f=None) -> dict:
+def item_conditions(ctx, f, db):
+    """Codex NO-GO (6af16b1, P2): ოქმის აქტიური ფილტრები (სახეობა / წყარო / მენეჯერი / ამზომველი / ზონა / ვერდიქტი /
+    სტატუსი / კოდი / ჯგუფი / სიმძიმე / QC შეცდომა …) — stats.conditions-ით, იგივე წესით, რაც /stats-სა და რეპორტში.
+    თარიღი და ოპერატორი აქ არ მონაწილეობს: დღე = მოქმედების დრო, ოპერატორი = მოქმედების ავტორი (build)."""
+    clean = {**f, "date_from": "", "date_to": "", "operator": "", "operators": [], "operator_by": ""}
+    return S.conditions(ctx, clean, checked_only=False, db=db)
+
+
+def build(db, lo: dt.date, hi: dt.date, total_from: dt.date, f=None, ctx=None) -> dict:
     """{"columns": [{key, label}] (lo..hi, ორშ–პარ), "rows": [{operator_id, label, values, total}],
-    "date_from", "date_to", "total_from"}. total — [total_from, hi]."""
+    "date_from", "date_to", "total_from"}. total — [total_from, hi]. ctx-ით — ოქმის ფილტრებიც (item_conditions)."""
     f = f or {}
     days = []
     cur = lo
@@ -51,6 +59,8 @@ def build(db, lo: dt.date, hi: dt.date, total_from: dt.date, f=None) -> dict:
     q = (select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id)
          .where(QcEvent.action.in_(ACTIONS), QcEvent.actor_role == D.QC_OPERATOR, QcEvent.actor_id.is_not(None),
                 QcEvent.at >= start, QcEvent.at <= end, QcItem.state != D.ARCHIVED))
+    if ctx is not None:
+        q = q.where(item_conditions(ctx, f, db))
     ops = _operators(f)
     if ops:
         q = q.where(QcEvent.actor_id.in_(ops))
@@ -72,13 +82,13 @@ def build(db, lo: dt.date, hi: dt.date, total_from: dt.date, f=None) -> dict:
             "date_from": lo.isoformat(), "date_to": hi.isoformat(), "total_from": total_from.isoformat()}
 
 
-def for_filters(db, f) -> dict:
+def for_filters(db, f, ctx=None) -> dict:
     """იგივე პერიოდი, რაც ერთიან რეპორტში (stat_reports.full_period): მიმდინარე კვირა ორშ–პარ (ან date_to-ს კვირა);
     „სულ“ — date_from-იდან ან მთელი დრო."""
     from . import stat_reports as SR
     lo, hi, _since = SR.full_period(f)
     start = S._day(f.get("date_from")) or SR.ALL_TIME
-    return build(db, lo, hi, start, f)
+    return build(db, lo, hi, start, f, ctx)
 
 
 def write_sheet(wb, data):

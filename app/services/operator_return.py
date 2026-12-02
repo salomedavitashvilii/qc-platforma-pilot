@@ -111,9 +111,9 @@ def returned_count(db, ctx) -> int:
     """QC ოპერატორის მენიუს badge: მისთვის დაბრუნებული და ჯერ დაუსრულებელი ოქმები (მიმდინარე მდგომარეობით)."""
     if ctx.role != D.QC_OPERATOR:
         return 0
-    from . import dispute_operator as DO          # T-063: + „არ ვეთანხმები“, რომელიც ოპერატორის გადასაწყვეტია
-    return db.scalar(select(func.count(QcItem.id)).where(
-        QcItem.operator_id == ctx.user.id, or_(returned_clause(), DO.at_operator_clause()))) or 0
+    # Codex NO-GO (6af16b1, P2): მხოლოდ QC მენეჯრის დაბრუნება (endpoint / „ხელახლა გასავლელი“ / ?sub=returned).
+    # ოპერატორის საწყისი „არ ვეთანხმები“ — ცალკე რიცხვი: dispute_operator.count_for_operator (UI_CONTRACT dispute_count)
+    return db.scalar(select(func.count(QcItem.id)).where(QcItem.operator_id == ctx.user.id, returned_clause())) or 0
 
 
 def detail_context(db, ctx, item):

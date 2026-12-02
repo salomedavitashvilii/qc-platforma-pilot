@@ -398,11 +398,17 @@ def _returned_count(db, ctx):
     return operator_return.returned_count(db, ctx)
 
 
+def _dispute_count(db, ctx):
+    from .services import dispute_operator
+    return dispute_operator.count_for_operator(db, ctx.user.id) if getattr(ctx, "role", None) == D.QC_OPERATOR else 0
+
+
 UI_CONTRACT = {
     "cr_surveyor_field": "surveyor_note",              # POST ველი ორივე მოთხოვნაში
     "cr_surveyor_note": _surveyor_note,                # fn(req, request) -> str | None
     "qcm_return_action": "qcm_return_to_operator",     # available_actions — მხოლოდ QC მენეჯერს
     "rework_count": _returned_count,                   # fn(db, ctx) -> int — ოპერატორის აქტიური დაბრუნებული
+    "dispute_count": _dispute_count,                   # fn(db, ctx) -> int — T-063: ოპერატორის საწყისი „არ ვეთანხმები“
 }
 
 

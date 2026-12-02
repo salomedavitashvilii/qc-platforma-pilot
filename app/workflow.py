@@ -1151,6 +1151,11 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         _close(item, D.CR_QC_ERROR)
         db.add(AuditLog(actor_id=user.id, action=DO.FIELD_RIGHT_EV, entity="qc_item", entity_id=item.id,
                         detail={**data, "note": comment or None}))
+        # 🔐 Codex NO-GO (6af16b1, P1): ოპერატორის განმარტება — მხოლოდ QC-ში (ორივე არჩევანზე). საჯარო დახურვის მოვლენა
+        # ველს ანონიმურ შედეგს აჩვენებს ტექსტის გარეშე (ისტორია / API / წერილი); განმარტება — ცალკე QC-ის შიდა მოვლენაში
+        if comment:
+            _event(db, item, user, role, DO.NOTE_EV, frm, frm, comment, {"decision": DO.FIELD_RIGHT_EV})
+        comment = None
         ev_action, to = DO.FIELD_RIGHT_EV, item.state
     elif action == "operator_note_to_qcm":
         # „არ ვეთანხმები“: ოპერატორის კომენტარი QC მენეჯერს — QC-ის შიდა მოვლენა (ველს არ ჩანს, scope.QC_INTERNAL_EVENTS);

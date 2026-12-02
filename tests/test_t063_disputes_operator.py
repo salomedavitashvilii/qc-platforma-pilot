@@ -67,7 +67,10 @@ def test_dispute_goes_to_operator_first_and_manager_is_blocked(db, people):
     with pytest.raises(WorkflowError):
         _do(db, it, people["qcm"], D.QC_MANAGER, "qcm_stand", comment="x")
     db.rollback()
-    assert OR.returned_count(db, scope_ctx(people["op"], D.QC_OPERATOR)) == 1     # ოპერატორის badge
+    # Codex NO-GO (6af16b1, P2): საწყისი ეტაპი — ცალკე რიცხვი; „QC მენეჯერმა დააბრუნა“ — მხოლოდ რეალური დაბრუნება
+    assert DO.count_for_operator(db, people["op"].id) == 1
+    assert OR.returned_count(db, scope_ctx(people["op"], D.QC_OPERATOR)) == 0
+    assert login(people["op"], D.QC_OPERATOR).get("/api/qc/returned-to-operator/count").json() == {"returned": 0}
     # T-063b: QC მენეჯრის „არ დათანხმებულების“ სიაში ჩანს (row.at_operator), რაოდენობაში — არა
     r = login(people["qcm"], D.QC_MANAGER).get("/qc/disagreements")
     assert it.protocol_number in r.text and r.context["decide_total"] == 0
@@ -378,3 +381,69 @@ def test_t063b_manager_list_shows_both_badge_counts_manager_only(db, people):
         cur = db.get(QcItem, at_op.id)
         assert cur.state == D.AWAITING_QCM and cur.verdict == D.NEGATIVE and DO.waiting(db, cur), form
     assert "reassign" in available_actions(db, db.get(QcItem, at_op.id), people["qcm"], D.QC_MANAGER)
+
+
+# ── 9. T-063e (Codex NO-GO 6af16b1) ────────────────────────────────────────────────────────────────
+SECRET = "ოპერატორის-ფარული-განმარტება-T063e"
+
+
+def test_t063e_field_right_explanation_is_qc_only(db, people, monkeypatch):
+    from app.models import EmailMessage
+    it = disagree(db, people, "7630601")
+    r = post(login(people["op"], D.QC_OPERATOR), db, it, action=DO.FIELD_RIGHT_ACT, comment=SECRET, notify="on")
+    assert r.status_code == 303
+    db.expire_all()
+    it = db.get(QcItem, it.id)
+    assert it.close_reason == D.CR_QC_ERROR
+    close = db.scalars(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == DO.FIELD_RIGHT_EV)).one()
+    assert close.comment is None                                             # საჯარო მოვლენა — ტექსტის გარეშე
+    note = db.scalars(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == DO.NOTE_EV)).one()
+    assert note.comment == SECRET and DO.NOTE_EV in scope.QC_INTERNAL_EVENTS
+    mails = db.scalars(select(EmailMessage).where(EmailMessage.item_id == it.id)).all()
+    assert mails and all(SECRET not in (m.html or "") + (m.text or "") for m in mails)   # ✉ ორივე სხეული
+    for who, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        c = login(people[who], role)
+        page, api = c.get(f"/items/{it.id}"), c.get(f"/api/items/{it.id}")
+        assert page.status_code == 200 and api.status_code == 200
+        assert SECRET not in page.text and SECRET not in api.text
+        assert D.FIELD_EVENT_LABELS[DO.FIELD_RIGHT_EV] in page.text         # ანონიმური შედეგი ჩანს
+    for who, role in (("qcm", D.QC_MANAGER), ("op", D.QC_OPERATOR)):
+        assert SECRET in login(people[who], role).get(f"/items/{it.id}").text   # QC-ში ჩანს
+
+
+def test_t063e_previous_stand_not_shown_on_new_dispute(db, people):
+    it = disagree(db, people, "7630602")
+    _do(db, it, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)
+    _do(db, it, people["qcm"], D.QC_MANAGER, "qcm_stand", comment="ხარვეზი რჩება — გამოგონილი")
+    assert it.state == D.AWAITING_FIELD
+    people["op"].active = False                                              # ახალი დავა — პირდაპირ მენეჯერთან
+    db.commit()
+    _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="ისევ — გამოგონილი")
+    _do(db, it, people["mgr"], D.FIELD_MANAGER, "manager_approve")
+    assert it.state == D.AWAITING_QCM and it.id in to_decide(db)
+    assert DO.last_operator_decision(db, it) is None
+    assert DO.detail_context(db, scope_ctx(people["qcm"], D.QC_MANAGER), it)["stand_note"] is None
+    assert 'id="dispute-op-stand"' not in login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text   # ბარათი არა
+
+
+def test_t063e_checked_answers_respect_item_filters(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    sysi = make_item(db, people, protocol="7630701", cad="202.51.12.40.701.001")          # სისტემური
+    spo = make_item(db, people, protocol="7630702", cad="202.51.12.40.702.001")
+    spo.kind = D.SPORADIC
+    db.commit()
+    _ev(db, sysi, people["op"], "qc_confirmed", dt.datetime(2026, 11, 10, 8, 0))
+    _ev(db, spo, people["op"], "qc_returned", dt.datetime(2026, 11, 11, 8, 0))
+    db.commit()
+    qcm = scope_ctx(people["qcm"], D.QC_MANAGER)
+    lo, hi = dt.date(2026, 11, 9), dt.date(2026, 11, 13)
+    allr = CA.build(db, lo, hi, SR.ALL_TIME, {}, qcm)["rows"]
+    assert allr[0]["values"] == [0, 1, 1, 0, 0] and allr[0]["total"] == 2
+    only_sys = CA.build(db, lo, hi, SR.ALL_TIME, {"kind": D.SYSTEMATIC}, qcm)["rows"]
+    assert only_sys[0]["values"] == [0, 1, 0, 0, 0] and only_sys[0]["total"] == 1
+    c = login(people["qcm"], D.QC_MANAGER)
+    api = c.get(f"/api/stats?date_to=2026-11-13&kind={D.SPORADIC}").json()["checked_answers"]["rows"]
+    assert api[0]["values"] == [0, 0, 1, 0, 0] and api[0]["total"] == 1
+    wb = load_workbook(io.BytesIO(c.get(f"/stats/full-report.xlsx?date_to=2026-11-13&kind={D.SYSTEMATIC}").content))
+    got = {r[0]: list(r[1:]) for r in wb[SR.CHECKED_SHEET].iter_rows(min_row=2, max_row=2, values_only=True)}
+    assert got[people["op"].full_name] == [0, 1, 0, 0, 0, 1]

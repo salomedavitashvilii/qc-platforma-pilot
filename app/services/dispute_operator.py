@@ -26,7 +26,8 @@ from ..models import QcEvent, QcItem, User, UserRole
 ROUTE_EV = "dispute_to_operator"
 STAND_EV = "operator_dispute_stand"
 FIELD_RIGHT_EV = "operator_dispute_field_right"
-REVERT_EV = "dispute_operator_reverted"           # scripts/migrate_t063_disputes_to_operator.py --rollback
+REVERT_EV = "dispute_operator_reverted"
+NOTE_EV = "operator_dispute_note"                 # „ველი მართალია“-ს განმარტება — QC-ის შიდა (Codex NO-GO 6af16b1, P1)           # scripts/migrate_t063_disputes_to_operator.py --rollback
 END_EVS = (STAND_EV, FIELD_RIGHT_EV, REVERT_EV)
 STAND_ACT, FIELD_RIGHT_ACT = "operator_dispute_stand", "operator_dispute_field_right"
 ACTIONS = (STAND_ACT, FIELD_RIGHT_ACT)
@@ -88,10 +89,18 @@ def last_route(db, item):
                      .order_by(QcEvent.id.desc()).limit(1))
 
 
+def last_arrival_id(db, item) -> int:
+    """ბოლო შესვლა AWAITING_QCM-ში (ეპიზოდის საზღვარი — იგივე, რაც at_operator_clause-ის „reentered“) ან 0."""
+    return db.scalar(select(QcEvent.id).where(QcEvent.item_id == item.id, QcEvent.to_state == D.AWAITING_QCM,
+                                              func.coalesce(QcEvent.from_state, "") != D.AWAITING_QCM)
+                     .order_by(QcEvent.id.desc()).limit(1)) or 0
+
+
 def last_operator_decision(db, item):
-    """ოპერატორის ბოლო გადაწყვეტილება ამ დავაზე (QC მენეჯერის ხედისთვის — „ხარვეზი რჩება“ განმარტება) ან None."""
+    """ოპერატორის გადაწყვეტილება **მიმდინარე** დავაზე (QC მენეჯერის ხედისთვის — „ხარვეზი რჩება“ განმარტება) ან None.
+    Codex NO-GO (6af16b1, P2): წინა ეპიზოდის გადაწყვეტილება (ველზე დაბრუნებამდე) ახალ დავაზე არ ჩანს."""
     route = last_route(db, item)
-    if route is None:
+    if route is None or route.id < last_arrival_id(db, item):
         return None
     return db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.id > route.id,
                                            QcEvent.action.in_((STAND_EV, FIELD_RIGHT_EV)))
