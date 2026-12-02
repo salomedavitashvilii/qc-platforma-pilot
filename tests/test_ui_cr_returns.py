@@ -13,7 +13,10 @@ from tests.test_decision_change import confirmed, post
 from tests.test_preqc_access import login
 from tests.test_qcm_code_decisions import disputed
 
-BADGE = re.compile(r'href="/qc/disagreements" class="nav-item[^"]*"[^>]*>.*?<span class="cnt hot"[^>]*>(\d+)</span>', re.S)
+# T-063c: QC ოპერატორს მენიუში „არ დათანხმებულები“ აღარ აქვს — „ხელახლა გასავლელის“ badge „ხარისხის კონტროლის“ (/qc)
+# პუნქტზეა; ბმული — /qc?tab=disputed-ის შეტყობინებაში. badge მხოლოდ ამ ერთ <a>-ში იძებნება (სხვა პუნქტის მრიცხველი — არა).
+QC_NAV = re.compile(r'<a href="/qc" class="nav-item[^"]*"[^>]*>(.*?)</a>', re.S)
+HOT = re.compile(r'<span class="cnt hot"[^>]*>(\d+)</span>')
 
 
 @pytest.fixture(autouse=True)
@@ -26,8 +29,15 @@ def nav(c):
 
 
 def badge(c):
-    m = BADGE.search(nav(c))
-    return int(m.group(1)) if m else 0
+    html = nav(c)
+    assert 'href="/qc/disagreements"' not in html                     # T-063c: ოპერატორის მენიუში აღარ არის
+    m = QC_NAV.search(html)
+    assert m, "QC ოპერატორის მენიუში „ხარისხის კონტროლი“ არ არის"
+    n = HOT.search(m.group(1))
+    if n:                                                             # badge-ის ბმული — „არ დათანხმებული“ ჩანართზე
+        page = c.get("/qc?tab=disputed").text
+        assert 'href="/qc/disagreements?sub=returned"' in page and f"<b>{n.group(1)}</b>" in page
+    return int(n.group(1)) if n else 0
 
 
 def test_both_change_requests_have_two_notes_qcm_sees_both_surveyor_neither_before_approval(db, people):
