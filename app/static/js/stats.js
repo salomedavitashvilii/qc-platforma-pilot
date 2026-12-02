@@ -874,6 +874,25 @@
       : 'სვეტი — კვირის (ორშ.–პარ.) საშუალო სამუშაო დღეზე: კვირის ჯამი ÷ ამ კვირის დღეები, როცა ≥1 ოქმი შემოწმდა; „მონაცემი არ არის“ — ამ კვირაში შემოწმება არ არის (შვებულება / ტექნიკური სისტემაში არ აღირიცხება).') + '</p>';
   }
 
+  // ── T-063 §5: შემოწმებული პასუხების სტატისტიკა — Backend checked_answers: {columns:[{key,label}], rows:[{label, values, total}], total_from}
+  function renderChecked(d) {
+    const sec = document.getElementById('chk-ans');
+    if (!sec) return;
+    const ca = d.checked_answers;
+    sec.hidden = !ca;
+    if (!ca) return;
+    const box = document.getElementById('chk-table');
+    const cols = ca.columns || [], rows = ca.rows || [];
+    if (!rows.length) { box.innerHTML = '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>'; return; }
+    const since = ca.total_from ? dm(ca.total_from) + '.' + ca.total_from.slice(0, 4) : '';
+    let h = '<table class="data compact rep"><thead><tr><th>სპეციალისტი</th>' + cols.map((c) => `<th class="num">${esc(c.label)}</th>`).join('') +
+      `<th class="num"${since ? ` title="${esc(since)}-დან"` : ''}>სულ</th></tr></thead><tbody>`;
+    rows.forEach((r) => {
+      h += `<tr><th scope="row">${esc(r.label)}</th>` + (r.values || []).map((v) => cell(fmt(v || 0))).join('') + cell(`<b>${fmt(r.total || 0)}</b>`, 'r-sum') + '</tr>';
+    });
+    box.innerHTML = h + '</tbody></table><p class="hint rep-note">სვეტი — სამუშაო დღე (ორშ.–პარ.); „სულ“' + (since ? ` — ${esc(since)}-დან` : '') + '.</p>';
+  }
+
   // ── გუნდების ეფექტიანობა ─────────────────────────────────────────────
   const TM = { open: new Set(), view: 'teams' };
   const tmEl = (id) => document.getElementById(id);
@@ -985,6 +1004,7 @@
     if (d.kpi) renderKpi(d.kpi);
     if (d.trend) renderTrend(trendData(d));
     renderReports(d);
+    renderChecked(d);
     if (d.operators) table('t-operators', [
       { key: 'name', label: 'ოპერატორი' },
       { key: 'passed', label: 'გავლილი', num: true, fmt: n },

@@ -130,6 +130,15 @@
 </div>
 {% endif %}
 
+{# T-063: „მენეჯერის შენიშვნა“ — ზედა ჩარჩო (Backend: manager_note.for_detail; ველის როლებს None). ავტორის სახელი context-ში არ არის. #}
+{% if manager_note is defined and manager_note and ctx.role == D.QC_OPERATOR %}
+<section class="mnote" id="manager-note" aria-labelledby="mnote-h">
+  <div class="mnote-head"><h2 id="mnote-h">მენეჯერის შენიშვნა</h2>
+    <span class="muted small">{{ {'review': 'შეფასებისას', 'note': 'შენიშვნა ოპერატორს', 'return': 'დაბრუნების მიზეზი'}.get(manager_note.kind, '') }}{% if manager_note.at %} · {{ manager_note.at|local_dt }}{% endif %}</span></div>
+  <div class="mnote-text">{{ manager_note.text }}</div>
+</section>
+{% endif %}
+
 <div class="split">
 <div>
   {#- T-049 §5: Header + „ოქმის ინფორმაცია“ — ერთი კომპაქტური სექცია. დამალულია (არა წაშლილი): ბლოკი, ზონა / სექტორი,
@@ -467,12 +476,6 @@
 
   {# ── T-063 (Backend, მინიმალური ფუნქციური მიერთება — ვიზუალი UI-ის ცალკე დავალებით):
        manager_note — „მენეჯერის შენიშვნა“ (QC როლები, ველს არა); dispute_op — „არ ვეთანხმები“ ოპერატორთან. ── #}
-  {% if manager_note is defined and manager_note and ctx.role == D.QC_OPERATOR %}
-  <div class="card" id="manager-note">
-    <div class="card-head"><h2>მენეჯერის შენიშვნა</h2><span class="muted small">{{ manager_note.at|local_dt }}</span></div>
-    <div class="card-body"><div class="quote qcm">{{ manager_note.text }}</div></div>
-  </div>
-  {% endif %}
   {%- set dop = dispute_op if dispute_op is defined else none -%}
   {% if dop and dop.stand_note and ctx.role in (D.QC_MANAGER, D.ADMIN) %}
   <div class="card" id="dispute-op-stand">
@@ -484,21 +487,30 @@
   <p class="hint" id="dispute-op-wait">„არ ვეთანხმები“ ჯერ QC ოპერატორთანაა — გადაწყვეტილება მის შემდეგ.</p>
   {% endif %}
   {% if dop and dop.can_decide and 'operator_dispute_stand' in acts and not ctx.viewer %}
-  <div class="card" id="dispute-op">
-    <div class="card-head"><h2>„არ ვეთანხმები“ — თქვენი გადაწყვეტილება</h2></div>
+  <section class="card dop-card" id="dispute-op" aria-labelledby="dop-h">
+    <div class="card-head"><h2 id="dop-h">ველი არ ეთანხმება — თქვენი გადაწყვეტილება</h2></div>
     <div class="card-body">
       <form method="post" action="/items/{{ item.id }}/action">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-        <label class="label" for="dop-c">განმარტება <span class="muted small">(„ხარვეზი რჩება“ — სავალდებულო, ჩანს მხოლოდ QC მენეჯერს; „ველი მართალია“ — არასავალდებულო)</span></label>
-        <textarea id="dop-c" name="comment" maxlength="2000" rows="3"></textarea>
-        {% if item.field_manager_id %}<label class="check small"><input type="checkbox" name="notify" value="on"> ✉ „ველი მართალია“ — მენეჯერს მეილითაც</label>{% endif %}
-        <div class="form-actions">
-          <button class="btn btn-primary" name="action" value="operator_dispute_stand" type="submit">ხარვეზი რჩება → QC მენეჯერს</button>
-          <button class="btn btn-secondary" name="action" value="operator_dispute_field_right" type="submit" data-confirm="ოქმი დადებითით დაიხურება და აღირიცხება QC შეცდომა. გავაგრძელოთ?">ველი მართალია</button>
+        <label class="label" for="dop-c">განმარტება <span class="muted small">— ჩანს მხოლოდ QC მენეჯერს, ველს არა</span></label>
+        <textarea id="dop-c" name="comment" maxlength="2000" rows="3" aria-describedby="dop-c-err"></textarea>
+        <p class="field-err" id="dop-c-err" hidden>„ხარვეზი რჩება“-სთვის განმარტება სავალდებულოა.</p>
+        <div class="dop-choices">
+          <div class="dop-choice">
+            <b>ხარვეზი რჩება</b>
+            <p class="hint">ოქმი თქვენი განმარტებით QC მენეჯერთან გადავა. განმარტება სავალდებულოა.</p>
+            <button class="btn btn-primary" name="action" value="operator_dispute_stand" type="submit" data-require="#dop-c" data-require-err="#dop-c-err">ხარვეზი რჩება → QC მენეჯერს</button>
+          </div>
+          <div class="dop-choice">
+            <b>ველი მართალია</b>
+            <p class="hint">ოქმი დადებითად დაიხურება და შენს ხარვეზად ჩაითვლება. განმარტება — არასავალდებულო.</p>
+            {% if item.field_manager_id %}<label class="check small"><input type="checkbox" name="notify" value="on"> ✉ მენეჯერს მეილითაც</label>{% endif %}
+            <button class="btn btn-secondary" name="action" value="operator_dispute_field_right" type="submit" data-confirm="ოქმი დადებითად დაიხურება და შენს ხარვეზად ჩაითვლება. გავაგრძელოთ?">ველი მართალია</button>
+          </div>
         </div>
       </form>
     </div>
-  </div>
+  </section>
   {% endif %}
 
   {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): services/operator_return.detail_context → operator_return (QC როლები).

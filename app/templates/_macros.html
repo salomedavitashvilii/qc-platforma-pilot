@@ -65,6 +65,13 @@
 {# ყვითელი მოციმციმე ნიშანი — ავსებს presence.js, როცა ოქმს სხვა ხსნის #}
 {% macro presence(item) -%}<span class="presence" data-presence="{{ item.id }}" hidden><i class="presence-dot" aria-hidden="true"></i></span>{%- endmacro %}
 
+{#- T-063: სიის სტრიქონის ნიშნები (Backend: routes/qc.mark_rows) — has_manager_note (QC მენეჯერის შენიშვნა);
+    at_operator — „არ ვეთანხმები“ ჯერ QC ოპერატორთანაა (ნიშანი მხოლოდ მენეჯერს / ადმინს). -#}
+{% macro row_flags(item) -%}
+{%- if item.has_manager_note %} <span class="tag tag-note" title="ოქმს აქვს QC მენეჯერის შენიშვნა">შენიშვნა</span>{% endif -%}
+{%- if item.at_operator and ctx.role != D.QC_OPERATOR %} <span class="tag tag-warn" title="„არ ვეთანხმები“ ჯერ QC ოპერატორის გადასაწყვეტია">ოპერატორთან</span>{% endif -%}
+{%- endmacro %}
+
 {#- შეცვლის მოთხოვნის ორი განმარტება (2026-11-20). qcm — არსებული მიზეზის ველი (სახელი უცვლელი: comment / reason);
     ამზომველისთვის — მხოლოდ Backend-ის კონტრაქტით (ui_contract('cr_surveyor_field')), სხვაგვარად ველი არ ჩანს. -#}
 {% macro cr_note_fields(prefix, qcm_name, maxlength=none) -%}
