@@ -446,27 +446,33 @@ def rework_count(ctx, request=None) -> int:
 
 
 OPERATOR_RACE_MSG = "ოპერატორმა ამ დროს უკვე გადაწყვიტა — განაახლეთ გვერდი."
-_OP_DECISIONS = ("operator_dispute_stand", "operator_dispute_field_right")
-_QCM_DECISIONS = ("qcm_stand", "qcm_field_right", "qcm_both_right")
 
 
-def friendly_err(err, ctx, events=None):
-    """T-064: QC მენეჯერი / ადმინი ოპერატორის ეტაპზე გადაწყვეტს, ოპერატორი კი ამასობაში უკვე გადაწყვიტა → ვერსიის
-    კონფლიქტის ზოგადი ტექსტის ნაცვლად გასაგები მიზეზი. სხვა შემთხვევაში err უცვლელია (მხოლოდ ჩვენება)."""
-    if not err or getattr(ctx, "role", None) not in (D.QC_MANAGER, D.ADMIN):
+def friendly_err(err, ctx, item=None, request=None):
+    """T-064 / T-064d (Codex P3): ვერსიის კონფლიქტი QC მენეჯერთან / ადმინთან → „ოპერატორმა ამ დროს უკვე გადაწყვიტა“
+    **მხოლოდ** მაშინ, როცა ოქმის ბოლო ვერსიის ცვლილება ოპერატორის დავის გადაწყვეტილებაა მიმდინარე ეპიზოდში
+    (dispute_operator.last_operator_decision — ბოლო dispute_to_operator, AWAITING_QCM-ში ბოლო შესვლის შემდეგ) და მის
+    შემდეგ ვერსიის შემცვლელი სხვა მოვლენა არ არის. სხვა შემთხვევაში err უცვლელია (ზოგადი ტექსტი). მხოლოდ ჩვენება."""
+    if not err or item is None or getattr(ctx, "role", None) not in (D.QC_MANAGER, D.ADMIN):
         return err
     try:
-        from .workflow import CONFLICT_MSG
-    except Exception:
+        from sqlalchemy import func, select
+
+        from .models import QcEvent
+        from .services import dispute_operator as DO
+        from .workflow import CONFLICT_MSG, NO_VERSION
+        if err != CONFLICT_MSG:
+            return err
+        with _session(request) as db:
+            dec = DO.last_operator_decision(db, item)
+            if dec is None:
+                return err
+            later = db.scalar(select(func.count(QcEvent.id)).where(
+                QcEvent.item_id == item.id, QcEvent.id > dec.id,
+                QcEvent.action.not_in(tuple(NO_VERSION) + (DO.NOTE_EV,)))) or 0
+            return err if later else OPERATOR_RACE_MSG
+    except Exception:                       # დამხმარეა — შეცდომა გვერდს არ აჩერებს, ზოგადი ტექსტი რჩება
         return err
-    if err != CONFLICT_MSG:
-        return err
-    last = None
-    for e in events or ():
-        if e.action in _OP_DECISIONS or e.action in _QCM_DECISIONS:
-            if last is None or e.id > last.id:
-                last = e
-    return OPERATOR_RACE_MSG if last is not None and last.action in _OP_DECISIONS else err
 
 
 def nav_counts(ctx, request=None):

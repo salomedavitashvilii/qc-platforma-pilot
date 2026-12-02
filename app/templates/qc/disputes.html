@@ -30,7 +30,7 @@
   <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?sub={{ k }}">{{ label }} <span class="cnt{% if k == 'review' and n %} hot{% endif %}"{% if k == 'review' and n %} title="გადასამოწმებელი"{% endif %}>{{ n|num }}</span></a>
   {% endfor %}
 </nav>
-{% if sub == 'operator' %}<p class="hint dsp-op-note">ოპერატორს ჯერ არ უპასუხია. შეგიძლიათ ოპერატორამდე გადაწყვიტოთ — თქვენი გადაწყვეტილების შემდეგ ოპერატორის ეტაპი დაიხურება.</p>{% endif %}
+{% if sub == 'operator' %}<p class="hint dsp-op-note">ოპერატორს ჯერ არ უპასუხია. შეგიძლიათ ოპერატორამდე გადაწყვიტოთ — თქვენი გადაწყვეტილების შემდეგ ოპერატორის ეტაპი დაიხურება. გამონაკლისი: ძველი, ოპერატორთან ხელახლა გასავლელად დაბრუნებული ოქმი (ნიშანი „ოპერატორთანაა“) დაბლოკილია, სანამ ოპერატორი არ დაასრულებს.</p>{% endif %}
 {% endif %}
 {% if rw %}{% set rwn = returned_total if returned_total is defined else 0 %}
 <nav class="wtabs dsp-sub" aria-label="არ დათანხმებულები">

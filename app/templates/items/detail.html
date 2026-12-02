@@ -3,7 +3,7 @@
 {% from "_macros.html" import state_chip, verdict, response with context %}
 {% from "_icons.html" import icon %}
 {#- T-064: ვერსიის კონფლიქტი ოპერატორის გადაწყვეტილების გამო — გასაგები ტექსტი (templating.friendly_err; base.html აჩვენებს) -#}
-{%- if err %}{% set err = friendly_err(err, ctx, events) %}{% endif %}
+{%- if err %}{% set err = friendly_err(err, ctx, item, request) %}{% endif %}
 {% block title %}{{ item.protocol_number }} · {{ item.cadcode }}{% endblock %}
 {% block content %}
 {% from "items/_defect.html" import defect_card %}
