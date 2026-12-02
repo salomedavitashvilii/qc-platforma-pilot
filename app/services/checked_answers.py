@@ -59,7 +59,9 @@ def build(db, lo: dt.date, hi: dt.date, f=None, ctx=None) -> dict:
        "columns" / "rows" — ბოლო კვირა (თავსებადობა), "date_from", "date_to"}.
     შაბათი / კვირა — არც სვეტი, არც ჯამი. ctx-ით — ოქმის ფილტრებიც (item_conditions); დღე = მოქმედება, თბილისი."""
     f = f or {}
-    hi = max(hi, lo)
+    if hi < lo:                     # Codex NO-GO (50f2fe0, P2): შებრუნებული / ცარიელი პერიოდი (მაგ. მხოლოდ შაბ–კვ) → ცარიელი
+        return {"weeks": [], "period": {"date_from": lo.isoformat(), "date_to": hi.isoformat(), "rows": []},
+                "columns": [], "rows": [], "date_from": lo.isoformat(), "date_to": hi.isoformat(), "empty": True}
     start, end = S._date(lo.isoformat()), S._date(hi.isoformat(), end=True)
     q = (select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id)
          .where(QcEvent.action.in_(ACTIONS), QcEvent.actor_role == D.QC_OPERATOR, QcEvent.actor_id.is_not(None),
@@ -113,7 +115,7 @@ def write_sheet(wb, data):
     from .stat_reports import CHECKED_SHEET            # Excel-ის 31-სიმბოლოიანი ზღვარი — შემოკლებული სახელი
     ws = wb.create_sheet(CHECKED_SHEET)
     bold = Font(bold=True)
-    for w in data["weeks"]:
+    for w in reversed(data["weeks"]):              # Codex NO-GO (50f2fe0, P2): ახლიდან ძველისკენ — როგორც /stats
         ws.append([f"კვირა {w['label']}"])
         ws.cell(ws.max_row, 1).font = bold
         ws.append(["სპეციალისტი"] + [c["label"] for c in w["columns"]] + ["კვირის ჯამი"])

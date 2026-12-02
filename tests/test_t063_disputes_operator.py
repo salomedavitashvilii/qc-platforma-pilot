@@ -350,14 +350,18 @@ def test_checked_answers_counts_by_action_day_tbilisi(db, people, monkeypatch):
     wb = load_workbook(io.BytesIO(login(people["qcm"], D.QC_MANAGER).get(url).content))
     assert wb.sheetnames == SR.sheet_names(True) and wb.sheetnames[1] == SR.CHECKED_SHEET
     vals = [list(r) for r in wb[SR.CHECKED_SHEET].iter_rows(values_only=True)]
-    assert vals[0][0] == "კვირა 02.11–06.11"
-    assert vals[1][:7] == ["სპეციალისტი", "ორშაბათი 02.11", "სამშაბათი 03.11", "ოთხშაბათი 04.11", "ხუთშაბათი 05.11",
-                           "პარასკევი 06.11", "კვირის ჯამი"]
-    assert vals[2][:7] == [op.full_name, 0, 1, 0, 0, 0, 1]
-    second = next(i for i, r in enumerate(vals) if r[0] == "კვირა 09.11–13.11")
-    blk = {r[0]: r[1:7] for r in vals[second + 2: second + 4]}
+    # Codex NO-GO (50f2fe0, P2): კვირები ახლიდან ძველისკენ (როგორც /stats), ბოლოს — „მთლიანი პერიოდი“
+    heads = [r[0] for r in vals if str(r[0] or "").startswith(("კვირა ", "მთლიანი პერიოდი"))]
+    assert heads == ["კვირა 09.11–13.11", "კვირა 02.11–06.11", "მთლიანი პერიოდი 2026-11-02 — 2026-11-13"]
+    assert vals[0][0] == "კვირა 09.11–13.11"
+    blk = {r[0]: r[1:7] for r in vals[2:4]}
     assert blk[op.full_name] == [1, 0, 2, 0, 1, 4] and blk[op2.full_name] == [0, 0, 0, 1, 0, 1]
+    older = next(i for i, r in enumerate(vals) if r[0] == "კვირა 02.11–06.11")
+    assert vals[older + 1][:7] == ["სპეციალისტი", "ორშაბათი 02.11", "სამშაბათი 03.11", "ოთხშაბათი 04.11",
+                                   "ხუთშაბათი 05.11", "პარასკევი 06.11", "კვირის ჯამი"]
+    assert vals[older + 2][:7] == [op.full_name, 0, 1, 0, 0, 0, 1]
     per = next(i for i, r in enumerate(vals) if str(r[0]).startswith("მთლიანი პერიოდი"))
+    assert per > older
     assert vals[per + 1][:2] == ["სპეციალისტი", "ჯამი"]
     assert {r[0]: r[1] for r in vals[per + 2: per + 4]} == {op.full_name: 5, op2.full_name: 1}
     api = login(people["qcm"], D.QC_MANAGER).get("/api/stats?date_from=2026-11-02&date_to=2026-11-13").json()
@@ -427,7 +431,7 @@ def test_t064_operator_and_manager_race_one_wins(db, people, first):
     apply(db, it, u, role, act, {"version": v, **form})
     db.commit()
     u, role, act, form = steps[second]
-    with pytest.raises((ConflictError, WorkflowError)):                             # ძველი version — უარი
+    with pytest.raises(ConflictError):                                             # ძველი version — მხოლოდ Conflict
         apply(db, db.get(QcItem, it.id), u, role, act, {"version": v, **form})
     db.rollback()
     db.expire_all()
@@ -515,3 +519,55 @@ def test_t063e_checked_answers_respect_item_filters(db, people, monkeypatch):
     wb = load_workbook(io.BytesIO(c.get(f"/stats/full-report.xlsx?date_to=2026-11-13&kind={D.SYSTEMATIC}").content))
     got = {r[0]: list(r[1:7]) for r in wb[SR.CHECKED_SHEET].iter_rows(min_row=3, max_row=3, values_only=True)}
     assert got[people["op"].full_name] == [0, 1, 0, 0, 0, 1]
+
+
+# ── 10. T-064c (Codex NO-GO 50f2fe0) ───────────────────────────────────────────────────────────────
+def test_t064c_reversed_or_weekend_only_range_is_empty(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    it = make_item(db, people, protocol="7631001")
+    _ev(db, it, people["op"], "qc_confirmed", dt.datetime(2026, 11, 12, 8, 0))
+    _ev(db, it, people["op"], "qc_confirmed", dt.datetime(2026, 11, 11, 8, 0))
+    db.commit()
+    assert CA.build(db, dt.date(2026, 11, 12), dt.date(2026, 11, 11))["weeks"] == []
+    c = login(people["qcm"], D.QC_MANAGER)
+    for q in ("date_from=2026-11-12&date_to=2026-11-11", "date_from=2026-11-14&date_to=2026-11-15"):  # შებრუნ. / შაბ–კვ
+        ca = c.get(f"/api/stats?{q}").json()["checked_answers"]
+        assert ca["weeks"] == [] and ca["period"]["rows"] == [] and ca["rows"] == [], q
+        vals = [list(r) for r in load_workbook(io.BytesIO(c.get(f"/stats/full-report.xlsx?{q}").content))[
+            SR.CHECKED_SHEET].iter_rows(values_only=True)]
+        assert not any(str(r[0] or "").startswith("კვირა ") for r in vals), q
+        assert people["op"].full_name not in [r[0] for r in vals], q
+
+
+def test_t064c_dry_run_counts_marked_but_inactive_as_fallback(db, people, mig, capsys):
+    routed = disagree(db, people, "7631101")                                 # საწყისი route (dispute_to_operator)
+    returned = disagree(db, people, "7631102")
+    _do(db, returned, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)
+    inflight_return(db, returned, people["qcm"], "ძველი დაბრუნება — გამოგონილი")      # in-flight
+    decided = disagree(db, people, "7631103")
+    _do(db, decided, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)   # ოპერატორმა გადაწყვიტა
+    people["op"].active = False                                               # owner დეაქტივირდა
+    db.commit()
+    assert {routed.id, returned.id, decided.id} <= to_decide(db)             # runtime: სამივე — გადასამოწმებელში
+    before = {i.id: actions(db, i) for i in (routed, returned)}
+    mig.dry_run()
+    out = capsys.readouterr().out
+    assert f"{mig.CATS['already_fallback']}: 1" in out and f"{mig.CATS['returned_fallback']}: 1" in out
+    assert f"{mig.CATS['decided']}: 1" in out and f"{mig.CATS['move']}: 0" in out
+    assert "fallback (ოპერატორის გარეშე / არააქტიური — მოსალოდნელია 0): 2" in out   # decided — fallback არა
+    db.expire_all()
+    assert {i.id: actions(db, db.get(QcItem, i.id)) for i in (routed, returned)} == before   # მარკერი ხელუხლებელი
+
+
+def test_t064c_http_manager_loses_race_sees_conflict(db, people):
+    from app.workflow import CONFLICT_MSG
+    from urllib.parse import unquote_plus
+    it = disagree(db, people, "7631201")
+    stale = it.version
+    _do(db, it, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)       # ოპერატორმა მოასწრო
+    r = login(people["qcm"], D.QC_MANAGER).post(
+        f"/items/{it.id}/action", data={"version": stale, "action": "qcm_stand", "comment": "x"},
+        headers=SAME, follow_redirects=False)
+    assert r.status_code == 303 and CONFLICT_MSG in unquote_plus(r.headers["location"])
+    db.expire_all()
+    assert db.get(QcItem, it.id).state == D.AWAITING_QCM                              # მენეჯრის ჩაწერა — არა

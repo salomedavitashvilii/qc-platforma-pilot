@@ -43,9 +43,12 @@ REVERT_EV = "dispute_operator_reverted"
 END_EVS = (STAND_EV, FIELD_RIGHT_EV, REVERT_EV)
 RETURN_EV, RESUBMIT_EV, RETURN_FIELD_EV = "qcm_returned_to_operator", "operator_resubmitted", "operator_returned_to_field"
 SOURCE = "T-063-redistribute"
+FALLBACK = ("no_operator", "operator_inactive", "already_fallback", "returned_fallback")
 CATS = {"move": "გადადის ოპერატორთან",
         "already": "უკვე ოპერატორთანაა (გამოტოვება)",
+        "already_fallback": "ოპერატორთან მონიშნული, მაგრამ ოპერატორი არააქტიური / არ ჰყავს — fallback (მარკერი რჩება)",
         "returned": "QC მენეჯერმა უკვე დაუბრუნა ოპერატორს — რჩება",
+        "returned_fallback": "ძველი დაბრუნება, მაგრამ ოპერატორი არააქტიური / არ ჰყავს — fallback (მარკერი რჩება)",
         "decided": "ოპერატორმა ამ დავაზე უკვე გადაწყვიტა — რჩება QC მენეჯერთან",
         "no_operator": "ოპერატორი არ ჰყავს — რჩება QC მენეჯერთან",
         "operator_inactive": "ოპერატორი არააქტიურია / როლი არ აქვს — რჩება QC მენეჯერთან"}
@@ -108,11 +111,14 @@ def classify(cur, ph, lock=False):
     for i in items:
         ev = evs.get(i["id"], [])
         arrival = max((n for n, e in enumerate(ev) if _reentered(e)), default=-1)
+        # Codex NO-GO (50f2fe0, P2): owner (operator_id) — აქტიური QC ოპერატორი? არა → ოქმი runtime-ში QC მენეჯრის
+        # „გადასამოწმებელშია“ (waiting_operator_clause აქტიურ ოპერატორს ითხოვს) → fallback-ად ითვლება; მარკერი — ხელუხლებელი
+        op_ok = i["operator_id"] is not None and active.get(i["operator_id"]) and i["operator_id"] in ops
         if _active_after(ev, (ROUTE_EV,), lambda e: e["action"] in END_EVS or _reentered(e)) is not None:
-            cat = "already"
+            cat = "already" if op_ok else "already_fallback"
         elif _active_after(ev, (RETURN_EV,), lambda e: e["action"] in (RESUBMIT_EV, RETURN_FIELD_EV)
                            or _reentered(e)) is not None:
-            cat = "returned"
+            cat = "returned" if op_ok else "returned_fallback"
         elif any(e["action"] in (STAND_EV, FIELD_RIGHT_EV) for e in ev[arrival + 1:]):
             cat = "decided"
         elif i["operator_id"] is None:
@@ -134,7 +140,7 @@ def report(res):
     print(f"AWAITING_QCM (არ დათანხმებული): {len(res)}")
     for code, label in CATS.items():
         print(f"  {label}: {sum(1 for _i, c in res if c == code)}")
-    fb = sum(1 for _i, c in res if c in ("no_operator", "operator_inactive"))
+    fb = sum(1 for _i, c in res if c in FALLBACK)          # ოპერატორმა უკვე გადაწყვიტა („decided“) — fallback არ არის
     print(f"  fallback (ოპერატორის გარეშე / არააქტიური — მოსალოდნელია 0): {fb}")     # T-064 §5
     fp = fingerprint(move)
     print(f"SHA-256 (გადასატანი: id:version): {fp}")
