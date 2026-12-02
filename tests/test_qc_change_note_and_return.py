@@ -16,6 +16,7 @@ from app.workflow import WorkflowError, apply, available_actions
 from tests.test_decision_change import _do, returned_item
 from tests.test_preqc_access import login
 from tests.test_qcm_code_decisions import disputed
+from tests.conftest import inflight_return  # T-064
 
 QCM_TXT, SV_TXT = "შიდა: ოპერატორის ახსნა მენეჯერს", "ამზომველს: ფოტო საჭირო აღარ არის"
 
@@ -75,12 +76,15 @@ def test_return_to_operator_full_cycle(db, people):
     old = disputed(db, people, "7950011")                              # ძველი არ დათანხმებული — სანახავად რჩება
     it = db.get(QcItem, iid)
     op, qcm = people["op"], people["qcm"]
-    assert "qcm_return_to_operator" in available_actions(db, it, qcm, D.QC_MANAGER)
+    # T-064: მოქმედება მოხსნილია — არც QC მენეჯერს, არც ადმინს; route → 403. ოპერატორის ნაკადი in-flight-ზე — უცვლელი
+    assert "qcm_return_to_operator" not in available_actions(db, it, qcm, D.QC_MANAGER)
     assert "qcm_return_to_operator" not in available_actions(db, it, people["admin"], D.ADMIN)
-    with pytest.raises(WorkflowError):                                 # მიზეზი სავალდებულოა
-        _do(db, it, qcm, D.QC_MANAGER, "qcm_return_to_operator", comment=" ")
-    db.rollback()
-    _do(db, it, qcm, D.QC_MANAGER, "qcm_return_to_operator", comment="გადაამოწმე კოდი")
+    with login(qcm, D.QC_MANAGER) as c:
+        r = c.post(f"/items/{iid}/action", data={"action": "qcm_return_to_operator", "version": it.version,
+                                                 "comment": "x"}, headers={"origin": "http://testserver"},
+                   follow_redirects=False)
+        assert r.status_code == 403
+    inflight_return(db, it, qcm, "გადაამოწმე კოდი")                    # ძველი (in-flight) დაბრუნება
     assert it.state == D.AWAITING_QCM and it.operator_id == op.id     # იგივე ოპერატორი, იგივე მდგომარეობა
     assert OR.returned_count(db, Ctx(op, D.QC_OPERATOR)) == 1
     assert OR.returned_count(db, Ctx(op, D.QC_OPERATOR)) == 1          # განმეორებით წაკითხვა — არ ორმაგდება
@@ -116,21 +120,17 @@ def test_inactive_operator_blocks_return_without_reassign(db, people):
     people["op"].active = False
     db.commit()
     assert "qcm_return_to_operator" not in available_actions(db, it, people["qcm"], D.QC_MANAGER)
-    assert "არააქტიურია" in OR.block_reason(db, it, D.QC_MANAGER)
     with pytest.raises(WorkflowError):
         apply(db, it, people["qcm"], D.QC_MANAGER, "qcm_return_to_operator", {"version": it.version, "comment": "x"})
     db.rollback()
     assert db.get(QcItem, iid).operator_id == people["op"].id         # სხვაზე არ გადანაწილდა
 
 
-def test_stale_double_return_conflicts(db, people):
+def test_return_to_operator_action_removed(db, people):
+    """T-064: qcm_return_to_operator აღარ არსებობს — პირდაპირი apply-ითაც უარი, მოვლენა არ იწერება."""
     iid = disputed(db, people, "7950030")
     it = db.get(QcItem, iid)
-    v = it.version
-    apply(db, it, people["qcm"], D.QC_MANAGER, "qcm_return_to_operator", {"version": v, "comment": "ერთი"})
-    db.commit()
-    with pytest.raises(Exception):                                     # იგივე (ძველი) version-ით მეორე
-        apply(db, db.get(QcItem, iid), people["qcm"], D.QC_MANAGER, "qcm_return_to_operator",
-              {"version": v, "comment": "ორი"})
+    with pytest.raises(WorkflowError):
+        apply(db, it, people["qcm"], D.QC_MANAGER, "qcm_return_to_operator", {"version": it.version, "comment": "x"})
     db.rollback()
-    assert len(db.scalars(select(QcEvent).where(QcEvent.item_id == iid, QcEvent.action == OR.RETURN_EV)).all()) == 1
+    assert db.scalars(select(QcEvent).where(QcEvent.item_id == iid, QcEvent.action == OR.RETURN_EV)).all() == []

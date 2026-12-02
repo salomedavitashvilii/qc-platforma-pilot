@@ -15,13 +15,14 @@ from app.workflow import WorkflowError, apply, available_actions
 from tests.test_decision_change import _do, post
 from tests.test_preqc_access import login
 from tests.test_qcm_code_decisions import disputed
+from tests.conftest import inflight_return  # T-064
 
 
 @pytest.fixture
 def two(db, people):
     """ორი „არ დათანხმებული“: a — ოპერატორთან დაბრუნებული, b — გადასაწყვეტი."""
     a, b = disputed(db, people, "7970001"), disputed(db, people, "7970002")
-    _do(db, db.get(QcItem, a), people["qcm"], D.QC_MANAGER, "qcm_return_to_operator", comment="გადაამოწმე")
+    inflight_return(db, db.get(QcItem, a), people["qcm"], "გადაამოწმე")
     return a, b
 
 

@@ -445,6 +445,36 @@ def rework_count(ctx, request=None) -> int:
         return 0
 
 
+OPERATOR_RACE_MSG = "ოპერატორმა ამ დროს უკვე გადაწყვიტა — განაახლეთ გვერდი."
+
+
+def friendly_err(err, ctx, item=None, request=None):
+    """T-064 / T-064d (Codex P3): ვერსიის კონფლიქტი QC მენეჯერთან / ადმინთან → „ოპერატორმა ამ დროს უკვე გადაწყვიტა“
+    **მხოლოდ** მაშინ, როცა ოქმის ბოლო ვერსიის ცვლილება ოპერატორის დავის გადაწყვეტილებაა მიმდინარე ეპიზოდში
+    (dispute_operator.last_operator_decision — ბოლო dispute_to_operator, AWAITING_QCM-ში ბოლო შესვლის შემდეგ) და მის
+    შემდეგ ვერსიის შემცვლელი სხვა მოვლენა არ არის. სხვა შემთხვევაში err უცვლელია (ზოგადი ტექსტი). მხოლოდ ჩვენება."""
+    if not err or item is None or getattr(ctx, "role", None) not in (D.QC_MANAGER, D.ADMIN):
+        return err
+    try:
+        from sqlalchemy import func, select
+
+        from .models import QcEvent
+        from .services import dispute_operator as DO
+        from .workflow import CONFLICT_MSG, NO_VERSION
+        if err != CONFLICT_MSG:
+            return err
+        with _session(request) as db:
+            dec = DO.last_operator_decision(db, item)
+            if dec is None:
+                return err
+            later = db.scalar(select(func.count(QcEvent.id)).where(
+                QcEvent.item_id == item.id, QcEvent.id > dec.id,
+                QcEvent.action.not_in(tuple(NO_VERSION) + (DO.NOTE_EV,)))) or 0
+            return err if later else OPERATOR_RACE_MSG
+    except Exception:                       # დამხმარეა — შეცდომა გვერდს არ აჩერებს, ზოგადი ტექსტი რჩება
+        return err
+
+
 def nav_counts(ctx, request=None):
     """მენიუს მრიცხველები — მხოლოდ წაკითხვა, იგივე პირობებით, რაც გვერდებზე: „არ დათანხმებულები“ (QC მენეჯერი) და
     „სტატუსის მოთხოვნები“ = სამი განყოფილების ჯამი (request_counts; QC მენეჯერი / ადმინი). სხვა როლს — {}."""
@@ -511,6 +541,7 @@ env.globals["viewer_role"] = viewer_role
 env.globals["ui_contract"] = ui_contract
 env.globals["cr_notes"] = cr_notes
 env.globals["rework_count"] = rework_count
+env.globals["friendly_err"] = friendly_err
 env.globals["request_counts"] = request_counts
 env.globals["has_route"] = has_route
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402

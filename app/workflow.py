@@ -227,7 +227,10 @@ def available_actions(db, item, user, role) -> list[str]:
     # Codex NO-GO (2026-11-20): ოპერატორთან აქტიურად დაბრუნებულზე QC მენეჯერს / ადმინს გადაწყვეტილების არცერთი გზა
     # (ვერდიქტი, შეფასება, რედაქტირება, მოთხოვნის დამტკიცება, გადანაწილება) ხელახალ წარდგენამდე; apply იგივეს ამოწმებს
     returned_locked = returned and OR.operator_problem(db, item) is None
-    locked = qcm and (returned_locked or op_stage)
+    # T-064 (ლუკა, 2026-12-02): ოპერატორის საწყის ეტაპზე QC მენეჯერს / ადმინს **სრული უფლება** — შეუძლია ოპერატორამდე
+    # გადაწყვიტოს (ოქმი AWAITING_QCM-ს ტოვებს → ოპერატორის ეტაპი იხურება); ერთდროულობა — version CAS (_bump_version).
+    # დაბლოკილი რჩება მხოლოდ ძველი (in-flight) qcm_returned_to_operator, სანამ ოპერატორი უპასუხებს.
+    locked = qcm and returned_locked
     if _qc_side(item, user, role):
         if s == D.PENDING:
             acts += ["save_review", "send"]
@@ -257,10 +260,9 @@ def available_actions(db, item, user, role) -> list[str]:
                 if can_close_no_fix(item):                 # მესამე შედეგი (2026-11-19) — მხოლოდ „გავითვალისწინებთ“-ზე
                     acts.append("qc_close_no_fix")
     if qcm:
-        if s == D.AWAITING_QCM and not (returned_locked or op_stage):
+        if s == D.AWAITING_QCM and not returned_locked:
             acts += ["qcm_stand", "qcm_field_right", "qcm_both_right", "qcm_submit"]
-        if s == D.AWAITING_QCM and role == D.QC_MANAGER and OR.block_reason(db, item, role) is None:
-            acts.append("qcm_return_to_operator")
+        # T-064: qcm_return_to_operator — აღარ არსებობს (მენეჯერი ოქმს ოპერატორს ხელახლა აღარ უბრუნებს)
         if pending_request(db, item) is not None and not locked:
             acts += ["approve_verdict_change", "reject_verdict_change"]
         if s != D.CLOSED:
@@ -1078,7 +1080,7 @@ def apply(db, item, user, role, action, form: dict, files=None) -> QcEvent:
         if not comment and not any(getattr(f, "filename", "") for f in (files or [])):
             raise WorkflowError("დაწერეთ კომენტარი ან მიამაგრეთ ფაილი.")
         ev_action, to = "comment", frm
-    elif action == "qcm_return_to_operator":                   # QC მენეჯერი → იმავე ოპერატორთან (services/operator_return)
+    elif action == "qcm_return_to_operator":                   # T-064: მოხსნილია — available_actions-ში აღარ არის
         from .services import operator_return as OR
         if not comment:
             raise WorkflowError("მიუთითეთ დაბრუნების მიზეზი.")

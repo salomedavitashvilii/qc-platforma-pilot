@@ -12,6 +12,7 @@ from app.models import QcItem
 from tests.test_decision_change import confirmed, post
 from tests.test_preqc_access import login
 from tests.test_qcm_code_decisions import disputed
+from tests.conftest import inflight_return  # T-064
 
 # T-063c: QC ოპერატორს მენიუში „არ დათანხმებულები“ აღარ აქვს — „ხელახლა გასავლელის“ badge „ხარისხის კონტროლის“ (/qc)
 # პუნქტზეა; ბმული — /qc?tab=disputed-ის შეტყობინებაში. badge მხოლოდ ამ ერთ <a>-ში იძებნება (სხვა პუნქტის მრიცხველი — არა).
@@ -72,11 +73,11 @@ def test_return_resubmit_cycle_ui(db, people):
     o = op.get(f"/items/{old}").text                                                    # ჩვეულებრივი — View Mode
     assert 'value="operator_return_to_field"' not in o and 'value="edit"' not in o
     html = qcm.get(f"/items/{iid}").text
-    form = html.split('id="qcm-return"')[1].split("</details>")[0]
-    assert 'value="qcm_return_to_operator"' in form and "data-once" in form and people["op"].full_name in form
+    assert 'value="qcm_return_to_operator"' not in html                                 # T-064: მოქმედება მოხსნილია
     v = db.get(QcItem, iid).version
-    assert "ok=" in post(qcm, f"/items/{iid}/action", action="qcm_return_to_operator", version=v,
-                         comment="გადაამოწმე კოდი 3.2").headers["location"]
+    assert post(qcm, f"/items/{iid}/action", action="qcm_return_to_operator", version=v,
+                comment="x").status_code == 403
+    inflight_return(db, db.get(QcItem, iid), people["qcm"], "გადაამოწმე კოდი 3.2")     # ძველი (in-flight)
     db.expire_all()
     q = qcm.get(f"/items/{iid}").text
     assert 'id="qcm-return-note"' in q and "გადაამოწმე კოდი 3.2" in q and 'id="qcm-return"' not in q

@@ -71,7 +71,7 @@ def test_disagreement_needs_manager_then_qcm_stands(db, people, item):
     assert "qcm_stand" not in available_actions(db, item, people["qcm"], D.QC_MANAGER)
     act(db, item, people["mgr"], D.FIELD_MANAGER, "manager_approve", comment="ვადასტურებ")
     assert item.state == D.AWAITING_QCM and item.dispute_count == 1
-    assert "qcm_stand" not in available_actions(db, item, people["qcm"], D.QC_MANAGER)   # T-063: ჯერ ოპერატორი
+    assert "qcm_stand" in available_actions(db, item, people["qcm"], D.QC_MANAGER)   # T-064: მენეჯერს — ოპერატორამდეც
     act(db, item, people["op"], D.QC_OPERATOR, "operator_dispute_stand", comment="ხარვეზი რჩება")
     with pytest.raises(WorkflowError):        # ახსნა სავალდებულოა
         act(db, item, people["qcm"], D.QC_MANAGER, "qcm_stand")

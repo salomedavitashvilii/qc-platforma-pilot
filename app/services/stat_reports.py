@@ -370,7 +370,7 @@ def full_report(db, ctx, f, source=None) -> dict:
         c["label"] = f"{m:%d.%m}–{m + dt.timedelta(days=4):%d.%m}"
     applied = {k: v for k, v in f.items() if v and k in FILTER_LABELS}
     from . import checked_answers as CA                  # T-063 §5 — იგივე კვირა და „სულ“-ის დასაწყისი
-    checked = CA.build(db, lo, hi, tot_from, f, ctx) if CA.allowed(ctx) else None
+    checked = CA.build(db, start or lo, hi, f, ctx) if CA.allowed(ctx) else None   # T-064: კვირის ბლოკები
     return {"daily": daily, "checked_answers": checked, "weekly": weekly, "decisions": decisions, "date_from": lo.isoformat(),
             "date_to": hi.isoformat(), "since": since.isoformat(), "source": f["source"],
             "total_from": start.isoformat() if start else None, "show_errors": show_err, "filters": applied}
@@ -462,7 +462,6 @@ def full_workbook(rep):
         from . import checked_answers as CA
         ca = CA.write_sheet(wb, rep["checked_answers"])
         wb.move_sheet(ca, offset=1 - wb.index(ca))
-        style(ca, len(rep["checked_answers"]["columns"]) + 2, rows=len(rep["checked_answers"]["rows"]) + 1)
 
     # ── 2. პერიოდული შედეგები ──
     w = rep["weekly"]

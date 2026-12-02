@@ -2,6 +2,8 @@
 {% from "_macros.html" import cr_note_fields, cr_notes_view with context %}
 {% from "_macros.html" import state_chip, verdict, response with context %}
 {% from "_icons.html" import icon %}
+{#- T-064: ვერსიის კონფლიქტი ოპერატორის გადაწყვეტილების გამო — გასაგები ტექსტი (templating.friendly_err; base.html აჩვენებს) -#}
+{%- if err %}{% set err = friendly_err(err, ctx, item, request) %}{% endif %}
 {% block title %}{{ item.protocol_number }} · {{ item.cadcode }}{% endblock %}
 {% block content %}
 {% from "items/_defect.html" import defect_card %}
@@ -484,7 +486,7 @@
   </div>
   {% endif %}
   {% if dop and dop.at_operator and ctx.role != D.QC_OPERATOR %}
-  <p class="hint" id="dispute-op-wait">„არ ვეთანხმები“ ჯერ QC ოპერატორთანაა — გადაწყვეტილება მის შემდეგ.</p>
+  <p class="hint" id="dispute-op-wait">„არ ვეთანხმები“ ჯერ QC ოპერატორთანაა.{% if ctx.role in (D.QC_MANAGER, D.ADMIN) and 'qcm_submit' in acts %} შეგიძლიათ ოპერატორამდე გადაწყვიტოთ — თქვენი გადაწყვეტილების შემდეგ ოპერატორის ეტაპი დაიხურება.{% endif %}</p>
   {% endif %}
   {% if dop and dop.can_decide and 'operator_dispute_stand' in acts and not ctx.viewer %}
   <section class="card dop-card" id="dispute-op" aria-labelledby="dop-h">
@@ -768,28 +770,8 @@
   </form>
   {% endif %}
 
-  {# ── „QC ოპერატორთან დაბრუნება“ (2026-11-20): ჩანს მხოლოდ მაშინ, როცა Backend-ის მოქმედება (ui_contract
-       'qcm_return_action') available_actions-შია. ერთჯერადი გაგზავნა (data-once); სერვერი ამოწმებს. ── #}
-  {%- set RA = ui_contract('qcm_return_action') -%}
-  {% if orr and not orr.returned and orr.why_not and ctx.role == D.QC_MANAGER and item.state == D.AWAITING_QCM %}
-  <p class="dc-blocked qret-why">QC ოპერატორთან დაბრუნება: {{ orr.why_not }}</p>
-  {% endif %}
-  {% if RA and RA in acts and not ctx.viewer %}
-  <details class="card qret" id="qcm-return">
-    <summary class="qret-sum"><span class="btn btn-secondary">QC ოპერატორთან დაბრუნება</span><span class="hint">ოქმი ოპერატორს ხელახლა გასავლელად დაუბრუნდება</span></summary>
-    <form method="post" action="/items/{{ item.id }}/action" class="qret-form" data-once>
-      <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-      <p class="qret-to">უბრუნდება QC ოპერატორს: <b>{{ item.operator.full_name if item.operator else '—' }}</b></p>
-      <label class="label" for="qret-reason">დაბრუნების მიზეზი <span class="muted small">(სავალდებულო)</span></label>
-      <textarea id="qret-reason" name="comment" required maxlength="2000" rows="3" aria-describedby="qret-h"></textarea>
-      <p class="hint" id="qret-h">ოპერატორი მიზეზს ოქმის გვერდზე დაინახავს. ამზომველს არ უჩანს.</p>
-      <div class="form-actions">
-        <button class="btn btn-primary" name="action" value="{{ RA }}" type="submit">დადასტურება</button>
-        <button class="btn btn-ghost" type="button" data-details-close>გაუქმება</button>
-      </div>
-    </form>
-  </details>
-  {% endif %}
+  {#- T-064 (ლუკა, 2026-12-02): QC მენეჯრის „QC ოპერატორთან დაბრუნება“ მოხსნილია (operator_return.can_return = False,
+      qcm_return_to_operator — 403). ძველი, უკვე დაბრუნებული ოქმი — ზემოთ, qret-note-ში. -#}
 
   {# ── QC ოპერატორის შეფასება (შეზღუდული) — გადაწყვეტილებისგან დამოუკიდებელი მოქმედება ── #}
   {% if ('review' in acts and 'qcm_submit' not in acts) or (review and (ctx.role == D.QC_OPERATOR or 'qcm_submit' in acts)) %}

@@ -2745,3 +2745,10 @@ table.rep td.r-sum { background: var(--sunk); }
   .dop-choices { grid-template-columns: 1fr; }
   .dop-choice .btn { width: 100%; min-height: 44px; }
 }
+
+/* T-064: შემოწმებული პასუხები — თითო კვირა ცალკე ბლოკი (ახალი ზემოთ) + მთლიანი პერიოდი */
+.chk-block + .chk-block { border-top: 1px solid var(--hairline); }
+.chk-h { margin: 0; padding: 12px 14px 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.chk-h b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.chk-none { padding: 0 14px 12px; margin: 0; }
+table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400; }

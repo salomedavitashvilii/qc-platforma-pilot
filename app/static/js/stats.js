@@ -874,7 +874,9 @@
       : 'სვეტი — კვირის (ორშ.–პარ.) საშუალო სამუშაო დღეზე: კვირის ჯამი ÷ ამ კვირის დღეები, როცა ≥1 ოქმი შემოწმდა; „მონაცემი არ არის“ — ამ კვირაში შემოწმება არ არის (შვებულება / ტექნიკური სისტემაში არ აღირიცხება).') + '</p>';
   }
 
-  // ── T-063 §5: შემოწმებული პასუხების სტატისტიკა — Backend checked_answers: {columns:[{key,label}], rows:[{label, values, total}], total_from}
+  // ── T-063 §5 / T-064: შემოწმებული პასუხების სტატისტიკა — Backend checked_answers:
+  //    {weeks:[{key, label, columns:[{key, label, in_range}], rows:[{label, values (5; პერიოდის გარეთ — null), total}]}],
+  //     period:{date_from, date_to, rows:[{label, total}]}}. თითო კვირა — ცალკე ბლოკი (ახალი ზემოთ), ბოლოს მთლიანი პერიოდი.
   function renderChecked(d) {
     const sec = document.getElementById('chk-ans');
     if (!sec) return;
@@ -882,15 +884,30 @@
     sec.hidden = !ca;
     if (!ca) return;
     const box = document.getElementById('chk-table');
-    const cols = ca.columns || [], rows = ca.rows || [];
-    if (!rows.length) { box.innerHTML = '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>'; return; }
-    const since = ca.total_from ? dm(ca.total_from) + '.' + ca.total_from.slice(0, 4) : '';
-    let h = '<table class="data compact rep"><thead><tr><th>სპეციალისტი</th>' + cols.map((c) => `<th class="num">${esc(c.label)}</th>`).join('') +
-      `<th class="num"${since ? ` title="${esc(since)}-დან"` : ''}>სულ</th></tr></thead><tbody>`;
-    rows.forEach((r) => {
-      h += `<tr><th scope="row">${esc(r.label)}</th>` + (r.values || []).map((v) => cell(fmt(v || 0))).join('') + cell(`<b>${fmt(r.total || 0)}</b>`, 'r-sum') + '</tr>';
+    const weeks = (ca.weeks || []).slice().reverse();
+    const per = ca.period || { rows: [] };
+    if (!(per.rows || []).length) { box.innerHTML = '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>'; return; }
+    const off = '<span class="muted chk-off" title="არჩეული პერიოდის გარეთ">—</span>';
+    const ymd = (s) => (s ? `${dm(s)}.${s.slice(0, 4)}` : '');
+    let h = '';
+    weeks.forEach((w) => {
+      const cols = w.columns || [], rows = w.rows || [];
+      h += `<div class="chk-block"><h3 class="chk-h">კვირა <b>${esc(w.label)}</b></h3>`;
+      if (!rows.length) { h += '<p class="hint chk-none">ამ კვირაში შემოწმებული პასუხი არ არის.</p></div>'; return; }
+      h += '<table class="data compact rep chk-week"><thead><tr><th>სპეციალისტი</th>' +
+        cols.map((c) => `<th class="num${c.in_range ? '' : ' chk-off'}">${esc(c.label)}</th>`).join('') +
+        '<th class="num">კვირის ჯამი</th></tr></thead><tbody>';
+      rows.forEach((r) => {
+        h += `<tr><th scope="row">${esc(r.label)}</th>` +
+          cols.map((c, k) => { const v = (r.values || [])[k]; return cell(c.in_range && v !== null && v !== undefined ? fmt(v) : (c.in_range ? fmt(0) : off)); }).join('') +
+          cell(`<b>${fmt(r.total || 0)}</b>`, 'r-sum') + '</tr>';
+      });
+      h += '</tbody></table></div>';
     });
-    box.innerHTML = h + '</tbody></table><p class="hint rep-note">სვეტი — სამუშაო დღე (ორშ.–პარ.); „სულ“' + (since ? ` — ${esc(since)}-დან` : '') + '.</p>';
+    h += `<div class="chk-block chk-period"><h3 class="chk-h">მთლიანი პერიოდი <b>${esc(ymd(per.date_from))} – ${esc(ymd(per.date_to))}</b></h3>` +
+      '<table class="data compact rep"><thead><tr><th>სპეციალისტი</th><th class="num">ჯამი</th></tr></thead><tbody>' +
+      per.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cell(`<b>${fmt(r.total || 0)}</b>`, 'r-sum')}</tr>`).join('') + '</tbody></table></div>';
+    box.innerHTML = h + '<p class="hint rep-note">სვეტი — სამუშაო დღე (ორშ.–პარ.; შაბათ-კვირა არ ითვლება); „—“ — დღე არჩეული პერიოდის გარეთაა.</p>';
   }
 
   // ── გუნდების ეფექტიანობა ─────────────────────────────────────────────
