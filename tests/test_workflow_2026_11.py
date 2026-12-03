@@ -392,7 +392,7 @@ def test_operator_note_to_qcm_is_internal_and_changes_nothing(db, people):
     r2 = login(people["op2"], D.QC_OPERATOR).post(f"/items/{it.id}/action", headers=ORIGIN, follow_redirects=False,
                                                     data={"action": "operator_note_to_qcm", "comment": "x", "once": "o-2"})
     assert r2.status_code == 404                                           # სხვისი ოქმი
-    lst = c.get("/qc/disagreements")
+    lst = c.get("/qc/disagreements?sub=all")                              # T-067: „ყველა“ — ხედვის არე (საკუთარი)
     assert lst.status_code == 200 and "6900101" in lst.text and "6900102" not in lst.text
     it.state = D.AWAITING_FIELD
     db.commit()
