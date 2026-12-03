@@ -85,8 +85,10 @@ def test_return_resubmit_cycle_ui(db, people):
     assert badge(op) == 1
     lst = op.get("/qc/disagreements?sub=returned").text
     assert "dsp-sub" in lst and f"/items/{iid}?" in lst and f"/items/{old}?" not in lst and "ხელახლა განხილვა →" in lst
-    allp = op.get("/qc/disagreements").text
+    allp = op.get("/qc/disagreements?sub=all").text                 # T-067: „ყველა“ — სანახავად, ძველის ჩათვლით
     assert f"/items/{old}?" in allp and f"/items/{iid}?" in allp
+    todo = op.get("/qc/disagreements").text                         # T-067: ნაგულისხმევი „გასავლელი“ — მხოლოდ სამუშაო
+    assert f"/items/{iid}?" in todo and f"/items/{old}?" not in todo
     d = op.get(f"/items/{iid}").text
     assert "QC მენეჯერმა ხელახლა გასავლელად დაგიბრუნათ" in d and "გადაამოწმე კოდი 3.2" in d
     assert 'value="operator_return_to_field"' in d and 'value="edit"' in d and "ამზომველთან დაბრუნება" in d
