@@ -61,7 +61,8 @@
   </form>
 </div></div>
 {#- T-063: კომპაქტური სტრიქონი (არა ბარათი) — ღია „არ დათანხმებული“: წითელი ზოლი + ღია წითელი ფონი (r-disputed); დეტალი — ოქმის გვერდზე -#}
-{%- set bk = (('/qc/disagreements?sub=' ~ qsub) if qsub else '/qc/disagreements')|urlencode %}
+{#- T-068a/b: list_back — სიის სრული მდგომარეობა (sub, ფილტრები, kind, per, page) „უკან სიაში“ / „შემდეგი ოქმისთვის“ -#}
+{%- set bk = (list_back if (list_back is defined and list_back) else (('/qc/disagreements?sub=' ~ qsub) if qsub else '/qc/disagreements'))|urlencode %}
 <div class="card">
   <div class="card-body flush table-wrap proto-wrap">
     {% if rows %}
