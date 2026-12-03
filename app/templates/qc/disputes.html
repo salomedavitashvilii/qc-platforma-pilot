@@ -59,7 +59,7 @@
     <div class="filters-actions"><a class="btn btn-ghost" href="/qc/disagreements{% if qsub %}?sub={{ qsub }}{% endif %}">გასუფთავება</a><button class="btn btn-primary">ძებნა</button></div>
   </form>
 </div></div>
-{#- T-063: კომპაქტური სტრიქონი (არა ბარათი) — წითელი ზოლი + ღია წითელი ფონი (r-disputed); დეტალი — ოქმის გვერდზე -#}
+{#- T-063: კომპაქტური სტრიქონი (არა ბარათი) — ღია „არ დათანხმებული“: წითელი ზოლი + ღია წითელი ფონი (r-disputed); დეტალი — ოქმის გვერდზე -#}
 {%- set bk = (('/qc/disagreements?sub=' ~ qsub) if qsub else '/qc/disagreements')|urlencode %}
 <div class="card">
   <div class="card-body flush table-wrap">
@@ -74,7 +74,8 @@
       {% for i in rows %}
         {#- T-064: QC მენეჯერს „დაბლოკილი“ მხოლოდ ძველი (in-flight) დაბრუნებულია; საწყისი ოპერატორის ეტაპი (at_operator) — გადაწყვეტადი -#}
         {%- set locked = i.id in rids and (ctx.role == D.QC_OPERATOR or not i.at_operator) %}
-        <tr class="clickable r-disputed" data-id="{{ i.id }}" data-href="/items/{{ i.id }}?back={{ bk }}">
+        {#- T-067c: წითელი მხოლოდ ღია „არ დათანხმებული“ (row.disputed = AWAITING_QCM); „ყველაში“ დახურული — ჩვეულებრივი ფერით -#}
+        <tr class="clickable r-{{ 'disputed' if i.disputed else operator_color(i.state, i.is_draft) }}" data-id="{{ i.id }}" data-href="/items/{{ i.id }}?back={{ bk }}">
           <td data-label="ოქმის#" class="mono"><a href="/items/{{ i.id }}?back={{ bk }}" aria-label="ოქმი {{ i.protocol_number }}">{{ i.protocol_number }}</a>{% if i.kind == D.SPORADIC %} <span class="tag kind-sporadic">სპორ.</span>{% endif %}{% if locked %} <span class="tag tag-warn">{{ 'ხელახლა გასავლელი' if ctx.role == D.QC_OPERATOR else 'ოპერატორთანაა' }}</span>{% endif %}{{ row_flags(i) }}{% if i.dispute_count > 1 %} <span class="tag">{{ i.dispute_count }}-ე ჯერ</span>{% endif %}{% if i.is_legacy %} <span class="tag legacy">ძველი ცხრილიდან</span>{% endif %}</td>
           <td data-label="საკ. კოდი" class="cad">{{ i.cadcode }}</td>
           <td data-label="ამზომველი">{{ surveyors(i) }}</td>
