@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import per_page_field with context %}
 {% block title %}გავლილი ოქმები{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -20,6 +21,7 @@
       <div class="field"><label for="f-verdict">სტატუსი</label>
         <select id="f-verdict" name="verdict"><option value="">— ყველა —</option>{% for v in VERDICT_CHOICES %}<option value="{{ v }}" {% if p.verdict == v %}selected{% endif %}>{{ VERDICT_LABELS[v] }}</option>{% endfor %}</select></div>
       <div class="field"><label for="f-zone">ზონა</label><input id="f-zone" type="text" name="zone" value="{{ p.zone or '' }}" placeholder="51" inputmode="numeric"></div>
+      {{ per_page_field() }}
       <div class="filters-actions"><a class="btn btn-ghost" href="/checked">გასუფთავება</a><button class="btn btn-primary" type="submit">ძებნა</button></div>
     </form>
   </div>

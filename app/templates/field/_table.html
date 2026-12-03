@@ -1,4 +1,4 @@
-{% from "_macros.html" import state_chip, verdict, response, pager, legend, surveyors, presence with context %}
+{% from "_macros.html" import state_chip, verdict, response, pager, legend, surveyors, surveyor_cells, presence with context %}
 {% from "_icons.html" import icon %}
 <div class="card">
   <div class="card-head">{{ legend('field') }}<span class="muted small">{{ total|num }} შემთხვევა</span></div>
@@ -6,14 +6,14 @@
     {% if rows %}
     {#- T-068b: ოქმების ცხრილი (იხ. qc/_table.html); „QC კომენტარი“ და „კოდები“ — მხოლოდ ოქმის გვერდზე -#}
     <table class="data cards">
-      <thead><tr><th>ოქმის#</th><th>საკადასტრო კოდი</th><th>სტატუსი</th><th>ამზომველი</th><th>ველის სტატუსი</th><th>გაიგზავნა</th><th>მდგომარეობა</th></tr></thead>
+      <thead><tr><th>ოქმის#</th><th>საკადასტრო კოდი</th><th>სტატუსი</th><th>ამზომველი 1</th><th>ამზომველი 2</th><th>ველის სტატუსი</th><th>გაიგზავნა</th><th>მდგომარეობა</th></tr></thead>
       <tbody>
       {% for i in rows %}
         <tr class="clickable r-{{ field_color(i.state) }}" data-id="{{ i.id }}" data-href="/items/{{ i.id }}?back={{ ('/field?' ~ qs())|urlencode }}">
           <td data-label="ოქმის#" class="mono">{{ presence(i) }}<a href="/items/{{ i.id }}?back={{ ('/field?' ~ qs())|urlencode }}">{{ i.protocol_number }}</a><button type="button" class="peek" data-peek="/items/{{ i.id }}" aria-label="სწრაფი ნახვა — {{ i.protocol_number }}" title="სწრაფი ნახვა">{{ icon('eye', 15) }}</button>{% if i.kind == D.SPORADIC %} <span class="tag kind-sporadic">სპორ.</span>{% endif %}</td>
           <td data-label="საკ. კოდი" class="cad">{{ i.cadcode }}</td>
           <td data-label="სტატუსი">{{ verdict(i.verdict) }}</td>
-          <td data-label="ამზომველი">{{ surveyors(i, inline=true) }}</td>
+          {{ surveyor_cells(i) }}
           <td data-label="ველის სტატუსი">{{ response(i.field_response) }}</td>
           <td data-label="გაიგზავნა">{{ i.first_sent_at|date }}</td>
           <td data-label="მდგომარეობა">{{ state_chip(i.state, 'field', i.close_reason) }}</td>

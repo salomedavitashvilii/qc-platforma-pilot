@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import per_page_field with context %}
 {% block title %}შემოწმებული ოქმები{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -60,6 +61,7 @@
       {% endif %}
       <div class="field"><label for="f-df">გაგზავნა — დან</label><input id="f-df" type="date" name="date_from" value="{{ p.date_from or '' }}"></div>
       <div class="field"><label for="f-dt">გაგზავნა — მდე</label><input id="f-dt" type="date" name="date_to" value="{{ p.date_to or '' }}"></div>
+      {{ per_page_field() }}
       <div class="filters-actions"><a class="btn btn-ghost" href="/field?tab={{ tab }}">გასუფთავება</a><button class="btn btn-primary" type="submit">ძებნა</button></div>
     </form>
   </div>
