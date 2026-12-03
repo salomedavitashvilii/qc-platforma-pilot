@@ -73,3 +73,73 @@ def test_initial_dispute_is_not_labelled_as_qcm_return(db, people):
     r, ids = rows(login(people["op"], D.QC_OPERATOR), "/qc/disagreements")
     assert ids == [it.id] and r.context["returned_ids"] == set()           # „ხელახლა გასავლელი“ ნიშანი — მხოლოდ დაბრუნებაზე
     assert "ხელახლა განხილვა" not in r.text
+
+
+# ── T-067b (Codex NO-GO b7e1ce8 + UI review) ─────────────────────────────
+def test_t067b_field_right_closed_stays_in_operator_all(db, people):
+    fr = disagree(db, people, proto="7670041")
+    stood = disagree(db, people, proto="7670042")
+    waiting = disagree(db, people, proto="7670043")
+    other = disagree(db, people, proto="7670044")                            # სხვა ოპერატორის — იზოლაცია
+    other.operator_id = people["op2"].id
+    db.commit()
+    _do(db, fr, people["op"], D.QC_OPERATOR, DO.FIELD_RIGHT_ACT)
+    _do(db, stood, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)
+    db.expire_all()
+    assert db.get(QcItem, fr.id).state == D.CLOSED
+
+    c = login(people["op"], D.QC_OPERATOR)
+    r, ids = rows(c, "/qc/disagreements?sub=all")
+    assert set(ids) == {fr.id, stood.id, waiting.id} and ids[0] == waiting.id   # ჯერ გადასაწყვეტი
+    assert other.id not in ids
+    assert r.context["op_sub_counts"] == {"todo": 1, "all": 3} and r.context["returned_total"] == 0
+    r, ids = rows(c, "/qc/disagreements")
+    assert ids == [waiting.id] and r.context["decide_total"] == 1
+    assert "1 გასავლელი" in r.text.replace("\xa0", " ") and "სადავო</span>" not in r.text  # chip = ჩანართის სახელი
+    _, ids = rows(c, "/qc/disagreements?sub=returned")
+    assert ids == []
+    # სხვა ოპერატორს თავისი ჩანს, ჩემი — არა
+    _, ids2 = rows(login(people["op2"], D.QC_OPERATOR), "/qc/disagreements?sub=all")
+    assert ids2 == [other.id]
+    # QC მენეჯერის სიები უცვლელი: დახურული იქ არ ჩანს
+    _, qids = rows(login(people["qcm"], D.QC_MANAGER), "/qc/disagreements?sub=all")
+    assert fr.id not in qids and stood.id in qids
+
+
+def test_t067b_never_routed_closed_item_not_in_all(db, people):
+    from tests.test_decision_change import confirmed
+    it = confirmed(db, people, "7670051")                                    # ოპერატორის, მაგრამ არასდროს სადავო
+    _, ids = rows(login(people["op"], D.QC_OPERATOR), "/qc/disagreements?sub=all")
+    assert it.id not in ids
+
+
+def test_t067b_sub_tab_links_keep_filters(db, people):
+    a = disagree(db, people, proto="7670061")
+    disagree(db, people, proto="7670062")
+    c = login(people["op"], D.QC_OPERATOR)
+    r, ids = rows(c, "/qc/disagreements?protocol=7670061&page=1")
+    assert ids == [a.id] and r.context["op_sub_counts"] == {"todo": 1, "all": 1}
+    html = r.text
+    assert 'href="/qc/disagreements?protocol=7670061&amp;sub=todo"' in html
+    assert 'href="/qc/disagreements?protocol=7670061&amp;sub=all"' in html
+    assert "page=" not in html.split('aria-label="არ დათანხმებულები"', 1)[1].split("</nav>", 1)[0]
+    _, ids = rows(c, "/qc/disagreements?protocol=7670061&sub=all")             # ბმულის შედეგი = რიცხვი
+    assert len(ids) == 1
+    # QC მენეჯერი — იგივე (review / operator / all)
+    q = login(people["qcm"], D.QC_MANAGER)
+    r, _ = rows(q, "/qc/disagreements?protocol=7670061")
+    for k in ("review", "operator", "all"):
+        assert f'href="/qc/disagreements?protocol=7670061&amp;sub={k}"' in r.text
+    n = r.context["sub_counts"]["operator"]
+    _, ids = rows(q, "/qc/disagreements?protocol=7670061&sub=operator")
+    assert len(ids) == n == 1
+
+
+def test_t067b_returned_marker_matches_count(db, people):
+    it = disagree(db, people, proto="7670071")
+    _do(db, it, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)
+    inflight_return(db, it, people["qcm"], "ძველი დაბრუნება — გამოგონილი")
+    c = login(people["op"], D.QC_OPERATOR)
+    for url in ("/qc/disagreements", "/qc/disagreements?sub=all", "/qc/disagreements?sub=returned"):
+        r, ids = rows(c, url)
+        assert r.context["returned_total"] == len(r.context["returned_ids"]) == 1, url

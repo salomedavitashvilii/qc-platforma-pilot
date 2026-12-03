@@ -11,7 +11,7 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import and_, case, exists, func, or_, select, true
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from .. import domain as D
 from .. import scope
@@ -423,6 +423,16 @@ def op_todo_clause():
     return or_(DO.at_operator_clause(), OR.returned_clause())
 
 
+def op_all_clause():
+    """T-067b (Codex NO-GO b7e1ce8, P2; კოორდინატორი, 2026-12-03): ოპერატორის „ყველა“ — ყველაფერი, რაც მას ოდესმე
+    მისვლია, ორივე გადაწყვეტილებით: ახლა „არ დათანხმებული“ (AWAITING_QCM) ან ოდესმე ოპერატორის ეტაპზე გადასული
+    (dispute_to_operator) / QC მენეჯერის ძველი დაბრუნება (qcm_returned_to_operator) — მიმდინარე მდგომარეობის
+    მიუხედავად (მაგ. „ველი მართალია“ → CLOSED). არქივი — არა. საკუთრება — scope.item_filter (უცვლელი)."""
+    e = aliased(QcEvent)
+    ever = exists().where(e.item_id == QcItem.id, e.action.in_((DO.ROUTE_EV, OR.RETURN_EV))).correlate(QcItem)
+    return and_(QcItem.state != D.ARCHIVED, or_(QcItem.state == D.AWAITING_QCM, ever))
+
+
 DISPUTES_URL = "/qc/disagreements"
 
 
@@ -443,8 +453,15 @@ def dispute_subs(ctx, p):
     return sub, conds
 
 
+def dispute_where(ctx):
+    """სიის საწყისი პირობა (ქვე-ჩანართამდე): QC მენეჯერი / ადმინი — AWAITING_QCM; ოპერატორი — op_all_clause (T-067b:
+    „ყველაში“ დახურულიც; todo / returned თავად მოითხოვს AWAITING_QCM-ს — რიცხვები უცვლელია). საკუთრება — scope.item_filter."""
+    return and_(scope.item_filter(ctx),
+                QcItem.state == D.AWAITING_QCM if ctx.role in (D.QC_MANAGER, D.ADMIN) else op_all_clause())
+
+
 def dispute_base(ctx):
-    return select(QcItem).where(scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM)
+    return select(QcItem).where(dispute_where(ctx))
 
 
 def dispute_group(ctx):
@@ -485,7 +502,7 @@ def next_dispute_in_list(db, ctx, item_id, back, per=None):
     sub, conds = dispute_subs(ctx, p)
     f = ListFilter(ctx, p, per=p.get("per") or per)
     grp, fra = dispute_group(ctx), QcItem.field_responded_at
-    q = f.apply(select(QcItem.id, grp, fra).where(scope.item_filter(ctx), QcItem.state == D.AWAITING_QCM, conds[sub]))
+    q = f.apply(select(QcItem.id, grp, fra).where(dispute_where(ctx), conds[sub]))
     rows = db.execute(q.order_by(*dispute_order(ctx))).all()
     ids = [r[0] for r in rows]
 
@@ -535,7 +552,8 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
     flt = f.context(db, base)
     # „ოპერატორთანაა“ / „ხელახლა გასავლელი“ — მხოლოდ ის, რაც ნამდვილად ოპერატორთანაა (აქტიური QC ოპერატორი).
     # T-067: ოპერატორს „ხელახლა გასავლელი“ — მხოლოდ QC მენეჯერის დაბრუნება (საწყისი „არ ვეთანხმები“ — row.at_operator)
-    rid_clause = OR.waiting_operator_clause() if qcm else OR.returned_waiting_clause()
+    # T-067b (UI review): სტრიქონის ნიშანი = იგივე clause, რაც რიცხვსა (returned_total), ?sub=returned-სა და badge-ში
+    rid_clause = OR.waiting_operator_clause() if qcm else OR.returned_clause()
     returned_ids = set(db.scalars(select(QcItem.id).where(QcItem.id.in_([r.id for r in rows]),
                                                           rid_clause))) if rows else set()
     # T-068a R13: ოქმის ბმულის back — სიის სრული მდგომარეობით (UI: `/items/<id>?back={{ list_back|urlencode }}`)
