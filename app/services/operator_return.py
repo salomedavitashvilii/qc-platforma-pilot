@@ -35,10 +35,15 @@ def returned_clause():
     """SQL პირობა: ოქმი ახლა დაბრუნებულია ოპერატორთან (სიები / მრიცხველი — ერთი წესი)."""
     e, later = aliased(QcEvent), aliased(QcEvent)
     reentered = and_(later.to_state == D.AWAITING_QCM, func.coalesce(later.from_state, "") != D.AWAITING_QCM)
+    # T-067e (Codex NO-GO 0af6b22, P2): შიდა მოვლენა მიბმულია გარე დაბრუნების e.item_id-ზე და ცხადად correlate-ია —
+    # სხვაგვარად PostgreSQL-ის კომპილაციაში შიდა FROM-ში qc_items თავიდან ჩნდებოდა და სხვა ოქმის reentry / resubmission
+    # ამ ოქმის დაბრუნებას „აუქმებდა“ (dispute_operator.at_operator_clause-ის მსგავსად).
     return and_(QcItem.state == D.AWAITING_QCM,
                 exists().where(e.item_id == QcItem.id, e.action == RETURN_EV,
-                               ~exists().where(later.item_id == QcItem.id, later.id > e.id,
-                                               or_(later.action.in_((RESUBMIT_EV, RETURN_FIELD_EV)), reentered))))
+                               ~exists().where(later.item_id == e.item_id, later.id > e.id,
+                                               or_(later.action.in_((RESUBMIT_EV, RETURN_FIELD_EV)), reentered)
+                                               ).correlate(e)
+                               ).correlate(QcItem))
 
 
 def waiting_operator_clause():
