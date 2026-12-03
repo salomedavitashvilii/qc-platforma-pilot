@@ -2752,3 +2752,12 @@ table.rep td.r-sum { background: var(--sunk); }
 .chk-h b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
 .chk-none { padding: 0 14px 12px; margin: 0; }
 table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400; }
+
+/* T-068b: ოქმების ცხრილები (QC / ველი / არ დათანხმებულები) — სიგანე შიგთავსით, სტრიქონი ერთ ხაზზე, ყველა უჯრა
+   ვერტიკალურად ცენტრში (საკადასტრო კოდი თარიღს აღარ ასცდება). ვიწრო ეკრანზე ცხრილი .table-wrap-ში ჰორიზონტალურად
+   გადაიხვევა — გვერდი არა (ბარათის რეჟიმი აქ აღარ არის). */
+table.data.proto { width: max-content; min-width: 100%; }
+table.data.proto th, table.data.proto td { white-space: nowrap; vertical-align: middle; line-height: 1.4; }
+table.data.proto th { font-weight: 700; font-size: 12px; letter-spacing: .02em; color: var(--text-2); }
+table.data.proto .cad { font-family: inherit; font-size: .94em; letter-spacing: normal; color: var(--text); }
+table.data.proto .tag, table.data.proto .peek, table.data.proto .presence { vertical-align: middle; }

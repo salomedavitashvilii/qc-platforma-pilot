@@ -52,13 +52,14 @@
 </div>
 {%- endmacro %}
 
-{% macro surveyors(item) -%}
-  {%- for p in item.surveyors -%}{{ p.display_name }}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება">?</span>{% endif %}{% if not loop.last %}<br>{% endif %}{%- endfor -%}
+{#- inline (T-068b, ოქმების ცხრილი) — სახელები ერთ ხაზზე, მძიმით; სხვაგან — თითო ხაზზე -#}
+{% macro surveyors(item, inline=false) -%}
+  {%- for p in item.surveyors -%}{{ p.display_name }}{% if not p.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება">?</span>{% endif %}{% if not loop.last %}{% if inline %}, {% else %}<br>{% endif %}{% endif %}{%- endfor -%}
   {%- if not item.surveyors -%}{{ item.protocol_creator_name or '—' }}{%- endif -%}
 {%- endmacro %}
 
-{% macro managers(item) -%}
-  {%- for p in item.managers -%}<span {% if not p.is_primary %}class="muted" title="CC — ხედავს, პასუხისმგებელი სხვაა"{% endif %}>{{ p.display_name }}</span>{% if not loop.last %}<br>{% endif %}{%- endfor -%}
+{% macro managers(item, inline=false) -%}
+  {%- for p in item.managers -%}<span {% if not p.is_primary %}class="muted" title="CC — ხედავს, პასუხისმგებელი სხვაა"{% endif %}>{{ p.display_name }}</span>{% if not loop.last %}{% if inline %}, {% else %}<br>{% endif %}{% endif %}{%- endfor -%}
   {%- if not item.managers -%}{{ item.field_manager.full_name if item.field_manager else '—' }}{%- endif -%}
 {%- endmacro %}
 

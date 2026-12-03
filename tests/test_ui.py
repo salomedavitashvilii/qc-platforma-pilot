@@ -71,7 +71,7 @@ def assert_no_removed_ui(html):
 def test_lists_keep_table_and_peek_without_board(db, people, item):
     html = page(people, "op", D.QC_OPERATOR, "/qc")
     assert_no_removed_ui(html)
-    assert '<table class="data cards">' in html and item.protocol_number in html
+    assert '<table class="data proto">' in html and item.protocol_number in html          # T-068b: ერთ ხაზზე, ჰორიზ. გადახვევა
     assert f'data-peek="/items/{item.id}"' in html
     c = TestClient(app)
     login(c, people["op"], D.QC_OPERATOR)
@@ -86,7 +86,7 @@ def test_field_list_keeps_table_without_board(db, people, item):
     act(db, item, people["op"], D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ფოტო აკლია")
     html = page(people, "mgr", D.FIELD_MANAGER, "/field")
     assert_no_removed_ui(html)
-    assert item.protocol_number in html and '<table class="data cards">' in html
+    assert item.protocol_number in html and '<table class="data proto">' in html          # T-068b
     assert f'data-peek="/items/{item.id}"' in html
     assert '<th>სტატუსი</th>' in html and '<th>ველის სტატუსი</th>' in html
 
