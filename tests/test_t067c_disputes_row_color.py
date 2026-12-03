@@ -21,7 +21,8 @@ def test_closed_dispute_row_not_red_open_one_red(db, people):
     assert closed.state == D.CLOSED
     open_ = disagree(db, people, proto="7670002")
     html = login(people["op"], D.QC_OPERATOR).get("/qc/disagreements?sub=all").text
-    assert "r-disputed" not in row_class(html, closed.id)
+    # T-067d (ლუკა, 2026-12-03): „ყველა“ — მხოლოდ აქტიური; დახურული იქ საერთოდ აღარ ჩანს
+    assert f'data-id="{closed.id}"' not in html
     assert "r-disputed" in row_class(html, open_.id)
     # „გასავლელი“ — მხოლოდ ღია, წითლად
     todo = login(people["op"], D.QC_OPERATOR).get("/qc/disagreements").text

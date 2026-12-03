@@ -9,7 +9,7 @@ QC სამუშაო სივრცე: გასავლელი / უ�
 """
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import and_, case, exists, func, or_, select, true
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import selectinload
 
 from .. import domain as D
 from .. import scope
@@ -421,13 +421,10 @@ def op_todo_clause():
 
 
 def op_all_clause():
-    """T-067b (Codex NO-GO b7e1ce8, P2; კოორდინატორი, 2026-12-03): ოპერატორის „ყველა“ — ყველაფერი, რაც მას ოდესმე
-    მისვლია, ორივე გადაწყვეტილებით: ახლა „არ დათანხმებული“ (AWAITING_QCM) ან ოდესმე ოპერატორის ეტაპზე გადასული
-    (dispute_to_operator) / QC მენეჯერის ძველი დაბრუნება (qcm_returned_to_operator) — მიმდინარე მდგომარეობის
-    მიუხედავად (მაგ. „ველი მართალია“ → CLOSED). არქივი — არა. საკუთრება — scope.item_filter (უცვლელი)."""
-    e = aliased(QcEvent)
-    ever = exists().where(e.item_id == QcItem.id, e.action.in_((DO.ROUTE_EV, OR.RETURN_EV))).correlate(QcItem)
-    return and_(QcItem.state != D.ARCHIVED, or_(QcItem.state == D.AWAITING_QCM, ever))
+    """T-067d (ლუკა, 2026-12-03): ოპერატორის „ყველა“ — მხოლოდ აქტიური ოქმები: AWAITING_QCM — ოპერატორს ჯერ არ უპასუხია
+    (todo) ან „ხარვეზი რჩება“ QC მენეჯერის საბოლოო გადაწყვეტილებას ელოდება. დახურული (მაგ. „ველი მართალია“ → CLOSED)
+    და მენეჯერის მიერ ველზე გაგზავნილი — არა. საკუთრება — scope.item_filter (უცვლელი)."""
+    return QcItem.state == D.AWAITING_QCM
 
 
 @router.get("/qc/disagreements")
@@ -462,7 +459,7 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
         # ქრება. sub=returned — QC მენეჯერის ძველი (in-flight) დაბრუნება, todo-ს ქვესიმრავლე (ბმულები უცვლელია).
         sub = p.get("sub") if p.get("sub") in (*OP_SUBS, "returned") else "todo"
         p["sub"] = sub
-        # T-067b: base — AWAITING_QCM-ის ნაცვლად op_all_clause (todo / returned თავად მოითხოვს AWAITING_QCM-ს — რიცხვები უცვლელია)
+        # T-067d: base — op_all_clause (= AWAITING_QCM, მხოლოდ აქტიური); todo / returned — მისი ქვესიმრავლე
         base = select(QcItem).where(scope.item_filter(ctx), op_all_clause())
         conds = {"todo": op_todo_clause(), "all": true(), "returned": OR.returned_clause()}
         f0 = ListFilter(ctx, p)

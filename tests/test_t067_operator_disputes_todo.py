@@ -76,34 +76,38 @@ def test_initial_dispute_is_not_labelled_as_qcm_return(db, people):
 
 
 # ── T-067b (Codex NO-GO b7e1ce8 + UI review) ─────────────────────────────
-def test_t067b_field_right_closed_stays_in_operator_all(db, people):
+def test_t067d_operator_all_shows_only_active(db, people):
+    """T-067d (ლუკა, 2026-12-03): „ყველა“ — მხოლოდ აქტიური: ოპერატორს არ უპასუხია ან „ხარვეზი რჩება“ მენეჯერთანაა.
+    „ველი მართალია“ → CLOSED და მენეჯერის მიერ ველზე გაგზავნილი — არ ჩანს."""
     fr = disagree(db, people, proto="7670041")
     stood = disagree(db, people, proto="7670042")
     waiting = disagree(db, people, proto="7670043")
     other = disagree(db, people, proto="7670044")                            # სხვა ოპერატორის — იზოლაცია
+    sent_back = disagree(db, people, proto="7670045")
     other.operator_id = people["op2"].id
     db.commit()
     _do(db, fr, people["op"], D.QC_OPERATOR, DO.FIELD_RIGHT_ACT)
     _do(db, stood, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)
+    _do(db, sent_back, people["op"], D.QC_OPERATOR, DO.STAND_ACT, comment=STAND_NOTE)
+    _do(db, sent_back, people["qcm"], D.QC_MANAGER, "qcm_stand", comment="ხარვეზი რჩება — გამოგონილი")
     db.expire_all()
-    assert db.get(QcItem, fr.id).state == D.CLOSED
+    assert db.get(QcItem, fr.id).state == D.CLOSED and db.get(QcItem, sent_back.id).state == D.AWAITING_FIELD
 
     c = login(people["op"], D.QC_OPERATOR)
     r, ids = rows(c, "/qc/disagreements?sub=all")
-    assert set(ids) == {fr.id, stood.id, waiting.id} and ids[0] == waiting.id   # ჯერ გადასაწყვეტი
-    assert other.id not in ids
-    assert r.context["op_sub_counts"] == {"todo": 1, "all": 3} and r.context["returned_total"] == 0
+    assert ids == [waiting.id, stood.id]                                       # ჯერ გადასაწყვეტი, მერე მენეჯერთან
+    assert fr.id not in ids and sent_back.id not in ids and other.id not in ids
+    assert r.context["op_sub_counts"] == {"todo": 1, "all": 2} and r.context["returned_total"] == 0
     r, ids = rows(c, "/qc/disagreements")
     assert ids == [waiting.id] and r.context["decide_total"] == 1
-    assert "1 გასავლელი" in r.text.replace("\xa0", " ") and "სადავო</span>" not in r.text  # chip = ჩანართის სახელი
+    assert "1 გასავლელი" in r.text.replace(" ", " ") and "სადავო</span>" not in r.text  # chip = ჩანართის სახელი
+    assert "„ყველა“: აქტიური ოქმები" in r.text
     _, ids = rows(c, "/qc/disagreements?sub=returned")
     assert ids == []
-    # სხვა ოპერატორს თავისი ჩანს, ჩემი — არა
     _, ids2 = rows(login(people["op2"], D.QC_OPERATOR), "/qc/disagreements?sub=all")
     assert ids2 == [other.id]
-    # QC მენეჯერის სიები უცვლელი: დახურული იქ არ ჩანს
     _, qids = rows(login(people["qcm"], D.QC_MANAGER), "/qc/disagreements?sub=all")
-    assert fr.id not in qids and stood.id in qids
+    assert fr.id not in qids and sent_back.id not in qids and stood.id in qids
 
 
 def test_t067b_never_routed_closed_item_not_in_all(db, people):
