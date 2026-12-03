@@ -12,24 +12,26 @@
   </div>
   <div class="head-actions">
     {% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost btn-sm" href="/qc/my-comments">ჩემი კომენტარები →</a>{% endif %}
-    <span class="chip c-blue">{{ (decide_total if decide_total is defined else total)|num }} {{ "სადავო" if ctx.role == D.QC_OPERATOR else "გადასამოწმებელი" }}</span>
+    <span class="chip c-blue">{{ (decide_total if decide_total is defined else total)|num }} {{ "გასავლელი" if ctx.role == D.QC_OPERATOR else "გადასამოწმებელი" }}</span>
   </div>
 </div>
 {#- QC ოპერატორი — T-067 (სალომე, 2026-12-03): Backend-ის `op_subs` რიგით „გასავლელი“ (todo, ნაგულისხმევი — ჯერ მისი
     გადასაწყვეტი) · „ყველა“ (all, სანახავად), რიცხვი `op_sub_counts`-იდან; „ხელახლა გასავლელი“ (sub=returned — QC მენეჯერის
-    ძველი დაბრუნება; Backend: returned_total, returned_ids) — მხოლოდ მაშინ, როცა ასეთი ოქმი არსებობს ან ჩანართი ღიაა. -#}
+    ძველი დაბრუნება; Backend: returned_total, returned_ids) — მხოლოდ მაშინ, როცა ასეთი ოქმი არსებობს ან ჩანართი ღიაა.
+    T-067b: ჩანართის ბმული მიმდინარე ფილტრებს ინახავს (qs) — რიცხვი ბმულის შედეგს ემთხვევა; „ყველა“ — დახურულის ჩათვლით. -#}
 {%- set rw = ctx.role == D.QC_OPERATOR and sub is defined %}
 {%- set rework = rw and sub == 'returned' %}
 {%- set rids = returned_ids if returned_ids is defined else [] %}
 {#- T-064 (ლუკა, 2026-12-02): QC მენეჯერი / ადმინი — ქვე-ჩანართები Backend-ის `subs` რიგით (review · operator · all),
-    რიცხვი `sub_counts`-იდან; „გადასამოწმებელი“ — წითელი badge. qsub — ჩანართებსა / ფილტრსა / ბმულებში გადასაცემი sub. -#}
+    რიცხვი `sub_counts`-იდან; „გადასამოწმებელი“ — წითელი badge. qsub — ჩანართებსა / ფილტრსა / ბმულებში გადასაცემი sub.
+    T-067b (UI review): ქვე-ჩანართის ბმული მიმდინარე ფილტრებს ინახავს (qs) — რიცხვი ბმულის შედეგს ემთხვევა. -#}
 {%- set msubs = subs if (ctx.role != D.QC_OPERATOR and subs is defined) else none %}
 {%- set osubs = op_subs if (ctx.role == D.QC_OPERATOR and op_subs is defined) else none %}
 {%- set qsub = sub if (msubs or osubs) else ('returned' if rework else '') %}
 {% if msubs %}
 <nav class="wtabs dsp-sub" aria-label="არ დათანხმებულები">
   {% for k, label in msubs.items() %}{% set n = sub_counts.get(k, 0) if sub_counts is defined else 0 %}
-  <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?sub={{ k }}">{{ label }} <span class="cnt{% if k == 'review' and n %} hot{% endif %}"{% if k == 'review' and n %} title="გადასამოწმებელი"{% endif %}>{{ n|num }}</span></a>
+  <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?{{ qs(sub=k, page=None) }}">{{ label }} <span class="cnt{% if k == 'review' and n %} hot{% endif %}"{% if k == 'review' and n %} title="გადასამოწმებელი"{% endif %}>{{ n|num }}</span></a>
   {% endfor %}
 </nav>
 {% if sub == 'operator' %}<p class="hint dsp-op-note">ოპერატორს ჯერ არ უპასუხია. შეგიძლიათ ოპერატორამდე გადაწყვიტოთ — თქვენი გადაწყვეტილების შემდეგ ოპერატორის ეტაპი დაიხურება. გამონაკლისი: ძველი, ოპერატორთან ხელახლა გასავლელად დაბრუნებული ოქმი (ნიშანი „ოპერატორთანაა“) დაბლოკილია, სანამ ოპერატორი არ დაასრულებს.</p>{% endif %}
@@ -37,9 +39,9 @@
 {% if rw %}{% set rwn = returned_total if returned_total is defined else 0 %}
 <nav class="wtabs dsp-sub" aria-label="არ დათანხმებულები">
   {% for k, label in (osubs or {}).items() %}{% set n = op_sub_counts.get(k, 0) if op_sub_counts is defined else 0 %}
-  <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?sub={{ k }}">{{ label }} <span class="cnt{% if k == 'todo' and n %} hot{% endif %}"{% if k == 'todo' and n %} title="დასამუშავებელი"{% endif %}>{{ n|num }}</span></a>
+  <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?{{ qs(sub=k, page=None) }}">{{ label }} <span class="cnt{% if k == 'todo' and n %} hot{% endif %}"{% if k == 'todo' and n %} title="დასამუშავებელი"{% endif %}>{{ n|num }}</span></a>
   {% endfor %}
-  {% if rwn or rework %}<a class="wtab{% if rework %} active{% endif %}"{% if rework %} aria-current="page"{% endif %} href="/qc/disagreements?sub=returned">ხელახლა გასავლელი{% if rwn %} <span class="cnt hot" title="დასამუშავებელი">{{ rwn|num }}</span>{% endif %}</a>{% endif %}
+  {% if rwn or rework %}<a class="wtab{% if rework %} active{% endif %}"{% if rework %} aria-current="page"{% endif %} href="/qc/disagreements?{{ qs(sub='returned', page=None) }}">ხელახლა გასავლელი{% if rwn %} <span class="cnt hot" title="დასამუშავებელი">{{ rwn|num }}</span>{% endif %}</a>{% endif %}
 </nav>
 {% if rework %}<div class="notice warn dsp-rework-note">QC მენეჯერმა ეს ოქმები ხელახლა განსახილველად დაგიბრუნათ — აქტიური სამუშაოა. გახსენით, წაიკითხეთ დაბრუნების მიზეზი, საჭიროებისას შეცვალეთ და დაუბრუნეთ ამზომველს შენიშვნით.</div>{% endif %}
 {% endif %}

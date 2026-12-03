@@ -9,7 +9,7 @@ QC სამუშაო სივრცე: გასავლელი / უ�
 """
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import and_, case, exists, func, or_, select, true
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from .. import domain as D
 from .. import scope
@@ -420,6 +420,16 @@ def op_todo_clause():
     return or_(DO.at_operator_clause(), OR.returned_clause())
 
 
+def op_all_clause():
+    """T-067b (Codex NO-GO b7e1ce8, P2; კოორდინატორი, 2026-12-03): ოპერატორის „ყველა“ — ყველაფერი, რაც მას ოდესმე
+    მისვლია, ორივე გადაწყვეტილებით: ახლა „არ დათანხმებული“ (AWAITING_QCM) ან ოდესმე ოპერატორის ეტაპზე გადასული
+    (dispute_to_operator) / QC მენეჯერის ძველი დაბრუნება (qcm_returned_to_operator) — მიმდინარე მდგომარეობის
+    მიუხედავად (მაგ. „ველი მართალია“ → CLOSED). არქივი — არა. საკუთრება — scope.item_filter (უცვლელი)."""
+    e = aliased(QcEvent)
+    ever = exists().where(e.item_id == QcItem.id, e.action.in_((DO.ROUTE_EV, OR.RETURN_EV))).correlate(QcItem)
+    return and_(QcItem.state != D.ARCHIVED, or_(QcItem.state == D.AWAITING_QCM, ever))
+
+
 @router.get("/qc/disagreements")
 def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANAGER, D.ADMIN, D.QC_OPERATOR)),
                   db=Depends(get_db, scope="function")):
@@ -452,6 +462,8 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
         # ქრება. sub=returned — QC მენეჯერის ძველი (in-flight) დაბრუნება, todo-ს ქვესიმრავლე (ბმულები უცვლელია).
         sub = p.get("sub") if p.get("sub") in (*OP_SUBS, "returned") else "todo"
         p["sub"] = sub
+        # T-067b: base — AWAITING_QCM-ის ნაცვლად op_all_clause (todo / returned თავად მოითხოვს AWAITING_QCM-ს — რიცხვები უცვლელია)
+        base = select(QcItem).where(scope.item_filter(ctx), op_all_clause())
         conds = {"todo": op_todo_clause(), "all": true(), "returned": OR.returned_clause()}
         f0 = ListFilter(ctx, p)
         counts = {k: db.scalar(select(func.count()).select_from(f0.apply(base.where(c)).subquery())) or 0
@@ -476,7 +488,8 @@ def disagreements(request: Request, page: int = 1, ctx=Depends(require(D.QC_MANA
     flt = f.context(db, base)
     # „ოპერატორთანაა“ / „ხელახლა გასავლელი“ — მხოლოდ ის, რაც ნამდვილად ოპერატორთანაა (აქტიური QC ოპერატორი).
     # T-067: ოპერატორს „ხელახლა გასავლელი“ — მხოლოდ QC მენეჯერის დაბრუნება (საწყისი „არ ვეთანხმები“ — row.at_operator)
-    rid_clause = OR.waiting_operator_clause() if qcm else OR.returned_waiting_clause()
+    # T-067b (UI review): სტრიქონის ნიშანი = იგივე clause, რაც რიცხვსა (returned_total), ?sub=returned-სა და badge-ში
+    rid_clause = OR.waiting_operator_clause() if qcm else OR.returned_clause()
     returned_ids = set(db.scalars(select(QcItem.id).where(QcItem.id.in_([r.id for r in rows]),
                                                           rid_clause))) if rows else set()
     return render(request, ctx, "qc/disputes.html", active="disputes", rows=rows, total=total,
