@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import kind_tag with context %}
 {% block title %}არქივი{% endblock %}
 {% block content %}
 {# context (Backend route `archive_page`): archive = /api/qc/archive-ის `archive` (მხოლოდ ნახვა) #}
@@ -13,13 +14,12 @@
   {% if archive %}
   <div class="card-body flush table-wrap">
     <table class="data">
-      <thead><tr><th>ოქმი</th><th>საკადასტრო კოდი</th><th>სახეობა</th><th>არქივირდა</th><th>ვინ</th><th>მიზეზი</th><th>მოთხოვნა</th></tr></thead>
+      <thead><tr><th>საკადასტრო კოდი</th><th>არქივირდა</th><th>ვინ</th><th>მიზეზი</th><th>მოთხოვნა</th></tr></thead>
       <tbody>
       {% for a in archive %}
         <tr>
-          <td class="mono"><a href="/items/{{ a.item_id }}">{{ a.protocol }}</a></td>
-          <td class="cad">{{ a.cadcode }}</td>
-          <td>{{ KIND_LABELS.get(a.kind, a.kind) }}</td>
+          {#- სალომე (2026-12-03): ოქმის ნომერი სიაში არა — საკადასტრო კოდი (ბმული) + სახეობა -#}
+          <td class="cad-cell"><a class="cad-link" href="/items/{{ a.item_id }}">{{ a.cadcode }}</a> {{ kind_tag(a.kind) }}</td>
           <td class="nowrap">{{ a.archived_at|local_dt }}</td>
           <td>{{ a.archived_by or '—' }}{% if a.archived_by_role %}<div class="muted small">{{ ROLE_SHORT.get(a.archived_by_role, a.archived_by_role) }}</div>{% endif %}</td>
           <td class="arch-cell">{{ a.reason or '—' }}</td>

@@ -191,7 +191,8 @@ def test_same_params_same_result_in_all_lists(db, people, seen):
 
 
 # ── 5. გვერდის ზომა ────────────────────────────────────────────────────
-@pytest.mark.parametrize("per,want", [("5", 10), ("99", 30), (None, 10), ("abc", 10), ("20", 20)])
+# T-068a: მხოლოდ 5 / 10 / 15 / 20 / 25; სხვა (12, 30, 99, abc) → 10
+@pytest.mark.parametrize("per,want", [("5", 5), ("99", 10), (None, 10), ("abc", 10), ("20", 20), ("12", 10), ("25", 25)])
 @pytest.mark.parametrize("url", LISTS + ("/field",))
 def test_page_size(db, people, seen, per, want, url):
     for n in range(35):

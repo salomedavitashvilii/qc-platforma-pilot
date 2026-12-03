@@ -19,6 +19,7 @@ from app.services import operator_stats as OS
 from app.services import repeat_codes, sporadic
 from app.workflow import available_actions
 from tests.conftest import make_item, make_user
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 ORIGIN = {"origin": "http://testserver"}
 
@@ -159,15 +160,15 @@ def test_saved_and_dispute_filters(db, people):
     db.commit()
     c = login(people["op"], D.QC_OPERATOR)
     saved = c.get("/qc?tab=todo&draft=saved").text
-    assert "6200001" in saved and "6200002" not in saved
+    assert listed(saved, "6200001") and not listed(saved, "6200002")
     unsaved = c.get("/qc?tab=todo&draft=unsaved").text
-    assert "6200002" in unsaved and "6200001" not in unsaved
+    assert listed(unsaved, "6200002") and not listed(unsaved, "6200001")
     both = c.get("/qc?tab=todo").text
-    assert "6200001" in both and "6200002" in both                     # ნაგულისხმევი — უცვლელი
+    assert listed(both, "6200001") and listed(both, "6200002")                     # ნაგულისხმევი — უცვლელი
     disp = c.get("/qc?tab=sent&state=awaiting_qcm").text
-    assert "6200003" in disp
-    assert "6200003" not in c.get("/qc?tab=sent&state=awaiting_field").text
-    assert "6200002" in login(people["op"], D.QC_OPERATOR).get("/qc?tab=todo&draft=bogus").text     # უცნობი → ფილტრი არა
+    assert listed(disp, "6200003")
+    assert not listed(c.get("/qc?tab=sent&state=awaiting_field").text, "6200003")
+    assert listed(login(people["op"], D.QC_OPERATOR).get("/qc?tab=todo&draft=bogus").text, "6200002")     # უცნობი → ფილტრი არა
 
 
 # ── 7. QC Excel: სტატუსის ფილტრი ─────────────────────────────────────────────────────────────────────
@@ -315,18 +316,18 @@ def test_saved_and_all_tabs_with_multi_state(db, people):
     db.commit()
     c = login(people["op"], D.QC_OPERATOR)
     saved = c.get("/qc?tab=saved").text
-    assert "680000" in saved and "680001" not in saved
+    assert listed_like(saved, "680000") and not listed_like(saved, "680001")
     allp = c.get("/qc?tab=all").text
-    assert all(f"68000{n}" in allp for n in range(5)) and "6800099" not in allp
+    assert all(listed_like(allp, f"68000{n}") for n in range(5)) and not listed(allp, "6800099")
     multi = c.get("/qc?tab=all&state=pending_saved&state=awaiting_qcm&state=bogus").text
-    assert "680000" in multi and "680003" in multi and "680001" not in multi and "680002" not in multi
+    assert listed_like(multi, "680000") and listed_like(multi, "680003") and not listed_like(multi, "680001") and not listed_like(multi, "680002")
     from app.routes.common import qs                                     # pagination-ის ბმული — ყველა სტატუსით
     assert qs({"tab": "all", "state": ["pending_saved", "awaiting_qcm"]}, page=2) ==         "tab=all&state=pending_saved&state=awaiting_qcm&page=2"
     assert qs({"tab": "todo", "kind": ""}, page=3) == "tab=todo&page=3"                    # ძველი ქცევა
     two = c.get("/qc?tab=sent&state=awaiting_field&state=awaiting_qcm").text
-    assert "680002" in two and "680003" in two
+    assert listed_like(two, "680002") and listed_like(two, "680003")
     todo = c.get("/qc?tab=todo").text
-    assert "680000" in todo and "680001" in todo                         # „გასავლელი“ — უცვლელი
+    assert listed_like(todo, "680000") and listed_like(todo, "680001")                         # „გასავლელი“ — უცვლელი
 
 
 # ── რეპორტები A / B / C — UI-ის რიცხვებთან თანხვედრა ──────────────────────────────────────────────────
@@ -393,7 +394,7 @@ def test_operator_note_to_qcm_is_internal_and_changes_nothing(db, people):
                                                     data={"action": "operator_note_to_qcm", "comment": "x", "once": "o-2"})
     assert r2.status_code == 404                                           # სხვისი ოქმი
     lst = c.get("/qc/disagreements?sub=all")                              # T-067: „ყველა“ — ხედვის არე (საკუთარი)
-    assert lst.status_code == 200 and "6900101" in lst.text and "6900102" not in lst.text
+    assert lst.status_code == 200 and listed(lst.text, "6900101") and not listed(lst.text, "6900102")
     it.state = D.AWAITING_FIELD
     db.commit()
     assert "operator_note_to_qcm" not in available_actions(db, it, people["op"], D.QC_OPERATOR)
@@ -414,7 +415,7 @@ def test_export_pending_verdict_alias_and_trend_by_operator(db, people):
     assert ws.max_row == 2 and ws.cell(2, 1).value == "6900201"
     ws = openpyxl.load_workbook(io.BytesIO(c.get(f"/qc/export.xlsx?date_from={today}&verdict=negative").content)).active
     assert ws.max_row == 1
-    assert "6900201" in c.get("/qc?tab=todo&saved=1").text and "6900201" not in c.get("/qc?tab=todo&saved=0").text
+    assert listed(c.get("/qc?tab=todo&saved=1").text, "6900201") and not listed(c.get("/qc?tab=todo&saved=0").text, "6900201")
     m = login(people["qcm"], D.QC_MANAGER)
     j = m.get(f"/api/stats?date_from={S.tbilisi_date(now)}").json()
     me = next(o for o in j["trend_by_operator"] if o["id"] == people["op"].id)

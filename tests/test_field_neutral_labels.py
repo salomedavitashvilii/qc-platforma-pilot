@@ -17,6 +17,7 @@ from app.models import PreqcCheck
 from app.services import guide, notify
 from app.workflow import apply as workflow_apply
 from conftest import make_item, make_user
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 
 FIELD = [("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)]
@@ -135,7 +136,7 @@ def test_field_pages_have_neutral_labels(db, neutral_world, who, role, path):
         if i.qcm_decision:
             assert D.labels(role)["QCM_DECISION_LABELS"][i.qcm_decision] in r.text
     if path == "/field":
-        assert items["awaiting"].protocol_number in r.text
+        assert listed(r.text, items["awaiting"].protocol_number)
         assert D.labels(role)["STATE_LABELS"][D.AWAITING_QCM] in r.text
 
 

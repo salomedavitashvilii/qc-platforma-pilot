@@ -10,6 +10,7 @@ from app import domain as D
 from app.models import AuditLog, QcEvent, QcItem, Team, TeamMember
 from app.services import sporadic
 from tests.test_workflow_2026_11 import ORIGIN, _team, _xlsx, login
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 UNKNOWN = "გამოგონილი უცნობი ამზომველი"
 
@@ -75,7 +76,7 @@ def test_29_rows_one_unknown_surveyor_is_distributed_and_assignable(db, people, 
     assert r.status_code == 303
     for who, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
         cl = login(people[who], role)
-        assert "7500028" in cl.get("/field?tab=sporadic").text
+        assert listed(cl.get("/field?tab=sporadic").text, "7500028")
         detail = cl.get(f"/items/{it.id}")
         assert detail.status_code == 200 and UNKNOWN not in detail.text
     assert login(people["sv2"], D.SURVEYOR).get(f"/items/{it.id}").status_code == 404    # სხვა ამზომველს — არა

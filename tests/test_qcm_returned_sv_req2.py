@@ -17,6 +17,7 @@ from tests.conftest import make_item
 from tests.test_decision_change import _do
 from tests.test_preqc_access import login
 from tests.test_qcm_returned_queue_and_surveyors import page, two  # noqa: F401  (fixture)
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 QCMS = [("qcm", D.QC_MANAGER), ("admin", D.ADMIN)]
 
@@ -92,30 +93,29 @@ def test_qcm_queue_only_until_answered(db, people, two):
     _, b = two                                                            # a — ოპერატორთან დაბრუნებული, b — გადასაწყვეტი
     for who, role in QCMS:
         html = page(people, who, role)
-        assert "ოქმი 7970002" in html and "ოქმი 7970001" not in html
+        assert listed(html, "7970002") and not listed(html, "7970001")
     _do(db, db.get(QcItem, b), people["qcm"], D.QC_MANAGER, "qcm_stand", comment="რჩება")    # პასუხი → აღარ ჩანს
-    assert "ოქმი 7970002" not in page(people, "qcm", D.QC_MANAGER)
+    assert not listed(page(people, "qcm", D.QC_MANAGER), "7970002")
     assert login(people["qcm"], D.QC_MANAGER).get(f"/items/{b}").status_code == 200        # ოქმის გვერდი რჩება
 
 
 def test_new_involvement_brings_it_back(db, people, two):
     a, _ = two
-    assert "ოქმი 7970001" not in page(people, "qcm", D.QC_MANAGER)
+    assert not listed(page(people, "qcm", D.QC_MANAGER), "7970001")
     db.add(QcEvent(item_id=a, actor_id=people["mgr"].id, actor_role=D.FIELD_MANAGER, action="field_disagree_confirmed",
                    from_state=D.AWAITING_FIELD, to_state=D.AWAITING_QCM))          # ახალი „არ ვეთანხმები“ (ხელახლა შემოვიდა)
     db.commit()
-    assert "ოქმი 7970001" in page(people, "qcm", D.QC_MANAGER)
+    assert listed(page(people, "qcm", D.QC_MANAGER), "7970001")
 
 
 def test_inactive_operator_brings_it_back_without_operator_tag(db, people, two):
     people["op"].active = False
     db.commit()
     html = page(people, "qcm", D.QC_MANAGER)
-    start = html.index("ოქმი 7970001")
-    card = html[start:html.find("<h2", start + 1)]
-    assert "გადაწყვეტილების მიღება →" in card and "ოპერატორთანაა" not in card
+    # სალომე (2026-12-03): სტრიქონის ნიშნები და მოქმედების ღილაკი სიიდან მოიხსნა — ოქმი სიაშია, ნიშნის გარეშე
+    assert listed(html, "7970001") and "ოპერატორთანაა" not in html
 
 
 def test_operator_still_has_his_rework_subtab(db, people, two):
     html = page(people, "op", D.QC_OPERATOR, "/qc/disagreements?kind=all&sub=returned")
-    assert "ოქმი 7970001" in html and "ხელახლა გასავლელი" in html
+    assert listed(html, "7970001") and "ხელახლა გასავლელი" in html                    # ქვე-ჩანართის სახელი

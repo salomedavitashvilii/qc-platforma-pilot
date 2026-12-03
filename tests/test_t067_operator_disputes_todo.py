@@ -10,6 +10,7 @@ from tests.conftest import inflight_return
 from tests.test_decision_change import _do
 from tests.test_preqc_access import login
 from tests.test_t063_disputes_operator import STAND_NOTE, disagree
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 
 def rows(c, url):
@@ -31,7 +32,7 @@ def test_stood_dispute_leaves_operator_todo_but_stays_in_all(db, people):
     assert r.context["op_subs"] == OP_SUBS and r.context["op_sub_counts"] == {"todo": 1, "all": 2}
     assert r.context["decide_total"] == 1 and r.context["returned_total"] == 0
     html = r.text
-    assert "7670002" in html and "7670001" not in html
+    assert listed(html, "7670002") and not listed(html, "7670001")
     assert 'href="/qc/disagreements?sub=todo"' in html and 'href="/qc/disagreements?sub=all"' in html
     assert "sub=returned" not in html                                     # ძველი დაბრუნება არ არის → ჩანართი არ ჩანს
 

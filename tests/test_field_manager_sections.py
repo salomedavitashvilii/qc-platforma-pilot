@@ -13,10 +13,11 @@ from tests.test_field_return_type_filter import item as raw_item
 from tests.test_manager_review import returned_mr
 from tests.test_view_as_qcm import start
 from tests.test_preqc_access import login
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 
 def protos(html):
-    return set(re.findall(r'class="mono">.*?>(\d{7})</a>', html))
+    return set(row_protos(html))
 
 
 def cnt(html, tab):

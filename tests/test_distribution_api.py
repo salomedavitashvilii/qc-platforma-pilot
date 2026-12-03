@@ -25,6 +25,7 @@ from app.services import distribution_api as S
 from app.services import distributor_import as imp
 from app.services.people import name_key
 from conftest import make_item, make_user
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 ROOT = Path(__file__).resolve().parents[1]
 EX = ROOT / "docs" / "api" / "distribution-v1"
@@ -438,10 +439,10 @@ def test_pid_nowhere(w, db, monkeypatch, caplog):
     for u in (f"/items/{iid}", "/qc", "/admin/desktop-runs", f"/admin/desktop-runs/{run_id}", "/admin/users",
               "/admin/audit", "/distribution", "/stats"):
         texts.append(adm.get(u).text)
-    assert "9000001" in adm.get("/qc?tab=all").text                              # ფილტრის გარეშე — ჩანს
+    assert listed(adm.get("/qc?tab=all").text, "9000001")                              # ფილტრის გარეშე — ჩანს
     for pid in (PID_A, PID_X):           # ძებნა ნომრით (სიის ყველა ტექსტური ფილტრი) ოქმს ვერ პოულობს
         for key in ("protocol", "cad", "surveyor", "manager"):
-            assert "9000001" not in adm.get(f"/qc?tab=all&{key}={pid}").text, key
+            assert not listed(adm.get(f"/qc?tab=all&{key}={pid}").text, "9000001"), key
     xl = adm.get("/qc/export.xlsx")
     texts.append(xl.content.decode("latin-1"))
     import io

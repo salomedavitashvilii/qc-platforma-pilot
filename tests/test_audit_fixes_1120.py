@@ -12,6 +12,7 @@ from app.services import response_history as RH
 from tests.conftest import make_item
 from tests.test_decision_change import _do
 from tests.test_preqc_access import login
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 
 def legacy_mig(db, people, proto, ret, prev_comment="ok"):
@@ -64,7 +65,7 @@ def card(html, tab):
 
 
 def rows(html):
-    return len(re.findall(r'class="mono">', html))
+    return len(row_protos(html))
 
 
 def test_p2_1_home_cards_match_tabs(db, people):
@@ -91,9 +92,9 @@ def test_p2_2_archived_not_in_field_lists(db, people):
     db.commit()
     c = login(people["sv"], D.SURVEYOR)
     for q in ("tab=systematic", "tab=systematic&protocol=6109301", "tab=systematic&state=archived"):
-        assert ">6109301</a>" not in c.get(f"/field?{q}").text, q
+        assert not listed(c.get(f"/field?{q}").text, "6109301"), q
     html = c.get("/field?tab=systematic").text
-    assert "6109302" in html and "1 შემთხვევა" in html
+    assert listed(html, "6109302") and "1 შემთხვევა" in html
 
 
 def test_p2_3_manager_required_reset_on_new_cycle(db, people):

@@ -274,8 +274,9 @@ def labels(role):
     return {"EVENT_LABELS": EVENT_LABELS, "STATE_LABELS": STATE_LABELS,
             "QCM_DECISION_LABELS": QCM_DECISION_LABELS}
 
-# ── სიები: რამდენი ჩანაწერი გვერდზე (ყველა ფილტრის სექციაში, 10–30) ──
-PAGE_SIZE_MIN, PAGE_SIZE_MAX, PAGE_SIZE_DEFAULT = 10, 30, 10
+# ── სიები: რამდენი ჩანაწერი გვერდზე (T-068a, ლუკა 2026-12-03: 5 / 10 / 15 / 20 / 25, ნაგულისხმევი 10) ──
+PAGE_SIZE_OPTIONS = (5, 10, 15, 20, 25)
+PAGE_SIZE_MIN, PAGE_SIZE_MAX, PAGE_SIZE_DEFAULT = 5, 25, 10
 
 # ── ოპერატორების რეპორტი (ლუკა, 2026-10-26) ──────────────────────────
 # მხოლოდ ორშ–პარ; „საშუალო ...-დან“ — ფიქსირებული თარიღიდან; „კვირები“ — ნაგულისხმევად ბოლო 4

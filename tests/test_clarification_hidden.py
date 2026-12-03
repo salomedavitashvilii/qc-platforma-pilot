@@ -12,6 +12,7 @@ from app.models import Setting, VerdictRequest
 from app.workflow import WorkflowError, apply, available_actions
 from conftest import make_item
 from test_preqc_access import login
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 OFF = workflow.CLARIFICATION_OFF
 
@@ -110,7 +111,7 @@ def test_existing_clarification_items_stay_in_lists(db, people, who, role, path)
     with login(people[who], role) as c:
         html = c.get(path + "?tab=sent").text if path == "/qc" else c.get(path).text
         detail = c.get(f"/items/{it.id}")
-    assert it.protocol_number in html
+    assert listed(html, it.protocol_number)
     assert detail.status_code == 200 and "დაზუსტება" in detail.text                      # სტატუსი ჭეშმარიტად ჩანს
 
 

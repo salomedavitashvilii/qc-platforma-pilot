@@ -84,7 +84,7 @@ def test_return_resubmit_cycle_ui(db, people):
     assert 'id="qcm-decision"' not in q                                                 # გადაწყვეტილება დაბლოკილია
     assert badge(op) == 1
     lst = op.get("/qc/disagreements?sub=returned").text
-    assert "dsp-sub" in lst and f"/items/{iid}?" in lst and f"/items/{old}?" not in lst and "ხელახლა განხილვა →" in lst
+    assert "dsp-sub" in lst and f"/items/{iid}?" in lst and f"/items/{old}?" not in lst and "ხელახლა განხილვა →" not in lst  # სალომე: ღილაკის სვეტი მოიხსნა
     allp = op.get("/qc/disagreements?sub=all").text                 # T-067: „ყველა“ — სანახავად, ძველის ჩათვლით
     assert f"/items/{old}?" in allp and f"/items/{iid}?" in allp
     todo = op.get("/qc/disagreements").text                         # T-067: ნაგულისხმევი „გასავლელი“ — მხოლოდ სამუშაო

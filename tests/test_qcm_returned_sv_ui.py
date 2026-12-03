@@ -51,19 +51,22 @@ def test_disputes_subtab_and_view_label_for_qcm(db, people, two, who, role):
     # ლუკა, 2026-12-01: QC მენეჯერს / ადმინს ქვეჩანართი „ოპერატორთან“ აღარ აქვს; ჩანს მხოლოდ გადასაწყვეტი
     c = login(people[who], role)
     main = c.get("/qc/disagreements?kind=all").text
-    assert "/qc/disagreements?sub=returned" not in main and "ოქმი 7970001" not in main
+    assert "/qc/disagreements?sub=returned" not in main and not listed(main, "7970001")
     sub = c.get("/qc/disagreements?kind=all&sub=returned").text
-    assert "ოქმი 7970001" not in sub and "ოქმი 7970002" in sub and "ოპერატორთანაა" not in sub
-    assert "გადაწყვეტილების მიღება →" in main
+    assert not listed(sub, "7970001") and listed(sub, "7970002") and "ოპერატორთანაა" not in sub
+    # სალომე (2026-12-03): მოქმედების სვეტი („გადაწყვეტილების მიღება →“) მოიხსნა — ოქმი იხსნება საკადასტრო კოდის ბმულით
+    assert listed(main, "7970002") and "გადაწყვეტილების მიღება →" not in main and 'class="cad-link"' in main
 
 
 def test_operator_disputes_labels_unchanged(db, people, two):
     html = login(people["op"], D.QC_OPERATOR).get("/qc/disagreements?kind=all&sub=returned").text
-    assert "ხელახლა გასავლელი" in html and "ხელახლა განხილვა →" in html and "ოპერატორთან<" not in html
+    # სალომე (2026-12-03): ღილაკი „ხელახლა განხილვა →“ და სტრიქონის ნიშნები მოიხსნა; ქვე-ჩანართი „ხელახლა გასავლელი“ რჩება
+    assert "ხელახლა გასავლელი" in html and listed(html, "7970001") and "ხელახლა განხილვა →" not in html and "ოპერატორთან<" not in html
 
 
 # --- req2 (ლუკა, 2026-12-01): ამზომველის შეცვლა ნებისმიერ მდგომარეობაში — დახურული და არქივიც ---------------------------
 from tests.test_qcm_returned_sv_req2 import _item  # noqa: E402
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 HINT_SV = "იცვლება მხოლოდ ამზომველი; ოქმი ახალ ამზომველზე გადადის."
 HINT_EDIT = "ამზომველის შეცვლისას ოქმი ახალ ამზომველზე გადადის."

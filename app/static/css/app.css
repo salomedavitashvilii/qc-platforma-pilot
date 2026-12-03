@@ -2752,3 +2752,38 @@ table.rep td.r-sum { background: var(--sunk); }
 .chk-h b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
 .chk-none { padding: 0 14px 12px; margin: 0; }
 table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400; }
+
+/* T-068b: ოქმების ცხრილები (QC / ველი / არ დათანხმებულები; .proto-wrap). ცხრილის რეჟიმში (>1100px) — სიგანე შიგთავსით,
+   სტრიქონი ერთ ხაზზე, ყველა უჯრა ვერტიკალურად ცენტრში (საკადასტრო კოდი თარიღს აღარ ასცდება), სათაური bold; ვიწრო
+   სიგანეზე ცხრილი .table-wrap-ში ჰორიზონტალურად გადაიხვევა — გვერდი არა. ტელეფონზე / პლანშეტზე — ბარათი, როგორც იყო. */
+.proto-wrap table.data .cad { font-family: inherit; font-size: .94em; letter-spacing: normal; color: var(--text); }
+@media (min-width: 1101px) {
+  /* სალომე (2026-12-03): კომპიუტერზე ცხრილი ეკრანში ეტევა — გადასქროლვის გარეშე, ერთ ხაზზე, კომპაქტურად;
+     გრძელი სახელი იჭრება „…“-ით (.ell; სრული — title-ში). */
+  .proto-wrap table.data { width: 100%; font-size: 12.5px; }
+  .proto-wrap table.data th, .proto-wrap table.data td { white-space: nowrap; vertical-align: middle; line-height: 1.4; padding: 8px 7px; }
+  .proto-wrap table.data th:first-child, .proto-wrap table.data td:first-child { padding-left: 14px; }
+  .proto-wrap table.data th { font-weight: 700; font-size: 11.5px; letter-spacing: .01em; color: var(--text-2); }
+  .proto-wrap table.data .tag, .proto-wrap table.data .peek, .proto-wrap table.data .presence { vertical-align: middle; }
+  .proto-wrap .ell { display: inline-block; max-width: clamp(84px, 8.5vw, 180px); overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  .proto-wrap .chip { font-size: 11.5px; padding: 1px 8px 1px 7px; gap: 6px; }
+  .proto-wrap .vchip, .proto-wrap .resp { font-size: 11.5px; }
+}
+/* T-068b R14: „უკან სიაში“ / „შემდეგი ოქმი“ — ოდნავ დიდი და bold (ყველა როლი) */
+.head-links .hl-main { font-size: 14.5px; font-weight: 700; }
+/* T-068b R4/R5: 3+ ამზომველი — „ამზომველი 2“-ის ზედა კუთხეში „+N“; მაუსით / ფოკუსით ჩანს დანარჩენი სახელები */
+.sv-more { display: inline-grid; place-items: center; min-width: 20px; height: 17px; padding: 0 5px; margin-left: 6px; border: 0;
+  border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 700 10.5px/1 var(--font); cursor: help; position: relative; vertical-align: middle; }
+.sv-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sv-more[data-tip]:hover::after, .sv-more[data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); z-index: 5; white-space: nowrap;
+  padding: 6px 9px; border-radius: 8px; background: var(--text); color: var(--card); font: 500 12px/1.35 var(--font); box-shadow: var(--shadow-2); }
+@media (min-width: 1101px) {
+  .proto-wrap td.sv2 { position: relative; padding-right: 34px; }
+  .proto-wrap td.sv2 .sv-more { position: absolute; top: 5px; right: 6px; margin: 0; }
+}
+/* სალომე (2026-12-03): სიის პირველი უჯრა — საკადასტრო კოდი ლურჯი ბმულით (ოქმის ნომრის ადგილას), გვერდით სახეობა */
+.cad-cell { white-space: nowrap; }
+table.data a.cad-link { font-weight: 650; font-variant-numeric: tabular-nums; }
+.cad-cell .tag { margin-left: 4px; }
+.tag.kind-systematic { background: color-mix(in srgb, var(--pos) 14%, var(--card)); color: var(--pos-ink); }

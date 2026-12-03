@@ -18,6 +18,7 @@ from app.services import list_cache
 from app.services.listfilter import ListFilter
 from tests.conftest import make_item
 from tests.test_preqc_access import login
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 HX = {"hx-request": "true"}
 ORIGIN = {"origin": "http://testserver"}
@@ -79,8 +80,8 @@ def test_htmx_search_reads_only_filtered_qc_items(db, people, sql, who, role, ur
     c = login(people[who], role)
     sql.stmts.clear()
     r = c.get(url, headers=HX)
-    assert r.status_code == 200 and "6911000" in r.text and "6922002" not in r.text
-    reads = _qc_reads(sql.stmts)
+    reads = _qc_reads(sql.stmts)                            # ჯერ გვერდის მოთხოვნები (listed() თავად კითხულობს ბაზას)
+    assert r.status_code == 200 and listed(r.text, "6911000") and not listed(r.text, "6922002")
     unfiltered = [s for s in reads if "protocol_number LIKE" not in s]
     assert unfiltered == [], unfiltered                     # მრიცხველები / ჩამოსაშლელები — 0
     assert len(reads) == 3, reads                           # count, ids, rows (selectinload — სხვა ცხრილები)

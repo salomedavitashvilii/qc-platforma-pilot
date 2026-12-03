@@ -9,7 +9,7 @@
   • ზონა — რამდენიმე, მძიმით ან ჰარით (`50, 73`); სექტორი — მხოლოდ ზონასთან ერთად (`39` ან `43.39`).
   • მენეჯერი / ამზომველი — id ან სახელის ნაწილი; მენეჯერის არჩევისას ამზომველები — მისი გუნდი.
   • ოპერატორი — id; ველის როლებზე იგნორდება და სია ცარიელია (კონტროლი ანონიმურია, T-015).
-  • გვერდზე `D.PAGE_SIZE_MIN`..`D.PAGE_SIZE_MAX` ჩანაწერი.
+  • გვერდზე `D.PAGE_SIZE_OPTIONS`-იდან ერთი (5 / 10 / 15 / 20 / 25); სხვა მნიშვნელობა → `D.PAGE_SIZE_DEFAULT` (T-068a).
 
 ფილტრი ყოველთვის უკვე scope-ით შეზღუდულ მოთხოვნას ემატება — სხვისი ოქმი ფილტრით არ ჩანს.
 """
@@ -33,11 +33,12 @@ _SPLIT = re.compile(r"[,\s]+")
 
 
 def page_size(raw) -> int:
+    """T-068a: მხოლოდ D.PAGE_SIZE_OPTIONS; არასწორი / სიაში არარსებული (მაგ. 12, 30, 100) → ნაგულისხმევი 10."""
     try:
-        n = int(raw)
+        n = int(str(raw).strip())
     except (TypeError, ValueError):
         return D.PAGE_SIZE_DEFAULT
-    return min(max(n, D.PAGE_SIZE_MIN), D.PAGE_SIZE_MAX)
+    return n if n in D.PAGE_SIZE_OPTIONS else D.PAGE_SIZE_DEFAULT
 
 
 def _date(s):
@@ -71,17 +72,18 @@ def _users_like(like):
 
 class ListFilter:
     """
-    `ListFilter(ctx, request.query_params, limited=…, show_status=…)`:
+    `ListFilter(ctx, request.query_params, limited=…, show_status=…, per=…)`:
     `apply(stmt)` — WHERE პირობები; `context(db, base)` — შაბლონის `flt` (კონტრაქტი — T-011, ბრიფი).
+    `per` (T-068a) — გვერდის ზომა უკვე არჩეული (routes/common.per_page: query → cookie → 10); None → `params["per"]`.
     """
 
-    def __init__(self, ctx, params, limited=False, show_status=True):
+    def __init__(self, ctx, params, limited=False, show_status=True, per=None):
         self.field = ctx.role in D.FIELD_ROLES
         self._viewer = list_cache.viewer_key(ctx)        # 🔐 ქეშის გასაღები (T-036): როლი / მომხმარებელი / View As / მონაცვლე
         self._cacheable = list_cache.cacheable(ctx)       # 🔐 Codex Q3 P1: მხოლოდ „ყველა ოქმის“ როლები
         self.limited = limited
         self.show_status = show_status and not limited
-        self.per = page_size(params.get("per"))
+        self.per = page_size(params.get("per") if per is None else per)
         v = {k: (params.get(k) or "").strip() for k in KEYS}
 
         d_from, d_to = _date(v["date_from"]), _date(v["date_to"])

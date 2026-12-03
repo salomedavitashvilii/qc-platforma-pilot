@@ -81,8 +81,8 @@ def test_list_pages_and_viewer_does_not_write(db, people):
         def todo(**p):
             q = "&".join(f"{k}={v}" for k, v in p.items())
             return [int(x) for x in dict.fromkeys(re.findall(r'/items/(\d+)\?', c.get(f"/qc?tab=todo&{q}").text))]
-        want = todo(per=30)
-        assert todo(page=1) + todo(page=2) == want and todo(per=30) == want
+        want = todo(per=25)
+        assert todo(page=1, per=10) + todo(page=2, per=10) == want and todo(per=25) == want   # T-068a: 5–25
     assert db.get(QcItem, want[0]).cadcode.startswith(B)
     n = len(db.scalars(select(OperatorBlockOrder)).all())
     add(db, people, C, 2)

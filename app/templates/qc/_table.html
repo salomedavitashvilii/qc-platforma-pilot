@@ -1,4 +1,4 @@
-{% from "_macros.html" import state_chip, verdict, response, codes, pager, legend, surveyors, managers, presence, row_flags with context %}
+{% from "_macros.html" import state_chip, verdict, response, pager, legend, surveyors, surveyor_cells, ell, kind_tag, managers, presence with context %}
 {% from "_icons.html" import icon %}
 {%- set base = list_url|default('/qc') -%}
 <div class="card">
@@ -6,30 +6,28 @@
     {{ legend('qc') }}
     <span class="muted small">{{ total|num }} ჩანაწერი</span>
   </div>
-  <div class="card-body flush table-wrap">
+  <div class="card-body flush table-wrap proto-wrap">
     {% if rows %}
+    {#- T-068b + სალომე (2026-12-03): ოქმების ცხრილი — ერთ ხაზზე, კომპაქტურად, კომპიუტერზე გადასქროლვის გარეშე; ტელეფონზე — ბარათი -#}
     <table class="data cards">
       <thead><tr>
-        <th>ოქმის#</th><th>საკადასტრო კოდი</th><th>თარიღი</th><th>ამზომველი</th><th>მენეჯერი</th>
+        <th>საკადასტრო კოდი</th><th>ამზომველი 1</th><th>ამზომველი 2</th><th>მენეჯერი</th>
         {% if ctx.role != D.QC_OPERATOR %}<th>ოპერატორი</th>{% endif %}
-        {% if tab != 'todo' %}<th>სტატუსი</th><th>ველის სტატუსი</th><th>კოდები</th>{% endif %}<th>მდგომარეობა</th><th>D</th>
+        {% if tab != 'todo' %}<th>სტატუსი</th><th>ველის სტატუსი</th>{% endif %}<th>მდგომარეობა</th><th>შემოწმების თარიღი</th>
       </tr></thead>
       <tbody>
       {% for i in rows %}
         <tr class="clickable r-{{ 'disputed' if i.disputed else operator_color(i.state, i.is_draft) }}" data-id="{{ i.id }}" data-href="/items/{{ i.id }}?back={{ (base ~ '?' ~ qs())|urlencode }}{% if tab == 'todo' %}&queue=1{% endif %}">
-          <td data-label="ოქმის#" class="mono">{{ presence(i) }}<a href="/items/{{ i.id }}?back={{ (base ~ '?' ~ qs())|urlencode }}">{{ i.protocol_number }}</a><button type="button" class="peek" data-peek="/items/{{ i.id }}" aria-label="სწრაფი ნახვა — {{ i.protocol_number }}" title="სწრაფი ნახვა">{{ icon('eye', 15) }}</button>{% if i.kind == D.SPORADIC %} <span class="tag kind-sporadic">სპორ.</span>{% endif %}{{ row_flags(i) }}</td>
-          <td data-label="საკ. კოდი" class="cad">{{ i.cadcode }}</td>
-          <td data-label="თარიღი" class="nowrap">{{ i.drawing_date|date }}</td>
-          <td data-label="ამზომველი">{{ surveyors(i) }}</td>
-          <td data-label="მენეჯერი">{{ managers(i) }}</td>
-          {% if ctx.role != D.QC_OPERATOR %}<td data-label="ოპერატორი">{{ i.operator.full_name if i.operator else '—' }}</td>{% endif %}
+          <td data-label="საკ. კოდი" class="cad-cell">{{ presence(i) }}<a class="cad-link" href="/items/{{ i.id }}?back={{ (base ~ '?' ~ qs())|urlencode }}">{{ i.cadcode }}</a><button type="button" class="peek" data-peek="/items/{{ i.id }}" aria-label="სწრაფი ნახვა — {{ i.cadcode }}" title="სწრაფი ნახვა">{{ icon('eye', 15) }}</button> {{ kind_tag(i.kind) }}</td>
+          {{ surveyor_cells(i) }}
+          <td data-label="მენეჯერი"><span class="ell" title="{{ (i.managers|map(attribute='display_name')|join(', ')) if i.managers else (i.field_manager.full_name if i.field_manager else '') }}">{{ managers(i, inline=true) }}</span></td>
+          {% if ctx.role != D.QC_OPERATOR %}<td data-label="ოპერატორი">{{ ell(i.operator.full_name) if i.operator else '—' }}</td>{% endif %}
           {% if tab != 'todo' %}
           <td data-label="სტატუსი">{{ verdict(i.verdict) }}</td>
           <td data-label="ველის სტატუსი">{{ response(i.field_response) }}</td>
-          <td data-label="კოდები">{{ codes(i) }}</td>
           {% endif %}
           <td data-label="მდგომარეობა">{{ state_chip(i.state, 'qc', i.close_reason, i.is_draft) }}</td>
-          <td data-label="D" class="nowrap" title="სტატუსის პირველი გაგზავნა">{{ i.checked_at|date }}</td>
+          <td data-label="შემოწმების თარიღი" title="სტატუსის პირველი გაგზავნა">{{ i.checked_at|date }}</td>
         </tr>
       {% endfor %}
       </tbody>

@@ -32,6 +32,7 @@ from app.workflow import ConflictError, apply
 from distributor_fixtures import (HEADER, MANAGERS, OPERATORS, SHEET, SURVEYOR,
                                   case_rows, excel_row, make_case, make_xlsx,
                                   normalized_row)
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 ORIGIN = {"origin": "http://testserver"}
 ROUTES = [("GET", "/distribution/import"),
@@ -562,7 +563,7 @@ def test_imported_operator_isolation(svc, db, pilot, tmp_path):
     own_protocols = {r["protocol"] for r in response.json()["items"]}
     assert foreign.protocol_number not in own_protocols
     html = c.get("/qc").text
-    assert foreign.protocol_number not in html
+    assert foreign.protocol_number not in html and not listed(html, foreign.protocol_number)
     assert c.get(f"/items/{foreign.id}").status_code == 404
     assert c.get(f"/api/items/{foreign.id}").status_code == 404
 

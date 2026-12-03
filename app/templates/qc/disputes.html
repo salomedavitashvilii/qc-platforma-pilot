@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import verdict, codes, pager, surveyors, response, row_flags with context %}
+{% from "_macros.html" import verdict, pager, surveyors, surveyor_cells, ell, kind_tag, response, per_page_field with context %}
 {% block title %}არ დათანხმებულები{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -56,35 +56,32 @@
     <div class="field"><label for="f-p">ოქმის#</label><input id="f-p" type="text" name="protocol" value="{{ p.protocol or '' }}"></div>
     <div class="field"><label for="f-c">საკ. კოდი</label><input id="f-c" type="text" name="cad" value="{{ p.cad or '' }}"></div>
     <div class="field"><label for="f-o">ოპერატორი</label><select id="f-o" name="operator"><option value="">— ყველა —</option>{% for i, n in operators %}<option value="{{ i }}" {% if p.operator == i|string %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+    {{ per_page_field() }}
     <div class="filters-actions"><a class="btn btn-ghost" href="/qc/disagreements{% if qsub %}?sub={{ qsub }}{% endif %}">გასუფთავება</a><button class="btn btn-primary">ძებნა</button></div>
   </form>
 </div></div>
 {#- T-063: კომპაქტური სტრიქონი (არა ბარათი) — ღია „არ დათანხმებული“: წითელი ზოლი + ღია წითელი ფონი (r-disputed); დეტალი — ოქმის გვერდზე -#}
-{%- set bk = (('/qc/disagreements?sub=' ~ qsub) if qsub else '/qc/disagreements')|urlencode %}
+{#- T-068a/b: list_back — სიის სრული მდგომარეობა (sub, ფილტრები, kind, per, page) „უკან სიაში“ / „შემდეგი ოქმისთვის“ -#}
+{%- set bk = (list_back if (list_back is defined and list_back) else (('/qc/disagreements?sub=' ~ qsub) if qsub else '/qc/disagreements'))|urlencode %}
 <div class="card">
-  <div class="card-body flush table-wrap">
+  <div class="card-body flush table-wrap proto-wrap">
     {% if rows %}
     <table class="data cards dsp-table">
       <thead><tr>
-        <th>ოქმის#</th><th>საკადასტრო კოდი</th><th>ამზომველი</th><th>მენეჯერი</th>
+        <th>საკადასტრო კოდი</th><th>ამზომველი 1</th><th>ამზომველი 2</th><th>მენეჯერი</th>
         {% if ctx.role != D.QC_OPERATOR %}<th>ოპერატორი</th>{% endif %}
-        <th>სტატუსი</th><th>ველის სტატუსი</th><th>კოდები</th><th><span class="sr-only">მოქმედება</span></th>
+        <th>სტატუსი</th><th>ველის სტატუსი</th>
       </tr></thead>
       <tbody>
       {% for i in rows %}
-        {#- T-064: QC მენეჯერს „დაბლოკილი“ მხოლოდ ძველი (in-flight) დაბრუნებულია; საწყისი ოპერატორის ეტაპი (at_operator) — გადაწყვეტადი -#}
-        {%- set locked = i.id in rids and (ctx.role == D.QC_OPERATOR or not i.at_operator) %}
         {#- T-067c: წითელი მხოლოდ ღია „არ დათანხმებული“ (row.disputed = AWAITING_QCM); „ყველაში“ დახურული — ჩვეულებრივი ფერით -#}
         <tr class="clickable r-{{ 'disputed' if i.disputed else operator_color(i.state, i.is_draft) }}" data-id="{{ i.id }}" data-href="/items/{{ i.id }}?back={{ bk }}">
-          <td data-label="ოქმის#" class="mono"><a href="/items/{{ i.id }}?back={{ bk }}" aria-label="ოქმი {{ i.protocol_number }}">{{ i.protocol_number }}</a>{% if i.kind == D.SPORADIC %} <span class="tag kind-sporadic">სპორ.</span>{% endif %}{% if locked %} <span class="tag tag-warn">{{ 'ხელახლა გასავლელი' if ctx.role == D.QC_OPERATOR else 'ოპერატორთანაა' }}</span>{% endif %}{{ row_flags(i) }}{% if i.dispute_count > 1 %} <span class="tag">{{ i.dispute_count }}-ე ჯერ</span>{% endif %}{% if i.is_legacy %} <span class="tag legacy">ძველი ცხრილიდან</span>{% endif %}</td>
-          <td data-label="საკ. კოდი" class="cad">{{ i.cadcode }}</td>
-          <td data-label="ამზომველი">{{ surveyors(i) }}</td>
-          <td data-label="მენეჯერი">{{ i.field_manager.full_name if i.field_manager else '—' }}</td>
-          {% if ctx.role != D.QC_OPERATOR %}<td data-label="ოპერატორი">{{ i.operator.full_name if i.operator else '—' }}</td>{% endif %}
+          <td data-label="საკ. კოდი" class="cad-cell"><a class="cad-link" href="/items/{{ i.id }}?back={{ bk }}">{{ i.cadcode }}</a> {{ kind_tag(i.kind) }}</td>
+          {{ surveyor_cells(i) }}
+          <td data-label="მენეჯერი">{{ ell(i.field_manager.full_name) if i.field_manager else '—' }}</td>
+          {% if ctx.role != D.QC_OPERATOR %}<td data-label="ოპერატორი">{{ ell(i.operator.full_name) if i.operator else '—' }}</td>{% endif %}
           <td data-label="სტატუსი">{{ verdict(i.verdict) }}</td>
           <td data-label="ველის სტატუსი">{{ response(i.field_response) }}</td>
-          <td data-label="კოდები">{{ codes(i) }}</td>
-          <td class="nowrap"><a class="btn btn-secondary btn-sm" href="/items/{{ i.id }}?back={{ bk }}">{% if i.id in rids and ctx.role == D.QC_OPERATOR %}ხელახლა განხილვა{% elif ctx.role == D.QC_OPERATOR %}გახსნა{% elif locked %}ნახვა{% else %}გადაწყვეტილების მიღება{% endif %} →</a></td>
         </tr>
       {% endfor %}
       </tbody>
