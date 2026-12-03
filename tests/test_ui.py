@@ -7,6 +7,7 @@ from app import domain as D
 from app.main import app
 from app.workflow import apply
 from conftest import make_item
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 ORIGIN = {"origin": "http://testserver"}
 
@@ -71,14 +72,14 @@ def assert_no_removed_ui(html):
 def test_lists_keep_table_and_peek_without_board(db, people, item):
     html = page(people, "op", D.QC_OPERATOR, "/qc")
     assert_no_removed_ui(html)
-    assert '<table class="data cards">' in html and item.protocol_number in html
+    assert '<table class="data cards">' in html and listed(html, item.protocol_number)
     assert f'data-peek="/items/{item.id}"' in html
     c = TestClient(app)
     login(c, people["op"], D.QC_OPERATOR)
     r = c.get("/qc?page=1", headers={"HX-Request": "true"})
     assert r.status_code == 200
     assert_no_removed_ui(r.text)
-    assert "<html" not in r.text and item.protocol_number in r.text
+    assert "<html" not in r.text and listed(r.text, item.protocol_number)
     assert f'data-peek="/items/{item.id}"' in r.text
 
 
@@ -86,7 +87,7 @@ def test_field_list_keeps_table_without_board(db, people, item):
     act(db, item, people["op"], D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ფოტო აკლია")
     html = page(people, "mgr", D.FIELD_MANAGER, "/field")
     assert_no_removed_ui(html)
-    assert item.protocol_number in html and '<table class="data cards">' in html
+    assert listed(html, item.protocol_number) and '<table class="data cards">' in html
     assert f'data-peek="/items/{item.id}"' in html
     assert '<th>სტატუსი</th>' in html and '<th>ველის სტატუსი</th>' in html
 

@@ -9,6 +9,7 @@ from app.models import QcEvent
 from app.routes.field import MIGRATION_TAG
 from conftest import make_item
 from tests.test_preqc_access import login
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 NOW = dt.datetime(2026, 11, 20, 10, 0)
 
@@ -29,7 +30,7 @@ def item(db, people, proto, mr, tag=None, reverted=False, managers=("mgr",)):
 
 
 def protos(html):
-    return set(re.findall(r'class="mono">.*?>(79\d{5})</a>', html))
+    return {p for p in row_protos(html) if p.startswith("79")}
 
 
 def seed(db, people):

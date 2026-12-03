@@ -1,4 +1,4 @@
-{% from "_macros.html" import state_chip, verdict, response, pager, legend, surveyors, surveyor_cells, presence with context %}
+{% from "_macros.html" import state_chip, verdict, response, pager, legend, surveyors, surveyor_cells, kind_tag, presence with context %}
 {% from "_icons.html" import icon %}
 <div class="card">
   <div class="card-head">{{ legend('field') }}<span class="muted small">{{ total|num }} შემთხვევა</span></div>
@@ -6,12 +6,11 @@
     {% if rows %}
     {#- T-068b: ოქმების ცხრილი (იხ. qc/_table.html); „QC კომენტარი“ და „კოდები“ — მხოლოდ ოქმის გვერდზე -#}
     <table class="data cards">
-      <thead><tr><th>ოქმის#</th><th>საკადასტრო კოდი</th><th>სტატუსი</th><th>ამზომველი 1</th><th>ამზომველი 2</th><th>ველის სტატუსი</th><th>გაიგზავნა</th><th>მდგომარეობა</th></tr></thead>
+      <thead><tr><th>საკადასტრო კოდი</th><th>სტატუსი</th><th>ამზომველი 1</th><th>ამზომველი 2</th><th>ველის სტატუსი</th><th>გაიგზავნა</th><th>მდგომარეობა</th></tr></thead>
       <tbody>
       {% for i in rows %}
         <tr class="clickable r-{{ field_color(i.state) }}" data-id="{{ i.id }}" data-href="/items/{{ i.id }}?back={{ ('/field?' ~ qs())|urlencode }}">
-          <td data-label="ოქმის#" class="mono">{{ presence(i) }}<a href="/items/{{ i.id }}?back={{ ('/field?' ~ qs())|urlencode }}">{{ i.protocol_number }}</a><button type="button" class="peek" data-peek="/items/{{ i.id }}" aria-label="სწრაფი ნახვა — {{ i.protocol_number }}" title="სწრაფი ნახვა">{{ icon('eye', 15) }}</button>{% if i.kind == D.SPORADIC %} <span class="tag kind-sporadic">სპორ.</span>{% endif %}</td>
-          <td data-label="საკ. კოდი" class="cad">{{ i.cadcode }}</td>
+          <td data-label="საკ. კოდი" class="cad-cell">{{ presence(i) }}<a class="cad-link" href="/items/{{ i.id }}?back={{ ('/field?' ~ qs())|urlencode }}">{{ i.cadcode }}</a><button type="button" class="peek" data-peek="/items/{{ i.id }}" aria-label="სწრაფი ნახვა — {{ i.cadcode }}" title="სწრაფი ნახვა">{{ icon('eye', 15) }}</button> {{ kind_tag(i.kind) }}</td>
           <td data-label="სტატუსი">{{ verdict(i.verdict) }}</td>
           {{ surveyor_cells(i) }}
           <td data-label="ველის სტატუსი">{{ response(i.field_response) }}</td>

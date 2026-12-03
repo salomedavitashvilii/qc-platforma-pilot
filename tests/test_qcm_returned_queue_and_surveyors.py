@@ -16,6 +16,7 @@ from tests.test_decision_change import _do, post
 from tests.test_preqc_access import login
 from tests.test_qcm_code_decisions import disputed
 from tests.conftest import inflight_return  # T-064
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 
 @pytest.fixture
@@ -33,9 +34,9 @@ def page(people, who, role, url="/qc/disagreements?kind=all"):
 @pytest.mark.parametrize("who,role", [("qcm", D.QC_MANAGER), ("admin", D.ADMIN)])
 def test_returned_item_leaves_the_qcm_queue(db, people, two, who, role):
     html = page(people, who, role)
-    assert "ოქმი 7970002" in html and "ოქმი 7970001" not in html
+    assert listed(html, "7970002") and not listed(html, "7970001")
     # ლუკა, 2026-12-01: ქვეჩანართი „ოპერატორთან“ აღარ არის — sub=returned QC მენეჯერისთვის იგივე სიაა
-    assert "ოქმი 7970001" not in page(people, who, role, "/qc/disagreements?kind=all&sub=returned")
+    assert not listed(page(people, who, role, "/qc/disagreements?kind=all&sub=returned"), "7970001")
     assert next_dispute(db, Ctx(people[who], role), None) == two[1]
 
 
@@ -45,13 +46,13 @@ def test_home_count_excludes_the_returned(db, people, two):
 
 
 def test_operator_still_sees_his_returned_item(db, people, two):
-    assert "ოქმი 7970001" in page(people, "op", D.QC_OPERATOR)
+    assert listed(page(people, "op", D.QC_OPERATOR), "7970001")
 
 
 def test_inactive_operator_puts_it_back_in_the_queue(db, people, two):
     people["op"].active = False
     db.commit()
-    assert "ოქმი 7970001" in page(people, "qcm", D.QC_MANAGER)
+    assert listed(page(people, "qcm", D.QC_MANAGER), "7970001")
 
 
 @pytest.mark.parametrize("who,role", [("qcm", D.QC_MANAGER), ("admin", D.ADMIN)])

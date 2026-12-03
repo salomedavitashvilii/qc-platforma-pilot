@@ -15,6 +15,7 @@ from app.services import archive as A
 from app.services import sporadic
 from tests.conftest import make_item
 from tests.test_workflow_2026_11 import ORIGIN, _team, _xlsx, login
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 
 @pytest.fixture
@@ -136,8 +137,8 @@ def test_archived_item_is_invisible_in_the_active_platform(db, people, on, tmp_p
     op = login(people["op"], D.QC_OPERATOR)
     for url in ("/qc", "/qc?tab=all", "/qc?tab=saved", "/qc?tab=all&state=pending", "/", "/qc?tab=todo&protocol=800003"):
         t = op.get(url).text
-        assert "8000031" in t or url in ("/", "/qc?tab=saved"), url
-        assert "8000032" not in t, url
+        assert listed(t, "8000031") or url in ("/", "/qc?tab=saved"), url
+        assert not listed(t, "8000032") and "8000032" not in t, url
     assert "8000032" not in op.get("/api/items").text and op.get(f"/items/{gone.id}").status_code == 404
     nxt = op.get("/qc/next", follow_redirects=False).headers["location"]
     assert f"/items/{gone.id}" not in nxt

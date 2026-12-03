@@ -25,6 +25,7 @@ from tests.conftest import make_item, make_user
 from tests.conftest import inflight_return  # T-064
 from tests.test_decision_change import _do
 from tests.test_preqc_access import login
+from tests._list_rows import listed, listed_like, row_protos  # T-068b: სიაში ოქმის ნომერი აღარ ჩანს
 
 SAME = {"origin": "http://testserver"}
 STAND_NOTE = "შიდა-განმარტება-T063-სინთეტიკური"
@@ -302,7 +303,7 @@ def test_operator_tabs_and_row_flags(db, people):
     it = disagree(db, people, "7630301")
     c = login(people["op"], D.QC_OPERATOR)
     page = c.get("/qc?tab=disputed")
-    assert page.status_code == 200 and it.protocol_number in page.text
+    assert page.status_code == 200 and listed(page.text, it.protocol_number)
     assert "ყველა გასავლელი" not in c.get("/qc?tab=todo").text             # ქვე-ზოლი წაიშალა
     row = mark_rows(db, [db.get(QcItem, it.id)])[0]
     assert row.disputed and row.at_operator and not row.has_manager_note

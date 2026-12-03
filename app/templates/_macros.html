@@ -67,14 +67,24 @@
     surveyors_extra; მათ გარეშე — item.surveyors-ის რიგით. 3+ ამზომველი → „ამზომველი 2“-ის კუთხეში „+N“ (ღილაკი:
     მაუსით / კლავიატურით ჩანს დანარჩენი სახელები). -#}
 {% macro _pname(p) -%}{%- if p is none -%}{%- elif p.display_name is defined -%}{{ p.display_name }}{%- else -%}{{ p }}{%- endif -%}{%- endmacro %}
+{#- სალომე (2026-12-03): სიაში ყველაფერი ერთ ხაზზე, გადასქროლვის გარეშე — გრძელი სახელი იჭრება „…“-ით, სრული — title-ში -#}
+{% macro ell(text) -%}<span class="ell" title="{{ text }}">{{ text }}</span>{%- endmacro %}
+
+{#- სალომე (2026-12-03): სიის პირველი უჯრა — ოქმის ნომრის ნაცვლად საკადასტრო კოდი (ლურჯი ბმული); ნომერი მხოლოდ ოქმის
+    გვერდზე. გვერდით სახეობა: „სპორ.“ (ლურჯი) / „სისტ.“ (მწვანე). სხვა ნიშნები სიაში აღარ ჩანს. -#}
+{% macro kind_tag(kind) -%}
+{%- if kind == D.SPORADIC %}<span class="tag kind-sporadic" title="სპორადული">სპორ.</span>{% elif kind == D.SYSTEMATIC %}<span class="tag kind-systematic" title="სისტემური">სისტ.</span>{% elif kind %}<span class="tag">{{ KIND_LABELS.get(kind, kind) if KIND_LABELS is defined else kind }}</span>{% endif -%}
+{%- endmacro %}
+
 {% macro surveyor_cells(item) -%}
 {%- set sv = item.surveyors or [] -%}
 {%- set s1 = item.surveyor1 if item.surveyor1 is defined else (sv[0] if sv else none) -%}
 {%- set s2 = item.surveyor2 if item.surveyor2 is defined else (sv[1] if sv|length > 1 else none) -%}
 {%- set more = item.surveyors_extra if item.surveyors_extra is defined else sv[2:] -%}
 {%- set more = more or [] -%}
-<td data-label="ამზომველი 1">{% if s1 is not none %}{{ _pname(s1) }}{% if s1.user_id is defined and not s1.user_id %} <span class="tag" title="სახელი მომხმარებელს ვერ მიება">?</span>{% endif %}{% else %}{{ item.protocol_creator_name or '—' }}{% endif %}</td>
-<td data-label="ამზომველი 2" class="sv2">{% if s2 is not none %}{{ _pname(s2) }}{% else %}<span class="muted">—</span>{% endif %}
+{%- set n1 = (_pname(s1)|trim) if s1 is not none else (item.protocol_creator_name or '') -%}
+<td data-label="ამზომველი 1">{% if n1 %}{{ ell(n1) }}{% else %}—{% endif %}</td>
+<td data-label="ამზომველი 2" class="sv2">{% if s2 is not none %}{{ ell(_pname(s2)|trim) }}{% else %}<span class="muted">—</span>{% endif %}
 {%- if more %}{% set ns = namespace(t=[]) %}{% for p in more %}{% set ns.t = ns.t + [_pname(p)|trim] %}{% endfor %}
  <button type="button" class="sv-more" data-tip="{{ ns.t|join(', ') }}" aria-label="კიდევ {{ more|length }} ამზომველი: {{ ns.t|join(', ') }}">+{{ more|length }}</button>{% endif %}</td>
 {%- endmacro %}
