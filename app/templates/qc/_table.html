@@ -6,10 +6,10 @@
     {{ legend('qc') }}
     <span class="muted small">{{ total|num }} ჩანაწერი</span>
   </div>
-  <div class="card-body flush table-wrap">
+  <div class="card-body flush table-wrap proto-wrap">
     {% if rows %}
-    {#- T-068b: ოქმების ცხრილი — ერთ ხაზზე, ვერტიკალურად ცენტრში, სიგანე შიგთავსით; ვიწრო ეკრანზე ჰორიზონტალური გადახვევა (არა ბარათი) -#}
-    <table class="data proto">
+    {#- T-068b: ოქმების ცხრილი — ერთ ხაზზე, ვერტიკალურად ცენტრში, სიგანე შიგთავსით; ცხრილის რეჟიმში ჰორიზონტალური გადახვევა; ტელეფონზე — ბარათი, როგორც იყო -#}
+    <table class="data cards">
       <thead><tr>
         <th>ოქმის#</th><th>საკადასტრო კოდი</th><th>ამზომველი</th><th>მენეჯერი</th>
         {% if ctx.role != D.QC_OPERATOR %}<th>ოპერატორი</th>{% endif %}

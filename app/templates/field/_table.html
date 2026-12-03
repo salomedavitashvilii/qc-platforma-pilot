@@ -2,10 +2,10 @@
 {% from "_icons.html" import icon %}
 <div class="card">
   <div class="card-head">{{ legend('field') }}<span class="muted small">{{ total|num }} შემთხვევა</span></div>
-  <div class="card-body flush table-wrap">
+  <div class="card-body flush table-wrap proto-wrap">
     {% if rows %}
     {#- T-068b: ოქმების ცხრილი (იხ. qc/_table.html); „QC კომენტარი“ და „კოდები“ — მხოლოდ ოქმის გვერდზე -#}
-    <table class="data proto">
+    <table class="data cards">
       <thead><tr><th>ოქმის#</th><th>საკადასტრო კოდი</th><th>სტატუსი</th><th>ამზომველი</th><th>ველის სტატუსი</th><th>გაიგზავნა</th><th>მდგომარეობა</th></tr></thead>
       <tbody>
       {% for i in rows %}

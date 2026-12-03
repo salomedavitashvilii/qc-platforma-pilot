@@ -2753,11 +2753,15 @@ table.rep td.r-sum { background: var(--sunk); }
 .chk-none { padding: 0 14px 12px; margin: 0; }
 table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400; }
 
-/* T-068b: ოქმების ცხრილები (QC / ველი / არ დათანხმებულები) — სიგანე შიგთავსით, სტრიქონი ერთ ხაზზე, ყველა უჯრა
-   ვერტიკალურად ცენტრში (საკადასტრო კოდი თარიღს აღარ ასცდება). ვიწრო ეკრანზე ცხრილი .table-wrap-ში ჰორიზონტალურად
-   გადაიხვევა — გვერდი არა (ბარათის რეჟიმი აქ აღარ არის). */
-table.data.proto { width: max-content; min-width: 100%; }
-table.data.proto th, table.data.proto td { white-space: nowrap; vertical-align: middle; line-height: 1.4; }
-table.data.proto th { font-weight: 700; font-size: 12px; letter-spacing: .02em; color: var(--text-2); }
-table.data.proto .cad { font-family: inherit; font-size: .94em; letter-spacing: normal; color: var(--text); }
-table.data.proto .tag, table.data.proto .peek, table.data.proto .presence { vertical-align: middle; }
+/* T-068b: ოქმების ცხრილები (QC / ველი / არ დათანხმებულები; .proto-wrap). ცხრილის რეჟიმში (>1100px) — სიგანე შიგთავსით,
+   სტრიქონი ერთ ხაზზე, ყველა უჯრა ვერტიკალურად ცენტრში (საკადასტრო კოდი თარიღს აღარ ასცდება), სათაური bold; ვიწრო
+   სიგანეზე ცხრილი .table-wrap-ში ჰორიზონტალურად გადაიხვევა — გვერდი არა. ტელეფონზე / პლანშეტზე — ბარათი, როგორც იყო. */
+.proto-wrap table.data .cad { font-family: inherit; font-size: .94em; letter-spacing: normal; color: var(--text); }
+@media (min-width: 1101px) {
+  .proto-wrap table.data { width: max-content; min-width: 100%; }
+  .proto-wrap table.data th, .proto-wrap table.data td { white-space: nowrap; vertical-align: middle; line-height: 1.4; }
+  .proto-wrap table.data th { font-weight: 700; font-size: 12px; letter-spacing: .02em; color: var(--text-2); }
+  .proto-wrap table.data .tag, .proto-wrap table.data .peek, .proto-wrap table.data .presence { vertical-align: middle; }
+}
+/* T-068b R14: „უკან სიაში“ / „შემდეგი ოქმი“ — ოდნავ დიდი და bold (ყველა როლი) */
+.head-links .hl-main { font-size: 14.5px; font-weight: 700; }

@@ -60,9 +60,9 @@
 {#- T-063: კომპაქტური სტრიქონი (არა ბარათი) — წითელი ზოლი + ღია წითელი ფონი (r-disputed); დეტალი — ოქმის გვერდზე -#}
 {%- set bk = (('/qc/disagreements?sub=' ~ qsub) if qsub else '/qc/disagreements')|urlencode %}
 <div class="card">
-  <div class="card-body flush table-wrap">
+  <div class="card-body flush table-wrap proto-wrap">
     {% if rows %}
-    <table class="data proto dsp-table">
+    <table class="data cards dsp-table">
       <thead><tr>
         <th>ოქმის#</th><th>საკადასტრო კოდი</th><th>ამზომველი</th><th>მენეჯერი</th>
         {% if ctx.role != D.QC_OPERATOR %}<th>ოპერატორი</th>{% endif %}

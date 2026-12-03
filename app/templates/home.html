@@ -18,7 +18,7 @@
       <div class="brief-actions"><a class="btn btn-primary btn-lg" href="/qc/disagreements">არ დათანხმებულები →</a><a class="btn btn-secondary btn-lg" href="/distribution">განაწილება</a></div>
     {% elif r in (D.FIELD_MANAGER, D.SURVEYOR) %}
       <p class="brief-lead">პასუხი სჭირდება <b>{{ (data.field.get(D.AWAITING_FIELD, 0))|num }}</b> შემთხვევას{% if r == D.FIELD_MANAGER and data.field.get(D.AWAITING_MANAGER, 0) %}, თქვენს დადასტურებას ელოდება <b>{{ data.field.get(D.AWAITING_MANAGER, 0)|num }}</b>{% endif %}. ნარინჯისფერი ნიშნავს: პასუხი თქვენზეა.</p>
-      <div class="brief-actions"><a class="btn btn-primary btn-lg" href="/field">კონტროლის შემოწმებული ოქმები →</a>{% if data.preqc %}<a class="btn btn-secondary btn-lg" href="/preqc">Pre-QC შემოწმებები</a>{% endif %}</div>
+      <div class="brief-actions"><a class="btn btn-primary btn-lg" href="/field">შემოწმებული ოქმები →</a>{% if data.preqc %}<a class="btn btn-secondary btn-lg" href="/preqc">Pre-QC შემოწმებები</a>{% endif %}</div>
     {% elif k %}
       <p class="brief-lead">სისტემაში შემოწმებულია <b>{{ k.checked|num }}</b> ოქმი; ხარვეზის წილი — <b>{{ k.defect_rate }}%</b>, ველზე ღიაა <b>{{ k.in_field|num }}</b>.</p>
       <div class="brief-actions"><a class="btn btn-primary btn-lg" href="/stats">სტატისტიკა →</a>{% if r == D.COORDINATOR %}<a class="btn btn-secondary btn-lg" href="/checked">გავლილი ოქმები</a>{% endif %}</div>
@@ -131,7 +131,7 @@
           {% if data.sections.legacy %}<div class="row"><span><span class="sw blue"></span> ძველი — მენეჯერთან დაბრუნებული</span><b>{{ data.sections.legacy|num }}</b></div>{% endif %}
           <div class="row"><span><span class="sw lightgreen"></span> QC-ის გადამოწმებაზე</span><b>{{ (fs.get(D.AWAITING_QC, 0) + fs.get(D.AWAITING_QCM, 0))|num }}</b></div>
         </div>
-        <a class="btn btn-primary btn-sm" href="/field">კონტროლის შემოწმებული ოქმები →</a>
+        <a class="btn btn-primary btn-sm" href="/field">შემოწმებული ოქმები →</a>
       {% else %}
         <div class="rows">
           <div class="row"><span>შემოწმებული</span><b>{{ k.checked|num }}</b></div>

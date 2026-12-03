@@ -270,7 +270,7 @@ def nav_items(role):
     if role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN):
         items.append(("/qc", "ხარისხის კონტროლი", "qc"))
     if role in (D.SURVEYOR, D.FIELD_MANAGER, D.ADMIN):
-        items.append(("/field", "ველის შემთხვევები", "field"))
+        items.append(("/field", "შემოწმებული ოქმები", "field"))
     if role == D.COORDINATOR:
         items.append(("/checked", "გავლილი ოქმები", "checked"))
     # T-063c (ლუკა, 2026-12-02): QC ოპერატორს მენიუში „არ დათანხმებულები“ აღარ აქვს — „/qc → არ დათანხმებული“ ჩანართი;
