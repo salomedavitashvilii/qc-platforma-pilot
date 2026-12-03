@@ -78,12 +78,12 @@ def test_list_is_stable_and_pagination_keeps_order(db, people):
     items, spor = build(db, people)
     want = expected(db, items, spor)
     with login(people["op"], D.QC_OPERATOR) as client:
-        assert todo_ids(client, per=30) == want and todo_ids(client, per=30) == want   # განახლებისას — იგივე
+        assert todo_ids(client, per=25) == want and todo_ids(client, per=25) == want   # განახლებისას — იგივე
         pages = []
         for page in (1, 2):                                              # 18 ოქმი, 10-10 — გვერდებად იგივე რიგი
-            pages += todo_ids(client, page=page)
+            pages += todo_ids(client, page=page, per=10)   # T-068a: per იმახსოვრება — ცხადად
         assert pages == want
-        assert todo_ids(client, per=30, kind=D.SYSTEMATIC) == [i for i in want if i not in {s.id for s in spor}]
+        assert todo_ids(client, per=25, kind=D.SYSTEMATIC) == [i for i in want if i not in {s.id for s in spor}]
 
 
 def test_next_follows_the_list_order(db, people):

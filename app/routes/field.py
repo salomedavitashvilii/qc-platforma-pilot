@@ -13,9 +13,9 @@ from .. import scope
 from ..db import get_db
 from ..models import ItemPerson, QcEvent, QcItem
 from ..security import require
-from ..services import legacy_privacy
+from ..services import legacy_privacy, surveyor_cols
 from ..services.listfilter import ListFilter
-from .common import paginate_items, qs, render
+from .common import paginate_items, per_page, qs, render
 
 router = APIRouter()
 
@@ -87,18 +87,19 @@ def field_list(request: Request, tab: str = "systematic", page: int = 1,
         rc = rtype_clause(p.get("rtype"))
         if rc is not None:
             stmt = stmt.where(rc)
-    f = ListFilter(ctx, p)
+    f = ListFilter(ctx, p, per=per_page(request, ctx))       # T-068a: 5–25, დამახსოვრებით
     stmt = f.apply(stmt)
     if p.get("state") in D.STATES:
         stmt = stmt.where(QcItem.state == p["state"])
     elif p.get("state") == "open" or not f.searching:
         # საბოლოოდ დადასტურებული — მხოლოდ ფილტრით / ძებნით (ლუკა, 2026-10-27, T-007 Q-02)
         stmt = stmt.where(QcItem.state != D.CLOSED)
-    stmt = stmt.options(selectinload(QcItem.codes), selectinload(QcItem.operator),
-                        selectinload(QcItem.field_manager),
+    # T-068a: „კოდები“ / „QC კომენტარი“ ცხრილში აღარ არის — codes აღარ იტვირთება
+    stmt = stmt.options(selectinload(QcItem.operator), selectinload(QcItem.field_manager),
                         selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(ORDER, QcItem.sent_at.desc().nulls_last(), QcItem.id.desc())
     rows, total, page, pages = paginate_items(db, stmt, page, f.per)
+    surveyor_cols.mark(rows, ctx)                          # T-068a: row.surveyor1 / surveyor2 / surveyors_extra
     rows = legacy_privacy.items_for(ctx.role, db, rows)    # 🔐 ისტორიული ოპერატორის სახელი ტექსტში — დაფარული
 
     tpl = "field/_table.html" if request.headers.get("hx-request") else "field/list.html"

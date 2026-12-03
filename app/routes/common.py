@@ -13,6 +13,40 @@ from ..services import anon
 from ..templating import templates
 
 PER_PAGE = 50
+# T-068a: ოქმების ცხრილის „გვერდზე“ არჩევანი — თითო მომხმარებელს (cookie „<user_id>:<n>“; სქემის ცვლილების გარეშე)
+PER_COOKIE = "qcp_per"
+PER_COOKIE_AGE = 365 * 24 * 3600
+
+
+def _uid(ctx):
+    return getattr(getattr(ctx, "user", None), "id", None)
+
+
+def per_page(request: Request, ctx) -> int:
+    """T-068a: ოქმების ცხრილის გვერდის ზომა — ?per= (თუ D.PAGE_SIZE_OPTIONS-შია) → ამ მომხმარებლის cookie → 10.
+    სხვა მომხმარებლის cookie (იგივე ბრაუზერი) არ ითვლება."""
+    from ..services.listfilter import page_size
+    raw = request.query_params.get("per")
+    if raw is not None and str(raw).strip():
+        return page_size(raw)
+    uid, _, n = (request.cookies.get(PER_COOKIE) or "").partition(":")
+    if uid and uid == str(_uid(ctx)):
+        return page_size(n)
+    return D.PAGE_SIZE_DEFAULT
+
+
+def _remember_per(request: Request, ctx, resp, per: int):
+    """?per= მითითებულია → არჩევანი cookie-ში (მხოლოდ შეცვლისას). არასწორი ?per= — 10, და ესეც ინახება."""
+    raw = request.query_params.get("per")
+    uid = _uid(ctx)
+    if raw is None or not str(raw).strip() or uid is None:
+        return
+    val = f"{uid}:{per}"
+    if request.cookies.get(PER_COOKIE) == val:
+        return
+    from ..config import COOKIE_SECURE
+    resp.set_cookie(PER_COOKIE, val, httponly=True, samesite="lax", max_age=PER_COOKIE_AGE,
+                    secure=COOKIE_SECURE or request.url.scheme == "https")
 
 
 def _warm_presence(request):
@@ -44,8 +78,16 @@ def render(request: Request, ctx, name: str, status_code=200, **kw):
                "err": request.query_params.get("err"), "data_info": data_info(),
                "actor_name": actor_name}
     context.update(D.labels(viewer_role))      # ველს — ნეიტრალური წარწერები, სხვას — სრული (T-031)
+    flt = kw.get("flt")
+    per = flt.get("per") if isinstance(flt, dict) else None
+    if per is not None:                         # T-068a: ოქმების ცხრილი (ListFilter) — „გვერდზე“ არჩევანი
+        context["per_page"] = per
+        context["per_page_options"] = list(D.PAGE_SIZE_OPTIONS)
     context.update(kw)
-    return templates.TemplateResponse(request, name, context, status_code=status_code)
+    resp = templates.TemplateResponse(request, name, context, status_code=status_code)
+    if per is not None:
+        _remember_per(request, ctx, resp, per)
+    return resp
 
 
 def redirect(url: str, ok: str | None = None, err: str | None = None):
