@@ -31,7 +31,8 @@ from ..workflow import (MAX_SURVEYORS, ConflictError, DuplicateError, WorkflowEr
                         keep_new_files, pending_request, qcm_submit, returned_draft)
 from .common import per_page, redirect, render
 from . import archive as archive_routes
-from .qc import (DISPUTES_URL, next_dispute, next_dispute_in_list, next_pending, next_returned, returned_list_url,
+from .qc import (DISPUTES_URL, dispute_back_url, dispute_successors, next_dispute, next_dispute_in_list, next_pending,
+                 next_returned, returned_list_url,
                  section_kind, todo_url)
 
 router = APIRouter()
@@ -285,6 +286,9 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     back = safe_path(data.get("back"), f"/items/{item_id}")
     msg, wanted = None, False
     unsent = item.first_sent_at is None
+    # T-068c (Codex NO-GO 91bae21, P2): „შემდეგი“ — გადაწყვეტილებამდე აღებული რიგით (ზუსტი ანკერი; ოქმი მერე სიიდან გადის)
+    succ = (dispute_successors(db, ctx, item.id, back, per_page(request, ctx))
+            if act == "qcm_submit" and ctx.role in D.QC_ROLES and _is_disputes(back) else None)
     try:
         if act == "qcm_submit":                # QC მენეჯერის ერთიანი ფორმა — ორივე ნაწილი ერთ ტრანზაქციაში
             if files:
@@ -373,10 +377,14 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     if ctx.role in D.FIELD_ROLES and act in FIELD_MESSAGES:     # T-031: ველს QC-ის როლი არ უჩანს
         ok = FIELD_MESSAGES[act] + notice
     if act == "qcm_submit" and ctx.role in D.QC_ROLES:             # შემდეგი „არ დათანხმებული“ (სიის რიგით)
-        # T-068a R13: სიიდან მოსულს — იმავე ქვე-ჩანართით / ფილტრებით / რიგით; ბოლოში — ძველებურად (პირველი დარჩენილი)
-        nxt = next_dispute_in_list(db, ctx, item.id, back, per_page(request, ctx)) if _is_disputes(back) else None
-        if nxt:
-            return redirect(f"/items/{nxt[0]}?back={quote(nxt[1], safe='')}", ok=ok + " გაიხსნა შემდეგი ოქმი.")
+        # T-068a R13 / T-068c: სიიდან მოსულს — იმავე ქვე-ჩანართით / ფილტრებით / რიგით (გადაწყვეტილებამდე აღებული
+        # მომდევნოებიდან პირველი, ვინც ახლაც სიაშია). ფილტრიანი სიის ბოლოს — იმავე (დადასტურებულ) სიაზე, არა ზოგადზე.
+        lst = dispute_back_url(db, ctx, back) if _is_disputes(back) else None
+        if lst is not None:
+            nxt = next_dispute_in_list(db, ctx, item.id, back, per_page(request, ctx), after=succ)
+            if nxt:
+                return redirect(f"/items/{nxt[0]}?back={quote(nxt[1], safe='')}", ok=ok + " გაიხსნა შემდეგი ოქმი.")
+            return redirect(lst, ok=ok + " ამ სიაში არ დათანხმებული ოქმი აღარ დარჩა.")
         nid = next_dispute(db, ctx, item.id)
         if nid:
             return redirect(f"/items/{nid}?back={quote('/qc/disagreements')}", ok=ok + " გაიხსნა შემდეგი ოქმი.")

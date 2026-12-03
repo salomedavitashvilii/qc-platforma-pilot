@@ -181,4 +181,3 @@ def test_per_page_htmx_table(db, people, seen):  # noqa: F811
     c.get("/qc?tab=sent&per=15")
     ctx = ctx_of(c, seen, "/qc?tab=sent", **{"hx-request": "true"})
     assert ctx["per_page"] == 15 and len(ctx["rows"]) == 15 and ctx["per_page_options"] == [5, 10, 15, 20, 25]
-

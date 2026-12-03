@@ -137,3 +137,66 @@ def test_qcm_submit_goes_to_next_in_list_order(db, people):
     back = "/qc/disagreements?sub=review&kind=all"
     nid, nback = nxt(detail(q, items[0], back))
     assert nid == items[1].id and "sub=review" in nback
+
+
+# ── T-068c (Codex NO-GO 91bae21) ─────────────────────────────────────────
+SAME = {"origin": "http://testserver"}
+
+
+def qcm_submit(c, db, it, back):
+    return post(c, db, it, action="qcm_submit", decision="qcm_stand",
+                surveyor_comment="ხარვეზი რჩება — გამოგონილი", back=back)
+
+
+def test_t068c_qcm_submit_middle_of_operator_tab_goes_forward(db, people):
+    a, b, c_ = mk(db, people, 3)                      # სამივე ოპერატორთან → QC მენეჯერის „ოპერატორთან“ (ჯგუფი 1)
+    q = login(people["qcm"], D.QC_MANAGER)
+    back = "/qc/disagreements?sub=operator&kind=all"
+    assert [x.id for x in page(q, back).context["rows"]] == [a.id, b.id, c_.id]
+    r = qcm_submit(q, db, b, back)                    # შუა ოქმი
+    assert r.status_code == 303
+    loc = r.headers["location"]
+    m = re.match(r"/items/(\d+)\?back=([^&]+)", loc)
+    assert m and int(m.group(1)) == c_.id, loc        # წინ — C, არა უკან A
+    assert parse_qs(urlsplit(unquote(m.group(2))).query)["sub"] == ["operator"]
+    db.expire_all()
+    assert db.get(QcItem, b.id).state != D.AWAITING_QCM
+
+
+def test_t068c_last_in_filtered_list_returns_to_filtered_list(db, people):
+    a, b, c_ = mk(db, people, 3)                      # a / c — დამოუკიდებელი, ხელმისაწვდომი ოქმები
+    q = login(people["qcm"], D.QC_MANAGER)
+    back = f"/qc/disagreements?sub=operator&protocol={b.protocol_number}"
+    assert [x.id for x in page(q, back).context["rows"]] == [b.id]
+    r = qcm_submit(q, db, b, back)
+    loc = r.headers["location"]
+    assert r.status_code == 303 and loc.startswith("/qc/disagreements?") and "/items/" not in loc, loc
+    q_ = parse_qs(urlsplit(loc).query)
+    assert q_["protocol"] == [b.protocol_number] and q_["sub"] == ["operator"]     # ფილტრი / ჩანართი შენარჩუნებულია
+    assert "page" not in q_
+
+
+def test_t068c_qcm_submit_without_list_back_keeps_old_behaviour(db, people):
+    a, b = mk(db, people, 2)
+    for it in (a, b):
+        post(login(people["op"], D.QC_OPERATOR), db, it, action=DO.STAND_ACT, comment=STAND_NOTE)
+    q = login(people["qcm"], D.QC_MANAGER)
+    r = post(q, db, a, action="qcm_submit", decision="qcm_stand", surveyor_comment="გამოგონილი")
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/items/{b.id}?")
+
+
+def test_t068c_per_page_cookie_bound_to_real_account_in_view_as(db, people):
+    from tests.test_listfilter import login as login2
+    adm = login2(people["admin"], D.ADMIN)
+    assert adm.get("/qc/disagreements?per=25").status_code == 200
+    assert adm.cookies.get("qcp_per") == f"{people['admin'].id}:25"
+    assert adm.post("/view-as/start", data={"user_id": str(people["op"].id), "role": D.QC_OPERATOR}, headers=SAME,
+                    follow_redirects=False).status_code in (302, 303)
+    r = adm.get("/qc/disagreements?per=15")                 # View As — ადმინის არჩევანი, ადმინის სახელზე
+    assert r.status_code == 200 and r.context["per_page"] == 15
+    val = adm.cookies.get("qcp_per")
+    assert val == f"{people['admin'].id}:15" and not val.startswith(f"{people['op'].id}:")
+    assert adm.get("/qc/disagreements").context["per_page"] == 15
+    op = login2(people["op"], D.QC_OPERATOR)                 # იგივე ბრაუზერი, სხვა ანგარიში — არ ვრცელდება
+    op.cookies.set("qcp_per", val)
+    assert op.get("/qc/disagreements").context["per_page"] == 10

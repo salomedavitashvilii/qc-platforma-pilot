@@ -485,12 +485,9 @@ def dispute_list_url(p, page=None):
     return f"{DISPUTES_URL}?{q}" if q else DISPUTES_URL
 
 
-def next_dispute_in_list(db, ctx, item_id, back, per=None):
-    """T-068a R13: „შემდეგი ოქმი“ არ დათანხმებულის გვერდზე — `back`-ის სიის მდგომარეობით (ქვე-ჩანართი, ფილტრები, kind)
-    და **იმავე query-ით / რიგით**, რაც /qc/disagreements-ში (dispute_subs / ListFilter / dispute_order, scope.item_filter).
-    გვერდის საზღვარი — უბრალოდ შემდეგი სტრიქონი (back-ის page — შემდეგი ოქმის გვერდით).
-    მიმდინარე ოქმი სიიდან გავიდა (მაგ. ოპერატორმა გადაწყვიტა) → პირველი, ვინც რიგში მის შემდეგაა: (ჯგუფი 0 — სამუშაო,
-    field_responded_at, id). → (id, back) ან None (ბოლო ოქმი / back სხვა სიაა). მხოლოდ კითხვა."""
+def _dispute_list(db, ctx, back, per=None):
+    """`back`-ის სიის მდგომარეობა (ქვე-ჩანართი, ფილტრები, kind, per) და მისი სტრიქონები (id, ჯგუფი, field_responded_at)
+    **იმავე query-ით / რიგით**, რაც /qc/disagreements-ში. back სხვა სიაა ან როლი არ შეესაბამება → None."""
     from urllib.parse import parse_qsl, urlsplit
     u = urlsplit(back or "")
     if u.path != DISPUTES_URL or ctx.role not in (D.QC_MANAGER, D.ADMIN, D.QC_OPERATOR):
@@ -500,20 +497,54 @@ def next_dispute_in_list(db, ctx, item_id, back, per=None):
     f = ListFilter(ctx, p, per=p.get("per") or per)
     grp, fra = dispute_group(ctx), QcItem.field_responded_at
     q = f.apply(select(QcItem.id, grp, fra).where(dispute_where(ctx), conds[sub]))
-    rows = db.execute(q.order_by(*dispute_order(ctx))).all()
+    return p, f.per, db.execute(q.order_by(*dispute_order(ctx))).all()
+
+
+def dispute_back_url(db, ctx, back):
+    """T-068c: სიის დადასტურებული მისამართი (ქვე-ჩანართი / ფილტრები / kind / per; გვერდის გარეშე) ან None."""
+    st = _dispute_list(db, ctx, back)
+    return dispute_list_url(st[0]) if st else None
+
+
+def dispute_successors(db, ctx, item_id, back, per=None):
+    """T-068c: გადაწყვეტილებამდე — ოქმის შემდეგი სტრიქონების id-ები სიის რიგით (ზუსტი „ანკერი“). ოქმი სიაში არ არის → None."""
+    st = _dispute_list(db, ctx, back, per)
+    if st is None:
+        return None
+    ids = [r[0] for r in st[2]]
+    return ids[ids.index(item_id) + 1:] if item_id in ids else None
+
+
+def next_dispute_in_list(db, ctx, item_id, back, per=None, after=None):
+    """T-068a R13: „შემდეგი ოქმი“ არ დათანხმებულის გვერდზე — `back`-ის სიის მდგომარეობით (ქვე-ჩანართი, ფილტრები, kind)
+    და **იმავე query-ით / რიგით**, რაც /qc/disagreements-ში (dispute_subs / ListFilter / dispute_order, scope.item_filter).
+    გვერდის საზღვარი — უბრალოდ შემდეგი სტრიქონი (back-ის page — შემდეგი ოქმის გვერდით). → (id, back) ან None.
+    `after` (T-068c) — გადაწყვეტილებამდე აღებული მომდევნოები (dispute_successors): პირველი, ვინც ახლაც სიაშია.
+    `after`-ის გარეშე და ოქმი სიიდან გავიდა → პირველი, ვინც რიგში მის შემდეგაა; ჯგუფი — სიის ერთადერთი ჯგუფი (მაგ.
+    QC მენეჯერის „ოპერატორთან“ = 1), შერეულ სიაში — 0 (სამუშაო). მხოლოდ კითხვა."""
+    st = _dispute_list(db, ctx, back, per)
+    if st is None:
+        return None
+    p, per, rows = st
     ids = [r[0] for r in rows]
+    pos = {i: n for n, i in enumerate(ids)}
+    if after is not None:
+        n = next((pos[i] for i in after if i in pos), None)
+        return (ids[n], dispute_list_url(p, n // per + 1)) if n is not None else None
 
     def key(g, at, i):                                   # ORDER BY g, fra ASC NULLS LAST, id
         return (g, at is None, at or dt.datetime.min, i)
-    if item_id in ids:
-        n = ids.index(item_id) + 1
+    if item_id in pos:
+        n = pos[item_id] + 1
     else:
-        cur = db.scalar(select(fra).where(QcItem.id == item_id))
-        k0 = key(0, cur, item_id)
+        groups = {r[1] for r in rows}
+        g0 = groups.pop() if len(groups) == 1 else 0
+        cur = db.scalar(select(QcItem.field_responded_at).where(QcItem.id == item_id))
+        k0 = key(g0, cur, item_id)
         n = next((j for j, r in enumerate(rows) if key(*r[1:], r[0]) > k0), len(rows))
     if n >= len(ids):
         return None
-    return ids[n], dispute_list_url(p, n // f.per + 1)
+    return ids[n], dispute_list_url(p, n // per + 1)
 
 
 @router.get("/qc/disagreements")

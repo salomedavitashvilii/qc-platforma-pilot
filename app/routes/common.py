@@ -19,7 +19,10 @@ PER_COOKIE_AGE = 365 * 24 * 3600
 
 
 def _uid(ctx):
-    return getattr(getattr(ctx, "user", None), "id", None)
+    """cookie-ის იდენტობა — ნამდვილი (ავტორიზებული) ანგარიში: View As-ში ctx.viewer (ctx.user — ნახვადი პირია;
+    T-068c, Codex NO-GO 91bae21 P2), სხვაგან ctx.user. ასე ადმინის არჩევანი სხვის სახელზე არ ინახება."""
+    u = getattr(ctx, "viewer", None) or getattr(ctx, "user", None)
+    return getattr(u, "id", None)
 
 
 def per_page(request: Request, ctx) -> int:
