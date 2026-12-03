@@ -2787,4 +2787,3 @@ table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400
 table.data a.cad-link { font-weight: 650; font-variant-numeric: tabular-nums; }
 .cad-cell .tag { margin-left: 4px; }
 .tag.kind-systematic { background: color-mix(in srgb, var(--pos) 14%, var(--card)); color: var(--pos-ink); }
-
