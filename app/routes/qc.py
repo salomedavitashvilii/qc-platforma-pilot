@@ -11,7 +11,7 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import and_, case, exists, func, or_, select, true
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import selectinload
 
 from .. import domain as D
 from .. import scope
@@ -424,13 +424,10 @@ def op_todo_clause():
 
 
 def op_all_clause():
-    """T-067b (Codex NO-GO b7e1ce8, P2; კოორდინატორი, 2026-12-03): ოპერატორის „ყველა“ — ყველაფერი, რაც მას ოდესმე
-    მისვლია, ორივე გადაწყვეტილებით: ახლა „არ დათანხმებული“ (AWAITING_QCM) ან ოდესმე ოპერატორის ეტაპზე გადასული
-    (dispute_to_operator) / QC მენეჯერის ძველი დაბრუნება (qcm_returned_to_operator) — მიმდინარე მდგომარეობის
-    მიუხედავად (მაგ. „ველი მართალია“ → CLOSED). არქივი — არა. საკუთრება — scope.item_filter (უცვლელი)."""
-    e = aliased(QcEvent)
-    ever = exists().where(e.item_id == QcItem.id, e.action.in_((DO.ROUTE_EV, OR.RETURN_EV))).correlate(QcItem)
-    return and_(QcItem.state != D.ARCHIVED, or_(QcItem.state == D.AWAITING_QCM, ever))
+    """T-067d (ლუკა, 2026-12-03): ოპერატორის „ყველა“ — მხოლოდ აქტიური ოქმები: AWAITING_QCM — ოპერატორს ჯერ არ უპასუხია
+    (todo) ან „ხარვეზი რჩება“ QC მენეჯერის საბოლოო გადაწყვეტილებას ელოდება. დახურული (მაგ. „ველი მართალია“ → CLOSED)
+    და მენეჯერის მიერ ველზე გაგზავნილი — არა. საკუთრება — scope.item_filter (უცვლელი)."""
+    return QcItem.state == D.AWAITING_QCM
 
 
 DISPUTES_URL = "/qc/disagreements"
@@ -454,8 +451,8 @@ def dispute_subs(ctx, p):
 
 
 def dispute_where(ctx):
-    """სიის საწყისი პირობა (ქვე-ჩანართამდე): QC მენეჯერი / ადმინი — AWAITING_QCM; ოპერატორი — op_all_clause (T-067b:
-    „ყველაში“ დახურულიც; todo / returned თავად მოითხოვს AWAITING_QCM-ს — რიცხვები უცვლელია). საკუთრება — scope.item_filter."""
+    """სიის საწყისი პირობა (ქვე-ჩანართამდე): QC მენეჯერი / ადმინი — AWAITING_QCM; ოპერატორი — op_all_clause (T-067d:
+    მხოლოდ აქტიური = AWAITING_QCM; todo / returned — მისი ქვესიმრავლე). საკუთრება — scope.item_filter."""
     return and_(scope.item_filter(ctx),
                 QcItem.state == D.AWAITING_QCM if ctx.role in (D.QC_MANAGER, D.ADMIN) else op_all_clause())
 
