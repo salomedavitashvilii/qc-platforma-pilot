@@ -181,3 +181,31 @@ def test_per_page_htmx_table(db, people, seen):  # noqa: F811
     c.get("/qc?tab=sent&per=15")
     ctx = ctx_of(c, seen, "/qc?tab=sent", **{"hx-request": "true"})
     assert ctx["per_page"] == 15 and len(ctx["rows"]) == 15 and ctx["per_page_options"] == [5, 10, 15, 20, 25]
+
+
+# ── T-068e (Codex NO-GO e43c6d9): შემდგენი-მნახველი, რომელიც item_people-ში არ არის ─────────────────
+def _creator_only(db, people, protocol, others):
+    i = mk(db, people, protocol, state=D.AWAITING_FIELD, surveyors=others)
+    for p in i.people:
+        if p.kind == D.P_SURVEYOR:
+            p.is_primary = False
+    i.protocol_creator_id = people["sv"].id                # sv — შემდგენი, მონაწილეებში კი არ არის
+    db.commit()
+    assert all(p.user_id != people["sv"].id for p in i.people)
+    return i
+
+
+def test_t068e_creator_only_viewer_is_surveyor1(db, people, seen):  # noqa: F811
+    _creator_only(db, people, "7690001", ("sv2",))
+    c = login(people["sv"], D.SURVEYOR)
+    assert row_of(c, seen, "/field", "7690001") == (F, G, [])          # 1 = მე, 2 = სხვა მონაწილე
+
+
+def test_t068e_creator_only_viewer_keeps_others_order(db, people, sv3, seen):  # noqa: F811
+    h, j = sv3
+    people = dict(people, h=h, j=j)
+    _creator_only(db, people, "7690002", ("other", "sv2", "h"))
+    c = login(people["sv"], D.SURVEYOR)
+    assert row_of(c, seen, "/field", "7690002") == (F, OTHER, [G, "ამზომველი H"])   # +N — დანარჩენი position-ით
+    # სხვა როლს — უცვლელი (შემდგენი მონაწილეებში არ არის → position-ის რიგი)
+    assert row_of(login(people["mgr"], D.FIELD_MANAGER), seen, "/field", "7690002") == (OTHER, G, ["ამზომველი H"])

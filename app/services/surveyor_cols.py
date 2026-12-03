@@ -16,10 +16,17 @@
 from .. import domain as D
 
 
-def ordered(item, role=None, viewer_id=None) -> list[str]:
-    """ოქმის ამზომველების სახელები ცხრილის რიგით (პირველი = „ამზომველი 1“)."""
+def ordered(item, role=None, viewer_id=None, viewer_name=None) -> list[str]:
+    """ოქმის ამზომველების სახელები ცხრილის რიგით (პირველი = „ამზომველი 1“).
+    T-068e (Codex NO-GO e43c6d9, P2): ამზომველი-მნახველი ოქმს `protocol_creator_id`-ითაც ხედავს (scope.item_filter), მაშინაც,
+    როცა item_people-ში არ არის — მაშინ 1 = თვითონ (`viewer_name`, მნახველის იდენტობიდან, დამატებითი SQL-ის გარეშე),
+    2 = ჩვეულებრივი რიგის პირველი სხვა მონაწილე, დანარჩენი — extra. წესი: ამზომველი-მნახველი → 1 = თვითონ."""
+    me_surveyor = role == D.SURVEYOR and viewer_id is not None
+    creator_only = me_surveyor and item.protocol_creator_id == viewer_id and bool(viewer_name)         and not any(p.user_id == viewer_id for p in item.surveyors)
     people = list(item.surveyors)                   # people — order_by position (models.QcItem.people)
     if not people:
+        if creator_only:
+            return [viewer_name]
         name = (item.protocol_creator_name or "").strip()
         return [name] if name else []
     comp = next((p for p in people if p.is_primary), None)
@@ -28,7 +35,9 @@ def ordered(item, role=None, viewer_id=None) -> list[str]:
     if comp is not None:
         people.remove(comp)
         people.insert(0, comp)
-    if role == D.SURVEYOR and viewer_id is not None:
+    if creator_only:                                # მნახველი (შემდგენი, მონაწილეებში არ არის) — პირველი
+        return [viewer_name] + [p.display_name for p in people]
+    if me_surveyor:
         me = next((p for p in people if p.user_id == viewer_id), None)
         if me is not None:                          # მნახველი — პირველი; შემდგენი (თუ სხვაა) — მეორე
             people.remove(me)
@@ -39,9 +48,10 @@ def ordered(item, role=None, viewer_id=None) -> list[str]:
 def mark(rows, ctx):
     """row.surveyor1 / row.surveyor2 (str | None) და row.surveyors_extra (list[str]) — შაბლონისთვის."""
     role = getattr(ctx, "role", None)
-    viewer_id = getattr(getattr(ctx, "user", None), "id", None)
+    user = getattr(ctx, "user", None)
+    viewer_id, viewer_name = getattr(user, "id", None), getattr(user, "full_name", None)
     for r in rows:
-        names = ordered(r, role, viewer_id)
+        names = ordered(r, role, viewer_id, viewer_name)
         r.surveyor1 = names[0] if names else None
         r.surveyor2 = names[1] if len(names) > 1 else None
         r.surveyors_extra = names[2:]
