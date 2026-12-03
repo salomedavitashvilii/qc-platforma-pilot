@@ -29,9 +29,10 @@ from ..services import edit_changes
 from ..workflow import (MAX_SURVEYORS, ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
                         keep_new_files, pending_request, qcm_submit, returned_draft)
-from .common import redirect, render
+from .common import per_page, redirect, render
 from . import archive as archive_routes
-from .qc import next_dispute, next_pending, next_returned, returned_list_url, section_kind, todo_url
+from .qc import (DISPUTES_URL, next_dispute, next_dispute_in_list, next_pending, next_returned, returned_list_url,
+                 section_kind, todo_url)
 
 router = APIRouter()
 
@@ -60,6 +61,10 @@ def _load(db, item_id, ctx):
 @router.get("/items/{item_id}")
 def detail(item_id: int, request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     return _detail(request, ctx, db, item_id)
+
+
+def _is_disputes(back) -> bool:
+    return (back or "").split("?", 1)[0] == DISPUTES_URL
 
 
 def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, **extra):
@@ -124,6 +129,9 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
     # დაბრუნებული პასუხის გადამოწმება (AWAITING_QC): შემდეგზე გადასვლა გადაწყვეტილების გარეშე (2026-11-18) — მხოლოდ QC მხარე
     skip_url = (f"/qc/returned/next?after={item.id}&back={quote(returned_list_url(back), safe='')}"
                 if ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) and item.state == D.AWAITING_QC else None)
+    # T-068a R13: „შემდეგი ოქმი“ არ დათანხმებულის გვერდზე — back-ის სიის მდგომარეობით და იმავე რიგით (qc.next_dispute_in_list)
+    nxt = next_dispute_in_list(db, ctx, item.id, back, per_page(request, ctx)) if _is_disputes(back) else None
+    next_url = f"/items/{nxt[0]}?back={quote(nxt[1], safe='')}" if nxt else None
     review = db.get(QcReview, item.id) if (ctx.role in (D.QC_MANAGER, D.ADMIN) or
                                            (ctx.role == D.QC_OPERATOR)) else None
     if review is not None:
@@ -158,7 +166,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         qcm_history=qc_notes.qcm_recent(db, ctx) if qcm_card else None,
         qcm_counts=qc_notes.qcm_counts(db, ctx) if qcm_card else None,
         show_false_fix=scope.can_see_false_fix(ctx),
-        show_qc_error=scope.can_see_restricted_stats(ctx), back=back,
+        show_qc_error=scope.can_see_restricted_stats(ctx), back=back, back_url=back, next_url=next_url,
         # „განმეორებითი ხარვეზი“ — UI-დან ამოღებულია (2026-11-18); services/repeat_codes უცვლელია, აქ აღარ ითვლება
         # სპორადული: ამზომველი იმპორტისას ვერ მოიძებნა — ფაილის სახელი (მხოლოდ QC მხარეს); ამზომველს ოპერატორი ირჩევს
         archive=archive_routes.detail_context(db, ctx, item),   # წაშლის მოთხოვნა / არქივი (QCP_ARCHIVE)
@@ -365,12 +373,18 @@ async def action(item_id: int, request: Request, ctx=Depends(current), db=Depend
     if ctx.role in D.FIELD_ROLES and act in FIELD_MESSAGES:     # T-031: ველს QC-ის როლი არ უჩანს
         ok = FIELD_MESSAGES[act] + notice
     if act == "qcm_submit" and ctx.role in D.QC_ROLES:             # შემდეგი „არ დათანხმებული“ (სიის რიგით)
+        # T-068a R13: სიიდან მოსულს — იმავე ქვე-ჩანართით / ფილტრებით / რიგით; ბოლოში — ძველებურად (პირველი დარჩენილი)
+        nxt = next_dispute_in_list(db, ctx, item.id, back, per_page(request, ctx)) if _is_disputes(back) else None
+        if nxt:
+            return redirect(f"/items/{nxt[0]}?back={quote(nxt[1], safe='')}", ok=ok + " გაიხსნა შემდეგი ოქმი.")
         nid = next_dispute(db, ctx, item.id)
         if nid:
             return redirect(f"/items/{nid}?back={quote('/qc/disagreements')}", ok=ok + " გაიხსნა შემდეგი ოქმი.")
         return redirect("/qc/disagreements", ok=ok + " არ დათანხმებული ოქმი აღარ დარჩა.")
     if act in ("send", "qc_confirm", "qcm_field_right", "qcm_both_right", "qcm_stand") and data.get("back"):
         return redirect(back, ok=ok)
+    if _is_disputes(back):                      # T-068a R13: ოქმზე დარჩენისას სიის მდგომარეობა („შემდეგი“ / „უკან“) არ იკარგება
+        return redirect(f"/items/{item_id}?back={quote(back, safe='')}", ok=ok)
     return redirect(f"/items/{item_id}", ok=ok)
 
 
