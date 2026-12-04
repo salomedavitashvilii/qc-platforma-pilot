@@ -26,6 +26,7 @@ from ..services import anon, change_requests, decision_change, legacy_privacy, n
 from ..services import dispute_operator, manager_note
 from ..services.listfilter import team_members
 from ..services import edit_changes
+from ..services import item_revert
 from ..workflow import (MAX_SURVEYORS, ConflictError, DuplicateError, WorkflowError, allowed_responses, apply,
                         available_actions, discard_new_files, is_item_manager, is_primary_manager,
                         keep_new_files, pending_request, qcm_submit, returned_draft)
@@ -73,6 +74,14 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
     item = _load(db, item_id, ctx)
     events = db.scalars(select(QcEvent).where(QcEvent.item_id == item.id)
                         .options(selectinload(QcEvent.actor)).order_by(QcEvent.id)).all()
+    if ctx.role == D.ADMIN and item_revert.enabled():
+        # T-072: ადმინს — სრული ისტორია; დამალული ნაბიჯი e.hidden (UI — ბაცად), e.revertible — წრეზე დაჭერა შეიძლება
+        tl = item_revert.timeline_flags(db, item)
+        events = db.scalars(select(QcEvent).where(QcEvent.item_id == item.id).options(selectinload(QcEvent.actor))
+                            .order_by(QcEvent.id).execution_options(include_hidden=True)).all()
+        for e in events:
+            f = tl["flags"].get(e.id, {})
+            e.hidden, e.revertible = f.get("hidden", False), f.get("revertible", False)
     atts = defaultdict(list)
     for a in db.scalars(select(Attachment).where(Attachment.item_id == item.id)):
         atts[a.event_id].append(a)

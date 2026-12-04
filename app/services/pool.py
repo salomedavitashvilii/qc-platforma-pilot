@@ -947,7 +947,8 @@ def _touched(db, qc_ids) -> dict:
     for i in range(0, len(qc_ids), 500):
         chunk = qc_ids[i:i + 500]
         for iid, action, data in db.execute(select(QcEvent.item_id, QcEvent.action, QcEvent.data)
-                                            .where(QcEvent.item_id.in_(chunk))):
+                                            .where(QcEvent.item_id.in_(chunk))
+                                            .execution_options(include_hidden=True)):   # T-072: დამალულიც „შეხებაა“
             mine = action == "assigned" and isinstance(data, dict) and data.get("source") == "pool"
             if not mine and "events" not in why[iid]:
                 why[iid].append("events")

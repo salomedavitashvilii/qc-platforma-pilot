@@ -136,6 +136,8 @@ def _close_open_requests(db, item, user, role, now):
 def _archive(db, item, user, role, reason, req=None):
     prev = db.scalar(select(QcItem.state).where(QcItem.id == item.id))
     now = dt.datetime.now()
+    from . import item_undo
+    item_undo.note(db, item.id, {"state": prev})       # T-072: core UPDATE — წინა მდგომარეობა undo-log-ისთვის
     n = db.execute(update(QcItem)
                    .where(QcItem.id == item.id, QcItem.state != D.ARCHIVED)
                    .values(state=D.ARCHIVED, version=QcItem.version + 1, updated_at=now)).rowcount

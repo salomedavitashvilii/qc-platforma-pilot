@@ -440,6 +440,44 @@ class ItemArchive(Base):
     request: Mapped[ItemDeleteRequest | None] = relationship()
 
 
+class QcEventUndo(Base):
+    """T-072: ეტაპის „წინა მნიშვნელობები“ (undo-log) — services/item_undo-ს ცენტრალური hook-ი წერს ერთ ჩანაწერს ოქმის ერთ
+    ტრანზაქციაზე, ამ ტრანზაქციის ბოლო მოვლენაზე. data: {"f": პირველი მოვლენის id, "c": {სვეტის კოდი: წინა მნიშვნელობა},
+    "k": წინა კოდები, "p": წინა ადამიანები} — მხოლოდ შეცვლილი. qc_events არ იცვლება. scripts/migrate_item_revert.py."""
+    __tablename__ = "qc_event_undo"
+    # ondelete=CASCADE (ყველა FK): მოვლენის / ოქმის წაშლა (მხოლოდ ხელუხლებელი ოქმის rollback-ი) ამ ცხრილს არ ეჯახება
+
+    event_id: Mapped[int] = mapped_column(ForeignKey("qc_events.id", ondelete="CASCADE"), primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("qc_items.id", ondelete="CASCADE"), index=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class ItemRevert(Base):
+    """T-072: ადმინის „დაბრუნება ეტაპზე“ — ოქმის ისტორიაში არ ჩანს (მხოლოდ აქ + audit_log). tip = ოქმის სრული მდგომარეობა
+    დაბრუნებამდე (ბაცი ნაბიჯით დაბრუნების საწყისი წერტილი); visible_before / visible_after — ხილული მოვლენების id-ები."""
+    __tablename__ = "item_reverts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("qc_items.id", ondelete="CASCADE"), index=True)
+    target_event_id: Mapped[int] = mapped_column(ForeignKey("qc_events.id", ondelete="CASCADE"))
+    last_event_id: Mapped[int] = mapped_column(Integer)
+    by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    visible_before: Mapped[list] = mapped_column(JSON)
+    visible_after: Mapped[list] = mapped_column(JSON)
+    tip: Mapped[dict] = mapped_column(JSON)
+
+
+class QcEventHidden(Base):
+    """T-072: დამალული მოვლენა (ადმინის დაბრუნების შემდეგ) — ისტორიაში, სიებში, სტატისტიკაში, ექსპორტში არ ჩანს;
+    qc_events-ში რჩება უცვლელად. ბაცი ნაბიჯით დაბრუნებისას ეს სია თავიდან იწერება."""
+    __tablename__ = "qc_event_hidden"
+
+    event_id: Mapped[int] = mapped_column(ForeignKey("qc_events.id", ondelete="CASCADE"), primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("qc_items.id", ondelete="CASCADE"), index=True)
+    revert_id: Mapped[int] = mapped_column(ForeignKey("item_reverts.id", ondelete="CASCADE"))
+
+
 class ManagerDeputy(Base):
     """მენეჯერის დროებითი მონაცვლე (2026-11-19) — scripts/migrate_deputies.py (main.create_all არ ქმნის).
     kind: field_manager (მონაცვლე — ამზომველი) | qc_manager (მონაცვლე — QC ოპერატორი). მოქმედებს მხოლოდ
