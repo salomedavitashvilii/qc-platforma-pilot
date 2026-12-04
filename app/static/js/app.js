@@ -71,19 +71,23 @@
   });
 
   // ── ცხრილს გაგრძელება აქვს — მარჯვენა კიდე მინიშნებას აჩვენებს ─────
+  // T-070 (INF-009 P3): ზომა იზომება ResizeObserver-ში — განლაგების შემდეგ; სიის ჩატვირთვისას / htmx-ის შემდეგ
+  // სინქრონული scrollWidth-ის კითხვა (იძულებითი reflow, 76–107 ms) აღარ არის. ძველ ბრაუზერში — როგორც იყო.
   function markScroll(w) {
     w.classList.toggle('more-right', w.scrollWidth - w.clientWidth - w.scrollLeft > 2);
   }
+  const scrollRO = 'ResizeObserver' in window
+    ? new ResizeObserver(function (entries) { entries.forEach(function (en) { markScroll(en.target); }); }) : null;
   function initTableScroll() {
     document.querySelectorAll('.table-wrap').forEach(function (w) {
-      markScroll(w);
-      if (w.dataset.scrollHint) return;
+      if (w.dataset.scrollHint) { if (!scrollRO) markScroll(w); return; }
       w.dataset.scrollHint = '1';
+      if (scrollRO) scrollRO.observe(w); else markScroll(w);
       w.addEventListener('scroll', function () { markScroll(w); }, { passive: true });
     });
   }
   initTableScroll();
-  window.addEventListener('resize', initTableScroll);
+  if (!scrollRO) window.addEventListener('resize', initTableScroll);
   document.addEventListener('htmx:afterSettle', initTableScroll);
 
   // ── გადახედვის შედეგი ფორმიდან შორსაა — ტელეფონზე თავად გამოჩნდეს ───

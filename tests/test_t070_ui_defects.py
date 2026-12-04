@@ -131,3 +131,9 @@ def test_no_inline_styles_on_item_and_disputes_pages():
         assert 'style="' not in (tpl / rel).read_text(encoding="utf-8"), rel
     for cls in (".u-mt12 {", ".u-my8 {", ".u-g120 {", ".verdicts.v3 {"):
         assert cls in CSS, cls
+
+
+def test_mark_scroll_measures_after_layout():
+    # T-070 P3: სიის ჩატვირთვისას იძულებითი reflow-ის ნაცვლად ResizeObserver; ძველი ბრაუზერისთვის — სარეზერვო გზა
+    assert "new ResizeObserver(function (entries) { entries.forEach(function (en) { markScroll(en.target); }); })" in JS
+    assert "if (scrollRO) scrollRO.observe(w); else markScroll(w);" in JS
