@@ -39,13 +39,24 @@ TABS = {
     "todo": ("გასავლელი", lambda: QcItem.state == D.PENDING),
     "saved": ("შენახული", lambda: (QcItem.state == D.PENDING) & DRAFT_FILTERS["saved"]()),
     # T-063: „არ დათანხმებული“ (AWAITING_QCM) — ოპერატორის გადასაწყვეტიც და QC მენეჯერთან მყოფიც; row.at_operator —
-    # ოპერატორის გადასაწყვეტი (services/dispute_operator)
+    # ოპერატორის გადასაწყვეტი (services/dispute_operator). T-069: QC ოპერატორს — მხოლოდ მის მხარეს მყოფი (tab_clause)
     "disputed": ("არ დათანხმებული", lambda: QcItem.state == D.AWAITING_QCM),
     "returned": ("უკან მობრუნებული", lambda: QcItem.state == D.AWAITING_QC),
     "sent": ("გაგზავნილი", lambda: QcItem.state.in_(SENT_STATES)),
     "closed": ("დასრულებული", lambda: QcItem.state == D.CLOSED),
     "all": ("ყველა", lambda: QcItem.state != D.ARCHIVED),          # არქივი — მხოლოდ არქივის სიაში
 }
+
+
+def tab_clause(tab, ctx):
+    """ჩანართის პირობა როლის მიხედვით. T-069 (ლუკა, 2026-12-04): QC ოპერატორის „არ დათანხმებული“ — მხოლოდ მის მხარეს
+    მყოფი ოქმები (= /qc/disagreements „გასავლელი“: op_todo_clause), QC მენეჯერთან მყოფი „ხარვეზი რჩება“ — არა;
+    სტრიქონებიც და მრიცხველიც ამ ერთი პირობით. QC მენეჯერი / ადმინი და სხვა ჩანართები — უცვლელი (TABS)."""
+    if tab == "disputed" and ctx.role == D.QC_OPERATOR:
+        return and_(TABS["disputed"][1](), op_todo_clause())
+    return TABS[tab][1]()
+
+
 # QC Excel-ის სტატუსის ფილტრი (2026-11-17) — ახალი სტატუსი არ იქმნება: რეალური state-ები + გასავლელის ორი ნაწილი
 # (შენახული / შეუნახავი — draft_saved_at). სტატუსის გარეშე — ძველი ქცევა: გავლილი (first_sent_at) პერიოდში.
 EXPORT_STATES = {D.PENDING: D.STATE_LABELS.get(D.PENDING, D.PENDING),
@@ -319,7 +330,7 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
     own = scope.item_filter(ctx)
     f = ListFilter(ctx, p, limited=limited, show_status=tab not in ("todo", "saved"),
                    per=per_page(request, ctx))                      # T-068a: 5–25, დამახსოვრებით
-    stmt = f.apply(select(QcItem).where(own, TABS[tab][1]()))
+    stmt = f.apply(select(QcItem).where(own, tab_clause(tab, ctx)))
     # გასავლელში: draft=saved|unsaved (შენახული / შეუნახავი). „გაგზავნილში“ და „ყველაში“ — რამდენიმე სტატუსი
     # (state=…&state=…; გაგზავნილში — მისი 4 მდგომარეობიდან, მაგ. awaiting_qcm = „არ ვეთანხმები“; ყველაში — EXPORT_STATES).
     if "draft" not in p and p.get("saved") in ("1", "0"):          # UI-ის alias: saved=1 / saved=0
@@ -359,7 +370,7 @@ def qc_list(request: Request, tab: str = "todo", page: int = 1,
                       tab=tab, tabs=TABS, p=p, qs=lambda **o: qs(p, **o), draft=draft, sub_state=sub_state,
                       states=states, flt=f.context(db, None, names=False), limited=limited)
     kind_cond = QcItem.kind == p["kind"] if p.get("kind") in (D.SYSTEMATIC, D.SPORADIC) else true()
-    vals = CC.one(db, ctx, select(*[func.sum(case((TABS[t][1](), 1), else_=0)) for t in TABS])   # T-061: ქეში
+    vals = CC.one(db, ctx, select(*[func.sum(case((tab_clause(t, ctx), 1), else_=0)) for t in TABS])   # T-061: ქეში
                   .where(own, kind_cond))
     counts = {t: (v or 0) for t, v in zip(TABS, vals)}
     sub = CC.one(db, ctx, select(*[func.sum(case((state_condition(s_), 1), else_=0)) for s_ in EXPORT_STATES])
