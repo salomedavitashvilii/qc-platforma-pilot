@@ -80,7 +80,7 @@ def test_three_surveyors_names_also_as_text(db, people):
 def test_operator_list_has_one_primary_button(db, people):
     make_item(db, people, protocol="7700003")
     html = login(people["op"], D.QC_OPERATOR).get("/qc?tab=todo").text
-    assert html.count("btn btn-primary") == 1 and "▶ შემდეგი ოქმი" in html
+    assert html.count("btn btn-primary") == 1 and '<span aria-hidden="true">▶</span> შემდეგი ოქმი' in html
 
 
 def test_filter_error_state_and_count_live_region(db, people):
@@ -99,3 +99,27 @@ def test_css_names_wrap_chips_wrap_and_visible_focus():
     assert "table.data.cards .chip, table.data.cards .vchip, table.data.cards .resp { white-space: normal; }" in CSS   # #2
     assert ".proto-wrap table.data.cards td.cad-cell { white-space: normal; flex-wrap: wrap;" in CSS                 # #3
     assert '#qh-sv:focus-visible ~ .qh-seg [for="qh-sv"]' in CSS                                                    # #9
+
+
+def test_p3_list_markup(db, people):
+    it = make_item(db, people, protocol="7700005")
+    html = login(people["op"], D.QC_OPERATOR).get("/qc?tab=todo").text
+    assert re.search(r'class="kchip on"\s*aria-current="true"', html)                     # არჩეული სახეობა
+    assert '<i class="sw crit"></i>არ დათანხმებული' in html                               # წითელი — ლეგენდაში
+    assert 'class="sr-only presence-who"' in row(html, it.id)                              # „ახლა ხსნის“ — ტექსტით
+    assert re.search(r'title="სტატუსის პირველი გაგზავნა">—</td>', row(html, it.id))        # ცარიელი თარიღი — „—“
+    assert 'role="status"' not in html.split('class="daybar"')[1][:40] if 'class="daybar"' in html else True
+    assert 'aria-label="სტატუსი">სტატუსი' not in html                                     # ხილული ტექსტი = სახელი
+    chk = login(people["qcm"], D.QC_MANAGER).get("/checked").text
+    assert "/static/js/presence.js" in chk
+    dsp = login(people["qcm"], D.QC_MANAGER).get("/qc/disagreements?sub=all").text
+    assert '<nav class="wtabs" aria-label="სახეობა">' in dsp and 'aria-current="page" href="/qc/disagreements?kind=all' in dsp
+
+
+def test_p3_css_targets_and_focus():
+    assert "@media (hover: none) { .peek { opacity: 1; } }" in CSS
+    assert ":is(.qo-ws, .qo-uni) .qo-cad-copy { width: 44px; height: 44px; }" in CSS
+    assert ".qh-proto a, .qh-all-link { display: inline-flex; align-items: center; min-height: 44px; }" in CSS
+    assert "select:focus-visible { outline: 2px solid var(--accent);" in CSS
+    assert "input::placeholder, textarea::placeholder { color: var(--muted); }" in CSS
+    assert "search.id = 'sv-search-' + n" in JS

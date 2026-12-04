@@ -681,7 +681,7 @@ document.addEventListener('click', function (e) {
 /* ოქმის ამზომველები: მაქსიმუმ data-max (3, 2026-11-25), ნაგულისხმევად — ოქმის მენეჯერის გუნდი, „ყველა ამზომველის ჩვენება“ (2026-11-17).
    JS-ის გარეშე: ჩვეულებრივი სია (ყველა), ერთი დამატება შენახვაზე; ზღვარს სერვერი ამოწმებს. */
 (function () {
-  document.querySelectorAll('.sv-picker').forEach(function (box) {
+  document.querySelectorAll('.sv-picker').forEach(function (box, n) {
     var max = parseInt(box.dataset.max, 10) || 3;
     var sel = box.querySelector('.sv-select'), all = box.querySelector('.sv-all');
     var chosen = box.querySelector('.sv-chosen'), note = box.querySelector('.sv-note'), full = box.querySelector('.sv-full');
@@ -692,6 +692,7 @@ document.addEventListener('click', function (e) {
     // ძებნა (2026-11-17): ველი JS-ით ემატება — JS-ის გარეშე ჩვეულებრივი სია რჩება
     var search = document.createElement('input');
     search.type = 'search'; search.className = 'sv-search'; search.autocomplete = 'off';
+    search.id = 'sv-search-' + n; if (!all.id) all.id = 'sv-all-' + n;   // T-070: id (name — არა: ფორმაში გაიგზავნებოდა)
     search.placeholder = 'ამზომველის ძებნა…'; search.setAttribute('aria-label', 'ამზომველის ძებნა');
     sel.parentNode.insertBefore(search, sel);
     var hit = document.createElement('p'); hit.className = 'hint sv-hit'; hit.hidden = true; hit.setAttribute('aria-live', 'polite');

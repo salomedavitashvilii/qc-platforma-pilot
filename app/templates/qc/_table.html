@@ -27,7 +27,7 @@
           <td data-label="ველის სტატუსი">{{ response(i.field_response) }}</td>
           {% endif %}
           <td data-label="მდგომარეობა">{{ state_chip(i.state, 'qc', i.close_reason, i.is_draft, i.with_operator) }}</td>
-          <td data-label="შემოწმების თარიღი" title="სტატუსის პირველი გაგზავნა">{{ i.checked_at|date }}</td>
+          <td data-label="შემოწმების თარიღი" title="სტატუსის პირველი გაგზავნა">{{ i.checked_at|date if i.checked_at else '—' }}</td>
         </tr>
       {% endfor %}
       </tbody>

@@ -445,11 +445,12 @@ input[type=password], select, textarea {
   border: 1px solid var(--border-strong); border-radius: 9px; padding: 7px 11px; width: 100%;
   min-height: 38px; transition: border-color var(--t-fast), box-shadow var(--t-fast), background var(--t-fast);
 }
-input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
+input::placeholder, textarea::placeholder { color: var(--muted); }   /* T-070: კონტრასტი (75% — 4.5:1-ზე ნაკლები) */
 input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--text) 28%, var(--border-strong)); }
 textarea { min-height: 92px; resize: vertical; line-height: 1.6; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); background-color: var(--card);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }   /* T-070: select-ის ფოკუსი — როგორც სხვა ელემენტებზე */
 input[type=file] { font: inherit; font-size: 13px; color: var(--text-2); max-width: 100%; }
 input[type=file]::file-selector-button {
   font: inherit; font-size: 12.5px; font-weight: 600; margin-right: 10px; cursor: pointer;
@@ -530,7 +531,7 @@ input[type=file]::file-selector-button:hover { border-color: var(--accent); back
   background: color-mix(in srgb, var(--c, var(--c-gray)) 22%, var(--card)); box-shadow: inset 0 0 0 1.5px var(--c, var(--c-gray)); }
 .sw.gray { --c: var(--c-gray); } .sw.lightgreen { --c: var(--c-lightgreen); } .sw.green { --c: var(--c-green); }
 .sw.yellow { --c: var(--c-yellow); } .sw.orange { --c: var(--c-orange); } .sw.blue { --c: var(--c-blue); }
-.sw.draft { --c: var(--c-draft); }
+.sw.draft { --c: var(--c-draft); } .sw.crit { --c: var(--crit); }   /* T-070: „არ დათანხმებული“ (r-disputed) ლეგენდაში */
 
 /* ══ 9. ცხრილი ══════════════════════════════════════════════════════ */
 .table-wrap { overflow-x: auto; }
@@ -913,6 +914,7 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .peek { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; margin-left: 4px; vertical-align: middle;
   opacity: 0; transition: opacity var(--t-fast), background var(--t-fast), color var(--t-fast); }
 tr:hover .peek, .peek:focus-visible { opacity: 1; }
+@media (hover: none) { .peek { opacity: 1; } }   /* T-070: სენსორულ ეკრანზე (>1100px-იც) ღილაკი ყოველთვის ჩანს */
 .peek:hover { background: var(--accent-soft); color: var(--accent); }
 
 /* ══ 18. სტატისტიკა (qc-dashboard-main) ══════════════════════════════ */
@@ -1089,6 +1091,10 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .qcm-fs { border: 0; padding: 0; margin: 0; min-width: 0; }
 .decision.pick { cursor: pointer; }
 .decision.pick h3 { display: flex; align-items: center; gap: 8px; }
+/* T-070: label-ში h3 / p აღარ არის (HTML-ის წესი) — იგივე ხედი span-ებით */
+.decision .dh { display: block; margin: 0; font-size: 14.5px; font-weight: 700; line-height: 1.25; }
+.decision.pick .dh { display: flex; align-items: center; gap: 8px; }
+.decision .dp { display: block; margin: 0; }
 .decision.pick input { width: 16px; height: 16px; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
 .decision.pick:has(input:checked) { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
 .decision.pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -2791,6 +2797,14 @@ table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400
   .proto-wrap .sv-rest { display: inline; }
 }
 @media (min-width: 1101px) and (hover: none) { .proto-wrap td.sv2 { padding-right: 7px; } }
+/* T-070 (INF-009 P3): შეხების ზონა ≥ 44px ოქმის გვერდზე (DESIGN წესი 6) */
+@media (max-width: 760px), (pointer: coarse) {
+  :is(.qo-ws, .qo-uni) .qo-cad-copy { width: 44px; height: 44px; }
+  :is(.qo-ws, .qo-uni) .qo-redi { min-height: 44px; }
+  .qo-more > summary { display: flex; align-items: center; min-height: 44px; }
+  #code-add { height: auto; min-height: 44px; }
+  .qh-proto a, .qh-all-link { display: inline-flex; align-items: center; min-height: 44px; }
+}
 /* სალომე (2026-12-03): სიის პირველი უჯრა — საკადასტრო კოდი ლურჯი ბმულით (ოქმის ნომრის ადგილას), გვერდით სახეობა */
 .cad-cell { white-space: nowrap; }
 table.data a.cad-link { font-weight: 650; font-variant-numeric: tabular-nums; }

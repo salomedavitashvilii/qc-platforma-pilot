@@ -18,7 +18,7 @@
 {% if ctx %}
 <aside class="rail" id="rail" aria-label="მთავარი მენიუ">
   <svg class="rail-contour" viewBox="0 0 380 380" aria-hidden="true">{% for i in range(10) %}<ellipse cx="190" cy="230" rx="{{ 30 + i * 20 }}" ry="{{ 20 + i * 15 }}" transform="rotate({{ -18 + i * 2 }} 190 230)" fill="none" stroke="#9fb4ff" stroke-width="{{ 1.4 if i == 4 else 0.8 }}"/>{% endfor %}</svg>
-  <a class="brand" href="/" aria-label="ხარისხის კონტროლის პლატფორმა — მთავარი">
+  <a class="brand" href="/" aria-label="ხარისხი — NAPR · QC პლატფორმა, მთავარი">
     {{ brand_mark(34) }}
     <span class="brand-text"><span class="brand-name">ხარისხი</span><span class="brand-sub">NAPR · QC პლატფორმა</span></span>
   </a>

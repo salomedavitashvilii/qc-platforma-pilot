@@ -28,7 +28,7 @@ def test_awaiting_manager_buttons_texts_and_surveyor_locked(db, people):
     _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_CORRECTED)
     assert it.state == D.AWAITING_MANAGER
     mg = page(people, "mgr", D.FIELD_MANAGER, it)
-    assert 'value="manager_approve"' in mg and "✓ პასუხის დადასტურება" in mg and "↩ ამზომველთან დაბრუნება" in mg
+    assert 'value="manager_approve"' in mg and "✓</span> პასუხის დადასტურება" in mg and "↩</span> ამზომველთან დაბრუნება" in mg   # T-070: ნიშანი aria-hidden-ში
     assert 'data-require="#c-m"' in mg and "(ამზომველთან დაბრუნებისას სავალდებულო)" in mg
     assert "„არ ვეთანხმები“ — დადასტურება" not in mg
     sv = page(people, "sv", D.SURVEYOR, it)
@@ -39,7 +39,7 @@ def test_disagree_keeps_existing_texts(db, people):
     it = returned_mr(db, people, "7990303")
     _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="არ ვეთანხმები")
     mg = page(people, "mgr", D.FIELD_MANAGER, it)
-    assert "✓ „არ ვეთანხმები“ — დადასტურება" in mg and "ამზომველი არ ეთანხმება კონტროლის გადაწყვეტილებას" in mg
+    assert "✓</span> „არ ვეთანხმები“ — დადასტურება" in mg and "ამზომველი არ ეთანხმება კონტროლის გადაწყვეტილებას" in mg
 
 
 def test_qc_roles_unchanged(db, people):

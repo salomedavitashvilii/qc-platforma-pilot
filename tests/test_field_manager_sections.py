@@ -21,7 +21,8 @@ def protos(html):
 
 
 def cnt(html, tab):
-    m = re.search(rf'href="/field\?tab={tab}"[^>]*>[^<]*<span class="cnt[^"]*">(\d+)</span>', html)
+    # T-070: მრიცხველს შეიძლება ჰქონდეს title და ეკრანის წამკითხველის ტექსტი (sr-only)
+    m = re.search(rf'href="/field\?tab={tab}"[^>]*>[^<]*<span class="cnt[^"]*"[^>]*>(\d+)', html)
     return int(m.group(1)) if m else None
 
 

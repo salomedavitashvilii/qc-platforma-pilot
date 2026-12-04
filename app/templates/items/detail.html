@@ -119,7 +119,7 @@
   {%- set is_skip = is_past and not wf_happened[i] -%}
   <li class="step-i {% if is_done %}done{% elif is_skip %}skipped{% elif is_now %}now{% endif %}"{% if is_now %} aria-current="step"{% endif %}>
     <span class="dot" aria-hidden="true">{% if is_done %}✓{% elif is_skip %}–{% else %}{{ loop.index }}{% endif %}</span>
-    <span class="lbl">{{ t }}</span>
+    <span class="sr-only">{% if is_done %}შესრულებული: {% elif is_skip %}გამოტოვებული: {% elif is_now %}მიმდინარე: {% else %}მომავალი: {% endif %}</span><span class="lbl">{{ t }}</span>
     <span class="hint">{% if is_now %}{{ STATE_LABELS[item.state] }}{% elif is_skip %}გამოტოვებული — არ დასჭირდა{% else %}{{ h }}{% endif %}</span>
   </li>
   {% endfor %}
@@ -161,7 +161,7 @@
         </div>
       </div>
       <div class="qo-flags">
-        <span class="qo-pair">{{ state_chip(item.state, view, item.close_reason, item.is_draft) }}<span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span></span>{% if item.checked_at %}<span class="muted small" title="შემოწმდა">{{ item_dt(item, 'checked_at') }}</span>{% endif %}
+        <span class="qo-pair">{{ state_chip(item.state, view, item.close_reason, item.is_draft) }}<span class="tag {% if item.kind == D.SPORADIC %}kind-sporadic{% endif %}">{{ KIND_LABELS[item.kind] }}</span></span>{% if item.checked_at %}<span class="muted small" title="შემოწმდა"><span class="sr-only">შემოწმდა: </span>{{ item_dt(item, 'checked_at') }}</span>{% endif %}
         {% if legacy_label %}<span class="tag legacy" title="ჩანაწერი ისტორიული მონაცემებიდან გადმოვიდა">{{ legacy_label }}</span>{% endif %}
         {% if item.qc_error and show_qc_error %}<span class="tag tag-bad">ოპერატორის შეცდომა</span>{% endif %}
         {% if item.both_right and show_qc_error %}<span class="tag">ორივე მართალია</span>{% endif %}
@@ -241,7 +241,7 @@
           <span class="label" id="qr-verdict-l">{{ 'სტატუსი' if qo_ws else 'ვერდიქტი' }}</span>
           <div class="verdicts" role="radiogroup" aria-labelledby="qr-verdict-l" aria-describedby="qr-verdict-err">
             {% for v, hint in [(D.POSITIVE, 'ველზე არ იგზავნება'), (D.NEGATIVE, 'ხარვეზი — გასასწორებელი'), (D.RECOMMENDATION, 'ველი წერს „გავითვალისწინებთ“'), (D.CLARIFICATION, 'კითხვა — სტატუსი პასუხის შემდეგ')] if v in VERDICT_CHOICES %}
-            <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if (fr_send.verdict if fr_send is not none else item.verdict) == v %}checked{% endif %}{% if v_missing and loop.first %} data-restore-focus{% endif %}><label for="v-{{ v }}"{% if qo_ws %} title="{{ hint }}"{% endif %}><span class="v-txt">{{ VERDICT_LABELS[v] }}{% if not qo_ws %}<small>{{ hint }}</small>{% endif %}</span></label></div>
+            <div class="verdict-opt {{ v }}"><input type="radio" id="v-{{ v }}" name="verdict" value="{{ v }}" {% if (fr_send.verdict if fr_send is not none else item.verdict) == v %}checked{% endif %}{% if v_missing and loop.first %} data-restore-focus{% endif %}><label for="v-{{ v }}"{% if qo_ws %} title="{{ hint }}"{% endif %}><span class="v-txt">{{ VERDICT_LABELS[v] }}{% if not qo_ws %}<small>{{ hint }}</small>{% else %}<small class="sr-only">, {{ hint }}</small>{% endif %}</span></label></div>
             {% endfor %}
           </div>
           <p class="field-err" id="qr-verdict-err"{% if not v_missing %} hidden{% endif %}>{{ 'აირჩიეთ სტატუსი' if qo_ws else 'აირჩიეთ ვერდიქტი' }} — გაგზავნა მის გარეშე შეუძლებელია.</p>
@@ -257,7 +257,7 @@
           <div class="qr-meta">{% if queue %}<label class="check small"><input type="checkbox" name="go_next" value="1" id="go-next" checked> შემდეგი ოქმის ავტომატურად გახსნა</label>{% endif %}</div>
           <div class="form-actions qr-buttons">
             <button class="btn btn-secondary" name="action" value="save_review" type="submit" title="შენახვა გაგზავნის გარეშე" aria-label="შენახვა (გაგზავნის გარეშე)">შენახვა</button>
-            <button class="btn btn-primary" name="action" value="send" type="submit">✓ დადასტურება და გაგზავნა</button>
+            <button class="btn btn-primary" name="action" value="send" type="submit"><span aria-hidden="true">✓</span> დადასტურება და გაგზავნა</button>
           </div>
           {% if not qo_ws %}<p class="hint qr-note">„შენახვა“ ოქმს არ აგზავნის. დღის რაოდენობაში და რეპორტში (D) ოქმი გაგზავნის მომენტიდან ითვლება.</p>{% endif %}
         </div>
@@ -309,8 +309,8 @@
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
           <div class="form-row"><label class="label" for="c-vr">კომენტარი <span class="muted small">(უარზე სავალდებულო)</span></label><input id="c-vr" type="text" name="comment"></div>
           <div class="form-actions">
-            <button class="btn btn-success" name="action" value="approve_verdict_change" type="submit">✓ დადასტურება</button>
-            <button class="btn btn-secondary" name="action" value="reject_verdict_change" type="submit">✗ უარი</button>
+            <button class="btn btn-success" name="action" value="approve_verdict_change" type="submit"><span aria-hidden="true">✓</span> დადასტურება</button>
+            <button class="btn btn-secondary" name="action" value="reject_verdict_change" type="submit"><span aria-hidden="true">✗</span> უარი</button>
           </div>
         </form>
         {% endif %}
@@ -322,7 +322,7 @@
         <summary>{% if 'change_verdict' in acts %}სტატუსის შეცვლა (QC მენეჯერი){% else %}სტატუსის შეცვლის მოთხოვნა — QC მენეჯერის დადასტურებით{% endif %}</summary>
         <form method="post" action="/items/{{ item.id }}/action">
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-          <div class="verdicts" style="margin:8px 0">
+          <div class="verdicts" role="radiogroup" aria-label="ახალი სტატუსი" style="margin:8px 0">
             {% for v in VERDICT_CHOICES if v != item.verdict %}
             <div class="verdict-opt {{ v }}"><input type="radio" id="nv-{{ v }}" name="new_verdict" value="{{ v }}" required><label for="nv-{{ v }}">{{ VERDICT_LABELS[v] }}</label></div>
             {% endfor %}
@@ -389,7 +389,7 @@
       {% endif %}
       <form method="post" action="/items/{{ item.id }}/action" style="margin-top:12px">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="action" value="field_respond">
-        <div class="respond-opts big">
+        <div class="respond-opts big" role="radiogroup" aria-label="პასუხი">
           {% for r in responses %}<label class="ropt resp-{{ RESPONSE_STYLE[r] }}"><input type="radio" name="response" value="{{ r }}" required {% if loop.length == 1 %}checked{% endif %}> <b aria-hidden="true">{{ RESPONSE_ICONS[r] }}</b> {{ RESPONSE_LABELS[r] }}</label>{% endfor %}
         </div>
         <div class="form-row"><label class="label" for="c-f">კომენტარი {% if item.verdict == D.CLARIFICATION %}(პასუხი კითხვაზე — სავალდებულო){% else %}<span class="muted small">(„არ ვეთანხმები“-ზე სავალდებულო)</span>{% endif %}</label><textarea id="c-f" name="comment"></textarea></div>
@@ -411,8 +411,8 @@
         <div class="form-row"><label class="label" for="c-m">მენეჯერის კომენტარი <span class="muted small">(ამზომველთან დაბრუნებისას სავალდებულო)</span></label><textarea id="c-m" name="comment" placeholder="დასაბუთება / შენიშვნა" aria-describedby="c-m-err"></textarea>
           <p class="field-err" id="c-m-err" hidden>მიუთითეთ, რატომ უბრუნებთ ამზომველს.</p></div>
         <div class="form-actions">
-          <button class="btn btn-primary" name="action" value="manager_approve" type="submit">✓ {{ '„არ ვეთანხმები“ — დადასტურება' if mgr_disagree else 'პასუხის დადასტურება' }}</button>
-          <button class="btn btn-secondary" name="action" value="manager_reject" type="submit" data-require="#c-m" data-require-err="#c-m-err">↩ ამზომველთან დაბრუნება</button>
+          <button class="btn btn-primary" name="action" value="manager_approve" type="submit"><span aria-hidden="true">✓</span> {{ '„არ ვეთანხმები“ — დადასტურება' if mgr_disagree else 'პასუხის დადასტურება' }}</button>
+          <button class="btn btn-secondary" name="action" value="manager_reject" type="submit" data-require="#c-m" data-require-err="#c-m-err"><span aria-hidden="true">↩</span> ამზომველთან დაბრუნება</button>
         </div>
       </form>
       {% endif %}
@@ -421,7 +421,7 @@
       <form method="post" action="/items/{{ item.id }}/action" style="margin-top:12px">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="action" value="manager_respond">
         <div class="notice info">შემთხვევა თქვენთანაა დაბრუნებული — პასუხს მხოლოდ საველე მენეჯერი აგზავნის (ამზომველები ხედავენ).</div>
-        <div class="respond-opts big">
+        <div class="respond-opts big" role="radiogroup" aria-label="მენეჯერის პასუხი">
           {% for r in manager_responses %}<label class="ropt resp-{{ RESPONSE_STYLE[r] }}"><input type="radio" name="response" value="{{ r }}" required> <b aria-hidden="true">{{ RESPONSE_ICONS[r] }}</b> {{ RESPONSE_LABELS[r] }}</label>{% endfor %}
         </div>
         <div class="form-row"><label class="label" for="c-mr">კომენტარი</label><textarea id="c-mr" name="comment"></textarea></div>
@@ -467,8 +467,8 @@
         {% with rf = rdraft %}{% include "items/_return_flags.html" %}{% endwith %}
         <div class="form-actions">
           {% if 'save_returned' in acts %}<button class="btn btn-secondary" name="action" value="save_returned" type="submit" title="შენახვა გადამოწმების დასრულების გარეშე" aria-label="შენახვა (გადამოწმების დასრულების გარეშე)">შენახვა</button>{% endif %}
-          <button class="btn btn-success" name="action" value="qc_confirm" type="submit">✓ {{ 'გასწორდა' if item.verdict == D.NEGATIVE and item.field_response != D.R_ACKNOWLEDGE else 'გათვალისწინებულია' }} — დადასტურება (M)</button>
-          <button class="btn btn-danger" name="action" value="qc_return" type="submit">✗ არ არის გასწორებული — დაბრუნება</button>
+          <button class="btn btn-success" name="action" value="qc_confirm" type="submit"><span aria-hidden="true">✓</span> {{ 'გასწორდა' if item.verdict == D.NEGATIVE and item.field_response != D.R_ACKNOWLEDGE else 'გათვალისწინებულია' }} — დადასტურება (M)</button>
+          <button class="btn btn-danger" name="action" value="qc_return" type="submit"><span aria-hidden="true">✗</span> არ არის გასწორებული — დაბრუნება</button>
           {% if no_fix %}<button class="btn btn-secondary" name="action" value="qc_close_no_fix" type="submit" data-require="#c-q" data-require-err="#c-q-err" data-confirm="ოქმი დაიხუროს გამოსწორების გარეშე? ვერდიქტი და კოდები უცვლელი რჩება; „გასწორდა“-ში არ ჩაითვლება.">დაიხურა გამოსწორების გარეშე</button>{% endif %}
         </div>
         {% if 'save_returned' in acts %}<p class="hint">„შენახვა“ გადამოწმებას არ ასრულებს და ოქმს არ აგზავნის — კომენტარი და მონიშვნები ხელახლა გახსნისას აღდგება.</p>{% endif %}
@@ -560,7 +560,7 @@
         <summary>{{ VERDICT_LABELS[item.verdict] if item.verdict else '—' }} → სხვა შეფასება</summary>
         <form method="post" action="/items/{{ item.id }}/action">
           <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-          <div class="verdicts" style="margin:8px 0">
+          <div class="verdicts" role="radiogroup" aria-label="ახალი სტატუსი" style="margin:8px 0">
             {% for v in VERDICT_CHOICES if v != item.verdict %}
             <div class="verdict-opt {{ v }}"><input type="radio" id="cr-nv-{{ v }}" name="new_verdict" value="{{ v }}" required><label for="cr-nv-{{ v }}">{{ VERDICT_LABELS[v] }}</label></div>
             {% endfor %}
@@ -579,7 +579,7 @@
       <details class="edit-box cr-form">
         <summary>{{ cd.label }} → სხვა გადაწყვეტილება</summary>
         <form method="post" action="/items/{{ item.id }}/decision-change">
-          <div class="verdicts" style="margin:8px 0">
+          <div class="verdicts" role="radiogroup" aria-label="ახალი გადაწყვეტილება" style="margin:8px 0">
             {% for t in cd.targets %}
             <div class="verdict-opt {{ DCS_STYLE[t.key] }}"><input type="radio" id="cr-dt-{{ t.key }}" name="to" value="{{ t.key }}" required{% if not t.ok %} disabled aria-describedby="cr-dt-why-{{ t.key }}"{% endif %}><label for="cr-dt-{{ t.key }}"{% if not t.ok %} title="{{ t.why }}"{% endif %}>{{ t.label }}</label></div>
             {% endfor %}
@@ -617,11 +617,11 @@
         <form class="dc-decide" method="post" action="/qc/decision-changes/{{ pr.id }}/approve">
           <input type="hidden" name="back" value="/items/{{ item.id }}?back={{ back|urlencode }}">
           <label class="label" for="dc-cmt">კომენტარი <span class="muted small">(უარყოფისას სავალდებულო)</span></label>
-          <textarea id="dc-cmt" name="comment" maxlength="1000" rows="2"></textarea>
-          <p class="field-err" data-need-err hidden>უარყოფისთვის დაწერეთ მიზეზი.</p>
+          <textarea id="dc-cmt" name="comment" maxlength="1000" rows="2" aria-describedby="dc-cmt-err"></textarea>
+          <p class="field-err" id="dc-cmt-err" data-need-err hidden>უარყოფისთვის დაწერეთ მიზეზი.</p>
           <div class="form-actions">
-            <button class="btn btn-success btn-sm" type="submit" data-confirm="დამტკიცდეს? გადაწყვეტილება შეიცვლება: {{ DCL.get(pr.to_decision) }}.">✓ დამტკიცება</button>
-            <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/decision-changes/{{ pr.id }}/reject" data-need="#dc-cmt">✗ უარყოფა</button>
+            <button class="btn btn-success btn-sm" type="submit" data-confirm="დამტკიცდეს? გადაწყვეტილება შეიცვლება: {{ DCL.get(pr.to_decision) }}."><span aria-hidden="true">✓</span> დამტკიცება</button>
+            <button class="btn btn-secondary btn-sm" type="submit" formaction="/qc/decision-changes/{{ pr.id }}/reject" data-need="#dc-cmt"><span aria-hidden="true">✗</span> უარყოფა</button>
           </div>
         </form>
         {% endif %}
@@ -635,7 +635,7 @@
       <details class="edit-box dc-form cr-form">
         <summary>{{ dc.decision_label }} → სხვა გადაწყვეტილება</summary>
         <form method="post" action="/items/{{ item.id }}/decision-change/direct">
-          <div class="verdicts" style="margin:8px 0">
+          <div class="verdicts" role="radiogroup" aria-label="ახალი გადაწყვეტილება" style="margin:8px 0">
             {% for t in dc.targets %}
             <div class="verdict-opt {{ DCD_STYLE[t.key] }}"><input type="radio" id="dc-dt-{{ t.key }}" name="to" value="{{ t.key }}" required{% if not t.ok %} disabled aria-describedby="dc-dt-why-{{ t.key }}"{% endif %}><label for="dc-dt-{{ t.key }}"{% if not t.ok %} title="{{ t.why }}"{% endif %}>{{ t.label }}</label></div>
             {% endfor %}
@@ -702,7 +702,7 @@
       <p class="small">ამზომველმა უპასუხა კითხვას. მიანიჭეთ საბოლოო სტატუსი — რეპორტში (D) ამ მომენტიდან ჩაითვლება. „დაზუსტება“ თავად დადებითად არ ითვლება.</p>
       <form method="post" action="/items/{{ item.id }}/action">
         <input type="hidden" name="version" value="{{ item.version }}"><input type="hidden" name="back" value="{{ back }}">
-        <div class="verdicts" style="grid-template-columns:repeat(3,1fr);margin:8px 0">
+        <div class="verdicts" role="radiogroup" aria-label="საბოლოო სტატუსი" style="grid-template-columns:repeat(3,1fr);margin:8px 0">
           {% for v in D.FINAL_VERDICTS %}<div class="verdict-opt {{ v }}"><input type="radio" id="rv-{{ v }}" name="new_verdict" value="{{ v }}" required><label for="rv-{{ v }}">{{ VERDICT_LABELS[v] }}</label></div>{% endfor %}
         </div>
         <div class="form-row"><label class="label" for="c-rc">QC კომენტარი <span class="muted small">(უარყოფითსა და რეკომენდაციაზე სავალდებულო; კოდები ავტომატურად მიენიჭება)</span></label><textarea id="c-rc" name="qc_comment" data-quote>{{ item.qc_comment or '' }}</textarea></div>
@@ -736,9 +736,9 @@
         <fieldset class="qcm-fs req-group" data-req="decision" aria-describedby="qcm-err-decision">
           <legend class="sr">გადაწყვეტილება ამზომველისთვის</legend>
           <div class="decision-grid">
-            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_stand" required{% if fr_one is not none and fr_one.decision == 'qcm_stand' %} checked{% endif %}> ხარვეზი რჩება</h3><p class="small muted">ოქმი ველზე ბრუნდება.</p></label>
-            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_field_right" required{% if fr_one is not none and fr_one.decision == 'qcm_field_right' %} checked{% endif %}> ველი მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება — ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ.</p></label>
-            <label class="decision pick"><h3><input type="radio" name="decision" value="qcm_both_right" required{% if fr_one is not none and fr_one.decision == 'qcm_both_right' %} checked{% endif %}> ორივე მართალია</h3><p class="small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</p></label>
+            <label class="decision pick"><span class="dh"><input type="radio" name="decision" value="qcm_stand" required{% if fr_one is not none and fr_one.decision == 'qcm_stand' %} checked{% endif %}> ხარვეზი რჩება</span><span class="dp small muted">ოქმი ველზე ბრუნდება.</span></label>
+            <label class="decision pick"><span class="dh"><input type="radio" name="decision" value="qcm_field_right" required{% if fr_one is not none and fr_one.decision == 'qcm_field_right' %} checked{% endif %}> ველი მართალია</span><span class="dp small muted">ოქმი დადებითით იხურება; ოპერატორის შეცდომად ითვლება — ② ბარათში „არასწორი ხარვეზი“ აღარ მონიშნოთ.</span></label>
+            <label class="decision pick"><span class="dh"><input type="radio" name="decision" value="qcm_both_right" required{% if fr_one is not none and fr_one.decision == 'qcm_both_right' %} checked{% endif %}> ორივე მართალია</span><span class="dp small muted">ოქმი დადებითით იხურება; არავის ეთვლება.</span></label>
           </div>
           <p class="field-err" id="qcm-err-decision" hidden>აირჩიეთ გადაწყვეტილება ამზომველისთვის.</p>
         </fieldset>
@@ -870,8 +870,9 @@
     <div class="card-head"><h2 id="qcm-hist-h">ჩემი კომენტარები</h2><span class="qh-count" title="სულ თქვენი კომენტარი ყველა ოქმზე">{{ qn.all|num }}</span></div>
     <div class="card-body">
       <p class="qh-lead muted small">ბოლო 5 · ყველა ოქმიდან</p>
+      <div class="qh-group" role="group" aria-label="კომენტარები ადრესატით">
       <input class="qh-r" type="radio" name="qh" id="qh-all" checked><input class="qh-r" type="radio" name="qh" id="qh-sv"><input class="qh-r" type="radio" name="qh" id="qh-op">
-      <div class="kind-chips qh-seg" role="group" aria-label="ადრესატი">
+      <div class="kind-chips qh-seg">
         <label class="kchip" for="qh-all"><span class="qh-n">{{ qn.all|num }}</span>ყველა</label><label class="kchip" for="qh-sv"><span class="qh-n">{{ qn.surveyor|num }}</span>ამზომველისთვის</label><label class="kchip" for="qh-op"><span class="qh-n">{{ qn.operator|num }}</span>QC ოპერატორისთვის</label>
       </div>
       <ul class="rn-list qh-list">
@@ -890,6 +891,7 @@
         {% if not qn.surveyor %}<li class="qh-empty qh-empty-sv"><p class="rn-empty muted small">ამზომველისთვის კომენტარი ჯერ არ გაქვთ</p></li>{% endif %}
         {% if not qn.operator %}<li class="qh-empty qh-empty-op"><p class="rn-empty muted small">QC ოპერატორისთვის კომენტარი ჯერ არ გაქვთ</p></li>{% endif %}
       </ul>
+      </div>
       {% if qn.all %}<a class="qh-all-link" href="/qc/my-comments">სრული ისტორია ({{ qn.all|num }}) →</a>{% endif %}
     </div>
   </section>
@@ -959,8 +961,8 @@
               {% if s.type and show_qc_error %}<dt>TYPE</dt><dd>{{ s.type }}</dd>{% endif %}
             </dl>
           {% endif %}
-          {% if atts.get(e.id) %}<div class="thumbs">{% for a in atts[e.id] %}<a href="/attachments/{{ a.id }}" target="_blank" title="{{ a.filename }}">{% if a.content_type.startswith('image/') %}<img src="/attachments/{{ a.id }}" alt="{{ a.filename }}" loading="lazy">{% else %}<span class="file">PDF</span>{% endif %}</a>{% endfor %}</div>{% endif %}
-          {% if emails.get(e.id) %}<div class="small muted">✉ მეილი: {% for m in emails[e.id] %}<a href="/admin/emails/{{ m.id }}" target="_blank">{{ m.to_user.full_name if m.to_user else m.to_email }}</a> ({{ EMAIL_STATUS.get(m.status, m.status) }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+          {% if atts.get(e.id) %}<div class="thumbs">{% for a in atts[e.id] %}<a href="/attachments/{{ a.id }}" target="_blank" title="{{ a.filename }} (ახალ ფანჯარაში)">{% if a.content_type.startswith('image/') %}<img src="/attachments/{{ a.id }}" alt="{{ a.filename }}" loading="lazy">{% else %}<span class="file">PDF</span>{% endif %}<span class="sr-only"> (ახალ ფანჯარაში)</span></a>{% endfor %}</div>{% endif %}
+          {% if emails.get(e.id) %}<div class="small muted">✉ მეილი: {% for m in emails[e.id] %}<a href="/admin/emails/{{ m.id }}" target="_blank">{{ m.to_user.full_name if m.to_user else m.to_email }}<span class="sr-only"> (ახალ ფანჯარაში)</span></a> ({{ EMAIL_STATUS.get(m.status, m.status) }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
         </li>
       {% endfor %}
       </ol>
