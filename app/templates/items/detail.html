@@ -432,7 +432,7 @@
       {#- „წინა პასუხები / რეაგირების ისტორია“ (Backend c1354a3, services/response_history): მხოლოდ შენახული მონაცემი;
           მიმდინარე პასუხი — ზემოთ (სერვისი აქ არ აბრუნებს); QC-ის ავტორი ველს — ანონიმური (სერვისში). -#}
       {% if response_history %}
-      <details class="edit-box rh u-mt14"{% if response_history|length <= 3 %} open{% endif %}>
+      <details class="edit-box rh"{% if response_history|length <= 3 %} open{% endif %}>
         <summary>წინა პასუხები / რეაგირების ისტორია <span class="muted small">({{ response_history|length }})</span></summary>
         <ol class="rh-list">
           {% for h in response_history %}
@@ -943,8 +943,8 @@
           </div>
           {#- T-047: დაბრუნების შენიშვნა — ძველი → ახალი (Backend 8a0f6f2: data.before / data.after = {comment}; comment = ახალი) -#}
           {% set rn_diff = e.action == 'return_note_edited' and e.data and e.data.before is mapping and e.data.after is mapping %}
-          {% if rn_diff %}<ul class="small tl-diff u-ind18"><li>ძველი: „{{ e.data.before.comment or '—' }}“</li><li>ახალი: „{{ e.data.after.comment or '—' }}“</li></ul>{% endif %}
-          {% if edit_diffs.get(e.id) %}<ul class="small tl-diff u-ind18">{% for line in edit_diffs[e.id] %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+          {% if rn_diff %}<ul class="small tl-diff"><li>ძველი: „{{ e.data.before.comment or '—' }}“</li><li>ახალი: „{{ e.data.after.comment or '—' }}“</li></ul>{% endif %}
+          {% if edit_diffs.get(e.id) %}<ul class="small tl-diff">{% for line in edit_diffs[e.id] %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
           {% set who = actor_name(e.actor, e.actor_role) if e.actor else 'სისტემა' %}
           <div class="who">{{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} · {{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}{% endif %}
             {% if e.from_state and e.to_state and e.from_state != e.to_state %} · <span class="muted">{{ STATE_LABELS[e.from_state] }} → {{ STATE_LABELS[e.to_state] }}</span>{% endif %}</div>

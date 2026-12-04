@@ -2828,5 +2828,7 @@ table.data a.cad-link { font-weight: 650; font-variant-numeric: tabular-nums; }
 .u-mh56 { min-height: 56px !important; } .u-mh60 { min-height: 60px !important; }
 .u-mh64 { min-height: 64px !important; } .u-mh72 { min-height: 72px !important; }
 .u-g120 { grid-template-columns: 120px 1fr !important; }
+/* კლასის ზუსტ მნიშვნელობას ტესტები ამოწმებს (edit-box rh, small tl-diff) — დაშორება თვითონ კლასზე */
+details.edit-box.rh { margin-top: 14px !important; } ul.tl-diff { margin: 4px 0 0 18px !important; }
 /* „დაზუსტება — საბოლოო სტატუსი“: სამი ვარიანტი ერთ რიგში; ტელეფონზე (≤760px) — ორ სვეტად, როგორც სხვა სტატუსები (T-070 P3) */
 @media (min-width: 761px) { .verdicts.v3 { grid-template-columns: repeat(3, 1fr); } }
