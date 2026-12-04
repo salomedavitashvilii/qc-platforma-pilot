@@ -123,3 +123,11 @@ def test_p3_css_targets_and_focus():
     assert "select:focus-visible { outline: 2px solid var(--accent);" in CSS
     assert "input::placeholder, textarea::placeholder { color: var(--muted); }" in CSS
     assert "search.id = 'sv-search-' + n" in JS
+
+
+def test_no_inline_styles_on_item_and_disputes_pages():
+    tpl = pathlib.Path(__file__).resolve().parents[1] / "app/templates"
+    for rel in ("items/detail.html", "qc/disputes.html"):
+        assert 'style="' not in (tpl / rel).read_text(encoding="utf-8"), rel
+    for cls in (".u-mt12 {", ".u-my8 {", ".u-g120 {", ".verdicts.v3 {"):
+        assert cls in CSS, cls

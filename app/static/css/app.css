@@ -2819,3 +2819,14 @@ table.data a.cad-link { font-weight: 650; font-variant-numeric: tabular-nums; }
   .proto-wrap table.data.cards .ell { overflow-wrap: anywhere; }
   .proto-wrap table.data.cards td.cad-cell { white-space: normal; flex-wrap: wrap; align-items: center; row-gap: 2px; }
 }
+/* T-070 (INF-009 P3, DESIGN წესი 1): ოქმის გვერდის / „არ დათანხმებულების“ inline style="…" → კლასები, ხედი უცვლელია.
+   !important — როგორც inline სტილს, ყველა სხვა წესს სჯობს (ზუსტად იგივე შედეგი). */
+.u-mt6 { margin-top: 6px !important; } .u-mt8 { margin-top: 8px !important; } .u-mt10 { margin-top: 10px !important; }
+.u-mt12 { margin-top: 12px !important; } .u-mt14 { margin-top: 14px !important; } .u-my8 { margin: 8px 0 !important; }
+.u-ind18 { margin: 4px 0 0 18px !important; } .u-minw240 { min-width: 240px !important; }
+.u-grow180 { flex: 1 !important; min-width: 180px !important; } .u-fs13 { font-size: 13px !important; }
+.u-mh56 { min-height: 56px !important; } .u-mh60 { min-height: 60px !important; }
+.u-mh64 { min-height: 64px !important; } .u-mh72 { min-height: 72px !important; }
+.u-g120 { grid-template-columns: 120px 1fr !important; }
+/* „დაზუსტება — საბოლოო სტატუსი“: სამი ვარიანტი ერთ რიგში; ტელეფონზე (≤760px) — ორ სვეტად, როგორც სხვა სტატუსები (T-070 P3) */
+@media (min-width: 761px) { .verdicts.v3 { grid-template-columns: repeat(3, 1fr); } }
