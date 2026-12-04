@@ -31,7 +31,8 @@ def test_lists_show_cadcode_link_and_kind_not_protocol(db, people):
         first = cell(html, it.id)
         assert f'class="cad-link"' in first and f">{it.cadcode}</a>" in first, url
         assert "სისტ.</span>" in first and "სპორ.</span>" in cell(html, sp.id), url
-        for tag in ("ოპერატორთან<", "-ე ჯერ<", ">შენიშვნა<", "ოპერატორთანაა<", "ძველი ცხრილიდან<"):
+        # T-070 #A1/#5: „ოპერატორთან“ ახლა სტატუსის / „ვისთანაას“ ტექსტია — აქ მოწმდება, რომ ნიშანი (tag) არ ბრუნდება
+        for tag in ('class="tag tag-warn"', "-ე ჯერ<", ">შენიშვნა<", "ოპერატორთანაა<", "ძველი ცხრილიდან<"):
             assert tag not in html, (url, tag)
         if "disagreements" in url:
             assert "გადაწყვეტილების მიღება →" not in html and "btn btn-secondary btn-sm" not in html, url

@@ -637,6 +637,20 @@ document.addEventListener('click', function (e) {
     document.addEventListener(n, htmxDone);
   });
 
+  // ── T-070 #7/#8: სიის ფილტრი (#results) — შეცდომისას შეტყობინება; ახალი შედეგის რაოდენობა ეკრანის წამკითხველს ─
+  function resultsBox(t, sel) { var p = t && t.id === 'results' ? t.parentNode : null; return p ? p.querySelector(sel) : null; }
+  function resultsFail(e) {
+    var err = resultsBox(e.detail && e.detail.target, '[data-results-err]');
+    if (err) err.hidden = false;
+  }
+  ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) { document.addEventListener(n, resultsFail); });
+  document.addEventListener('htmx:afterSwap', function (e) {
+    var t = e.detail && e.detail.target;
+    var err = resultsBox(t, '[data-results-err]'), st = resultsBox(t, '[data-results-status]');
+    if (err) err.hidden = true;
+    if (st) { var c = t.querySelector('[data-results-count]'); st.textContent = c ? c.textContent.trim() : ''; }
+  });
+
   // Back / forward cache: the page comes back exactly as it was left — „ინახება…“ must not stay.
   window.addEventListener('pageshow', function (e) {
     if (!e.persisted) return;

@@ -392,7 +392,9 @@ p:last-child { margin-bottom: 0; }
 .qh-n { font-size: 14px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
 #qh-all:checked ~ .qh-seg [for="qh-all"], #qh-sv:checked ~ .qh-seg [for="qh-sv"], #qh-op:checked ~ .qh-seg [for="qh-op"] {
   background: var(--card); color: var(--text); box-shadow: var(--shadow-2), 0 0 0 1px var(--ring); }
-.qcm-hist .qh-r:focus-visible ~ .qh-seg { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* T-070 #9: ფოკუსი კლავიატურით — თვითონ არჩეულ ღილაკზე, მკაფიო ხაზით (--ring 7%-ით უხილავი იყო; DESIGN წესი 7) */
+#qh-all:focus-visible ~ .qh-seg [for="qh-all"], #qh-sv:focus-visible ~ .qh-seg [for="qh-sv"],
+#qh-op:focus-visible ~ .qh-seg [for="qh-op"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .qcm-hist .qh-empty { list-style: none; display: none; }
 #qh-all:checked ~ .rn-list .qh-empty-all, #qh-sv:checked ~ .rn-list .qh-empty-sv,
 #qh-op:checked ~ .rn-list .qh-empty-op { display: block; }
@@ -2758,21 +2760,21 @@ table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400
    სიგანეზე ცხრილი .table-wrap-ში ჰორიზონტალურად გადაიხვევა — გვერდი არა. ტელეფონზე / პლანშეტზე — ბარათი, როგორც იყო. */
 .proto-wrap table.data .cad { font-family: inherit; font-size: .94em; letter-spacing: normal; color: var(--text); }
 @media (min-width: 1101px) {
-  /* სალომე (2026-12-03): კომპიუტერზე ცხრილი ეკრანში ეტევა — გადასქროლვის გარეშე, ერთ ხაზზე, კომპაქტურად;
-     გრძელი სახელი იჭრება „…“-ით (.ell; სრული — title-ში). */
+  /* სალომე (2026-12-03): კომპიუტერზე ცხრილი ეკრანში ეტევა — გადასქროლვის გარეშე, ერთ ხაზზე, კომპაქტურად.
+     T-070 #A2 (სალომე, 2026-12-04): სახელი ყოველთვის სრულად — გრძელი გადადის ახალ ხაზზე (.ell), „…“-ის გარეშე. */
   .proto-wrap table.data { width: 100%; font-size: 12.5px; }
   .proto-wrap table.data th, .proto-wrap table.data td { white-space: nowrap; vertical-align: middle; line-height: 1.4; padding: 8px 7px; }
   .proto-wrap table.data th:first-child, .proto-wrap table.data td:first-child { padding-left: 14px; }
   .proto-wrap table.data th { font-weight: 700; font-size: 11.5px; letter-spacing: .01em; color: var(--text-2); }
   .proto-wrap table.data .tag, .proto-wrap table.data .peek, .proto-wrap table.data .presence { vertical-align: middle; }
-  .proto-wrap .ell { display: inline-block; max-width: clamp(84px, 8.5vw, 180px); overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  .proto-wrap .ell { display: inline-block; max-width: clamp(84px, 8.5vw, 180px); white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
   .proto-wrap .chip { font-size: 11.5px; padding: 1px 8px 1px 7px; gap: 6px; }
   .proto-wrap .vchip, .proto-wrap .resp { font-size: 11.5px; }
 }
 /* T-068b R14: „უკან სიაში“ / „შემდეგი ოქმი“ — ოდნავ დიდი და bold (ყველა როლი) */
 .head-links .hl-main { font-size: 14.5px; font-weight: 700; }
 /* T-068b R4/R5: 3+ ამზომველი — „ამზომველი 2“-ის ზედა კუთხეში „+N“; მაუსით / ფოკუსით ჩანს დანარჩენი სახელები */
-.sv-more { display: inline-grid; place-items: center; min-width: 20px; height: 17px; padding: 0 5px; margin-left: 6px; border: 0;
+.sv-more { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; margin-left: 6px; border: 0;
   border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 700 10.5px/1 var(--font); cursor: help; position: relative; vertical-align: middle; }
 .sv-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sv-more[data-tip]:hover::after, .sv-more[data-tip]:focus-visible::after {
@@ -2780,10 +2782,26 @@ table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400
   padding: 6px 9px; border-radius: 8px; background: var(--text); color: var(--card); font: 500 12px/1.35 var(--font); box-shadow: var(--shadow-2); }
 @media (min-width: 1101px) {
   .proto-wrap td.sv2 { position: relative; padding-right: 34px; }
-  .proto-wrap td.sv2 .sv-more { position: absolute; top: 5px; right: 6px; margin: 0; }
+  .proto-wrap td.sv2 .sv-more { position: absolute; top: 4px; right: 6px; margin: 0; }
 }
+/* T-070 #4: სენსორულ ეკრანზე / ბარათში მინიშნება არ იხსნება — დანარჩენი ამზომველები ჩანს ტექსტად (.sv-rest) */
+.sv-rest { display: none; }
+@media (max-width: 1100px), (hover: none) {
+  .proto-wrap .sv-more { display: none; }
+  .proto-wrap .sv-rest { display: inline; }
+}
+@media (min-width: 1101px) and (hover: none) { .proto-wrap td.sv2 { padding-right: 7px; } }
 /* სალომე (2026-12-03): სიის პირველი უჯრა — საკადასტრო კოდი ლურჯი ბმულით (ოქმის ნომრის ადგილას), გვერდით სახეობა */
 .cad-cell { white-space: nowrap; }
 table.data a.cad-link { font-weight: 650; font-variant-numeric: tabular-nums; }
 .cad-cell .tag { margin-left: 4px; }
 .tag.kind-systematic { background: color-mix(in srgb, var(--pos) 14%, var(--card)); color: var(--pos-ink); }
+/* T-070 #2/#3/#A2 (INF-009, 390px): ბარათში (≤1100px) გრძელი მდგომარეობა / სტატუსი / სახელი გადადის ახალ ხაზზე
+   (ბარათს overflow: hidden აქვს — ადრე იჭრებოდა); კოდის უჯრაში სახეობის ჭდე / „სწრაფი ნახვა“ საჭიროებისას — ქვედა ხაზზე. */
+@media (max-width: 1100px) {
+  table.data.cards td > * { min-width: 0; }
+  table.data.cards .chip, table.data.cards .vchip, table.data.cards .resp { white-space: normal; }
+  table.data.cards .chip { border-radius: var(--radius); }
+  .proto-wrap table.data.cards .ell { overflow-wrap: anywhere; }
+  .proto-wrap table.data.cards td.cad-cell { white-space: normal; flex-wrap: wrap; align-items: center; row-gap: 2px; }
+}

@@ -66,6 +66,9 @@
     </form>
   </div>
 </div>
+{#- T-070 #7/#8: htmx ფილტრის შეცდომა (role=alert) და ახალი რაოდენობის გამოცხადება (role=status) — app.js -#}
+<p class="sr-only" role="status" data-results-status></p>
+<div class="notice err" role="alert" data-results-err hidden>შედეგი ვერ ჩაიტვირთა — შეამოწმეთ კავშირი და სცადეთ ხელახლა. ქვემოთ ძველი შედეგია.</div>
 <div id="results">{% include "field/_table.html" %}</div>
 {% endblock %}
 {% block scripts %}<script src="/static/js/presence.js?v={{ ASSET_V }}"></script>{% endblock %}

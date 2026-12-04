@@ -102,11 +102,14 @@
       <div class="field"><label for="f-dt">თარიღი — მდე</label><input id="f-dt" type="date" name="date_to" value="{{ p.date_to or '' }}"></div>
       {% endif %}
       {{ per_page_field() }}
-      <div class="filters-actions"><a class="btn btn-ghost" href="/qc?tab={{ tab }}">გასუფთავება</a><button class="btn btn-primary" type="submit">ძებნა</button></div>
+      <div class="filters-actions"><a class="btn btn-ghost" href="/qc?tab={{ tab }}">გასუფთავება</a><button class="btn btn-secondary" type="submit">ძებნა</button></div>
     </form>
   </div>
 </div>
 
+{#- T-070 #7/#8: htmx ფილტრის შეცდომა (role=alert) და ახალი რაოდენობის გამოცხადება (role=status) — app.js -#}
+<p class="sr-only" role="status" data-results-status></p>
+<div class="notice err" role="alert" data-results-err hidden>შედეგი ვერ ჩაიტვირთა — შეამოწმეთ კავშირი და სცადეთ ხელახლა. ქვემოთ ძველი შედეგია.</div>
 <div id="results">{% include "qc/_table.html" %}</div>
 {% endblock %}
 {% block scripts %}<script src="/static/js/presence.js?v={{ ASSET_V }}"></script>{% endblock %}
