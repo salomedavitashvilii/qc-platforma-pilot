@@ -380,3 +380,23 @@ def test_no_capture_without_table(db, people, monkeypatch):
     finally:
         QcEventUndo.__table__.create(engine)
         U.reset_cache()
+
+
+def test_hidden_filter_covers_aliases_joins_columns_and_service_readers(db, people, on):
+    """ცენტრალური ფილტრი — aliased (dispute_operator), join (stats), სვეტების select; გამორთულზე — არ მოქმედებს."""
+    from sqlalchemy.orm import aliased
+    it = flow(db, people, "7720121")
+    assert "ok" in _q(_revert(login(people["admin"], D.ADMIN), it, _ev(db, it, "sent").id))
+    db.expire_all()
+    e2 = aliased(QcEvent)
+    assert db.scalar(select(func.count(e2.id)).where(e2.item_id == it.id)) == 1
+    assert db.scalar(select(func.count(QcEvent.id)).join(QcItem, QcItem.id == QcEvent.item_id)
+                     .where(QcItem.id == it.id)) == 1
+    assert set(db.scalars(select(QcEvent.action).where(QcEvent.item_id == it.id))) == {"sent"}
+    assert db.scalar(select(QcEvent).where(QcEvent.action == "field_responded", QcEvent.item_id == it.id)) is None
+    # ფილტრი გამორთულ რეჟიმში არ მოქმედებს (ნაგულისხმევი)
+    R.ENABLED = False
+    try:
+        assert db.scalar(select(func.count(QcEvent.id)).where(QcEvent.item_id == it.id)) == 3
+    finally:
+        R.ENABLED = True
