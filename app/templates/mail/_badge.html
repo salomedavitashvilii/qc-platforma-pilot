@@ -1,0 +1,11 @@
+{#- T-073 „შეტყობინებები“ — მრიცხველი კონვერტის ქვეშ (GET /mail/badge → #mail-badge).
+    ctx: imp_unread (მნიშვნელოვანი — წითელი წრე), std_unread (ჩვეულებრივი — ლურჯი წრე). მხოლოდ წაუკითხავი; 0 → წრე არ ჩანს,
+    ორივე 0 → ფრაგმენტი ცარიელია (.mail-badge:empty). 99-ზე მეტი → „99+“. ფერს წარწერა ახლავს (title + ეკრანის წამკითხველი). -#}
+{%- set imp = imp_unread or 0 -%}
+{%- set std = std_unread or 0 -%}
+{%- macro n(v) -%}{{ '99+' if v > 99 else v|num }}{%- endmacro -%}
+{%- if imp or std -%}
+{%- if imp %}<span class="mail-n imp" title="მნიშვნელოვანი — წაუკითხავი" aria-hidden="true">{{ n(imp) }}</span>{% endif -%}
+{%- if std %}<span class="mail-n std" title="ჩვეულებრივი — წაუკითხავი" aria-hidden="true">{{ n(std) }}</span>{% endif -%}
+<span class="sr-only">, წაუკითხავი:{% if imp %} მნიშვნელოვანი {{ n(imp) }}{% endif %}{% if imp and std %},{% endif %}{% if std %} ჩვეულებრივი {{ n(std) }}{% endif %}</span>
+{%- endif -%}

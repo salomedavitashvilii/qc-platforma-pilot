@@ -12,6 +12,8 @@
   {% block head %}{% endblock %}
 </head>
 {% from "_icons.html" import icon, brand_mark %}
+{#- T-073 (პირველი ეტაპი): „შეტყობინებები“ — მხოლოდ აქტიური როლით ამზომველი / საველე მენეჯერი -#}
+{% set mail_on = ctx and ctx.role in (D.SURVEYOR, D.FIELD_MANAGER) %}
 <body>
 <a class="sr skip-link" href="#main">მთავარ შიგთავსზე გადასვლა</a>
 <div class="app{% if not ctx %} app-bare{% endif %}" id="app">
@@ -64,6 +66,9 @@
   </form>
   {% endif %}
   <button class="icon-btn theme-toggle" type="button" id="theme-toggle" aria-label="თემის შეცვლა (ღია / მუქი)" title="თემის შეცვლა"><span class="i-moon">{{ icon('moon', 18) }}</span><span class="i-sun">{{ icon('sun', 18) }}</span></button>
+  {% if mail_on %}
+  <button class="icon-btn mail-btn" type="button" id="mail-btn" aria-haspopup="dialog" aria-controls="mail-dlg" title="შეტყობინებები">{{ icon('mail', 20) }}<span class="sr-only">შეტყობინებები</span><span class="mail-badge" id="mail-badge" hx-get="/mail/badge" hx-trigger="load, mail-changed from:body" hx-swap="innerHTML"></span></button>
+  {% endif %}
   {% if ctx %}
   <span class="user-chip" title="{{ ctx.user.full_name }} · {{ ROLE_LABELS[ctx.role] }}"><span class="avatar">{{ ctx.user.full_name[:1] }}</span><span class="uname">{{ ctx.user.full_name }}</span></span>
   <form method="post" action="/logout" data-busy-label="გასვლა…"><button class="btn-logout" type="submit" title="გასვლა">{{ icon('logout', 16) }}<span>გასვლა</span></button></form>
@@ -86,8 +91,23 @@
 </footer>
 </div>
 </div>
+{% if mail_on %}
+<dialog class="mail-dlg" id="mail-dlg" aria-labelledby="mail-dlg-h"{% if ctx.viewer %} data-readonly{% endif %}>
+  <div class="mail-box">
+    <div class="mail-head">
+      <h2 id="mail-dlg-h">შეტყობინებები</h2>
+      {% if ctx.viewer %}<span class="tag">მხოლოდ ნახვა</span>{% endif %}
+      <button class="icon-btn" type="button" data-mail-close aria-label="დახურვა" title="დახურვა">{{ icon('x', 18) }}</button>
+    </div>
+    <div class="notice err mail-err" role="alert" data-mail-err hidden><span data-mail-err-text>შეტყობინებები ვერ ჩაიტვირთა — შეამოწმეთ კავშირი.</span> <button class="btn btn-secondary btn-sm" type="button" data-mail-retry>ხელახლა ცდა</button></div>
+    <p class="sr-only" role="status" data-mail-status></p>
+    <div class="mail-panel" id="mail-panel"><p class="mail-state">იტვირთება…</p></div>
+  </div>
+</dialog>
+{% endif %}
 <script src="/static/vendor/htmx.min.js?v={{ ASSET_V }}"></script>
 <script src="/static/js/app.js?v={{ ASSET_V }}"></script>
+{% if mail_on %}<script src="/static/js/mail.js?v={{ ASSET_V }}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>
