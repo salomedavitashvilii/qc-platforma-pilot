@@ -296,18 +296,20 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
     wb = Workbook()
     ws = wb.active
     ws.title = "გავლილი"
-    ws.append(["ოქმი", "საკადასტრო კოდი", "სახეობა", "ოპერატორი", "სტატუსი", "ხარვეზის კოდები", "QC კომენტარი",
-               "გაგზავნის დრო", "მდგომარეობა", "საველე მენეჯერი", "ამზომველი"])
+    # D-017 (ლუკა, 2026-12-07): „შემოწმების თარიღი“ = checked_at (სტატუსის პირველი მინიჭება, ადგილობრივი დრო, სიების ფორმატით)
+    ws.append(["ოქმი", "საკადასტრო კოდი", "სახეობა", "ოპერატორი", "სტატუსი", "შემოწმების თარიღი", "ხარვეზის კოდები",
+               "QC კომენტარი", "გაგზავნის დრო", "მდგომარეობა", "საველე მენეჯერი", "ამზომველი"])
     for it in rows:
         ws.append([it.protocol_number, it.cadcode, D.KIND_LABELS.get(it.kind, it.kind),
                    it.operator.full_name if it.operator else "", D.VERDICT_LABELS.get(it.verdict, it.verdict or ""),
+                   it.checked_at.strftime("%d.%m.%Y %H:%M") if it.checked_at else "",
                    ", ".join(c.code for c in it.codes), it.qc_comment or "",
                    it.first_sent_at.strftime("%d.%m.%Y %H:%M") if it.first_sent_at else "",
                    D.STATE_LABELS.get(it.state, it.state) + (" — შენახული" if it.state == D.PENDING and it.draft_saved_at
                                                               else ""),
                    it.field_manager.full_name if it.field_manager else "",
                    ", ".join(it.surveyor_names)])
-    for col, w in zip("ABCDEFGHIJK", (11, 22, 11, 24, 16, 18, 50, 17, 30, 24, 30)):
+    for col, w in zip("ABCDEFGHIJKL", (11, 22, 11, 24, 16, 17, 18, 50, 17, 30, 24, 30)):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)
