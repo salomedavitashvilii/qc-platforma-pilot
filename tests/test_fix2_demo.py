@@ -215,15 +215,18 @@ def test_sporadic_import_letter_per_operator_with_own_count(db, people, on, tmp_
 
 
 def test_old_sporadic_import_without_snapshot_counts_its_events(db, people, on):
+    op = people["op"]                                    # ძველი ფორმატი: მოვლენაში — სახელი, summary.operators — სახელი → id
     imp = SporadicImport(created_by_id=people["qcm"].id, at=dt.datetime.now() - dt.timedelta(days=1), item_count=2,
-                         summary={"counts": {}, "operators": [], "days": []})
+                         summary={"counts": {}, "days": [],
+                                  "operators": [{"operator_id": op.id, "operator": op.full_name, "quota": 2}]})
     db.add(imp)
     db.flush()
     for n in range(2):
         it = make_item(db, people, f"77400{41 + n}", f"c77400{41 + n}")
         it.kind, it.operator_id = D.SPORADIC, people["op"].id
         db.add(QcEvent(item_id=it.id, at=imp.at, actor_id=people["qcm"].id, actor_role=D.QC_MANAGER,
-                       action="assigned", to_state=D.PENDING, data={"sporadic_import": imp.id}))
+                       action="assigned", to_state=D.PENDING,
+                       data={"sporadic_import": imp.id, "operator": op.full_name}))
     db.commit()
     ls = _sporadic_letters(db, people["op"])
     assert [x["title"] for x in ls] == ["გაგინაწილდათ 2 სპორადული ოქმი"]

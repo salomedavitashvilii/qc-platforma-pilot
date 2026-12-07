@@ -19,12 +19,15 @@ T-072 (ლუკა, 2026-12-04): ადმინი — ოქმის და�
       P1-1 ეტაპი, სადაც ოქმი არქივში იყო (state=ARCHIVED), სამიზნე არ არის — timeline-ში მიზეზით, POST-ში 409
            (ARCHIVED_BLOCK); არქივის ჩანაწერი არ აღდგება.
       P2-6 ადმინის UI და POST — მხოლოდ flag-ით **და** სქემით (TABLES); ცხრილების გარეშე — როგორც flag-ის გარეშე (ready).
+  • FIX3 (Codex NO-GO 9d24a23): ხილვადობის თაობა — settings[GEN_KEY], იზრდება **დაბრუნების ტრანზაქციაში** მწკრივის
+    საკეტით (bump_gen). დაბრუნებები ამ მწკრივზე სერიულდება, ამიტომ თაობა commit-ების რიგს მიჰყვება (mail.badge-ის გასაღები).
   • ბაცი ნაბიჯი (დამალული) ადმინს შეუძლია დააჭიროს — იგივე მექანიზმი ორივე მიმართულებით. path(X) — design §6.
 """
 import datetime as dt
 import os
 
 from sqlalchemy import delete, exists, inspect as sa_inspect, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, with_loader_criteria
 from sqlalchemy import event as sa_event
 
@@ -36,6 +39,7 @@ from . import item_undo as U
 ENABLED = os.environ.get("QCP_ITEM_REVERT", "0") == "1"
 TABLES = ("qc_event_undo", "item_reverts", "qc_event_hidden")      # main.create_all არ ქმნის — მხოლოდ migration
 SINCE_KEY = "item_undo_since_event_id"                             # migration --apply: ამ id-მდე — „ძველი“ მოვლენები
+GEN_KEY = "item_visibility_gen"                                    # FIX3: ხილვადობის თაობა (ყოველი დაბრუნება +1)
 STATE_COLS = tuple(c.name for c in QcItem.__table__.columns if c.name not in U.SKIP)
 LEGACY_ACTIONS = frozenset({"legacy_import", "legacy_history", "legacy_note", "state_migrated",
                             "state_migration_reverted"})
@@ -179,6 +183,39 @@ def since(db) -> int:
         return int(s.value) if s is not None and s.value is not None else 0
     except (TypeError, ValueError):
         return 0
+
+
+def visibility_gen(db) -> int:
+    """FIX3: დადასტურებული (commit-ის შემდეგ ხილული) ხილვადობის თაობა. ჩანაწერი არ არის — 0."""
+    v = db.scalar(select(Setting.value).where(Setting.key == GEN_KEY))
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _gen_row(db):
+    return db.execute(select(Setting).where(Setting.key == GEN_KEY).with_for_update()
+                      .execution_options(populate_existing=True)).scalar_one_or_none()
+
+
+def bump_gen(db) -> None:
+    """FIX3: თაობა +1 იმავე ტრანზაქციაში, მწკრივის საკეტით (FOR UPDATE — commit-მდე). პირველი ჩანაწერი — savepoint-ით
+    (ერთდროული შექმნა → IntegrityError → არსებულის საკეტი და +1)."""
+    row = _gen_row(db)
+    if row is None:
+        try:
+            with db.begin_nested():
+                db.add(Setting(key=GEN_KEY, value=1))
+            return
+        except IntegrityError:
+            row = _gen_row(db)
+    try:
+        cur = int(row.value or 0)
+    except (TypeError, ValueError):
+        cur = 0
+    row.value = cur + 1
+    db.flush()
 
 
 def current_state(db, item) -> dict:
@@ -357,6 +394,7 @@ def revert(db, item, user, role, target_id, version=None) -> ItemRevert:
                     detail={"revert_id": rv.id, "target_event_id": target_id, "hidden_event_ids": hidden,
                             "unhidden_event_ids": sorted(h.hidden - set(hidden))}))
     db.flush()
+    bump_gen(db)                                           # FIX3: ხილვადობის თაობა — იმავე ტრანზაქციაში, ბოლოს
     db.expire(item)
     from . import list_cache
     list_cache.invalidate()

@@ -207,11 +207,31 @@ def operator_letters(db, ctx, since, star):
 SPORADIC_ASSIGN_ACTIONS = ("assigned", "converted_to_sporadic")
 
 
+def _import_recipient(data, names):
+    """FIX3 P2-2: ძველი იმპორტის ოქმის მიმღები — მხოლოდ იმპორტის მომენტის მტკიცებულებით: მოვლენის data.operator_id, ან
+    data.operator (სახელი) → იმავე იმპორტის summary.operators-ის ერთადერთი შესაბამისი operator_id. ვერ დგინდება → None
+    (ოქმი არ ითვლება). ოქმის **დღევანდელი** operator_id — არასოდეს."""
+    oid = data.get("operator_id")
+    if isinstance(oid, int) and not isinstance(oid, bool):
+        return oid
+    ids = names.get(data.get("operator")) if isinstance(data.get("operator"), str) else None
+    return next(iter(ids)) if ids and len(ids) == 1 else None
+
+
+def _summary_names(summary) -> dict:
+    """summary.operators → {სახელი: {operator_id, …}} (იმპორტის დადასტურების მომენტის სია)."""
+    out = {}
+    for o in (summary or {}).get("operators") or []:
+        if isinstance(o, dict) and isinstance(o.get("operator_id"), int) and isinstance(o.get("operator"), str):
+            out.setdefault(o["operator"], set()).add(o["operator_id"])
+    return out
+
+
 def sporadic_letters(db, ctx, since, star):
     """FIX2 P2-4: თითო სპორადული სიის იმპორტზე (sporadic_imports) — ოპერატორს, რომელმაც ოქმი მიიღო, ერთი წითელი წერილი
     „გაგინაწილდათ N სპორადული ოქმი“. N — იმპორტის დადასტურების მომენტის snapshot (summary.by_operator); ძველ იმპორტზე
-    (by_operator-ის გარეშე) — მისი მოვლენებით (assigned / converted_to_sporadic, data.sporadic_import / data.import) და
-    ოქმის ახლანდელი ოპერატორით."""
+    (by_operator-ის გარეშე) — მისი მოვლენებით (assigned / converted_to_sporadic, data.sporadic_import / data.import),
+    მიმღები — მხოლოდ იმპორტის მომენტის მტკიცებულებით (_import_recipient; FIX3). N = 0 → წერილი არ არის."""
     from ..models import SporadicImport
     win = SporadicImport.at >= since
     sids = _ids(star, "s")
@@ -225,15 +245,20 @@ def sporadic_letters(db, ctx, since, star):
         if isinstance(by_op, dict):
             n_of[i] = int(by_op.get(me) or 0)
         else:
-            old[i] = at
+            old[i] = (at, _summary_names(summary))
     if old:
-        lo = min(old.values()) - dt.timedelta(hours=1)
-        for data in db.scalars(select(QcEvent.data).join(QcItem, QcItem.id == QcEvent.item_id)
-                               .where(QcItem.operator_id == ctx.user.id, QcItem.kind == D.SPORADIC,
-                                      QcEvent.action.in_(SPORADIC_ASSIGN_ACTIONS), QcEvent.at >= lo)):
-            d = data or {}
+        lo = min(at for at, _ in old.values()) - dt.timedelta(hours=1)
+        # 🔐 ოქმის დღევანდელი ოპერატორით არ იფილტრება (FIX3): მიმღები — მხოლოდ მოვლენიდან / იმპორტის სიიდან
+        seen = set()
+        for item_id, data in db.execute(select(QcEvent.item_id, QcEvent.data)
+                                        .where(QcEvent.action.in_(SPORADIC_ASSIGN_ACTIONS), QcEvent.at >= lo)
+                                        .order_by(QcEvent.id)):
+            d = data if isinstance(data, dict) else {}
             imp = d.get("sporadic_import") or d.get("import")
-            if imp in old:
+            if imp not in old or (imp, item_id) in seen:
+                continue
+            seen.add((imp, item_id))
+            if _import_recipient(d, old[imp][1]) == ctx.user.id:
                 n_of[imp] = n_of.get(imp, 0) + 1
     return [_letter(f"s{i}", "sporadic_assigned", True, f"გაგინაწილდათ {n_of[i]} სპორადული ოქმი", at,
                     link_url="/qc?tab=todo&kind=sporadic", link_label="გასავლელის სია")
@@ -404,13 +429,11 @@ def invalidate(user_id=None):
 
 
 def visibility_gen(db) -> int:
-    """FIX2 P2-5: ხილვადობის თაობა — ბაზიდან, ყველა worker-ისთვის ერთი: ყოველი დაბრუნება (დამალვა ან დამალულის
-    აღდგენა) item_reverts-ში ახალ სტრიქონს წერს, commit-ის შემდეგ max(id) იცვლება. T-072-ის ცხრილების გარეშე — 0."""
+    """FIX2 P2-5 / FIX3: ხილვადობის თაობა — ბაზიდან, ყველა worker-ისთვის ერთი: settings[item_revert.GEN_KEY], რომელსაც
+    ყოველი დაბრუნება (დამალვა ან დამალულის აღდგენა) საკუთარ ტრანზაქციაში, მწკრივის საკეტით ზრდის — commit-ების რიგით
+    (max(item_reverts.id) commit-ის რიგს ვერ ასახავდა). მნიშვნელობა ყოველთვის **სიის გამოთვლამდე** იკითხება."""
     from . import item_revert as R
-    if not R.hiding_active(db):
-        return 0
-    from ..models import ItemRevert
-    return db.scalar(select(func.max(ItemRevert.id))) or 0
+    return R.visibility_gen(db)
 
 
 def badge(db, ctx) -> dict:

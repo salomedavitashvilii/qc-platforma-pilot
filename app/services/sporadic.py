@@ -563,7 +563,8 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
             taken.add(G.norm_code(item.cadcode))       # არსებული ოქმი (ახალი არ იქმნება) — ამ batch-ში კოდი დაკავებულია
             db.add(QcEvent(item_id=item.id, at=now, actor_id=user.id, actor_role=role,
                            action="converted_to_sporadic", from_state=D.PENDING,
-                           to_state=D.PENDING, data={"import": imp.id, "operator": r["operator"]}))
+                           to_state=D.PENDING, data={"import": imp.id, "operator": r["operator"],
+                                                     "operator_id": r["operator_id"]}))
         else:
             if (r["protocol"], r["cadcode"]) in now_exists:     # გადახედვის შემდეგ დაემატა — დუბლიკატი არა
                 skipped += 1
@@ -586,7 +587,8 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
             db.flush()
             db.add(QcEvent(item_id=item.id, at=now, actor_id=user.id, actor_role=role,
                            action="assigned", to_state=D.PENDING,
-                           data={"sporadic_import": imp.id, "operator": r["operator"]}))
+                           data={"sporadic_import": imp.id, "operator": r["operator"],
+                                 "operator_id": r["operator_id"]}))           # T-073 FIX3: მიმღები — იმპორტის მომენტისა
         n += 1
         if item.operator_id is not None:
             by_op[str(item.operator_id)] = by_op.get(str(item.operator_id), 0) + 1
