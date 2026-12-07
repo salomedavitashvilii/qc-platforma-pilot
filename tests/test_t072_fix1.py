@@ -174,8 +174,10 @@ def test_request_writers_take_the_item_lock():
     """ღია მოთხოვნის შემქმნელები იმავე საკეტს იღებენ, რასაც revert (PG-ზე ერთი მეორეს ელოდება)."""
     import inspect
     from app.services import archive, decision_change
-    assert "item_lock.lock(db, item.id)" in inspect.getsource(archive.request)
-    assert "item_lock.lock(db, item.id)" in inspect.getsource(decision_change.request)
+    for fn in (archive.request, decision_change.request):           # FIX2 P2-2: საკეტი — პირველი შემოწმება
+        src = inspect.getsource(fn)
+        assert "item_lock.lock_item(db, item.id)" in src
+        assert src.index("item_lock.lock_item(") < src.index("item.operator_id") if "item.operator_id" in src             else src.index("item_lock.lock_item(") < src.index("can_request(")
     assert "with_for_update()" in inspect.getsource(R.revert)
 
 

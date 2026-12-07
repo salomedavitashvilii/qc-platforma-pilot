@@ -273,14 +273,15 @@ def request(db, item, user, role, reason, manager_required=False, to=None, surve
     if not enabled():
         raise DecisionChangeError("ფუნქცია გამორთულია.")
     reason = _reason(reason, "მიუთითეთ, რატომ უნდა შეიცვალოს გადაწყვეტილება.")
+    from . import item_lock
+    # T-072 FIX1 P2-4 / FIX2 P2-2: საკეტი პირველი, ოქმი თავიდან — უფლება, ბოლო ხილული გადაწყვეტილება და guard-ები მის ქვეშ
+    item = item_lock.lock_item(db, item.id) or item
     if role != D.QC_OPERATOR or item.operator_id != user.id:
         raise DecisionChangeError("გადაწყვეტილების შეცვლა შეუძლია მხოლოდ ოქმის QC ოპერატორს.")
     ev, dec = last_decision(db, item.id)
     why = blocked_reason(db, item, ev, dec)
     if why:
         raise DecisionChangeError(why)
-    from . import item_lock
-    item_lock.lock(db, item.id)                         # T-072 FIX1 P2-4: ოქმის საკეტი (ეტაპზე დაბრუნებასთან)
     if pending(db, item.id) is not None:
         raise DecisionChangeError("ამ ოქმზე გადაწყვეტილების შეცვლის მოთხოვნა უკვე განხილვის მოლოდინშია.")
     to = _target(db, item, ev, dec, to)

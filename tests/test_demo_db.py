@@ -75,6 +75,7 @@ def test_build_covers_every_state(built):
     assert query(db, "SELECT COUNT(*) FROM qc_event_undo")[0][0] > int(ITEMS)
     assert query(db, "SELECT COUNT(*) FROM mail_letters WHERE kind = 'broadcast'")[0][0] ==         query(db, "SELECT COUNT(*) FROM users WHERE active = 1")[0][0]
     assert query(db, "SELECT COUNT(*) FROM dist_pool_uploads WHERE item_count > 0")[0][0] >= 1
+    assert query(db, "SELECT COUNT(*) FROM sporadic_imports WHERE item_count > 0")[0][0] >= 1     # FIX2 P2-4
     assert query(db, "SELECT COUNT(*) FROM item_person_pids")[0][0] == 0         # 🔐 ჩანაცვლებისას წაიშალა
     assert query(db, "SELECT COUNT(*) FROM preqc_checks")[0][0] > 0
     assert query(db, "SELECT COUNT(*) FROM emails")[0][0] > 0

@@ -9,8 +9,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app import domain as D
-from app.models import (AuditLog, DistPoolUpload, FeedbackNote, MailLetter, QcItem, Team, TeamMember, User,
-                        UserRole)
+from app.models import (AuditLog, DistPoolUpload, FeedbackNote, MailLetter, QcItem, SporadicImport, Team,
+                        TeamMember, User, UserRole)
 from app.security import Ctx
 from app.services import mail as M
 from tests.conftest import make_item, make_user
@@ -138,15 +138,27 @@ def test_operator_red_letter_when_field_answers_his_sporadic(db, people):
     assert [x for x in _letters(db, people, "op", D.QC_OPERATOR) if x["kind"] == "op_returned"][0]["processed"]
 
 
-def test_pool_upload_letter_to_every_operator(db, people):
-    db.add_all([DistPoolUpload(upload_key="u-t073-1", idempotency_key="k1", item_count=7),
-                DistPoolUpload(upload_key="u-t073-0", idempotency_key="k0", item_count=0)])
+def _sporadic_import(db, people, by_operator, item_count=None):
+    """FIX2 P2-4: სპორადული სიის იმპორტი (დადასტურების snapshot — summary.by_operator)."""
+    imp = SporadicImport(created_by_id=people["qcm"].id, item_count=item_count or sum(by_operator.values()),
+                         summary={"counts": {}, "operators": [], "days": [],
+                                  "by_operator": {str(k): v for k, v in by_operator.items()}})
+    db.add(imp)
     db.commit()
-    for who in ("op", "op2"):
-        ls = [x for x in _letters(db, people, who, D.QC_OPERATOR) if x["kind"] == "pool_upload"]
-        assert len(ls) == 1 and ls[0]["title"] == "აუზში დაემატა 7 სპორადული" and ls[0]["important"]
+    return imp
+
+
+def test_sporadic_import_letter_to_each_receiving_operator(db, people):
+    """FIX2 P2-4 (ლუკა): წერილი სპორადული სიის იმპორტიდან — თითო ოპერატორს თავისი N; dist_pool_uploads — არა."""
+    db.add(DistPoolUpload(upload_key="u-t073-1", idempotency_key="k1", item_count=7))
+    _sporadic_import(db, people, {people["op"].id: 4, people["op2"].id: 3})
+    _sporadic_import(db, people, {people["op"].id: 0}, item_count=0)
+    for who, n in (("op", 4), ("op2", 3)):
+        ls = [x for x in _letters(db, people, who, D.QC_OPERATOR) if x["kind"] == "sporadic_assigned"]
+        assert len(ls) == 1 and ls[0]["title"] == f"გაგინაწილდათ {n} სპორადული ოქმი" and ls[0]["important"]
         assert ls[0]["link_url"] == "/qc?tab=todo&kind=sporadic"
-    assert not [x for x in _letters(db, people, "qcm", D.QC_MANAGER) if x["kind"] == "pool_upload"]
+        assert not [x for x in _letters(db, people, who, D.QC_OPERATOR) if "აუზში" in x["title"]]
+    assert not [x for x in _letters(db, people, "qcm", D.QC_MANAGER) if x["kind"] == "sporadic_assigned"]
 
 
 def test_admin_red_letter_for_new_feedback_note(db, people):
@@ -382,13 +394,12 @@ def test_dual_role_surveyor_operator_sees_role_letters_only(db, people):
     it.kind, it.operator_id = D.SPORADIC, dual.id
     db.commit()
     _do(db, it, dual, D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment=QC_NOTE)
-    db.add(DistPoolUpload(upload_key="u-t073-d", idempotency_key="kd", item_count=3))
-    db.commit()
+    _sporadic_import(db, people, {dual.id: 3})
     as_sv = M.letters(db, Ctx(dual, D.SURVEYOR))
     assert all(x["kind"] in ("sv_rejected", "sv_needs", "broadcast") for x in as_sv)
-    assert "pool_upload" in _kinds(M.letters(db, Ctx(dual, D.QC_OPERATOR)))
+    assert "sporadic_assigned" in _kinds(M.letters(db, Ctx(dual, D.QC_OPERATOR)))
     html = login(dual, D.SURVEYOR).get("/mail").text
-    assert "აუზში დაემატა" not in html
+    assert "გაგინაწილდათ" not in html
 
 
 def test_t072_hidden_events_never_in_letters(db, people, monkeypatch):

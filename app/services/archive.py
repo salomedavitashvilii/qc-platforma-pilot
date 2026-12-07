@@ -96,10 +96,11 @@ def request(db, item, user, role, reason) -> ItemDeleteRequest:
     if not enabled():
         raise ArchiveError("ფუნქცია გამორთულია.")
     reason = _reason(reason)
+    from . import item_lock
+    # T-072 FIX1 P2-4 / FIX2 P2-2: საკეტი პირველი, ოქმი თავიდან — უფლება და guard-ები მის ქვეშ (ეტაპზე დაბრუნებასთან)
+    item = item_lock.lock_item(db, item.id) or item
     if not can_request(item, user, role):
         raise ArchiveError("წაშლის მოთხოვნა შესაძლებელია მხოლოდ საკუთარ (არაარქივირებულ) ოქმზე.")
-    from . import item_lock
-    item_lock.lock(db, item.id)                        # T-072 FIX1 P2-4: ოქმის საკეტი (ეტაპზე დაბრუნებასთან)
     if pending_request(db, item.id) is not None:
         raise ArchiveError("ამ ოქმზე წაშლის მოთხოვნა უკვე განხილვის მოლოდინშია.")
     req = ItemDeleteRequest(item_id=item.id, requested_by_id=user.id, reason=reason, status="pending")

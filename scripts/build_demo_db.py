@@ -679,7 +679,8 @@ def _demo_d017(db, M, D, w, algo, workflow, clock, now):
     ბაზა `--today`-ით აეწყოს დემოს დღეზე (წერილების ფანჯარა — 30 დღე რეალური დროიდან).
       • აუზიდან მიცემული სპორადული: ამზომველი PID-ით მიბმულია (ყალბი 11 ნული) → QC მენეჯერმა შეცვალა → ადმინის ისტორიაში
         ეტაპი „დაბრუნება შეუძლებელია“ (T-072 PID_BLOCK, წრის title); შემდეგ ველზე გაიგზავნა → ამზომველს წითელი წერილი,
-        ველმა უპასუხა → ოპერატორს წითელი წერილი; აუზის ატვირთვა → ყველა ოპერატორს წითელი წერილი.
+        ველმა უპასუხა → ოპერატორს წითელი წერილი. აუზის (სისტემატური) ატვირთვა წერილს არ ქმნის (FIX2 P2-4).
+      • სპორადული სიის იმპორტი → ოპერატორს წითელი „გაგინაწილდათ 1 სპორადული ოქმი“ (FIX2 P2-4).
       • სპორადული: მენეჯერმა არ დაავიზა (ამზომველს ლურჯი) → ამზომველმა ხელახლა უპასუხა (მენეჯერს ლურჯი).
       • ამზომველის შენიშვნა („შენიშვნები და იდეები“) → ადმინს წითელი; ადმინის შეტყობინება ყველას → წითელი."""
     import uuid
@@ -695,7 +696,7 @@ def _demo_d017(db, M, D, w, algo, workflow, clock, now):
             workflow.apply(db, item, user, role, action, {"version": item.version, **form})
         db.commit()                                     # თითო მოქმედება — ცალკე ტრანზაქცია (undo-log თითო ეტაპზე)
 
-    def sporadic(n, creator, source):
+    def sporadic(n, creator, source, imp=None):
         cad = f"999.{team.zone}.77.11.001.{900 + n:03d}"
         it = M.QcItem(protocol_number=str(PROTO_ITEMS + 90_000 + n), cadcode=cad, kind=D.SPORADIC,
                       block_key=algo.block_key(cad), zone=team.zone, sector=algo.sector_of(cad),
@@ -706,8 +707,11 @@ def _demo_d017(db, M, D, w, algo, workflow, clock, now):
                                      "call_status": "ადგილზე დათვალიერება დასრულებულია", "demo": True})
         it.people = [M.ItemPerson(kind=D.P_SURVEYOR, user_id=creator.id, position=0, is_primary=True, source=source),
                      M.ItemPerson(kind=D.P_MANAGER, user_id=fm.id, position=0, is_primary=True, source=source)]
+        data = {"source": source, "demo": True, **({"sporadic_import": imp} if imp else {})}
+        if imp:
+            it.sporadic_meta = {**it.sporadic_meta, "import": imp, "mode": "list"}
         it.events = [M.QcEvent(at=clock.t, actor_id=qcm.id, actor_role=D.QC_MANAGER, action="assigned",
-                               to_state=D.PENDING, data={"source": source, "demo": True})]
+                               to_state=D.PENDING, data=data)]
         db.add(it)
         db.flush()
         return it
@@ -732,7 +736,13 @@ def _demo_d017(db, M, D, w, algo, workflow, clock, now):
 
     # 2) მენეჯერმა არ დაავიზა → ამზომველმა ხელახლა უპასუხა
     clock.t = now - dt.timedelta(days=2)
-    b = sporadic(2, s_pool, "auto")
+    imp = M.SporadicImport(created_by_id=qcm.id, at=clock.t, filename="დემო სპორადული სია.xlsx",
+                           params={"demo": True, "mode": "list"}, item_count=1,
+                           summary={"counts": {}, "operators": [], "days": [], "mode": "list",
+                                    "by_operator": {str(op.id): 1}})
+    db.add(imp)
+    db.flush()
+    b = sporadic(2, s_pool, "auto", imp=imp.id)
     db.commit()
     act(b, op, D.QC_OPERATOR, "send", 1, verdict=D.NEGATIVE, qc_comment="ნახაზი არ ემთხვევა (დემო)")
     act(b, s_pool, D.SURVEYOR, "field_respond", 5, response=D.R_DISAGREE, comment="ნახაზი სწორია (დემო)")

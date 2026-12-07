@@ -11,13 +11,14 @@ T-073 „შეტყობინებები“ (D-017; სპეციფ�
 | `e<event>` | `fm_update` | საველე მენეჯერს (პასუხისმგებელს) | `manager_rejected`-ის შემდეგ ამზომველის `field_responded` / `comment` | ლურჯი |
 | `e<event>` | `sv_needs` | ამზომველს | მისი სპორადული ველზე გაიგზავნა (QC-ის ხილული მოვლენა → `awaiting_field`) | წითელი |
 | `e<event>` | `op_returned` | QC ოპერატორს | მის სპორადულზე ველმა უპასუხა (→ `awaiting_qc`) | წითელი |
-| `u<upload>` | `pool_upload` | ყველა QC ოპერატორს | `dist_pool_uploads` — თითო ატვირთვა | წითელი |
+| `s<import>` | `sporadic_assigned` | QC ოპერატორს, რომელმაც ამ იმპორტით ოქმი მიიღო | `sporadic_imports` — თითო სპორადული სიის იმპორტი: „გაგინაწილდათ N სპორადული ოქმი“ (N — მისი) | წითელი |
 | `n<note>` | `feedback` | ადმინს | ახალი `feedback_notes` (სხვისი) | წითელი |
 | `m<row>` | `fm_stats` | საველე მენეჯერს | `mail_letters` — 09:00 / 19:00 | წითელი |
 | `m<row>` | `qcm_stats` | QC მენეჯერს (წითელი), ადმინს (ლურჯი) | `mail_letters` — 09:00 / 13:00 / 18:00 | |
 | `m<row>` | `broadcast` | ადმინის არჩეულ ადრესატებს (ყველა როლში) | `mail_letters` | წითელი |
 
 კოორდინატორს და სამსახურის უფროსს — მხოლოდ `broadcast`.
+FIX2 P2-4 (ლუკა): `dist_pool_uploads` (Desktop-ის სისტემატური ატვირთვები) წერილს **არ** ქმნის.
 
 **კონფიდენციალურობა**
 - ოქმის წერილი — მხოლოდ `scope.item_filter(ctx)`-ის ოქმებზე (ველს — `field_visible`), არქივის გარეშე.
@@ -199,23 +200,44 @@ def operator_letters(db, ctx, since, star):
                              or_(QcEvent.at >= since, QcEvent.id.in_(_ids(star, "e") or [-1])))
                       .options(selectinload(QcEvent.actor)).order_by(QcEvent.id.desc()).limit(500)).all()
     out += [_ev_letter(ctx, "op_returned", True, r) for r in rows]
-    out += pool_letters(db, since, star)
+    out += sporadic_letters(db, ctx, since, star)
     return out
 
 
-def pool_letters(db, since, star):
-    from . import pool
-    if not pool.present(db):
-        return []
-    from ..models import DistPoolUpload
-    win = DistPoolUpload.created_at >= since
-    sids = _ids(star, "u")
+SPORADIC_ASSIGN_ACTIONS = ("assigned", "converted_to_sporadic")
+
+
+def sporadic_letters(db, ctx, since, star):
+    """FIX2 P2-4: თითო სპორადული სიის იმპორტზე (sporadic_imports) — ოპერატორს, რომელმაც ოქმი მიიღო, ერთი წითელი წერილი
+    „გაგინაწილდათ N სპორადული ოქმი“. N — იმპორტის დადასტურების მომენტის snapshot (summary.by_operator); ძველ იმპორტზე
+    (by_operator-ის გარეშე) — მისი მოვლენებით (assigned / converted_to_sporadic, data.sporadic_import / data.import) და
+    ოქმის ახლანდელი ოპერატორით."""
+    from ..models import SporadicImport
+    win = SporadicImport.at >= since
+    sids = _ids(star, "s")
     if sids:
-        win = or_(win, DistPoolUpload.id.in_(sids))
-    rows = db.execute(select(DistPoolUpload.id, DistPoolUpload.created_at, DistPoolUpload.item_count)
-                      .where(win, DistPoolUpload.item_count > 0).order_by(DistPoolUpload.id.desc()).limit(200)).all()
-    return [_letter(f"u{i}", "pool_upload", True, f"აუზში დაემატა {n} სპორადული", at,
-                    link_url="/qc?tab=todo&kind=sporadic", link_label="გასავლელის სია") for i, at, n in rows]
+        win = or_(win, SporadicImport.id.in_(sids))
+    imps = db.execute(select(SporadicImport.id, SporadicImport.at, SporadicImport.summary)
+                      .where(win, SporadicImport.item_count > 0).order_by(SporadicImport.id.desc()).limit(200)).all()
+    me, n_of, old = str(ctx.user.id), {}, {}
+    for i, at, summary in imps:
+        by_op = (summary or {}).get("by_operator")
+        if isinstance(by_op, dict):
+            n_of[i] = int(by_op.get(me) or 0)
+        else:
+            old[i] = at
+    if old:
+        lo = min(old.values()) - dt.timedelta(hours=1)
+        for data in db.scalars(select(QcEvent.data).join(QcItem, QcItem.id == QcEvent.item_id)
+                               .where(QcItem.operator_id == ctx.user.id, QcItem.kind == D.SPORADIC,
+                                      QcEvent.action.in_(SPORADIC_ASSIGN_ACTIONS), QcEvent.at >= lo)):
+            d = data or {}
+            imp = d.get("sporadic_import") or d.get("import")
+            if imp in old:
+                n_of[imp] = n_of.get(imp, 0) + 1
+    return [_letter(f"s{i}", "sporadic_assigned", True, f"გაგინაწილდათ {n_of[i]} სპორადული ოქმი", at,
+                    link_url="/qc?tab=todo&kind=sporadic", link_label="გასავლელის სია")
+            for i, at, _ in imps if n_of.get(i, 0) > 0]
 
 
 def admin_letters(db, ctx, since, star):
@@ -381,18 +403,30 @@ def invalidate(user_id=None):
                 _badge.pop(k, None)
 
 
+def visibility_gen(db) -> int:
+    """FIX2 P2-5: ხილვადობის თაობა — ბაზიდან, ყველა worker-ისთვის ერთი: ყოველი დაბრუნება (დამალვა ან დამალულის
+    აღდგენა) item_reverts-ში ახალ სტრიქონს წერს, commit-ის შემდეგ max(id) იცვლება. T-072-ის ცხრილების გარეშე — 0."""
+    from . import item_revert as R
+    if not R.hiding_active(db):
+        return 0
+    from ..models import ItemRevert
+    return db.scalar(select(func.max(ItemRevert.id))) or 0
+
+
 def badge(db, ctx) -> dict:
+    """ქეში TTL-ით, ოღონდ მხოლოდ იმავე ხილვადობის თაობაზე (FIX2 P2-5: დაბრუნების შემდეგ ძველი რიცხვი არ ბრუნდება)."""
     key = (ctx.user.id, ctx.role, scope.manager_id(ctx.user))
     t = time.monotonic()
+    gen = visibility_gen(db)
     with _badge_lock:
         hit = _badge.get(key)
-    if hit is not None and t - hit[0] < BADGE_TTL:
-        return hit[1]
+    if hit is not None and t - hit[0] < BADGE_TTL and hit[1] == gen:
+        return hit[2]
     items = letters(db, ctx)
     out = {"std_unread": sum(1 for x in items if x["unread"] and not x["important"]),
            "imp_unread": sum(1 for x in items if x["unread"] and x["important"])}
     with _badge_lock:
-        _badge[key] = (t, out)
+        _badge[key] = (t, gen, out)
     return out
 
 
@@ -447,21 +481,27 @@ def fm_stats(db, user) -> list:
              "total": ["სულ", *tot] if trows else None}]
 
 
+def _member_now(today=None):
+    """მოქმედი წევრობა დღევანდელი თარიღით + აქტიური გუნდი — scope._team_members-ის წესი (valid_from ≤ დღეს ≤ valid_to,
+    NULL — შეზღუდვის გარეშე). მოთხოვნას Team-ის join უნდა ჰქონდეს."""
+    today = today or dt.date.today()
+    return (Team.active.is_(True),
+            or_(TeamMember.valid_from.is_(None), TeamMember.valid_from <= today),
+            or_(TeamMember.valid_to.is_(None), TeamMember.valid_to >= today))
+
+
 def _teams_of_items(db, ids) -> dict:
     """ოქმი → შემდგენის (protocol_creator_id) გუნდის სახელი: აქტიური გუნდი, წევრობა დღევანდელი თარიღით (valid_from ≤ დღეს
     ≤ valid_to, NULL — შეზღუდვის გარეშე) — როგორც scope._team_members. რამდენიმე → პირველი სახელით; არცერთი → არ არის."""
     if not ids:
         return {}
-    today = dt.date.today()
     out = {}
     for i in range(0, len(ids), 500):
         chunk = ids[i:i + 500]
         q = (select(QcItem.id, func.min(Team.name))
              .join(TeamMember, TeamMember.user_id == QcItem.protocol_creator_id)
              .join(Team, Team.id == TeamMember.team_id)
-             .where(QcItem.id.in_(chunk), Team.active.is_(True),
-                    or_(TeamMember.valid_from.is_(None), TeamMember.valid_from <= today),
-                    or_(TeamMember.valid_to.is_(None), TeamMember.valid_to >= today))
+             .where(QcItem.id.in_(chunk), *_member_now())
              .group_by(QcItem.id))
         out.update(dict(db.execute(q).all()))
     return out
@@ -557,10 +597,13 @@ def recipients(db, audience, roles=(), teams=(), users=()) -> list:
                               .where(UserRole.role.in_(roles), active)))
     tids = _int_list(teams)
     if tids:
-        ids |= set(db.scalars(select(TeamMember.user_id).join(User, User.id == TeamMember.user_id)
-                              .where(TeamMember.team_id.in_(tids), TeamMember.valid_to.is_(None), active)))
+        # FIX2 P2-3: გუნდის წევრები — მოქმედი წევრობა დღევანდელი თარიღით, მხოლოდ აქტიურ გუნდში (scope._team_members);
+        # გუნდის მენეჯერი — მხოლოდ აქტიური გუნდისა
+        ids |= set(db.scalars(select(TeamMember.user_id).join(Team, Team.id == TeamMember.team_id)
+                              .join(User, User.id == TeamMember.user_id)
+                              .where(TeamMember.team_id.in_(tids), *_member_now(), active)))
         ids |= {m for m in db.scalars(select(Team.manager_id).join(User, User.id == Team.manager_id)
-                                      .where(Team.id.in_(tids), active)) if m}
+                                      .where(Team.id.in_(tids), Team.active.is_(True), active)) if m}
     uids = _int_list(users)
     if uids:
         ids |= set(db.scalars(select(User.id).where(User.id.in_(uids), active)))

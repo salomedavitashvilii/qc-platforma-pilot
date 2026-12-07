@@ -15,6 +15,10 @@ T-072 (ლუკა, 2026-12-04): ადმინი — ოქმის და�
       P2-3 operator_id-ის ცვლილებას აუზის assigned_to_id იმავე ტრანზაქციაში მიჰყვება (pool.on_reassign).
       P2-4 ოქმის საკეტი (SELECT … FOR UPDATE) → ვერსია → guard-ები და ისტორია საკეტის ქვეშ; წაშლის მოთხოვნის guard —
            ცხრილის არსებობით; ღია მოთხოვნის შემქმნელებიც იმავე საკეტს იღებენ (item_lock.lock). ვერსია: არასწორი 400, ძველი 409.
+  • FIX2 (Codex NO-GO 24eb694, ლუკა):
+      P1-1 ეტაპი, სადაც ოქმი არქივში იყო (state=ARCHIVED), სამიზნე არ არის — timeline-ში მიზეზით, POST-ში 409
+           (ARCHIVED_BLOCK); არქივის ჩანაწერი არ აღდგება.
+      P2-6 ადმინის UI და POST — მხოლოდ flag-ით **და** სქემით (TABLES); ცხრილების გარეშე — როგორც flag-ის გარეშე (ready).
   • ბაცი ნაბიჯი (დამალული) ადმინს შეუძლია დააჭიროს — იგივე მექანიზმი ორივე მიმართულებით. path(X) — design §6.
 """
 import datetime as dt
@@ -48,10 +52,30 @@ class RevertError(Exception):
 PID_BLOCK = "ამ ეტაპზე დაბრუნება შეუძლებელია: ამზომველის დაცული მიბმა (განაწილებიდან) ზუსტად ვერ აღდგება."
 INCOMPLETE = "ამ ეტაპზე ზუსტად დაბრუნება შეუძლებელია (ისტორია არასრულია)."
 STALE = "ოქმი ამასობაში შეიცვალა — განაახლეთ გვერდი."
+ARCHIVED_BLOCK = "ამ ეტაპზე დაბრუნება შეუძლებელია: ოქმი ამ ეტაპზე არქივში იყო."
 
 
 def enabled() -> bool:
     return ENABLED
+
+
+_ready: set = set()
+
+
+def ready(db) -> bool:
+    """FIX2 P2-6: flag **და** სქემა (TABLES). დადებითი — სამუდამოდ (url-ზე); უარყოფითი — ყოველ გამოძახებაზე თავიდან
+    (migration-ის შემდეგ რესტარტის გარეშე ირთვება)."""
+    if not ENABLED:
+        return False
+    conn = db.connection()
+    key = str(conn.engine.url)
+    if key in _ready:
+        return True
+    insp = sa_inspect(conn)
+    if all(insp.has_table(t) for t in TABLES):
+        _ready.add(key)
+        return True
+    return False
 
 
 # ── დამალული მოვლენები — ყველა ORM SELECT-ში (ცენტრალურად) ──────────────────────────────────────────
@@ -62,6 +86,7 @@ _hid: set = set()
 
 def reset_cache():
     _hid.clear()
+    _ready.clear()
 
 
 def hiding_active(session) -> bool:
@@ -233,7 +258,7 @@ class History:
                 S = {c: U.ser(v) for c, v in cols.items()}
         if self._now_people is None:
             self._now_people = U.people_of(self.db, self.item.id)
-        why = _people_block(people, self._now_people)
+        why = ARCHIVED_BLOCK if S.get("state") == D.ARCHIVED else _people_block(people, self._now_people)
         if why:
             self.why[x] = why
             return None
@@ -275,8 +300,10 @@ def _guards(db, item):
 
 def revert(db, item, user, role, target_id, version=None) -> ItemRevert:
     """ADMIN: ოქმი → target_id ეტაპის მდგომარეობა; სხვა მოვლენები იმალება. ერთი ტრანზაქცია (route — commit)."""
-    if not ENABLED or role != D.ADMIN:
+    if role != D.ADMIN:
         raise RevertError("ეტაპზე დაბრუნება მხოლოდ ადმინს შეუძლია.")
+    if not ready(db):                                      # FIX2 P2-6: flag ან სქემა არ არის — როგორც flag-ის გარეშე
+        raise RevertError("Not Found", 404)
     try:
         target_id = int(target_id)
     except (TypeError, ValueError):
@@ -299,7 +326,8 @@ def revert(db, item, user, role, target_id, version=None) -> ItemRevert:
         raise RevertError("ოქმი უკვე ამ ეტაპზეა.")
     st = h.state_at(target_id)
     if st is None:
-        raise RevertError(h.why.get(target_id) or INCOMPLETE)
+        why = h.why.get(target_id)
+        raise RevertError(why or INCOMPLETE, 409 if why == ARCHIVED_BLOCK else None)   # FIX2 P1-1: კონტროლირებადი 4xx
     tip = current_state(db, item)
     before = list(h.visible)
     db.info["undo_skip"] = True                            # დაბრუნება თავად undo-log-ში არ იწერება

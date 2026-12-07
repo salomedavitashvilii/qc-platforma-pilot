@@ -126,7 +126,7 @@ def test_unread_processed_and_important_marks():
 
 
 def test_list_letter_links_to_the_list_instead_of_an_item():
-    up = letter(4, kind="pool_upload", important=True, title="აუზში დაემატა 12 სპორადული", cadcode=None, item_url=None,
+    up = letter(4, kind="sporadic_assigned", important=True, title="გაგინაწილდათ 12 სპორადული ოქმი", cadcode=None, item_url=None,
                 link_url="/qc?tab=todo&kind=sporadic", link_label="გასავლელის სია", comment=None, author="სისტემა")
     html = li(panel([up]), 904)
     assert '<a class="letter-link" href="/qc?tab=todo&amp;kind=sporadic">გასავლელის სია</a>' in html

@@ -541,6 +541,7 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
     db.flush()
     now = dt.datetime.now()
     n = 0
+    by_op = {}                                         # T-073 FIX2 P2-4: ვის რამდენი მიეცა (წერილი „გაგინაწილდათ N“)
     for r in preview["rows"]:
         meta = {"survey_day": r["survey_day"], "survey_time": r["survey_time"],
                 "call_status": r["call_status"], "tr_name": r["tr_name"],
@@ -587,8 +588,11 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
                            action="assigned", to_state=D.PENDING,
                            data={"sporadic_import": imp.id, "operator": r["operator"]}))
         n += 1
+        if item.operator_id is not None:
+            by_op[str(item.operator_id)] = by_op.get(str(item.operator_id), 0) + 1
     imp.item_count = n
-    imp.summary = {**imp.summary, "skipped_at_confirm": skipped, "skipped_cadcode": skipped_cadcode}
+    imp.summary = {**imp.summary, "skipped_at_confirm": skipped, "skipped_cadcode": skipped_cadcode,
+                   "by_operator": by_op}
     return imp
 
 

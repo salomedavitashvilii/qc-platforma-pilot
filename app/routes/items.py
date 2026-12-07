@@ -74,7 +74,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
     item = _load(db, item_id, ctx)
     events = db.scalars(select(QcEvent).where(QcEvent.item_id == item.id)
                         .options(selectinload(QcEvent.actor)).order_by(QcEvent.id)).all()
-    if ctx.role == D.ADMIN and item_revert.enabled():
+    if ctx.role == D.ADMIN and item_revert.ready(db):          # FIX2 P2-6: flag და T-072-ის ცხრილები
         # T-072: ადმინს — სრული ისტორია; დამალული ნაბიჯი e.hidden (UI — ბაცად), e.revertible — წრეზე დაჭერა შეიძლება
         tl = item_revert.timeline_flags(db, item)
         events = db.scalars(select(QcEvent).where(QcEvent.item_id == item.id).options(selectinload(QcEvent.actor))
