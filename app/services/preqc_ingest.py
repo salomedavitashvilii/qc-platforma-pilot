@@ -182,7 +182,7 @@ def link_status(db, number) -> dict:
             for item_id, first, data in db.execute(
                     select(QcEvent.item_id, QcItem.protocol_number, QcEvent.data).join(QcItem)
                     .where(QcEvent.action == "assigned", QcItem.protocol_number.in_(firsts[start:start + 500]))
-                    .order_by(QcEvent.item_id)):
+                    .order_by(QcEvent.item_id).execution_options(include_hidden=True)):
                 count = (data or {}).get("protocol_count")
                 if isinstance(count, int) and count > 1 and int(first) < n < int(first) + count \
                         and item_id not in st["range_items"]:

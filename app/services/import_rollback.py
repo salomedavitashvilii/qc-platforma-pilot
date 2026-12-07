@@ -34,7 +34,8 @@ def _chunks(ids):
 def _runs_by_item(db) -> dict:
     """item_id → {Distributor-ის იმპორტის ნომრები, რომლებმაც ეს ოქმი „assigned“-ით შექმნეს}."""
     out = {}
-    for item_id, data in db.execute(select(QcEvent.item_id, QcEvent.data).where(QcEvent.action == "assigned")):
+    for item_id, data in db.execute(select(QcEvent.item_id, QcEvent.data).where(QcEvent.action == "assigned")
+                                    .execution_options(include_hidden=True)):          # T-072: დამალულიც
         if isinstance(data, dict) and data.get("source") == D.IMPORT_SOURCE_DISTRIBUTOR and data.get("import_run"):
             out.setdefault(item_id, set()).add(str(data["import_run"]))
     return out
@@ -61,7 +62,7 @@ def other_runs_counts(db, run_id: int) -> dict:
 def _count_by_item(db, col, ids) -> Counter:
     c = Counter()
     for chunk in _chunks(ids):
-        for (iid,) in db.execute(select(col).where(col.in_(chunk))):
+        for (iid,) in db.execute(select(col).where(col.in_(chunk)).execution_options(include_hidden=True)):
             c[iid] += 1
     return c
 

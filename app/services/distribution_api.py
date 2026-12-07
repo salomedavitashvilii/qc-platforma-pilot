@@ -580,7 +580,8 @@ def rollback_plan(db, run_id) -> dict:
     for i in range(0, len(ids), CHUNK):
         chunk = ids[i:i + CHUNK]
         for iid, action, data in db.execute(select(QcEvent.item_id, QcEvent.action, QcEvent.data)
-                                            .where(QcEvent.item_id.in_(chunk))):
+                                            .where(QcEvent.item_id.in_(chunk))
+                                            .execution_options(include_hidden=True)):   # T-072: დამალულიც „შეხებაა“
             mine = action == "assigned" and isinstance(data, dict) and data.get("source") == SOURCE \
                 and data.get("distribution_run") == run_id
             if not mine and "events" not in why[iid]:
