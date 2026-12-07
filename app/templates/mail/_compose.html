@@ -1,0 +1,58 @@
+{#- T-073 „შეტყობინებები“ — ადმინის შეტყობინება მომხმარებლებს (GET /mail/compose → #mail-panel; POST /mail/broadcast → იგივე
+    ფრაგმენტი, 200: sent = რამდენს გაეგზავნა, ან error + შევსებული ფორმა). ადრესატებს „მნიშვნელოვანში“ მოუვათ; ველის როლებს
+    ხელმოწერა — „ადმინისტრაცია“ (Backend). ადრესატები: ყველა, ან არჩეულები — როლით / გუნდით / კონკრეტული პირები (ერთად შეიძლება).
+    ctx: roles [(value, label)], teams [(id, name)], users [(id, full_name, role_label)], form {title, text, audience, role[], team[],
+    user[]} | none, sent (int) | none, error (str) | none. -#}
+{%- set f = form or {} -%}
+{%- set sel_role = (f.role or [])|map('string')|list -%}
+{%- set sel_team = (f.team or [])|map('string')|list -%}
+{%- set sel_user = (f.user or [])|map('string')|list -%}
+<div class="mail-compose-wrap" data-mail-summary="ახალი შეტყობინება">
+  <div class="mail-list-head">
+    <h3 id="mail-list-h">ახალი შეტყობინება</h3>
+    <button type="button" class="btn btn-ghost btn-sm" data-mail-back>შეტყობინებებზე დაბრუნება</button>
+  </div>
+  <form class="mail-compose" hx-post="/mail/broadcast" hx-target="#mail-panel" hx-swap="innerHTML" data-mail-compose-form novalidate>
+    {% if sent %}<div class="notice ok" role="status">✓ შეტყობინება გაეგზავნა {{ sent|num }} მომხმარებელს.</div>{% endif %}
+    {% if error %}<div class="notice err" role="alert">⚠ {{ error }}</div>{% endif %}
+    <p class="mc-note">ადრესატებს შეტყობინება „მნიშვნელოვანში“ მოუვათ. ამზომველს და საველე მენეჯერს ხელმოწერად „ადმინისტრაცია“ გამოუჩნდებათ.</p>
+    <label class="label" for="mc-title">სათაური</label>
+    <input id="mc-title" type="text" name="title" required maxlength="120" value="{{ f.title or '' }}" autocomplete="off" autofocus>
+    <label class="label" for="mc-text">ტექსტი</label>
+    <textarea id="mc-text" name="text" required maxlength="2000" rows="5">{{ f.text or '' }}</textarea>
+    <fieldset class="mc-aud">
+      <legend>ადრესატები</legend>
+      <label class="check"><input type="radio" name="audience" value="all"{% if f.audience == 'all' %} checked{% endif %}> ყველა მომხმარებელი</label>
+      <label class="check"><input type="radio" name="audience" value="selected"{% if f.audience != 'all' %} checked{% endif %}> არჩეულები</label>
+    </fieldset>
+    <div class="mc-pick">
+      <fieldset class="mc-group">
+        <legend>როლით</legend>
+        {%- for v, lbl in roles or [] %}
+        <label class="check"><input type="checkbox" name="role" value="{{ v }}"{% if v|string in sel_role %} checked{% endif %}> {{ lbl }}</label>
+        {%- endfor %}
+      </fieldset>
+      <fieldset class="mc-group">
+        <legend>გუნდით</legend>
+        {%- for tid, name in teams or [] %}
+        <label class="check"><input type="checkbox" name="team" value="{{ tid }}"{% if tid|string in sel_team %} checked{% endif %}> {{ name }}</label>
+        {%- else %}
+        <p class="muted small">გუნდი არ არის.</p>
+        {%- endfor %}
+      </fieldset>
+      <fieldset class="mc-group mc-people-box">
+        <legend>კონკრეტული პირები</legend>
+        <input type="search" class="mc-filter" placeholder="ძებნა სახელით…" aria-label="პირების ძებნა სახელით" data-mail-filter>
+        <div class="mc-people" data-mail-people>
+          {%- for uid, name, role in users or [] %}
+          <label class="check"><input type="checkbox" name="user" value="{{ uid }}"{% if uid|string in sel_user %} checked{% endif %}> <span>{{ name }}</span> <span class="muted small">· {{ role }}</span></label>
+          {%- endfor %}
+        </div>
+      </fieldset>
+    </div>
+    <p class="notice err mc-err" role="alert" data-mail-compose-err hidden></p>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">გაგზავნა</button>
+    </div>
+  </form>
+</div>

@@ -1,0 +1,64 @@
+{#- T-073 „შეტყობინებები“ — ერთი წერილი (<li>), ყველა სახისთვის ერთი შაბლონი: ველების მიხედვით, არა `kind`-ის.
+    ველები (UI-ის სამუშაო კონტრაქტი, 08_WORKSPACES/ui/T-073-ui-contract-draft.md; Backend-ის საბოლოო — backend/T-073-contract.md):
+      id, kind, important, title, at, unread, processed, starred,
+      item_url + cadcode   — ოქმის წერილი (ბმული საკადასტრო კოდით);
+      link_url + link_label — სიის / შენიშვნის წერილი (მაგ. „გასავლელის სია“, „ჩანაწერის გახსნა“);
+      comment              — ტექსტი (მენეჯერის / ამზომველის კომენტარი, შენიშვნის ტექსტი, ადმინის შეტყობინება);
+      stats                — სტატისტიკის წერილი: [{caption, cols, rows: [[სახელი, n, n…]], total: [„სულ“, n, n…] | none}];
+      author               — ნაცრისფრად (ველს ადმინის შეტყობინებაზე — „ადმინისტრაცია“; QC-ის სახელი ველს — არასოდეს, Backend).
+    ro („მომხმარებლის ხედი“) → მონიშვნის ღილაკები არ ჩანს. -#}
+{%- from "_icons.html" import icon -%}
+{% macro letter_item(l, ro=false) -%}
+<li class="letter{% if l.unread %} is-unread{% endif %}{% if l.important %} is-imp{% endif %}" data-letter="{{ l.id }}">
+  <details>
+    <summary>
+      <span class="letter-dot" aria-hidden="true"></span>
+      <span class="letter-top">
+        <span class="letter-title">{{ l.title }}</span>
+        {%- if l.important %} <span class="tag tag-bad">მნიშვნელოვანი</span>{% endif %}
+        {%- if l.processed %} <span class="tag letter-done">დამუშავდა</span>{% endif %}
+        <span class="sr-only" data-letter-state>{{ ', წაუკითხავი' if l.unread else '' }}</span>
+      </span>
+      <span class="letter-meta">{% if l.cadcode %}<span class="mono">{{ l.cadcode }}</span> · {% elif l.link_label %}{{ l.link_label }} · {% endif %}<span class="mono">{{ l.at|local_dt }}</span></span>
+    </summary>
+    <div class="letter-body">
+      {%- if l.item_url %}
+      <a class="letter-cad mono" href="{{ l.item_url }}">{{ l.cadcode or 'ოქმის გახსნა' }}</a>
+      {%- elif l.link_url %}
+      <a class="letter-link" href="{{ l.link_url }}">{{ l.link_label or 'გახსნა' }}</a>
+      {%- elif l.cadcode %}
+      <span class="letter-cad mono">{{ l.cadcode }}</span>
+      {%- endif %}
+      {% if l.comment %}<p class="letter-cmt">{{ l.comment }}</p>{% endif %}
+      {%- if l.stats %}
+      <div class="letter-stats">
+        {%- for s in l.stats %}
+        {%- set ncols = (s.cols or [])|length or 1 %}
+        <div class="table-wrap letter-table-wrap">
+        <table class="letter-table">
+          {% if s.caption %}<caption>{{ s.caption }}</caption>{% endif %}
+          <thead><tr>{% for c in s.cols or [] %}<th scope="col"{% if not loop.first %} class="num"{% endif %}>{{ c }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {%- for r in s.rows or [] %}
+            <tr>{% for v in r %}{% if loop.first %}<th scope="row">{{ v }}</th>{% else %}<td class="num">{{ v|num }}</td>{% endif %}{% endfor %}</tr>
+            {%- else %}
+            <tr><td colspan="{{ ncols }}" class="muted">მონაცემი არ არის</td></tr>
+            {%- endfor %}
+          </tbody>
+          {% if s.total %}<tfoot><tr>{% for v in s.total %}{% if loop.first %}<th scope="row">{{ v }}</th>{% else %}<td class="num">{{ v|num }}</td>{% endif %}{% endfor %}</tr></tfoot>{% endif %}
+        </table>
+        </div>
+        {%- endfor %}
+      </div>
+      {%- endif %}
+      <p class="letter-by">{{ l.author or 'სისტემა' }} · <span class="mono">{{ l.at|local_dt }}</span></p>
+      {% if not ro %}<div class="letter-acts"><button type="button" class="btn btn-ghost btn-sm" data-mail-unread>წაუკითხავად მონიშვნა</button></div>{% endif %}
+    </div>
+  </details>
+  {%- if not ro %}
+  <button type="button" class="letter-star" data-mail-star aria-pressed="{{ 'true' if l.starred else 'false' }}" aria-label="ვარსკვლავით მონიშვნა" title="ვარსკვლავით მონიშვნა">{{ icon('star', 18) }}</button>
+  {%- elif l.starred %}
+  <span class="letter-star on" role="img" aria-label="ვარსკვლავით მონიშნული" title="ვარსკვლავით მონიშნული">{{ icon('star', 18) }}</span>
+  {%- endif %}
+</li>
+{%- endmacro %}

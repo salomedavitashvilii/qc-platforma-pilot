@@ -1,10 +1,10 @@
-/* T-073 „შეტყობინებები“ (პირველი ეტაპი) — კონვერტი ზედა ზოლში და <dialog> ეკრანის შუაში (base.html: #mail-btn, #mail-dlg).
-   სერვერის კონტრაქტი (Backend, 05_TASKS/backlog/T-073.md):
-     GET  /mail/badge                    → #mail-badge (htmx: load + `mail-changed`)
-     GET  /mail?folder=inbox|important|unread → #mail-panel
-     POST /mail/{id}/read | /mail/{id}/unread | /mail/read-all
-     ★ (შეთავაზებული გაფართოება, სალომე 2026-12-07): POST /mail/{id}/star | /mail/{id}/unstar, folder=starred, counts.starred
-   POST — fetch-ით (same-origin): პასუხის ტანი (fragment ან 204) არ გვჭირდება, მხოლოდ 2xx; შემდეგ `mail-changed` → მრიცხველი.
+/* T-073 „შეტყობინებები“ — კონვერტი ზედა ზოლში (ყველა როლს) და <dialog> ეკრანის შუაში (base.html: #mail-btn, #mail-dlg).
+   სერვერის კონტრაქტი — Backend (08_WORKSPACES/backend/T-073-contract.md); UI-ის სამუშაო ვარიანტი: ui/T-073-ui-contract-draft.md
+     GET  /mail/badge                                 → #mail-badge (htmx: load + `mail-changed`)
+     GET  /mail?folder=inbox|important|unread|starred → #mail-panel
+     POST /mail/{id}/read | unread | star | unstar ; POST /mail/read-all
+     GET  /mail/compose (ადმინი) → #mail-panel ; POST /mail/broadcast (ადმინი, htmx-ფორმა) → #mail-panel
+   წაკითხვა / ★ — fetch-ით (same-origin): პასუხის ტანი (fragment ან 204) არ გვჭირდება, მხოლოდ 2xx; შემდეგ `mail-changed` → მრიცხველი.
    წერილის გახსნა = წაკითხული. „მომხმარებლის ხედში“ (data-readonly) არაფერი იგზავნება.
    Esc / ფონზე დაჭერა / ✕ — დახურვა; Tab — dialog-ის შიგნით; დახურვისას ფოკუსი კონვერტზე ბრუნდება. */
 (function () {
@@ -23,18 +23,23 @@
                     'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   let folder = 'inbox';
   let focusFolder = null;
+  let lastUrl = null;
   let downOnBackdrop = false;
 
   function changed() { if (window.htmx) window.htmx.trigger(document.body, 'mail-changed'); }
   function fail(msg) { if (errText) errText.textContent = msg; if (errBox) errBox.hidden = false; }
   function clearFail() { if (errBox) errBox.hidden = true; }
 
-  function load(f) {
-    if (f) folder = f;
+  function get(url) {
+    lastUrl = url;
     clearFail();
     if (!window.htmx) { fail(MSG_LOAD); return; }
     panel.setAttribute('aria-busy', 'true');
-    window.htmx.ajax('GET', '/mail?folder=' + encodeURIComponent(folder), { target: panel, swap: 'innerHTML' });
+    window.htmx.ajax('GET', url, { target: panel, swap: 'innerHTML' });
+  }
+  function load(f) {
+    if (f) folder = f;
+    get('/mail?folder=' + encodeURIComponent(folder));
   }
 
   function post(url) {
@@ -75,13 +80,16 @@
     const t = e.target.closest('button');
     if (!t || !dlg.contains(t)) return;
     if (t.hasAttribute('data-mail-close')) { dlg.close(); return; }
-    if (t.hasAttribute('data-mail-retry')) { load(); return; }
+    if (t.hasAttribute('data-mail-retry')) { if (lastUrl) get(lastUrl); else load(); return; }
+    if (t.hasAttribute('data-mail-back')) { load(); return; }
     if (t.dataset.folder) {                                   // GET — htmx (hx-get); აქ მხოლოდ მდგომარეობა
       folder = t.dataset.folder; focusFolder = folder;
+      lastUrl = '/mail?folder=' + encodeURIComponent(folder);
       clearFail(); panel.setAttribute('aria-busy', 'true');
       return;
     }
     if (readonly) return;
+    if (t.hasAttribute('data-mail-compose')) { get('/mail/compose'); return; }
     if (t.hasAttribute('data-mail-readall')) {
       t.disabled = true;
       post('/mail/read-all').then(function () { changed(); load(); })
@@ -125,6 +133,35 @@
       .catch(function () { mark(li, true); bump('unread', 1); fail(MSG_SAVE); });
   }, true);
 
+  // ადმინის შეტყობინება: პირების ძებნა სახელით
+  dlg.addEventListener('input', function (e) {
+    const q = e.target.closest && e.target.closest('[data-mail-filter]');
+    if (!q) return;
+    const box = q.parentNode.querySelector('[data-mail-people]');
+    const s = q.value.trim().toLowerCase();
+    if (box) box.querySelectorAll('label').forEach(function (l) { l.hidden = !!s && l.textContent.toLowerCase().indexOf(s) < 0; });
+  });
+  // გაგზავნამდე შემოწმება (htmx-მდე — capture): სათაური, ტექსტი, „არჩეულებზე“ ერთი ადრესატი მაინც
+  dlg.addEventListener('submit', function (e) {
+    const f = e.target.closest && e.target.closest('[data-mail-compose-form]');
+    if (!f) return;
+    const errP = f.querySelector('[data-mail-compose-err]');
+    let bad = null; let msg = '';
+    f.querySelectorAll('[aria-invalid]').forEach(function (x) { x.removeAttribute('aria-invalid'); });
+    const title = f.elements.title; const text = f.elements.text;
+    if (title && !title.value.trim()) { bad = title; msg = 'სათაური სავალდებულოა.'; }
+    else if (text && !text.value.trim()) { bad = text; msg = 'ტექსტი სავალდებულოა.'; }
+    else {
+      const aud = f.querySelector('input[name="audience"]:checked');
+      const picked = f.querySelector('input[name="role"]:checked, input[name="team"]:checked, input[name="user"]:checked');
+      if (aud && aud.value === 'selected' && !picked) { bad = f.querySelector('.mc-pick input'); msg = 'აირჩიეთ ერთი ადრესატი მაინც: როლი, გუნდი ან პირი.'; }
+    }
+    if (!bad && !msg) { if (errP) errP.hidden = true; return; }
+    e.preventDefault(); e.stopPropagation();
+    if (errP) { errP.textContent = msg; errP.hidden = false; }
+    if (bad) { if (bad.name === 'title' || bad.name === 'text') bad.setAttribute('aria-invalid', 'true'); bad.focus(); }
+  }, true);
+
   // Tab — მხოლოდ dialog-ის შიგნით (დახურული წერილის შიგთავსი და დამალული ღილაკები გამოტოვებულია)
   dlg.addEventListener('keydown', function (e) {
     if (e.key !== 'Tab') return;
@@ -139,26 +176,26 @@
     else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
   });
 
-  // სია ჩაიტვირთა: მდგომარეობა ეკრანის წამკითხველს, ფოკუსი — არჩეულ საქაღალდეზე
+  // სია / ფორმა ჩაიტვირთა: მდგომარეობა ეკრანის წამკითხველს; ფოკუსი — არჩეულ საქაღალდეზე ან ფორმის პირველ ველზე
   document.addEventListener('htmx:afterSwap', function (e) {
     if (!e.detail || e.detail.target !== panel) return;
     panel.removeAttribute('aria-busy');
     clearFail();
     const w = panel.querySelector('[data-mail-folder]');
     if (w) folder = w.dataset.mailFolder;
-    if (status) status.textContent = w ? (w.dataset.mailSummary || '') : '';
-    if (focusFolder) {
-      const f = panel.querySelector('[data-folder="' + focusFolder + '"]');
-      focusFolder = null;
-      if (f) f.focus();
-    }
+    const sum = panel.querySelector('[data-mail-summary]');
+    if (status) status.textContent = sum ? (sum.dataset.mailSummary || '') : '';
+    const f = focusFolder ? panel.querySelector('[data-folder="' + focusFolder + '"]') : panel.querySelector('[autofocus]');
+    focusFolder = null;
+    if (f) f.focus();
   });
   ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) {
     document.addEventListener(n, function (e) {
       if (!e.detail || e.detail.target !== panel) return;
       panel.removeAttribute('aria-busy');
       focusFolder = null;
-      fail(MSG_LOAD);
+      const verb = e.detail.requestConfig && e.detail.requestConfig.verb;
+      fail(verb === 'post' ? MSG_SAVE : MSG_LOAD);
     });
   });
 })();

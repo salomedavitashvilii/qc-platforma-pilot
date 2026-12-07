@@ -1,19 +1,15 @@
-{#- T-073 „შეტყობინებები“ — dialog-ის შიგთავსი (GET /mail?folder=… → #mail-panel). კონტრაქტი: 05_TASKS/backlog/T-073.md.
-    ctx: folder (inbox | important | unread | starred), counts {inbox, important, unread[, starred]}, letters [ {id, kind, important,
-    title, cadcode, item_url, comment, author, at, unread, processed[, starred]} ] — უახლესი პირველი.
-    ★ (სალომე, 2026-12-07): ვარსკვლავით მონიშვნა + საქაღალდე „ვარსკვლავიანი“ — ჩნდება მხოლოდ მაშინ, როცა counts-ში `starred` არის
-    (Backend-ის გაფართოება; მანამდე UI მას არ აჩვენებს). საქაღალდეები — მარცხნივ (CSS).
-    ctx.viewer („მომხმარებლის ხედი“) → მხოლოდ ნახვა: მონიშვნის ღილაკები არ ჩანს.
-    წერილი: მუქი სათაური → საკადასტრო კოდი (ბმული) → კომენტარი → ავტორი ნაცრისფრად + თარიღი, დრო. -#}
+{#- T-073 „შეტყობინებები“ — dialog-ის შიგთავსი (GET /mail?folder=… → #mail-panel).
+    ctx: folder (inbox | important | unread | starred), counts {inbox, important, unread, starred}, letters [...] — უახლესი პირველი
+    (წერილის ველები — mail/_letter.html). საქაღალდეები — მარცხნივ (CSS); ტელეფონზე — ჩანართებად ზემოთ.
+    ctx.viewer („მომხმარებლის ხედი“) → მხოლოდ ნახვა: მონიშვნის ღილაკები არ ჩანს. -#}
 {%- from "_icons.html" import icon -%}
+{%- from "mail/_letter.html" import letter_item -%}
 {%- set cnt = counts or {} -%}
-{%- set star_on = 'starred' in cnt -%}
-{%- set FOLDERS = [('inbox', 'Inbox'), ('important', 'მნიშვნელოვანი'), ('unread', 'წაუკითხავი')]
-                  + ([('starred', 'ვარსკვლავიანი')] if star_on else []) -%}
-{%- set EMPTY = {'inbox': 'შეტყობინება ჯერ არ არის. აქ გამოჩნდება ბოლო 30 დღის მნიშვნელოვანი ცვლილებები თქვენს ოქმებზე.',
+{%- set FOLDERS = [('inbox', 'Inbox'), ('important', 'მნიშვნელოვანი'), ('unread', 'წაუკითხავი'), ('starred', 'ვარსკვლავიანი')] -%}
+{%- set EMPTY = {'inbox': 'შეტყობინება ჯერ არ არის. აქ გამოჩნდება ბოლო 30 დღის მნიშვნელოვანი ცვლილებები.',
                  'important': 'მნიშვნელოვანი შეტყობინება არ არის.',
                  'unread': 'წაუკითხავი შეტყობინება არ არის.',
-                 'starred': 'ვარსკვლავით მონიშნული შეტყობინება არ არის.'} -%}
+                 'starred': 'ვარსკვლავით მონიშნული შეტყობინება არ არის. მონიშვნა — ვარსკვლავის ღილაკით, წერილის მარჯვნივ.'} -%}
 {%- set LABELS = dict(FOLDERS) -%}
 {%- set cur = folder if folder in LABELS else 'inbox' -%}
 {%- set flabel = LABELS[cur] -%}
@@ -23,7 +19,7 @@
   <nav class="mail-folders" aria-label="საქაღალდეები">
     {%- for key, label in FOLDERS %}
     {%- set n = cnt[key] if key in cnt else 0 %}
-    <button type="button" class="mail-folder{% if key == cur %} on{% endif %}" data-folder="{{ key }}" hx-get="/mail?folder={{ key }}" hx-target="#mail-panel" hx-swap="innerHTML"{% if key == cur %} aria-current="true"{% endif %}><span class="mail-folder-l">{{ label }}</span><span class="mail-folder-n" data-count="{{ key }}"{% if not n %} hidden{% endif %}>{{ n|num }}</span></button>
+    <button type="button" class="mail-folder{% if key == cur %} on{% endif %}" data-folder="{{ key }}" hx-get="/mail?folder={{ key }}" hx-target="#mail-panel" hx-swap="innerHTML"{% if key == cur %} aria-current="true"{% endif %}><span class="mail-folder-l">{% if key == 'starred' %}{{ icon('star', 14) }} {% endif %}{{ label }}</span><span class="mail-folder-n" data-count="{{ key }}"{% if not n %} hidden{% endif %}>{{ n|num }}</span></button>
     {%- endfor %}
   </nav>
   <section class="mail-list" aria-labelledby="mail-list-h">
@@ -34,31 +30,7 @@
     {% if rows %}
     <ul class="mail-letters">
       {%- for l in rows %}
-      <li class="letter{% if l.unread %} is-unread{% endif %}{% if l.important %} is-imp{% endif %}" data-letter="{{ l.id }}">
-        <details>
-          <summary>
-            <span class="letter-dot" aria-hidden="true"></span>
-            <span class="letter-top">
-              <span class="letter-title">{{ l.title }}</span>
-              {%- if l.important %} <span class="tag tag-bad">მნიშვნელოვანი</span>{% endif %}
-              {%- if l.processed %} <span class="tag letter-done">დამუშავდა</span>{% endif %}
-              <span class="sr-only" data-letter-state>{{ ', წაუკითხავი' if l.unread else '' }}</span>
-            </span>
-            <span class="letter-meta"><span class="mono">{{ l.cadcode or '—' }}</span> · <span class="mono">{{ l.at|local_dt }}</span></span>
-          </summary>
-          <div class="letter-body">
-            {% if l.item_url %}<a class="letter-cad mono" href="{{ l.item_url }}">{{ l.cadcode or '—' }}</a>{% else %}<span class="letter-cad mono">{{ l.cadcode or '—' }}</span>{% endif %}
-            {% if l.comment %}<p class="letter-cmt">{{ l.comment }}</p>{% endif %}
-            <p class="letter-by">{{ l.author or '—' }} · <span class="mono">{{ l.at|local_dt }}</span></p>
-            {% if not ro %}<div class="letter-acts"><button type="button" class="btn btn-ghost btn-sm" data-mail-unread>წაუკითხავად მონიშვნა</button></div>{% endif %}
-          </div>
-        </details>
-        {%- if star_on and not ro %}
-        <button type="button" class="letter-star" data-mail-star aria-pressed="{{ 'true' if l.starred else 'false' }}" aria-label="ვარსკვლავით მონიშვნა" title="ვარსკვლავით მონიშვნა">{{ icon('star', 18) }}</button>
-        {%- elif star_on and l.starred %}
-        <span class="letter-star on" role="img" aria-label="ვარსკვლავით მონიშნული" title="ვარსკვლავით მონიშნული">{{ icon('star', 18) }}</span>
-        {%- endif %}
-      </li>
+      {{ letter_item(l, ro) }}
       {%- endfor %}
     </ul>
     {% else %}

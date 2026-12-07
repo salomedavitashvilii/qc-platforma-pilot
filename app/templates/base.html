@@ -12,8 +12,8 @@
   {% block head %}{% endblock %}
 </head>
 {% from "_icons.html" import icon, brand_mark %}
-{#- T-073 (პირველი ეტაპი): „შეტყობინებები“ — მხოლოდ აქტიური როლით ამზომველი / საველე მენეჯერი -#}
-{% set mail_on = ctx and ctx.role in (D.SURVEYOR, D.FIELD_MANAGER) %}
+{#- T-073 „შეტყობინებები“ — ყველა როლს (D-017, 2026-12-07); შიგთავსი როლის მიხედვით — Backend -#}
+{% set mail_on = ctx and true %}
 <body>
 <a class="sr skip-link" href="#main">მთავარ შიგთავსზე გადასვლა</a>
 <div class="app{% if not ctx %} app-bare{% endif %}" id="app">
@@ -97,6 +97,7 @@
     <div class="mail-head">
       <h2 id="mail-dlg-h">შეტყობინებები</h2>
       {% if ctx.viewer %}<span class="tag">მხოლოდ ნახვა</span>{% endif %}
+      {% if ctx.role == D.ADMIN and not ctx.viewer %}<button class="btn btn-secondary btn-sm" type="button" data-mail-compose>ახალი შეტყობინება</button>{% endif %}
       <button class="icon-btn" type="button" data-mail-close aria-label="დახურვა" title="დახურვა">{{ icon('x', 18) }}</button>
     </div>
     <div class="notice err mail-err" role="alert" data-mail-err hidden><span data-mail-err-text>შეტყობინებები ვერ ჩაიტვირთა — შეამოწმეთ კავშირი.</span> <button class="btn btn-secondary btn-sm" type="button" data-mail-retry>ხელახლა ცდა</button></div>

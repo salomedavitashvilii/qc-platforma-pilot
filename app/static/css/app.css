@@ -2911,3 +2911,34 @@ button.letter-star:hover { background: var(--sunk); color: var(--text); }
   .letter-body { padding-left: 12px; }
 }
 @media (max-width: 760px), (pointer: coarse) { .mail-folder { min-height: 44px; } .letter-star { width: 44px; height: 44px; } }
+/* T-073 (D-017): ყველა სახის წერილი — სიის ბმული, სტატისტიკის ცხრილი; ადმინის შეტყობინების ფორმა (ფანჯრის შიგნით) */
+.mail-head .btn { flex: none; }
+.mail-folder-l { display: inline-flex; align-items: center; gap: 6px; }
+.mail-folder-l .ico-svg { color: var(--brass); }
+.letter-link { justify-self: start; font-weight: 600; }
+.letter-stats { display: grid; gap: 12px; }
+.letter-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.letter-table caption { text-align: left; font-weight: 650; padding: 2px 0 6px; }
+.letter-table th, .letter-table td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--hairline); }
+.letter-table thead th { font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--card-2); }
+.letter-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.letter-table tbody th { font-weight: 500; overflow-wrap: anywhere; }
+.letter-table tfoot th, .letter-table tfoot td { font-weight: 700; border-bottom: 0; }
+.mail-compose-wrap { height: 100%; overflow-y: auto; }
+.mail-compose { display: grid; gap: 8px; max-width: 760px; padding: 14px 20px 20px; }
+.mail-compose .label { font-size: 13px; font-weight: 600; }
+.mc-note { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+.mail-compose input[type=text], .mail-compose textarea, .mc-filter { width: 100%; }
+.mc-aud, .mc-group { display: flex; flex-wrap: wrap; gap: 6px 16px; min-width: 0; margin: 0; padding: 10px 12px;
+  border: 1px solid var(--hairline); border-radius: var(--radius); }
+.mc-aud legend, .mc-group legend { padding: 0 6px; font-size: 13px; font-weight: 650; }
+.mc-pick { display: grid; gap: 10px; }
+.mail-compose:has(input[name=audience][value=all]:checked) .mc-pick { display: none; }
+.mc-people-box { flex-direction: column; flex-wrap: nowrap; }
+.mc-people { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; }
+.mc-err { margin: 0; }
+@media (max-width: 760px) { .mail-compose { padding: 12px 16px 16px; } }
+@media (max-width: 760px), (pointer: coarse) {
+  .mail-compose input[type=text], .mc-filter { min-height: 44px; }
+  .mail-compose .check { min-height: 44px; }
+}
