@@ -35,7 +35,9 @@ def test_lists_show_cadcode_link_and_kind_not_protocol(db, people):
         for tag in ('class="tag tag-warn"', "-ე ჯერ<", ">შენიშვნა<", "ოპერატორთანაა<", "ძველი ცხრილიდან<"):
             assert tag not in html, (url, tag)
         if "disagreements" in url:
-            assert "გადაწყვეტილების მიღება →" not in html and "btn btn-secondary btn-sm" not in html, url
+            # T-073: „შეტყობინებების“ dialog (ღილაკით „ხელახლა ცდა“) გვერდის შიგთავსის (<main>) გარეთაა — სიის ღილაკი მოწმდება <main>-ში
+            main = html[html.index("<main"):html.index("</main>")]
+            assert "გადაწყვეტილების მიღება →" not in html and "btn btn-secondary btn-sm" not in main, url
     d = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text
     assert "7681001" in d                                                     # ნომერი — ოქმის გვერდზე
 
