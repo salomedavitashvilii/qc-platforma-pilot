@@ -404,3 +404,32 @@ def test_t072_hidden_events_never_in_letters(db, people, monkeypatch):
     assert REJ_NOTE not in login(people["sv"], D.SURVEYOR).get("/mail").text
     assert not [x for x in _letters(db, people, "mgr", D.FIELD_MANAGER) if x["kind"] == "fm_update"]
     assert QcItem
+
+
+def test_fm_stats_team_is_the_protocol_creators_current_team(db, people):
+    """ლუკა (11:10Z): გუნდი = ოქმის შემდგენის (protocol_creator_id) მიმდინარე აქტიური გუნდი — არა მთავარი ამზომველის.
+    შემდგენი გუნდის გარეშე / ვადაგასული წევრობა / შემდგენი არ არის → „გუნდის გარეშე“. ჯამი = სიის პირობა (უცვლელი)."""
+    ta = Team(name="გუნდი ა", manager_id=people["mgr"].id, kind="field", active=True)
+    tb = Team(name="გუნდი ბ", manager_id=people["mgr"].id, kind="field", active=True)
+    db.add_all([ta, tb])
+    db.flush()
+    past = dt.date.today() - dt.timedelta(days=5)
+    db.add_all([TeamMember(team_id=ta.id, user_id=people["sv"].id),
+                TeamMember(team_id=tb.id, user_id=people["sv2"].id, valid_to=past),          # ვადაგასული
+                TeamMember(team_id=tb.id, user_id=people["other"].id)])
+    db.commit()
+    made = []
+    for n, (creator, svs) in enumerate((("sv", ("sv2", "sv")),      # შემდგენი sv (გუნდი ა); მთავარი ამზომველი sv2
+                                        ("sv2", ("sv", "sv2")),     # შემდგენი sv2 — წევრობა ვადაგასულია
+                                        ("other", ("sv",)),         # შემდგენი other (გუნდი ბ), ამზომველი sv
+                                        (None, ("sv",)))):          # შემდგენი არ არის
+        it = make_item(db, people, protocol=f"77301{n:02d}", cad=f"c77301{n:02d}", surveyors=svs)
+        it.kind = D.SPORADIC
+        it.protocol_creator_id = people[creator].id if creator else None
+        db.commit()
+        _do(db, it, people["op"], D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment=QC_NOTE)
+        made.append(it)
+    st = M.fm_stats(db, people["mgr"])
+    assert st[0]["rows"][0] == ["სულ", 4, 0]
+    assert st[1]["rows"] == [["გუნდი ა", 1, 0], ["გუნდი ბ", 1, 0], ["გუნდის გარეშე", 2, 0]]
+    assert st[1]["total"] == ["სულ", 4, 0]

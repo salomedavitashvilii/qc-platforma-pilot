@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.dml import Update
 
 from ..models import ItemPerson, ItemPersonPid, QcEvent, QcEventUndo, QcItem, QcItemCode
+from . import list_cache  # მოდულის დონეზე: მისი listener-ები handler-ის შიგნით არ რეგისტრირდება (deque mutated)
 
 log = logging.getLogger("qcp.item_undo")
 
@@ -261,8 +262,7 @@ def _core_update(state):
     session = state.session
     if session.info.get("undo_skip"):
         return
-    from .list_cache import _bulk_names
-    names = _bulk_names(stmt)
+    names = list_cache._bulk_names(stmt)
     names = None if names is None else set(names) - SKIP
     if names is None or (names - session.info.get("undo_noted", set())):
         GAPS.append(sorted(names) if names else "?")

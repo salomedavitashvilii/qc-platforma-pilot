@@ -379,6 +379,7 @@ def build(out: Path, n_items: int, seed: int, today: dt.date = DEMO_TODAY):
     from app import workflow
     from app.db import Base, SessionLocal, engine
     from app.services import notify, preqc_demo
+    from app.services import item_revert, item_undo  # noqa: F401  T-072: undo-log + დამალვის hook-ები (როგორც სერვერზე)
     from app.services.distribution import algo
     from app.services.people import name_key
     from app.services.seed import DEFAULT_SETTINGS
@@ -452,6 +453,9 @@ def build(out: Path, n_items: int, seed: int, today: dt.date = DEMO_TODAY):
 
         clock.t = real_now
         _extras(db, M, D, world, real_now, today)
+        db.commit()
+        _demo_d017(db, M, D, world, algo, workflow, clock, real_now)
+        clock.t = real_now
         db.commit()
 
         demo = preqc_demo.build_demo(db)
@@ -639,6 +643,7 @@ class Runner:
         # დემო — სინთეტიკური ისტორია ყველა მდგომარეობით, „დაზუსტების“ დროებით დამალვამდე გაგზავნილის ჩათვლით
         with self.wf.clarification_allowed():
             self.last = self.wf.apply(self.db, self.item, user, role, action, form)
+        self.db.commit()          # T-072: თითო მოქმედება — ცალკე ტრანზაქცია (როგორც სერვერზე), undo-log თითო ეტაპზე
         return self.last
 
     def text(self, verdict):
@@ -667,6 +672,83 @@ class Runner:
 
     def other_operator(self):
         return next(o for o in self.world.operators if o.id != self.item.operator_id)
+
+
+def _demo_d017(db, M, D, w, algo, workflow, clock, now):
+    """D-017 ერთიანი დემო (T-072 / T-073) — გამოგონილი მონაცემით, `now`-ის ბოლო 3 დღეში. „შეტყობინებებში“ რომ ჩანდეს,
+    ბაზა `--today`-ით აეწყოს დემოს დღეზე (წერილების ფანჯარა — 30 დღე რეალური დროიდან).
+      • აუზიდან მიცემული სპორადული: ამზომველი PID-ით მიბმულია (ყალბი 11 ნული) → QC მენეჯერმა შეცვალა → ადმინის ისტორიაში
+        ეტაპი „დაბრუნება შეუძლებელია“ (T-072 PID_BLOCK, წრის title); შემდეგ ველზე გაიგზავნა → ამზომველს წითელი წერილი,
+        ველმა უპასუხა → ოპერატორს წითელი წერილი; აუზის ატვირთვა → ყველა ოპერატორს წითელი წერილი.
+      • სპორადული: მენეჯერმა არ დაავიზა (ამზომველს ლურჯი) → ამზომველმა ხელახლა უპასუხა (მენეჯერს ლურჯი).
+      • ამზომველის შენიშვნა („შენიშვნები და იდეები“) → ადმინს წითელი; ადმინის შეტყობინება ყველას → წითელი."""
+    import uuid
+
+    team = w.teams[0]
+    op, qcm, fm = w.operators[0], w.qcms[1], team.manager
+    s_pool, s_new = team.surveyors[0], team.surveyors[1]
+
+    def act(item, user, role, action, hours, **form):
+        clock.t += dt.timedelta(hours=hours)
+        db.refresh(item)
+        with workflow.clarification_allowed():
+            workflow.apply(db, item, user, role, action, {"version": item.version, **form})
+        db.commit()                                     # თითო მოქმედება — ცალკე ტრანზაქცია (undo-log თითო ეტაპზე)
+
+    def sporadic(n, creator, source):
+        cad = f"999.{team.zone}.77.11.001.{900 + n:03d}"
+        it = M.QcItem(protocol_number=str(PROTO_ITEMS + 90_000 + n), cadcode=cad, kind=D.SPORADIC,
+                      block_key=algo.block_key(cad), zone=team.zone, sector=algo.sector_of(cad),
+                      field_status=NORMAL_STATUS, protocol_creator_name=creator.full_name,
+                      protocol_creator_id=creator.id, operator_id=op.id, assigned_at=clock.t,
+                      field_manager_id=fm.id, state=D.PENDING, created_at=clock.t, updated_at=clock.t,
+                      sporadic_meta={"survey_day": (clock.t.date() - dt.timedelta(days=1)).isoformat(),
+                                     "call_status": "ადგილზე დათვალიერება დასრულებულია", "demo": True})
+        it.people = [M.ItemPerson(kind=D.P_SURVEYOR, user_id=creator.id, position=0, is_primary=True, source=source),
+                     M.ItemPerson(kind=D.P_MANAGER, user_id=fm.id, position=0, is_primary=True, source=source)]
+        it.events = [M.QcEvent(at=clock.t, actor_id=qcm.id, actor_role=D.QC_MANAGER, action="assigned",
+                               to_state=D.PENDING, data={"source": source, "demo": True})]
+        db.add(it)
+        db.flush()
+        return it
+
+    # 1) აუზი + PID-ით მიბმული ამზომველის ჩანაცვლება
+    clock.t = now - dt.timedelta(days=3)
+    up = M.DistPoolUpload(upload_key=str(uuid.UUID(int=17)), idempotency_key="demo-d017", created_by_id=w.admin.id,
+                          item_count=1, created_at=clock.t)
+    db.add(up)
+    db.flush()
+    a = sporadic(1, s_pool, "pool")
+    db.add(M.DistPoolItem(upload_id=up.id, cadcode=a.cadcode, cad_key=a.cadcode, protocol_number=a.protocol_number,
+                          block_key=a.block_key, manager_id=fm.id, record={"demo": True}, status="assigned",
+                          qc_item_id=a.id, assigned_to_id=op.id, assigned_at=clock.t))
+    db.add(M.ItemPersonPid(item_person_id=a.people[0].id, personal_id="0" * 11))     # 🔐 ყალბი
+    db.commit()                                         # ოქმის შექმნა — ცალკე ტრანზაქცია (ეტაპი „assigned“)
+    acts = workflow.available_actions(db, a, qcm, D.QC_MANAGER)
+    act(a, qcm, D.QC_MANAGER, "set_surveyors" if "set_surveyors" in acts else "edit", 2,
+        surveyors=[str(s_new.id)], qc_comment="დემო")
+    act(a, op, D.QC_OPERATOR, "send", 3, verdict=D.NEGATIVE, qc_comment="ფოტო აკლია (დემო)")
+    act(a, s_new, D.SURVEYOR, "field_respond", 20, response=D.R_CORRECTED, comment="ფოტო დამატებულია (დემო)")
+
+    # 2) მენეჯერმა არ დაავიზა → ამზომველმა ხელახლა უპასუხა
+    clock.t = now - dt.timedelta(days=2)
+    b = sporadic(2, s_pool, "auto")
+    db.commit()
+    act(b, op, D.QC_OPERATOR, "send", 1, verdict=D.NEGATIVE, qc_comment="ნახაზი არ ემთხვევა (დემო)")
+    act(b, s_pool, D.SURVEYOR, "field_respond", 5, response=D.R_DISAGREE, comment="ნახაზი სწორია (დემო)")
+    act(b, fm, D.FIELD_MANAGER, "manager_reject", 3, comment="დაურთეთ საზღვრის ფოტო (დემო)")
+    act(b, s_pool, D.SURVEYOR, "field_respond", 6, response=D.R_DISAGREE, comment="ფოტო დართულია (დემო)")
+
+    # 3) შენიშვნა და ადმინის შეტყობინება
+    clock.t = now - dt.timedelta(hours=20)
+    db.add(M.FeedbackNote(author_id=s_new.id, author_role=D.SURVEYOR, section="qc", kind="idea",
+                          text="სიაში საკადასტრო კოდით ძებნა სასარგებლო იქნებოდა (დემო)", created_at=clock.t))
+    users = db.scalars(M.User.__table__.select().with_only_columns(M.User.id)
+                       .where(M.User.__table__.c.active.is_(True))).all()
+    db.add_all(M.MailLetter(user_id=u, kind="broadcast", important=True, title="ახალი ფუნქცია: შეტყობინებები (დემო)",
+                            body="კონვერტზე დაჭერით ნახავთ ბოლო 30 დღის შეტყობინებებს.", author_id=w.admin.id,
+                            batch=str(uuid.UUID(int=73)), created_at=clock.t) for u in users)
+    db.flush()
 
 
 def _extras(db, M, D, w, now, today):

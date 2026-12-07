@@ -53,7 +53,7 @@ from sqlalchemy.orm import aliased
 
 from .. import domain as D
 from .. import scope
-from ..models import (AuditLog, FeedbackNote, ItemPerson, MailLetter, QcEvent, QcItem, Team, TeamMember, User,
+from ..models import (AuditLog, FeedbackNote, MailLetter, QcEvent, QcItem, Team, TeamMember, User,
                       UserRole)
 from . import anon
 
@@ -422,8 +422,8 @@ def _sum(cond):
 
 def fm_stats(db, user) -> list:
     """დ) საველე მენეჯერს: ის, რასაც ველის სია აჩვენებს (routes.field) — სპორადული. „პასუხგაუცემელი“ = ჩანართის
-    „სპორადული“ პირობა (awaiting_field); „დასავიზებელი“ = SECTIONS["visa"] + პასუხისმგებელი. გუნდი — ოქმის მთავარი
-    ამზომველის მიმდინარე გუნდი (teams)."""
+    „სპორადული“ პირობა (awaiting_field); „დასავიზებელი“ = SECTIONS["visa"] + პასუხისმგებელი. გუნდი (ლუკა, 11:10Z) —
+    ოქმის შემდგენის (protocol_creator_id) მიმდინარე აქტიური გუნდი, scope._team_members-ის თარიღის წესით."""
     from ..routes.field import SECTIONS
     from ..security import Ctx
     ctx = Ctx(user, D.FIELD_MANAGER)
@@ -448,17 +448,21 @@ def fm_stats(db, user) -> list:
 
 
 def _teams_of_items(db, ids) -> dict:
+    """ოქმი → შემდგენის (protocol_creator_id) გუნდის სახელი: აქტიური გუნდი, წევრობა დღევანდელი თარიღით (valid_from ≤ დღეს
+    ≤ valid_to, NULL — შეზღუდვის გარეშე) — როგორც scope._team_members. რამდენიმე → პირველი სახელით; არცერთი → არ არის."""
     if not ids:
         return {}
+    today = dt.date.today()
     out = {}
     for i in range(0, len(ids), 500):
         chunk = ids[i:i + 500]
-        q = (select(ItemPerson.item_id, func.min(Team.name))
-             .join(TeamMember, TeamMember.user_id == ItemPerson.user_id)
+        q = (select(QcItem.id, func.min(Team.name))
+             .join(TeamMember, TeamMember.user_id == QcItem.protocol_creator_id)
              .join(Team, Team.id == TeamMember.team_id)
-             .where(ItemPerson.item_id.in_(chunk), ItemPerson.kind == D.P_SURVEYOR, ItemPerson.is_primary.is_(True),
-                    TeamMember.valid_to.is_(None), Team.active.is_(True))
-             .group_by(ItemPerson.item_id))
+             .where(QcItem.id.in_(chunk), Team.active.is_(True),
+                    or_(TeamMember.valid_from.is_(None), TeamMember.valid_from <= today),
+                    or_(TeamMember.valid_to.is_(None), TeamMember.valid_to >= today))
+             .group_by(QcItem.id))
         out.update(dict(db.execute(q).all()))
     return out
 
