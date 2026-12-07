@@ -82,6 +82,7 @@ def _detail(request, ctx, db, item_id, back=None, queue=None, status_code=200, *
         for e in events:
             f = tl["flags"].get(e.id, {})
             e.hidden, e.revertible = f.get("hidden", False), f.get("revertible", False)
+            e.revert_reason = f.get("reason")                  # FIX1 P1-2: რატომ ვერ ბრუნდება (PID_BLOCK) — წრის title
     atts = defaultdict(list)
     for a in db.scalars(select(Attachment).where(Attachment.item_id == item.id)):
         atts[a.event_id].append(a)

@@ -945,7 +945,7 @@
                     data-confirm="დავაბრუნო ამ ეტაპზე?&#10;&#10;გაფრთხილება: უკვე გაგზავნილ მეილებს და იმას, რაც ველმა უკვე ნახა, ეს ვერ დააბრუნებს. შემდეგი ნაბიჯები ისტორიაში დაიმალება (ადმინს ბაცად უჩანს და დაჭერით შეუძლია დაბრუნდეს)."></button>
           </form>
           {% else %}
-          <span class="dot"></span>
+          <span class="dot"{% if can_revert and e.revert_reason|default(none) %} title="{{ e.revert_reason }}"{% endif %}></span>
           {% endif %}
           <div class="when">{{ e|event_dt }}{% if e.approx %} · <span title="ძველი ცხრილი სტატუსებსა და დროებს ზედ წერდა — ზუსტი ქრონოლოგია აღდგენადი არ არის">მიახლოებით</span>{% endif %}</div>
           <div class="what">{% if e_hidden %}<span class="tag tl-hidden-tag">დამალული</span> {% endif %}{{ EVENT_LABELS.get(e.action, e.action) }}

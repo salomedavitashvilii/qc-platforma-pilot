@@ -17,11 +17,11 @@ T-072 (ლუკა, 2026-12-04): ეტაპის undo-log — ყოვე�
 import datetime as dt
 import logging
 
-from sqlalchemy import event, inspect as sa_inspect, select
+from sqlalchemy import event, exists, inspect as sa_inspect, literal, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.dml import Update
 
-from ..models import ItemPerson, QcEvent, QcEventUndo, QcItem, QcItemCode
+from ..models import ItemPerson, ItemPersonPid, QcEvent, QcEventUndo, QcItem, QcItemCode
 
 log = logging.getLogger("qcp.item_undo")
 
@@ -39,11 +39,14 @@ CODES = {
     "distribution_run_id": "dr", "kind": "k_", "sporadic_meta": "sm", "field_status": "fz",
 }
 NAMES = {v: k for k, v in CODES.items()}
-PERSON_COLS = ("kind", "user_id", "name", "position", "is_primary")
+# T-072 FIX1 (P1-2): source ზუსტად ინახება; მე-7 ელემენტი — მხოლოდ ნიშანი „PID-ით მიბმულია“ (bool). 🔐 PID — არასოდეს.
+PERSON_COLS = ("kind", "user_id", "name", "position", "is_primary", "source")
+PID_TABLE = "item_person_pids"
 
 GAPS: list = []          # core UPDATE qc_items, რომელიც note()-ით არ დარეგისტრირდა (ტესტისთვის)
 ORPHANS: list = []       # ოქმის ცვლილება ტრანზაქციაში მოვლენის გარეშე (ტესტისთვის)
 _has: set = set()        # bind url-ები, სადაც ცხრილი უკვე არსებობს (დადებითი პასუხი — სამუდამოდ; უარყოფითი — არ ქეშირდება)
+_pid: set = set()        # იგივე item_person_pids-ისთვის
 
 
 def code(name):
@@ -72,6 +75,7 @@ def deser(col, v):
 
 def reset_cache():
     _has.clear()
+    _pid.clear()
 
 
 def active(session) -> bool:
@@ -101,10 +105,24 @@ def codes_of(session, item_id) -> list:
             .order_by(QcItemCode.code))]
 
 
+def _pid_table(session) -> bool:
+    conn = session.connection()
+    key = str(conn.engine.url)
+    if key in _pid:
+        return True
+    ok = sa_inspect(conn).has_table(PID_TABLE)
+    if ok:
+        _pid.add(key)
+    return ok
+
+
 def people_of(session, item_id) -> list:
+    """[kind, user_id, name, position, is_primary, source, pid_bound]. 🔐 pid_bound — მხოლოდ bool (EXISTS), PID არ იკითხება."""
     with session.no_autoflush:
-        return [[r[0], r[1], r[2], r[3], bool(r[4])] for r in session.execute(
-            select(*(getattr(ItemPerson, c) for c in PERSON_COLS)).where(ItemPerson.item_id == item_id)
+        bound = (exists().where(ItemPersonPid.item_person_id == ItemPerson.id) if _pid_table(session)
+                 else literal(False))
+        return [[r[0], r[1], r[2], r[3], bool(r[4]), r[5], bool(r[6])] for r in session.execute(
+            select(*(getattr(ItemPerson, c) for c in PERSON_COLS), bound).where(ItemPerson.item_id == item_id)
             .order_by(ItemPerson.kind, ItemPerson.position, ItemPerson.id))]
 
 

@@ -209,7 +209,8 @@ def test_guards(db, people, on, monkeypatch):
     admin = login(people["admin"], D.ADMIN)
     assert "უკვე ამ ეტაპზეა" in _q(_revert(admin, it, ret.id))["err"][0]
     assert "err" in _q(_revert(admin, it, 999999))
-    assert "შეიცვალა" in _q(_revert(admin, it, sent.id, version=str(it.version - 1)))["err"][0]
+    r = _revert(admin, it, sent.id, version=str(it.version - 1))          # FIX1 P2-4: ძველი ვერსია → 409 (არა redirect)
+    assert r.status_code == 409 and "შეიცვალა" in r.text
     db.add(VerdictRequest(item_id=it.id, requested_by_id=people["op"].id, to_verdict=D.POSITIVE, comment="x",
                           status="pending"))
     db.commit()
@@ -399,7 +400,7 @@ def test_no_capture_without_table(db, people, monkeypatch):
 
 
 def test_hidden_filter_covers_aliases_joins_columns_and_service_readers(db, people, on):
-    """ცენტრალური ფილტრი — aliased (dispute_operator), join (stats), სვეტების select; გამორთულზე — არ მოქმედებს."""
+    """ცენტრალური ფილტრი — aliased (dispute_operator), join (stats), სვეტების select; FIX1 P1-1: გამორთულზეც მოქმედებს."""
     from sqlalchemy.orm import aliased
     it = flow(db, people, "7720121")
     assert "ok" in _q(_revert(login(people["admin"], D.ADMIN), it, _ev(db, it, "sent").id))
@@ -410,9 +411,11 @@ def test_hidden_filter_covers_aliases_joins_columns_and_service_readers(db, peop
                      .where(QcItem.id == it.id)) == 1
     assert set(db.scalars(select(QcEvent.action).where(QcEvent.item_id == it.id))) == {"sent"}
     assert db.scalar(select(QcEvent).where(QcEvent.action == "field_responded", QcEvent.item_id == it.id)) is None
-    # ფილტრი გამორთულ რეჟიმში არ მოქმედებს (ნაგულისხმევი)
+    # FIX1 P1-1 (Codex 0dcb12b): flag OFF დამალულს არ აჩენს — დამალული დამალულია ყველასთვის
     R.ENABLED = False
     try:
-        assert db.scalar(select(func.count(QcEvent.id)).where(QcEvent.item_id == it.id)) == 3
+        assert db.scalar(select(func.count(QcEvent.id)).where(QcEvent.item_id == it.id)) == 1
+        assert db.scalar(select(func.count(QcEvent.id)).where(QcEvent.item_id == it.id)
+                         .execution_options(include_hidden=True)) == 3
     finally:
         R.ENABLED = True

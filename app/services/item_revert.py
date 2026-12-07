@@ -9,12 +9,18 @@ T-072 (ლუკა, 2026-12-04): ადმინი — ოქმის და�
     სიები, მრიცხველები, სტატისტიკა, ექსპორტი (ცენტრალური loader criteria, `do_orm_execute`). გამონაკლისი — `include_hidden`
     (ადმინის ბაცი ისტორია, ეს სერვისი, განაწილების rollback-ის „შეხებულია“ შემოწმება).
   • დაბრუნება ოქმის ისტორიაში არ იწერება — მხოლოდ item_reverts + audit_log („item_reverted“).
+  • FIX1 (Codex NO-GO 0dcb12b):
+      P1-1 flag მხოლოდ მოქმედებას და მის UI-ს მართავს; დამალვა მოქმედებს ყოველთვის, როცა qc_event_hidden არსებობს.
+      P1-2 ადამიანები ზუსტად (source-ით); PID-ით მიბმული ამზომველის შექმნა / წაშლა საჭიროა → ეტაპი არ ბრუნდება (PID_BLOCK).
+      P2-3 operator_id-ის ცვლილებას აუზის assigned_to_id იმავე ტრანზაქციაში მიჰყვება (pool.on_reassign).
+      P2-4 ოქმის საკეტი (SELECT … FOR UPDATE) → ვერსია → guard-ები და ისტორია საკეტის ქვეშ; წაშლის მოთხოვნის guard —
+           ცხრილის არსებობით; ღია მოთხოვნის შემქმნელებიც იმავე საკეტს იღებენ (item_lock.lock). ვერსია: არასწორი 400, ძველი 409.
   • ბაცი ნაბიჯი (დამალული) ადმინს შეუძლია დააჭიროს — იგივე მექანიზმი ორივე მიმართულებით. path(X) — design §6.
 """
 import datetime as dt
 import os
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, inspect as sa_inspect, select, update
 from sqlalchemy.orm import Session, with_loader_criteria
 from sqlalchemy import event as sa_event
 
@@ -32,7 +38,16 @@ LEGACY_ACTIONS = frozenset({"legacy_import", "legacy_history", "legacy_note", "s
 
 
 class RevertError(Exception):
-    """მომხმარებლისთვის გასაგები შეცდომა (route — rollback + შეტყობინება)."""
+    """მომხმარებლისთვის გასაგები შეცდომა (route — rollback + შეტყობინება). status — კონტროლირებადი 4xx (ვერსია)."""
+
+    def __init__(self, msg, status=None):
+        super().__init__(msg)
+        self.status = status
+
+
+PID_BLOCK = "ამ ეტაპზე დაბრუნება შეუძლებელია: ამზომველის დაცული მიბმა (განაწილებიდან) ზუსტად ვერ აღდგება."
+INCOMPLETE = "ამ ეტაპზე ზუსტად დაბრუნება შეუძლებელია (ისტორია არასრულია)."
+STALE = "ოქმი ამასობაში შეიცვალა — განაახლეთ გვერდი."
 
 
 def enabled() -> bool:
@@ -40,9 +55,37 @@ def enabled() -> bool:
 
 
 # ── დამალული მოვლენები — ყველა ORM SELECT-ში (ცენტრალურად) ──────────────────────────────────────────
+# FIX1 P1-1: flag-ისგან დამოუკიდებლად. ცხრილის არსებობა: დადებითი — სამუდამოდ (url-ზე), უარყოფითი — მხოლოდ ტრანზაქციაში
+# (migration-მდე ჩვეულებრივი ქცევა; migration-ის შემდეგ შემდეგივე ტრანზაქცია ხედავს).
+_hid: set = set()
+
+
+def reset_cache():
+    _hid.clear()
+
+
+def hiding_active(session) -> bool:
+    info = session.info
+    if "hid_tx" in info:
+        return info["hid_tx"]
+    conn = session.connection()
+    key = str(conn.engine.url)
+    ok = key in _hid or sa_inspect(conn).has_table("qc_event_hidden")
+    if ok:
+        _hid.add(key)
+    info["hid_tx"] = ok
+    return ok
+
+
+@sa_event.listens_for(Session, "after_transaction_end")
+def _hid_end(session, transaction):
+    if transaction.parent is None:
+        session.info.pop("hid_tx", None)
+
+
 @sa_event.listens_for(Session, "do_orm_execute")
 def _hide(state):
-    if not ENABLED or not state.is_select or state.execution_options.get("include_hidden"):
+    if not state.is_select or state.execution_options.get("include_hidden") or not hiding_active(state.session):
         return
     state.statement = state.statement.options(
         with_loader_criteria(QcEvent, lambda cls: ~exists().where(QcEventHidden.event_id == cls.id),
@@ -136,6 +179,8 @@ class History:
             f = d.get("f", eid)
             self.inner.update(i for i in self.by_id if f <= i < eid)
         self.legacy = bool(item.is_legacy) or any(e.approx or e.action in LEGACY_ACTIONS for e in self.events)
+        self.why = {}                                     # event_id → რატომ ვერ ბრუნდება (PID_BLOCK)
+        self._now_people = None
 
     @property
     def visible(self):
@@ -186,6 +231,12 @@ class History:
                 if not _old_rule(ctx, ev, cols):
                     return None
                 S = {c: U.ser(v) for c, v in cols.items()}
+        if self._now_people is None:
+            self._now_people = U.people_of(self.db, self.item.id)
+        why = _people_block(people, self._now_people)
+        if why:
+            self.why[x] = why
+            return None
         return {"cols": S, "codes": codes, "people": people, "path": self.path(x)}
 
     def current(self):
@@ -200,7 +251,7 @@ def timeline_flags(db, item) -> dict:
     out = {}
     for e in h.events:
         ok = e.id != cur and h.state_at(e.id) is not None
-        out[e.id] = {"hidden": e.id in h.hidden, "revertible": ok}
+        out[e.id] = {"hidden": e.id in h.hidden, "revertible": ok, "reason": h.why.get(e.id)}
     return {"flags": out, "events": h.events}
 
 
@@ -209,9 +260,8 @@ def _guards(db, item):
         raise RevertError("ოქმი არქივშია — ჯერ აღადგინეთ არქივიდან.")
     open_ = [db.scalar(select(VerdictRequest.id).where(VerdictRequest.item_id == item.id,
                                                        VerdictRequest.status == "pending").limit(1))]
-    from .archive import enabled as arch_on
     from .decision_change import table_present
-    if arch_on():
+    if sa_inspect(db.connection()).has_table(ItemDeleteRequest.__tablename__):   # FIX1 P2-4: ცხრილით, არა flag-ით
         open_.append(db.scalar(select(ItemDeleteRequest.id).where(ItemDeleteRequest.item_id == item.id,
                                                                   ItemDeleteRequest.status == "pending").limit(1)))
     if table_present(db):
@@ -231,6 +281,16 @@ def revert(db, item, user, role, target_id, version=None) -> ItemRevert:
         target_id = int(target_id)
     except (TypeError, ValueError):
         raise RevertError("ეტაპი ვერ მოიძებნა.") from None
+    v_form = _version(version)
+    # FIX1 P2-4: ოქმის საკეტი პირველი — ვერსია, guard-ები და ისტორია მის ქვეშ (PG: FOR UPDATE; SQLite — ჩაწერა სერიულია)
+    locked = db.execute(select(QcItem).where(QcItem.id == item.id).with_for_update()
+                        .execution_options(populate_existing=True)).scalar_one_or_none()
+    if locked is None:
+        raise RevertError("ოქმი ვერ მოიძებნა.", 404)
+    item = locked
+    v_seen = item.version
+    if v_form is not None and v_form != v_seen:
+        raise RevertError(STALE, 409)
     _guards(db, item)
     h = History(db, item)
     if target_id not in h.by_id:
@@ -239,8 +299,7 @@ def revert(db, item, user, role, target_id, version=None) -> ItemRevert:
         raise RevertError("ოქმი უკვე ამ ეტაპზეა.")
     st = h.state_at(target_id)
     if st is None:
-        raise RevertError("ამ ეტაპზე ზუსტად დაბრუნება შეუძლებელია (ისტორია არასრულია).")
-    v_seen = item.version if version in (None, "") else int(version)
+        raise RevertError(h.why.get(target_id) or INCOMPLETE)
     tip = current_state(db, item)
     before = list(h.visible)
     db.info["undo_skip"] = True                            # დაბრუნება თავად undo-log-ში არ იწერება
@@ -248,7 +307,10 @@ def revert(db, item, user, role, target_id, version=None) -> ItemRevert:
     n = db.execute(update(QcItem).where(QcItem.id == item.id, QcItem.version == v_seen)
                    .values(version=QcItem.version + 1, updated_at=dt.datetime.now(), **cols)).rowcount
     if n != 1:
-        raise RevertError("ოქმი ამასობაში შეიცვალა — განაახლეთ გვერდი.")
+        raise RevertError(STALE, 409)
+    if "operator_id" in cols:                              # FIX1 P2-3: აუზის assigned_to_id — იმავე ტრანზაქციაში
+        from . import pool
+        pool.on_reassign(db, item.id, cols["operator_id"])
     if st["codes"] != tip["codes"]:
         db.execute(delete(QcItemCode).where(QcItemCode.item_id == item.id))
         for c, src in st["codes"]:
@@ -273,8 +335,37 @@ def revert(db, item, user, role, target_id, version=None) -> ItemRevert:
     return rv
 
 
+def _version(v):
+    """ფორმის ვერსია: ცარიელი → None (ჩატვირთული ვერსია); მხოლოდ დადებითი მთელი, სხვა → 400."""
+    s = "" if v is None else str(v).strip()
+    if not s:
+        return None
+    if not (s.isascii() and s.isdigit()) or int(s) < 1:
+        raise RevertError("გვერდის ვერსია არასწორია — განაახლეთ გვერდი.", 400)
+    return int(s)
+
+
+def _pkey(p):
+    return p[0], p[1], p[2]
+
+
+def _people_block(target, tip):
+    """FIX1 P1-2: სამიზნე სიაზე გადასვლა ახალ სტრიქონს ქმნის ან არსებულს შლის — PID-ით მიბმული (ან ძველი ფორმატი, source
+    უცნობია) ზუსტად ვერ აღდგება და PID-ი დაიკარგებოდა → PID_BLOCK. დამთხვევა — როგორც _set_people."""
+    left = list(tip)
+    for w in target:
+        m = next((r for r in left if _pkey(r) == _pkey(w)), None)
+        if m is None:
+            if len(w) < 7 or w[6]:
+                return PID_BLOCK
+        else:
+            left.remove(m)
+    return PID_BLOCK if any(len(r) < 7 or r[6] for r in left) else None
+
+
 def _set_people(db, item_id, people):
-    """ადამიანები სამიზნე სიაზე — მინიმალური ცვლილებით (არსებული სტრიქონები, მათი id და მიბმული მონაცემი რჩება)."""
+    """ადამიანები სამიზნე სიაზე — მინიმალური ცვლილებით (არსებული სტრიქონები, მათი id და მიბმული მონაცემი რჩება).
+    source — ზუსტად (FIX1). PID-ით მიბმული სტრიქონი აქ არც იქმნება, არც იშლება (_people_block)."""
     rows = db.scalars(select(ItemPerson).where(ItemPerson.item_id == item_id)).all()
     want = [dict(zip(U.PERSON_COLS, p)) for p in people]
     left = list(rows)
@@ -285,6 +376,7 @@ def _set_people(db, item_id, people):
         else:
             left.remove(m)
             m.position, m.is_primary = w["position"], w["is_primary"]
+            if "source" in w:
+                m.source = w["source"]
     for r in left:
         db.delete(r)
-

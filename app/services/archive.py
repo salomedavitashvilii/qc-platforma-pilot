@@ -98,6 +98,8 @@ def request(db, item, user, role, reason) -> ItemDeleteRequest:
     reason = _reason(reason)
     if not can_request(item, user, role):
         raise ArchiveError("წაშლის მოთხოვნა შესაძლებელია მხოლოდ საკუთარ (არაარქივირებულ) ოქმზე.")
+    from . import item_lock
+    item_lock.lock(db, item.id)                        # T-072 FIX1 P2-4: ოქმის საკეტი (ეტაპზე დაბრუნებასთან)
     if pending_request(db, item.id) is not None:
         raise ArchiveError("ამ ოქმზე წაშლის მოთხოვნა უკვე განხილვის მოლოდინშია.")
     req = ItemDeleteRequest(item_id=item.id, requested_by_id=user.id, reason=reason, status="pending")

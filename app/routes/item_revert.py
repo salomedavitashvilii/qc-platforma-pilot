@@ -33,6 +33,8 @@ async def revert_item(item_id: int, request: Request, ctx=Depends(require(D.ADMI
         db.commit()
     except R.RevertError as e:
         db.rollback()
+        if e.status:                                       # FIX1 P2-4: არასწორი (400) / ძველი (409) ვერსია — კონტროლირებადი 4xx
+            raise HTTPException(e.status, str(e)) from None
         return redirect(back, err=str(e))
     except Exception:
         db.rollback()
