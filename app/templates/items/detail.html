@@ -69,8 +69,10 @@
       <form class="arch-pop" method="post" action="/items/{{ item.id }}/{{ 'archive' if archive.can_archive else 'delete-request' }}">
         {% if archive.can_archive %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
         <p class="arch-lead">{% if archive.can_archive %}ოქმი გადავა არქივში: სიებიდან და სტატისტიკიდან გაქრება, ფიზიკურად არ წაიშლება.{% else %}წაშლის მოთხოვნა გაეგზავნება QC მენეჯერს. ოქმი სიაში რჩება გადაწყვეტილებამდე.{% endif %}</p>
-        <label class="label" for="arch-reason">მიზეზი <span class="muted small">(სავალდებულო)</span></label>
-        <textarea id="arch-reason" name="reason" required maxlength="1000" placeholder="რატომ უნდა წაიშალოს ეს ოქმი…"></textarea>
+        {#- T-071 (ლუკა 2026-12-04): ადმინის პირდაპირ არქივირებას მიზეზი არ სჭირდება (სერვერიც ასე იღებს); QC მენეჯერს და ოპერატორის მოთხოვნას — სავალდებულო -#}
+        {% set arch_opt = archive.can_archive and ctx.role == D.ADMIN %}
+        <label class="label" for="arch-reason">მიზეზი <span class="muted small">({{ 'არასავალდებულო' if arch_opt else 'სავალდებულო' }})</span></label>
+        <textarea id="arch-reason" name="reason"{% if not arch_opt %} required{% endif %} maxlength="1000" placeholder="რატომ უნდა წაიშალოს ეს ოქმი…"></textarea>
         <div class="form-actions">
           <button class="btn btn-secondary btn-sm" type="button" data-arch-cancel>გაუქმება</button>
           <button class="btn btn-danger btn-sm" type="submit" data-confirm="{{ 'არქივირდეს ოქმი ' ~ item.protocol_number ~ '? ოქმი სიებიდან გაქრება.' if archive.can_archive else 'გაეგზავნოს წაშლის მოთხოვნა ოქმზე ' ~ item.protocol_number ~ '?' }}">{{ 'არქივირება' if archive.can_archive else 'მოთხოვნის გაგზავნა' }}</button>
@@ -927,12 +929,26 @@
   <div class="card">
     <div class="card-head"><h2>ისტორია</h2><span class="muted small">{{ events|length }} ჩანაწერი</span></div>
     <div class="card-body">
+      {#- T-072 (Backend 0dcb12b): ადმინს — სრული ისტორია. e.hidden — დამალული ნაბიჯი (ბაცად + „დამალული“);
+          e.revertible — წრეზე დაჭერა → დადასტურება → POST /items/{id}/revert (event_id + version). სხვა როლს ეს ველები არ აქვს. -#}
+      {% set can_revert = ctx.role == D.ADMIN and not ctx.viewer %}
       <ol class="timeline">
       {% for e in events|reverse %}
-        <li class="tl a-{{ e.action }}{% if e.action == 'decision_changed' and e.data %} a-{{ 'qc_returned' if e.data.to == 'return' else 'qc_confirmed' }}{% endif %}">
+        {% set e_hidden = e.hidden|default(false) %}
+        {% set e_rev = can_revert and e.revertible|default(false) %}
+        <li class="tl a-{{ e.action }}{% if e.action == 'decision_changed' and e.data %} a-{{ 'qc_returned' if e.data.to == 'return' else 'qc_confirmed' }}{% endif %}{% if e_hidden %} is-hidden{% endif %}{% if e_rev %} is-revertible{% endif %}">
+          {% if e_rev %}
+          <form class="tl-revert" method="post" action="/items/{{ item.id }}/revert">
+            <input type="hidden" name="event_id" value="{{ e.id }}">
+            <input type="hidden" name="version" value="{{ item.version }}">
+            <button class="dot dot-btn" type="submit" title="ამ ეტაპზე დაბრუნება" aria-label="ამ ეტაპზე დაბრუნება: {{ EVENT_LABELS.get(e.action, e.action) }}, {{ e|event_dt }}"
+                    data-confirm="დავაბრუნო ამ ეტაპზე?&#10;&#10;გაფრთხილება: უკვე გაგზავნილ მეილებს და იმას, რაც ველმა უკვე ნახა, ეს ვერ დააბრუნებს. შემდეგი ნაბიჯები ისტორიაში დაიმალება (ადმინს ბაცად უჩანს და დაჭერით შეუძლია დაბრუნდეს)."></button>
+          </form>
+          {% else %}
           <span class="dot"></span>
+          {% endif %}
           <div class="when">{{ e|event_dt }}{% if e.approx %} · <span title="ძველი ცხრილი სტატუსებსა და დროებს ზედ წერდა — ზუსტი ქრონოლოგია აღდგენადი არ არის">მიახლოებით</span>{% endif %}</div>
-          <div class="what">{{ EVENT_LABELS.get(e.action, e.action) }}
+          <div class="what">{% if e_hidden %}<span class="tag tl-hidden-tag">დამალული</span> {% endif %}{{ EVENT_LABELS.get(e.action, e.action) }}
             {% if e.data and e.data.response %} — {{ RESPONSE_LABELS.get(e.data.response, e.data.response) }}{% endif %}
             {% if e.action in ('sent', 'clarification_resolved') and e.data and e.data.verdict %} — {{ VERDICT_LABELS[e.data.verdict] }}{% endif %}
             {% if e.action in ('verdict_changed', 'verdict_change_requested', 'verdict_change_approved', 'verdict_change_rejected') and e.data %} — {{ VERDICT_LABELS.get(e.data.before or e.data.get('from'), '—') }} → {{ VERDICT_LABELS.get(e.data.verdict or e.data.get('to'), '—') }}{% endif %}

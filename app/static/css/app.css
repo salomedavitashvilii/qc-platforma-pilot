@@ -874,6 +874,16 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .tl.a-qc_returned .dot, .tl.a-qcm_rejected .dot, .tl.a-manager_rejected .dot { border-color: var(--neg); }
 .tl.a-manager_approved .dot { border-color: var(--c-blue); }
 .tl.a-legacy_import .dot { border-color: var(--cla); border-style: dashed; }
+/* T-072 (ადმინი): დამალული ნაბიჯი — ბაცად (ტექსტი --muted: კონტრასტი ≥ 4.5:1 რჩება) + „დამალული“; წყვეტილი წრე.
+   დაბრუნებადი ნაბიჯის წრე — ღილაკი (რგოლით), დაჭერის ზონა 44px; დადასტურება — data-confirm */
+.tl.is-hidden .when, .tl.is-hidden .what, .tl.is-hidden .who, .tl.is-hidden .text { color: var(--muted); }
+.tl.is-hidden .dot { border-style: dashed; background: var(--card); }
+.tl-hidden-tag { margin-right: 4px; }
+.tl-revert { margin: 0; }
+.tl .dot-btn { padding: 0; cursor: pointer; font: inherit; transition: transform var(--t-fast), box-shadow var(--t-fast); }
+.tl .dot-btn::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; }
+.tl.is-revertible .dot-btn { box-shadow: 0 0 0 4px var(--card), 0 0 0 5px var(--accent-line); }
+.tl .dot-btn:hover { transform: scale(1.2); box-shadow: 0 0 0 4px var(--card), 0 0 0 6px var(--accent); }
 .tl .when { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tl .what { font-weight: 650; font-size: 13.5px; margin-top: 1px; }
 .tl .who { font-size: 12.5px; color: var(--text-2); }
