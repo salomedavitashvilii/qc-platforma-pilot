@@ -49,7 +49,7 @@ import uuid
 
 from sqlalchemy import case, exists, func, inspect as sa_inspect, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, selectinload
 
 from .. import domain as D
 from .. import scope
@@ -153,7 +153,7 @@ def _item_events(db, ctx, since, star, where, later=None):
         e2 = aliased(QcEvent)
         cols.append(exists().where(e2.item_id == QcEvent.item_id, e2.id > QcEvent.id, e2.action.in_(later)))
     q = (select(*cols).join(QcItem, QcItem.id == QcEvent.item_id).where(vis, win, *where)
-         .order_by(QcEvent.id.desc()).limit(500))
+         .options(selectinload(QcEvent.actor)).order_by(QcEvent.id.desc()).limit(500))
     return db.execute(q).all()
 
 
@@ -197,7 +197,7 @@ def operator_letters(db, ctx, since, star):
     rows = db.execute(select(QcEvent, QcItem.cadcode, later_qc).join(QcItem, QcItem.id == QcEvent.item_id)
                       .where(scope.item_filter(ctx), QcItem.state != D.ARCHIVED, *where,
                              or_(QcEvent.at >= since, QcEvent.id.in_(_ids(star, "e") or [-1])))
-                      .order_by(QcEvent.id.desc()).limit(500)).all()
+                      .options(selectinload(QcEvent.actor)).order_by(QcEvent.id.desc()).limit(500)).all()
     out += [_ev_letter(ctx, "op_returned", True, r) for r in rows]
     out += pool_letters(db, since, star)
     return out
