@@ -2,11 +2,12 @@
 {% from "_macros.html" import kind_tag with context %}
 {% block title %}არქივი{% endblock %}
 {% block content %}
-{# context (Backend route `archive_page`): archive = /api/qc/archive-ის `archive` (მხოლოდ ნახვა) #}
+{# context (Backend route `archive_page`): archive = /api/qc/archive-ის `archive`; can_restore — T-071, მხოლოდ ადმინი (View As-ის გარეშე) #}
 <div class="page-head">
   <div>
     <h1>არქივი</h1>
-    <div class="sub">არქივირებული (წაშლილი) ოქმები — მხოლოდ ნახვა. ოქმი ფიზიკურად არ იშლება.</div>
+    <div class="sub">არქივირებული (წაშლილი) ოქმები{% if not can_restore %} — მხოლოდ ნახვა{% endif %}. ოქმი ფიზიკურად არ იშლება.</div>
+    {% if can_restore %}<p class="hint">„აღდგენა“ ოქმს აბრუნებს არქივირებამდე არსებულ მდგომარეობაში (მიზეზი არასავალდებულოა). არქივირებისას დახურული მოთხოვნები (სტატუსის შეცვლა, გადაწყვეტილების შეცვლა, წაშლა) დახურული რჩება.</p>{% endif %}
   </div>
   <span class="chip">{{ archive|length|num }}</span>
 </div>
@@ -14,7 +15,7 @@
   {% if archive %}
   <div class="card-body flush table-wrap">
     <table class="data">
-      <thead><tr><th>საკადასტრო კოდი</th><th>არქივირდა</th><th>ვინ</th><th>მიზეზი</th><th>მოთხოვნა</th></tr></thead>
+      <thead><tr><th>საკადასტრო კოდი</th><th>არქივირდა</th><th>ვინ</th><th>მიზეზი</th><th>მოთხოვნა</th>{% if can_restore %}<th>აღდგენა</th>{% endif %}</tr></thead>
       <tbody>
       {% for a in archive %}
         <tr>
@@ -24,6 +25,15 @@
           <td>{{ a.archived_by or '—' }}{% if a.archived_by_role %}<div class="muted small">{{ ROLE_SHORT.get(a.archived_by_role, a.archived_by_role) }}</div>{% endif %}</td>
           <td class="arch-cell">{{ a.reason or '—' }}</td>
           <td class="arch-cell">{% if a.direct %}<span class="muted">პირდაპირ</span>{% else %}{{ a.requested_by or '—' }}<div class="muted small">{{ a.request_reason or '' }}</div>{% endif %}</td>
+          {% if can_restore %}
+          <td>
+            <form class="dr-decide" method="post" action="/qc/archive/{{ a.item_id }}/restore">
+              <label class="sr" for="rs-{{ a.item_id }}">აღდგენის მიზეზი</label>
+              <input id="rs-{{ a.item_id }}" type="text" name="reason" maxlength="1000" placeholder="მიზეზი (არასავალდებულო)">
+              <button class="btn btn-sm" type="submit" data-confirm="აღდგეს ოქმი {{ a.cadcode }}? დაბრუნდება არქივირებამდე არსებულ მდგომარეობაში; დახურული მოთხოვნები არ აღდგება.">აღდგენა</button>
+            </form>
+          </td>
+          {% endif %}
         </tr>
       {% endfor %}
       </tbody>

@@ -96,7 +96,8 @@ def test_direct_archive_rules_and_blocked_cases(db, people, on):
     # 2026-11-18 (სალომე): ისტორიული გასავლელი ოქმიც არქივირდება (ადრე — აკრძალული იყო)
     assert "ok" in _q(_post(login(people["qcm"], D.QC_MANAGER), f"/items/{leg.id}/archive", reason="ისტორიული"))[1]
     c = login(people["admin"], D.ADMIN)
-    assert "err" in _q(_post(c, f"/items/{p.id}/archive", reason=""))[1]
+    # T-071 (ლუკა 2026-12-04 14:14Z): ადმინს მიზეზი არ სჭირდება; QC მენეჯერს — სავალდებულო (უცვლელი)
+    assert "err" in _q(_post(login(people["qcm"], D.QC_MANAGER), f"/items/{p.id}/archive", reason=""))[1]
     assert "ok" in _q(_post(c, f"/items/{p.id}/archive", reason="ტესტის ჩანაწერი"))[1]
     assert "err" in _q(_post(c, f"/items/{p.id}/archive", reason="ორჯერ"))[1]               # უკვე არქივშია
     db.expire_all()
