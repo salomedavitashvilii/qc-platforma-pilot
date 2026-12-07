@@ -136,4 +136,6 @@ def test_no_inline_styles_on_item_and_disputes_pages():
 def test_mark_scroll_measures_after_layout():
     # T-070 P3: სიის ჩატვირთვისას იძულებითი reflow-ის ნაცვლად ResizeObserver; ძველი ბრაუზერისთვის — სარეზერვო გზა
     assert "new ResizeObserver(function (entries) { entries.forEach(function (en) { markScroll(en.target); }); })" in JS
-    assert "if (scrollRO) scrollRO.observe(w); else markScroll(w);" in JS
+    assert "if (scrollRO) { scrollRO.observe(w); scrollWatched.add(w); } else markScroll(w);" in JS
+    # T-070-F1 (Codex P3): htmx-ით ჩანაცვლებულ (DOM-იდან მოხსნილ) .table-wrap-ზე დაკვირვება წყდება
+    assert "if (!w.isConnected) { scrollRO.unobserve(w); scrollWatched.delete(w); }" in JS

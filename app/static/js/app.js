@@ -78,11 +78,16 @@
   }
   const scrollRO = 'ResizeObserver' in window
     ? new ResizeObserver(function (entries) { entries.forEach(function (en) { markScroll(en.target); }); }) : null;
+  // T-070-F1 (Codex P3): htmx-ით ჩანაცვლებული (DOM-იდან მოხსნილი) .table-wrap-ს თვალყური აღარ ედევნება — მეხსიერებაში არ რჩება
+  const scrollWatched = new Set();
   function initTableScroll() {
+    if (scrollRO) scrollWatched.forEach(function (w) {
+      if (!w.isConnected) { scrollRO.unobserve(w); scrollWatched.delete(w); }
+    });
     document.querySelectorAll('.table-wrap').forEach(function (w) {
       if (w.dataset.scrollHint) { if (!scrollRO) markScroll(w); return; }
       w.dataset.scrollHint = '1';
-      if (scrollRO) scrollRO.observe(w); else markScroll(w);
+      if (scrollRO) { scrollRO.observe(w); scrollWatched.add(w); } else markScroll(w);
       w.addEventListener('scroll', function () { markScroll(w); }, { passive: true });
     });
   }
