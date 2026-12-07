@@ -61,7 +61,8 @@ def test_disputes_subtab_and_view_label_for_qcm(db, people, two, who, role):
 def test_operator_disputes_labels_unchanged(db, people, two):
     html = login(people["op"], D.QC_OPERATOR).get("/qc/disagreements?kind=all&sub=returned").text
     # სალომე (2026-12-03): ღილაკი „ხელახლა განხილვა →“ და სტრიქონის ნიშნები მოიხსნა; ქვე-ჩანართი „ხელახლა გასავლელი“ რჩება
-    assert "ხელახლა გასავლელი" in html and listed(html, "7970001") and "ხელახლა განხილვა →" not in html and "ოპერატორთან<" not in html
+    # T-070 #5: „ოპერატორთან“ ახლა „ვისთანაა“ სვეტის ტექსტია — ნიშანი (tag) კი არ ბრუნდება
+    assert "ხელახლა გასავლელი" in html and listed(html, "7970001") and "ხელახლა განხილვა →" not in html and 'class="tag tag-warn"' not in html
 
 
 # --- req2 (ლუკა, 2026-12-01): ამზომველის შეცვლა ნებისმიერ მდგომარეობაში — დახურული და არქივიც ---------------------------

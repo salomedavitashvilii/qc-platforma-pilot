@@ -227,6 +227,7 @@ EVENT_LABELS = {
     "delete_requested": "წაშლის მოთხოვნა",
     "delete_rejected": "წაშლის მოთხოვნა უარყოფილია",
     "archived": "ოქმი არქივირებულია (წაშლილი)",
+    "restored": "ოქმი აღდგენილია არქივიდან",                                                   # T-071
     "surveyor_assigned": "ამზომველი მიეთითა ხელით (სპორადული)",
     "decision_change_requested": "გადაწყვეტილების შეცვლის მოთხოვნა",
     "decision_change_rejected": "გადაწყვეტილების შეცვლის მოთხოვნა უარყოფილია",

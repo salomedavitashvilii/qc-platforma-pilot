@@ -70,7 +70,13 @@ def test_build_covers_every_state(built):
     assert roles == set(D.ROLES)
     kinds = {k for (k,) in query(db, "SELECT DISTINCT kind FROM qc_items")}
     assert kinds == {D.SYSTEMATIC, D.SPORADIC}
-    assert query(db, "SELECT COUNT(*) FROM qc_items")[0][0] == int(ITEMS)
+    assert query(db, "SELECT COUNT(*) FROM qc_items")[0][0] == int(ITEMS) + 2      # + D-017 (T-072 / T-073) — 2 სპორადული
+    # D-017: undo-log თითო ეტაპზე (სერვერის hook-ები), ადმინის შეტყობინება ყველა აქტიურს, აუზის ატვირთვა, შენიშვნა
+    assert query(db, "SELECT COUNT(*) FROM qc_event_undo")[0][0] > int(ITEMS)
+    assert query(db, "SELECT COUNT(*) FROM mail_letters WHERE kind = 'broadcast'")[0][0] ==         query(db, "SELECT COUNT(*) FROM users WHERE active = 1")[0][0]
+    assert query(db, "SELECT COUNT(*) FROM dist_pool_uploads WHERE item_count > 0")[0][0] >= 1
+    assert query(db, "SELECT COUNT(*) FROM sporadic_imports WHERE item_count > 0")[0][0] >= 1     # FIX2 P2-4
+    assert query(db, "SELECT COUNT(*) FROM item_person_pids")[0][0] == 0         # 🔐 ჩანაცვლებისას წაიშალა
     assert query(db, "SELECT COUNT(*) FROM preqc_checks")[0][0] > 0
     assert query(db, "SELECT COUNT(*) FROM emails")[0][0] > 0
     assert (out / "distributor.sqlite").is_file() and (out / "sporadic_demo.xlsx").is_file()

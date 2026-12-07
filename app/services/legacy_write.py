@@ -404,7 +404,8 @@ def _touched(db, it, run_id) -> list[str]:
         if cur[k] != snap.get(k):
             why.append(f"შეიცვალა: {k}")
     if any((data or {}).get("import_run") != run_id
-           for (data,) in db.execute(select(QcEvent.data).where(QcEvent.item_id == it.id))):
+           for (data,) in db.execute(select(QcEvent.data).where(QcEvent.item_id == it.id)
+                                     .execution_options(include_hidden=True))):      # T-072: დამალულიც „შეხებაა“
         why.append("ახალი მოვლენა ისტორიაში")
     rv = db.get(QcReview, it.id)
     if rv is not None and (rv.source != SRC or rv.reviewer_id is not None):   # იმპორტისას შექმნილი შეფასება სამუშაო არ არის

@@ -1,7 +1,7 @@
 {% from "_macros.html" import state_chip, verdict, response, pager, legend, surveyors, surveyor_cells, kind_tag, presence with context %}
 {% from "_icons.html" import icon %}
 <div class="card">
-  <div class="card-head">{{ legend('field') }}<span class="muted small">{{ total|num }} შემთხვევა</span></div>
+  <div class="card-head">{{ legend('field') }}<span class="muted small" data-results-count>{{ total|num }} შემთხვევა</span></div>
   <div class="card-body flush table-wrap proto-wrap">
     {% if rows %}
     {#- T-068b: ოქმების ცხრილი (იხ. qc/_table.html); „QC კომენტარი“ და „კოდები“ — მხოლოდ ოქმის გვერდზე -#}

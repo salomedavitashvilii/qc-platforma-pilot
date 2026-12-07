@@ -392,7 +392,9 @@ p:last-child { margin-bottom: 0; }
 .qh-n { font-size: 14px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
 #qh-all:checked ~ .qh-seg [for="qh-all"], #qh-sv:checked ~ .qh-seg [for="qh-sv"], #qh-op:checked ~ .qh-seg [for="qh-op"] {
   background: var(--card); color: var(--text); box-shadow: var(--shadow-2), 0 0 0 1px var(--ring); }
-.qcm-hist .qh-r:focus-visible ~ .qh-seg { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* T-070 #9: ფოკუსი კლავიატურით — თვითონ არჩეულ ღილაკზე, მკაფიო ხაზით (--ring 7%-ით უხილავი იყო; DESIGN წესი 7) */
+#qh-all:focus-visible ~ .qh-seg [for="qh-all"], #qh-sv:focus-visible ~ .qh-seg [for="qh-sv"],
+#qh-op:focus-visible ~ .qh-seg [for="qh-op"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .qcm-hist .qh-empty { list-style: none; display: none; }
 #qh-all:checked ~ .rn-list .qh-empty-all, #qh-sv:checked ~ .rn-list .qh-empty-sv,
 #qh-op:checked ~ .rn-list .qh-empty-op { display: block; }
@@ -443,11 +445,12 @@ input[type=password], select, textarea {
   border: 1px solid var(--border-strong); border-radius: 9px; padding: 7px 11px; width: 100%;
   min-height: 38px; transition: border-color var(--t-fast), box-shadow var(--t-fast), background var(--t-fast);
 }
-input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
+input::placeholder, textarea::placeholder { color: var(--muted); }   /* T-070: კონტრასტი (75% — 4.5:1-ზე ნაკლები) */
 input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--text) 28%, var(--border-strong)); }
 textarea { min-height: 92px; resize: vertical; line-height: 1.6; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); background-color: var(--card);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }   /* T-070: select-ის ფოკუსი — როგორც სხვა ელემენტებზე */
 input[type=file] { font: inherit; font-size: 13px; color: var(--text-2); max-width: 100%; }
 input[type=file]::file-selector-button {
   font: inherit; font-size: 12.5px; font-weight: 600; margin-right: 10px; cursor: pointer;
@@ -528,7 +531,7 @@ input[type=file]::file-selector-button:hover { border-color: var(--accent); back
   background: color-mix(in srgb, var(--c, var(--c-gray)) 22%, var(--card)); box-shadow: inset 0 0 0 1.5px var(--c, var(--c-gray)); }
 .sw.gray { --c: var(--c-gray); } .sw.lightgreen { --c: var(--c-lightgreen); } .sw.green { --c: var(--c-green); }
 .sw.yellow { --c: var(--c-yellow); } .sw.orange { --c: var(--c-orange); } .sw.blue { --c: var(--c-blue); }
-.sw.draft { --c: var(--c-draft); }
+.sw.draft { --c: var(--c-draft); } .sw.crit { --c: var(--crit); }   /* T-070: „არ დათანხმებული“ (r-disputed) ლეგენდაში */
 
 /* ══ 9. ცხრილი ══════════════════════════════════════════════════════ */
 .table-wrap { overflow-x: auto; }
@@ -871,6 +874,16 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .tl.a-qc_returned .dot, .tl.a-qcm_rejected .dot, .tl.a-manager_rejected .dot { border-color: var(--neg); }
 .tl.a-manager_approved .dot { border-color: var(--c-blue); }
 .tl.a-legacy_import .dot { border-color: var(--cla); border-style: dashed; }
+/* T-072 (ადმინი): დამალული ნაბიჯი — ბაცად (ტექსტი --muted: კონტრასტი ≥ 4.5:1 რჩება) + „დამალული“; წყვეტილი წრე.
+   დაბრუნებადი ნაბიჯის წრე — ღილაკი (რგოლით), დაჭერის ზონა 44px; დადასტურება — data-confirm */
+.tl.is-hidden .when, .tl.is-hidden .what, .tl.is-hidden .who, .tl.is-hidden .text { color: var(--muted); }
+.tl.is-hidden .dot { border-style: dashed; background: var(--card); }
+.tl-hidden-tag { margin-right: 4px; }
+.tl-revert { margin: 0; }
+.tl .dot-btn { padding: 0; cursor: pointer; font: inherit; transition: transform var(--t-fast), box-shadow var(--t-fast); }
+.tl .dot-btn::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; }
+.tl.is-revertible .dot-btn { box-shadow: 0 0 0 4px var(--card), 0 0 0 5px var(--accent-line); }
+.tl .dot-btn:hover { transform: scale(1.2); box-shadow: 0 0 0 4px var(--card), 0 0 0 6px var(--accent); }
 .tl .when { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tl .what { font-weight: 650; font-size: 13.5px; margin-top: 1px; }
 .tl .who { font-size: 12.5px; color: var(--text-2); }
@@ -911,6 +924,7 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .peek { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; margin-left: 4px; vertical-align: middle;
   opacity: 0; transition: opacity var(--t-fast), background var(--t-fast), color var(--t-fast); }
 tr:hover .peek, .peek:focus-visible { opacity: 1; }
+@media (hover: none) { .peek { opacity: 1; } }   /* T-070: სენსორულ ეკრანზე (>1100px-იც) ღილაკი ყოველთვის ჩანს */
 .peek:hover { background: var(--accent-soft); color: var(--accent); }
 
 /* ══ 18. სტატისტიკა (qc-dashboard-main) ══════════════════════════════ */
@@ -1087,6 +1101,10 @@ footer.foot { color: var(--muted); font-size: 11.5px; text-align: center; paddin
 .qcm-fs { border: 0; padding: 0; margin: 0; min-width: 0; }
 .decision.pick { cursor: pointer; }
 .decision.pick h3 { display: flex; align-items: center; gap: 8px; }
+/* T-070: label-ში h3 / p აღარ არის (HTML-ის წესი) — იგივე ხედი span-ებით */
+.decision .dh { display: block; margin: 0; font-size: 14.5px; font-weight: 700; line-height: 1.25; }
+.decision.pick .dh { display: flex; align-items: center; gap: 8px; }
+.decision .dp { display: block; margin: 0; }
 .decision.pick input { width: 16px; height: 16px; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
 .decision.pick:has(input:checked) { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
 .decision.pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -2758,21 +2776,21 @@ table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400
    სიგანეზე ცხრილი .table-wrap-ში ჰორიზონტალურად გადაიხვევა — გვერდი არა. ტელეფონზე / პლანშეტზე — ბარათი, როგორც იყო. */
 .proto-wrap table.data .cad { font-family: inherit; font-size: .94em; letter-spacing: normal; color: var(--text); }
 @media (min-width: 1101px) {
-  /* სალომე (2026-12-03): კომპიუტერზე ცხრილი ეკრანში ეტევა — გადასქროლვის გარეშე, ერთ ხაზზე, კომპაქტურად;
-     გრძელი სახელი იჭრება „…“-ით (.ell; სრული — title-ში). */
+  /* სალომე (2026-12-03): კომპიუტერზე ცხრილი ეკრანში ეტევა — გადასქროლვის გარეშე, ერთ ხაზზე, კომპაქტურად.
+     T-070 #A2 (სალომე, 2026-12-04): სახელი ყოველთვის სრულად — გრძელი გადადის ახალ ხაზზე (.ell), „…“-ის გარეშე. */
   .proto-wrap table.data { width: 100%; font-size: 12.5px; }
   .proto-wrap table.data th, .proto-wrap table.data td { white-space: nowrap; vertical-align: middle; line-height: 1.4; padding: 8px 7px; }
   .proto-wrap table.data th:first-child, .proto-wrap table.data td:first-child { padding-left: 14px; }
   .proto-wrap table.data th { font-weight: 700; font-size: 11.5px; letter-spacing: .01em; color: var(--text-2); }
   .proto-wrap table.data .tag, .proto-wrap table.data .peek, .proto-wrap table.data .presence { vertical-align: middle; }
-  .proto-wrap .ell { display: inline-block; max-width: clamp(84px, 8.5vw, 180px); overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  .proto-wrap .ell { display: inline-block; max-width: clamp(84px, 8.5vw, 180px); white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
   .proto-wrap .chip { font-size: 11.5px; padding: 1px 8px 1px 7px; gap: 6px; }
   .proto-wrap .vchip, .proto-wrap .resp { font-size: 11.5px; }
 }
 /* T-068b R14: „უკან სიაში“ / „შემდეგი ოქმი“ — ოდნავ დიდი და bold (ყველა როლი) */
 .head-links .hl-main { font-size: 14.5px; font-weight: 700; }
 /* T-068b R4/R5: 3+ ამზომველი — „ამზომველი 2“-ის ზედა კუთხეში „+N“; მაუსით / ფოკუსით ჩანს დანარჩენი სახელები */
-.sv-more { display: inline-grid; place-items: center; min-width: 20px; height: 17px; padding: 0 5px; margin-left: 6px; border: 0;
+.sv-more { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; margin-left: 6px; border: 0;
   border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 700 10.5px/1 var(--font); cursor: help; position: relative; vertical-align: middle; }
 .sv-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sv-more[data-tip]:hover::after, .sv-more[data-tip]:focus-visible::after {
@@ -2780,10 +2798,147 @@ table.rep th.chk-off, table.rep .chk-off { color: var(--muted); font-weight: 400
   padding: 6px 9px; border-radius: 8px; background: var(--text); color: var(--card); font: 500 12px/1.35 var(--font); box-shadow: var(--shadow-2); }
 @media (min-width: 1101px) {
   .proto-wrap td.sv2 { position: relative; padding-right: 34px; }
-  .proto-wrap td.sv2 .sv-more { position: absolute; top: 5px; right: 6px; margin: 0; }
+  .proto-wrap td.sv2 .sv-more { position: absolute; top: 4px; right: 6px; margin: 0; }
+}
+/* T-070 #4: სენსორულ ეკრანზე / ბარათში მინიშნება არ იხსნება — დანარჩენი ამზომველები ჩანს ტექსტად (.sv-rest) */
+.sv-rest { display: none; }
+@media (max-width: 1100px), (hover: none) {
+  .proto-wrap .sv-more { display: none; }
+  .proto-wrap .sv-rest { display: inline; }
+}
+@media (min-width: 1101px) and (hover: none) { .proto-wrap td.sv2 { padding-right: 7px; } }
+/* T-070 (INF-009 P3): შეხების ზონა ≥ 44px ოქმის გვერდზე (DESIGN წესი 6) */
+@media (max-width: 760px), (pointer: coarse) {
+  :is(.qo-ws, .qo-uni) .qo-cad-copy { width: 44px; height: 44px; }
+  :is(.qo-ws, .qo-uni) .qo-redi { min-height: 44px; }
+  .qo-more > summary { display: flex; align-items: center; min-height: 44px; }
+  #code-add { height: auto; min-height: 44px; }
+  .qh-proto a, .qh-all-link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 /* სალომე (2026-12-03): სიის პირველი უჯრა — საკადასტრო კოდი ლურჯი ბმულით (ოქმის ნომრის ადგილას), გვერდით სახეობა */
 .cad-cell { white-space: nowrap; }
 table.data a.cad-link { font-weight: 650; font-variant-numeric: tabular-nums; }
 .cad-cell .tag { margin-left: 4px; }
 .tag.kind-systematic { background: color-mix(in srgb, var(--pos) 14%, var(--card)); color: var(--pos-ink); }
+/* T-070 #2/#3/#A2 (INF-009, 390px): ბარათში (≤1100px) გრძელი მდგომარეობა / სტატუსი / სახელი გადადის ახალ ხაზზე
+   (ბარათს overflow: hidden აქვს — ადრე იჭრებოდა); კოდის უჯრაში სახეობის ჭდე / „სწრაფი ნახვა“ საჭიროებისას — ქვედა ხაზზე. */
+@media (max-width: 1100px) {
+  table.data.cards td > * { min-width: 0; }
+  table.data.cards .chip, table.data.cards .vchip, table.data.cards .resp { white-space: normal; }
+  table.data.cards .chip { border-radius: var(--radius); }
+  .proto-wrap table.data.cards .ell { overflow-wrap: anywhere; }
+  .proto-wrap table.data.cards td.cad-cell { white-space: normal; flex-wrap: wrap; align-items: center; row-gap: 2px; }
+}
+/* T-070 (INF-009 P3, DESIGN წესი 1): ოქმის გვერდის / „არ დათანხმებულების“ inline style="…" → კლასები, ხედი უცვლელია.
+   !important — როგორც inline სტილს, ყველა სხვა წესს სჯობს (ზუსტად იგივე შედეგი). */
+.u-mt6 { margin-top: 6px !important; } .u-mt8 { margin-top: 8px !important; } .u-mt10 { margin-top: 10px !important; }
+.u-mt12 { margin-top: 12px !important; } .u-mt14 { margin-top: 14px !important; } .u-my8 { margin: 8px 0 !important; }
+.u-ind18 { margin: 4px 0 0 18px !important; } .u-minw240 { min-width: 240px !important; }
+.u-grow180 { flex: 1 !important; min-width: 180px !important; } .u-fs13 { font-size: 13px !important; }
+.u-mh56 { min-height: 56px !important; } .u-mh60 { min-height: 60px !important; }
+.u-mh64 { min-height: 64px !important; } .u-mh72 { min-height: 72px !important; }
+.u-g120 { grid-template-columns: 120px 1fr !important; }
+/* კლასის ზუსტ მნიშვნელობას ტესტები ამოწმებს (edit-box rh, small tl-diff) — დაშორება თვითონ კლასზე */
+details.edit-box.rh { margin-top: 14px !important; } ul.tl-diff { margin: 4px 0 0 18px !important; }
+/* „დაზუსტება — საბოლოო სტატუსი“: სამი ვარიანტი ერთ რიგში; ტელეფონზე (≤760px) — ორ სვეტად, როგორც სხვა სტატუსები (T-070 P3) */
+@media (min-width: 761px) { .verdicts.v3 { grid-template-columns: repeat(3, 1fr); } }
+/* ── T-073 „შეტყობინებები“ (პირველი ეტაპი): კონვერტი ზედა ზოლში, ქვეშ წითელი / ლურჯი წრე ციფრით (მხოლოდ წაუკითხავი);
+   ეკრანის შუაში <dialog>, საქაღალდეები მარცხნივ (სალომე, 2026-12-07); წერილზე ★ (ვარსკვლავით მონიშვნა);
+   ≤760px — მთელ ეკრანზე, საქაღალდეები ჩანართებად ზემოთ ── */
+.mail-btn { position: relative; width: 44px; height: 44px; }
+.mail-badge { position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); display: flex; gap: 2px; pointer-events: none; }
+.mail-badge:empty { display: none; }
+.mail-n { min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; font-size: 10.5px; line-height: 17px; font-weight: 650;
+  text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg); }
+/* წითელი — როგორც „არ ვეთანხმები“-ს ცხელი მრიცხველი (.cnt.hot): თეთრი ციფრი, მუქ თემაში მუქი (კონტრასტი ≥ 4.5:1) */
+.mail-n.imp { background: var(--crit); color: #fff; }
+:root[data-theme="dark"] .mail-n.imp { color: var(--inverse); }
+.mail-n.std { background: var(--accent); color: var(--accent-ink); }
+.mail-dlg { width: min(880px, calc(100vw - 48px)); height: min(640px, calc(100vh - 64px)); max-width: none; max-height: none;
+  padding: 0; border: 0; border-radius: var(--radius-lg); background: var(--card); color: var(--text);
+  box-shadow: var(--shadow-3), 0 0 0 1px var(--ring); overflow: hidden; }
+.mail-dlg::backdrop { background: rgba(10, 12, 18, .45); }
+html:has(.mail-dlg[open]) { overflow: hidden; }
+.mail-box { display: flex; flex-direction: column; height: 100%; }
+.mail-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 20px; border-bottom: 1px solid var(--hairline); }
+.mail-head h2 { margin: 0; flex: 1; font-size: 16px; font-weight: 650; }
+.mail-err { margin: 10px 16px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mail-panel { flex: 1; min-height: 0; transition: opacity var(--t-fast); }
+.mail-panel[aria-busy="true"] { opacity: .6; }
+.mail-state, .mail-empty { margin: 0; padding: 28px 20px; color: var(--muted); }
+.mail-wrap { display: grid; grid-template-columns: 212px minmax(0, 1fr); grid-template-areas: "nav list"; height: 100%; }
+.mail-folders { grid-area: nav; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; overflow-y: auto;
+  border-right: 1px solid var(--hairline); background: var(--card-2); }
+.mail-folder { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 12px;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.mail-folder:hover { background: var(--sunk); color: var(--text); }
+.mail-folder.on { background: var(--accent-soft); color: var(--text); font-weight: 650; }
+.mail-folder-n { font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mail-list { grid-area: list; min-height: 0; overflow-y: auto; }
+.mail-list-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 52px; padding: 8px 12px 8px 20px; background: var(--card); border-bottom: 1px solid var(--hairline); }
+.mail-list-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.mail-letters { list-style: none; margin: 0; padding: 4px 8px 12px; }
+.letter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-bottom: 1px solid var(--hairline); }
+.letter-star { display: grid; place-items: center; width: 40px; height: 40px; margin: 2px 2px 0 0; padding: 0; border: 0;
+  border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; }
+button.letter-star:hover { background: var(--sunk); color: var(--text); }
+.letter-star[aria-pressed="true"], .letter-star.on { color: var(--brass); }
+.letter-star[aria-pressed="true"] .ico-svg, .letter-star.on .ico-svg { fill: currentColor; }
+.letter > details > summary { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 10px; row-gap: 2px; align-items: start;
+  min-height: 44px; padding: 10px 12px; border-radius: var(--radius-sm); cursor: pointer; list-style: none; }
+.letter > details > summary::-webkit-details-marker { display: none; }
+.letter > details > summary:hover { background: var(--sunk); }
+.letter-dot { grid-row: 1 / span 2; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; }
+.letter.is-unread .letter-dot { background: var(--accent); }
+.letter.is-unread.is-imp .letter-dot { background: var(--crit); }
+.letter-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.letter-title { font-weight: 500; overflow-wrap: anywhere; }
+.letter.is-unread .letter-title { font-weight: 700; }
+.letter-meta { grid-column: 2; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.letter details[open] > summary .letter-meta { display: none; }
+.letter-body { display: grid; gap: 6px; padding: 0 12px 14px 30px; }
+.letter-cad { justify-self: start; font-size: 13px; font-weight: 650; }
+.letter-cmt { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.letter-by { margin: 0; font-size: 12.5px; color: var(--muted); }
+.letter-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 760px) {
+  .mail-dlg { width: 100vw; height: 100vh; height: 100dvh; margin: 0; inset: 0; border-radius: 0; }
+  .mail-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "nav" "list"; }
+  .mail-folders { flex-direction: row; gap: 4px; padding: 6px 8px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hairline); }
+  .mail-folder { flex: none; }
+  .mail-list-head { padding-left: 16px; }
+  .letter-body { padding-left: 12px; }
+}
+@media (max-width: 760px), (pointer: coarse) { .mail-folder { min-height: 44px; } .letter-star { width: 44px; height: 44px; } }
+/* T-073 (D-017): ყველა სახის წერილი — სიის ბმული, სტატისტიკის ცხრილი; ადმინის შეტყობინების ფორმა (ფანჯრის შიგნით) */
+.mail-head .btn { flex: none; }
+.mail-folder-l { display: inline-flex; align-items: center; gap: 6px; }
+.mail-folder-l .ico-svg { color: var(--brass); }
+.letter-link { justify-self: start; font-weight: 600; }
+.letter-stats { display: grid; gap: 12px; }
+.letter-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.letter-table caption { text-align: left; font-weight: 650; padding: 2px 0 6px; }
+.letter-table th, .letter-table td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--hairline); }
+.letter-table thead th { font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--card-2); }
+.letter-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.letter-table tbody th { font-weight: 500; overflow-wrap: anywhere; }
+.letter-table tfoot th, .letter-table tfoot td { font-weight: 700; border-bottom: 0; }
+.mail-compose-wrap { height: 100%; overflow-y: auto; }
+.mail-compose { display: grid; gap: 8px; max-width: 760px; padding: 14px 20px 20px; }
+.mail-compose .label { font-size: 13px; font-weight: 600; }
+.mc-note { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+.mail-compose input[type=text], .mail-compose textarea, .mc-filter { width: 100%; }
+.mc-aud, .mc-group { display: flex; flex-wrap: wrap; gap: 6px 16px; min-width: 0; margin: 0; padding: 10px 12px;
+  border: 1px solid var(--hairline); border-radius: var(--radius); }
+.mc-aud legend, .mc-group legend { padding: 0 6px; font-size: 13px; font-weight: 650; }
+.mc-pick { display: grid; gap: 10px; }
+.mail-compose:has(input[name=audience][value=all]:checked) .mc-pick { display: none; }
+.mc-people-box { flex-direction: column; flex-wrap: nowrap; }
+.mc-people { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; }
+.mc-err { margin: 0; }
+@media (max-width: 760px) { .mail-compose { padding: 12px 16px 16px; } }
+@media (max-width: 760px), (pointer: coarse) {
+  .mail-compose input[type=text], .mc-filter { min-height: 44px; }
+  .mail-compose .check { min-height: 44px; }
+}

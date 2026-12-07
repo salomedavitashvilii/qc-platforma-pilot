@@ -145,16 +145,20 @@ def paginate_operator_queue(db, stmt, page, per_page, ctx=None):
 
 def mark_rows(db, rows):
     """T-063: სიის სტრიქონების ნიშნები (UI): row.disputed — „არ დათანხმებული“ (გაწითლება); row.at_operator — ოპერატორის
-    გადასაწყვეტი „არ ვეთანხმები“; row.has_manager_note — QC მენეჯრის შენიშვნა ოპერატორისთვის. მხოლოდ კითხვა."""
+    გადასაწყვეტი „არ ვეთანხმები“; row.has_manager_note — QC მენეჯრის შენიშვნა ოპერატორისთვის. მხოლოდ კითხვა.
+    T-070 #A1: row.with_operator — ოქმი ოპერატორის მხარესაა (პირველი ეტაპი ან QC მენეჯრის დაბრუნება, აქტიური ოპერატორით;
+    = OR.waiting_operator_clause, QC მენეჯრის „ოპერატორთან“). UI: სტატუსის წარწერა „არ დათანხმებული — ოპერატორთან“."""
     from ..services import dispute_operator as DO
     from ..services import manager_note
     ids = [r.id for r in rows]
     disp = [r.id for r in rows if r.state == D.AWAITING_QCM]
     at_op = set(db.scalars(select(QcItem.id).where(QcItem.id.in_(disp), DO.waiting_clause()))) if disp else set()
+    with_op = set(db.scalars(select(QcItem.id).where(QcItem.id.in_(disp), OR.waiting_operator_clause()))) if disp else set()
     notes = manager_note.ids_with_note(db, ids)
     for r in rows:
         r.disputed = r.state == D.AWAITING_QCM
         r.at_operator = r.id in at_op
+        r.with_operator = r.id in with_op
         r.has_manager_note = r.id in notes
     return rows
 
@@ -292,18 +296,20 @@ def qc_export(request: Request, date_from: str = "", date_to: str = "",
     wb = Workbook()
     ws = wb.active
     ws.title = "გავლილი"
-    ws.append(["ოქმი", "საკადასტრო კოდი", "სახეობა", "ოპერატორი", "სტატუსი", "ხარვეზის კოდები", "QC კომენტარი",
-               "გაგზავნის დრო", "მდგომარეობა", "საველე მენეჯერი", "ამზომველი"])
+    # D-017 (ლუკა, 2026-12-07): „შემოწმების თარიღი“ = checked_at (სტატუსის პირველი მინიჭება, ადგილობრივი დრო, სიების ფორმატით)
+    ws.append(["ოქმი", "საკადასტრო კოდი", "სახეობა", "ოპერატორი", "სტატუსი", "შემოწმების თარიღი", "ხარვეზის კოდები",
+               "QC კომენტარი", "გაგზავნის დრო", "მდგომარეობა", "საველე მენეჯერი", "ამზომველი"])
     for it in rows:
         ws.append([it.protocol_number, it.cadcode, D.KIND_LABELS.get(it.kind, it.kind),
                    it.operator.full_name if it.operator else "", D.VERDICT_LABELS.get(it.verdict, it.verdict or ""),
+                   it.checked_at.strftime("%d.%m.%Y %H:%M") if it.checked_at else "",
                    ", ".join(c.code for c in it.codes), it.qc_comment or "",
                    it.first_sent_at.strftime("%d.%m.%Y %H:%M") if it.first_sent_at else "",
                    D.STATE_LABELS.get(it.state, it.state) + (" — შენახული" if it.state == D.PENDING and it.draft_saved_at
                                                               else ""),
                    it.field_manager.full_name if it.field_manager else "",
                    ", ".join(it.surveyor_names)])
-    for col, w in zip("ABCDEFGHIJK", (11, 22, 11, 24, 16, 18, 50, 17, 30, 24, 30)):
+    for col, w in zip("ABCDEFGHIJKL", (11, 22, 11, 24, 16, 17, 18, 50, 17, 30, 24, 30)):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)
@@ -643,6 +649,7 @@ def checked(request: Request, page: int = 1,
                                  selectinload(QcItem.people).selectinload(ItemPerson.user))
     stmt = stmt.order_by(QcItem.first_sent_at.desc(), QcItem.id.desc())
     rows, total, page, pages = paginate_items(db, stmt, page, f.per, ctx=ctx)
+    mark_rows(db, rows)                                           # T-070 #A1: row.with_operator (სტატუსის წარწერა)
     surveyor_cols.mark(rows, ctx)                                 # T-068a
     flt = f.context(db, base)
     return render(request, ctx, "qc/checked.html", active="checked", rows=rows, total=total,

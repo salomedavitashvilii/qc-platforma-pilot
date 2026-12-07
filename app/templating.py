@@ -544,6 +544,15 @@ env.globals["rework_count"] = rework_count
 env.globals["friendly_err"] = friendly_err
 env.globals["request_counts"] = request_counts
 env.globals["has_route"] = has_route
+
+
+def mail_enabled() -> bool:
+    """T-073: კონვერტი / „შეტყობინებები“ — მხოლოდ QCP_MAIL=1-ზე (services/mail.ENABLED)."""
+    from .services import mail
+    return mail.enabled()
+
+
+env.globals["mail_enabled"] = mail_enabled
 from .workflow import UPLOADS_ENABLED as _UPLOADS  # noqa: E402
 from .workflow import CLARIFICATION_ENABLED as _CLAR, VERDICT_CHOICES as _VCH  # noqa: E402
 env.globals["UPLOADS_ENABLED"] = _UPLOADS

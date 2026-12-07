@@ -11,12 +11,20 @@
   • ერთ ოქმზე ერთი აქტიური მოთხოვნა (ბაზის unique). არქივირებისას ოქმის სხვა ღია მოთხოვნები იხურება ისტორიით
     (სტატუსის მოთხოვნა → rejected, გადაწყვეტილების შეცვლა → void).
   • დამტკიცება ატომურია: `UPDATE … WHERE state <> 'archived'` — ერთდროული არქივირება → შეცდომა (rollback).
-  • აუდიტი: QC-ის შიდა მოვლენა ოქმის ისტორიაში (delete_requested / delete_rejected / archived) + audit_log.
+  • აუდიტი: QC-ის შიდა მოვლენა ოქმის ისტორიაში (delete_requested / delete_rejected / archived / restored) + audit_log.
+  • ადმინს მიზეზი არ სჭირდება — არც პირდაპირ არქივირებას, არც აღდგენას (T-071, ლუკა 2026-12-04 14:14Z); ცარიელი →
+    item_archive.reason = '' (სვეტი NOT NULL, migration-ის გარეშე), მოვლენა / აუდიტი — მიზეზის გარეშე. QC მენეჯრის
+    პირდაპირი არქივირება და ოპერატორის მოთხოვნა — მიზეზი სავალდებულოა (უცვლელი).
+  • აღდგენა (T-071, ლუკა 2026-12-04): **მხოლოდ ადმინი**; ოქმი ბრუნდება previous_state-ში, სხვა
+    არაფერი იცვლება. ატომურია: `UPDATE … WHERE state = 'archived'`. item_archive-ის PK = item_id, ამიტომ აღდგენისას
+    არქივის ჩანაწერი ისტორიაში გადადის (QcEvent „restored“ + audit_log, data.archive = სრული ასლი) და item_archive-დან
+    იშლება — ხელახალი არქივირება ახალ ჩანაწერს წერს (migration არ სჭირდება; კვალი — qc_events / audit_log-ში).
+    არქივირებისას დახურული მოთხოვნები (სტატუსი, გადაწყვეტილების შეცვლა, წაშლა) დახურული რჩება.
 ფუნქცია ჩართულია მხოლოდ `QCP_ARCHIVE=1`-ით და migration-ის (scripts/migrate_archive.py) შემდეგ.
 """
 import datetime as dt
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .. import config
@@ -40,6 +48,10 @@ def archivable(item) -> bool:
     """ნებისმიერი მდგომარეობა, გარდა უკვე არქივირებულისა (სალომე, 2026-11-18): გასავლელი, გაგზავნილი, ველზე / მენეჯერთან /
     QC-სთან, დასრულებული, ისტორიული. ოქმის ისტორია, გადაწყვეტილებები და close_reason არ იცვლება — მხოლოდ state."""
     return item.state != D.ARCHIVED
+
+
+def can_restore(role) -> bool:
+    return enabled() and role == D.ADMIN
 
 
 def can_request(item, user, role) -> bool:
@@ -84,6 +96,9 @@ def request(db, item, user, role, reason) -> ItemDeleteRequest:
     if not enabled():
         raise ArchiveError("ფუნქცია გამორთულია.")
     reason = _reason(reason)
+    from . import item_lock
+    # T-072 FIX1 P2-4 / FIX2 P2-2: საკეტი პირველი, ოქმი თავიდან — უფლება და guard-ები მის ქვეშ (ეტაპზე დაბრუნებასთან)
+    item = item_lock.lock_item(db, item.id) or item
     if not can_request(item, user, role):
         raise ArchiveError("წაშლის მოთხოვნა შესაძლებელია მხოლოდ საკუთარ (არაარქივირებულ) ოქმზე.")
     if pending_request(db, item.id) is not None:
@@ -136,15 +151,17 @@ def _close_open_requests(db, item, user, role, now):
 def _archive(db, item, user, role, reason, req=None):
     prev = db.scalar(select(QcItem.state).where(QcItem.id == item.id))
     now = dt.datetime.now()
+    from . import item_undo
+    item_undo.note(db, item.id, {"state": prev})       # T-072: core UPDATE — წინა მდგომარეობა undo-log-ისთვის
     n = db.execute(update(QcItem)
                    .where(QcItem.id == item.id, QcItem.state != D.ARCHIVED)
                    .values(state=D.ARCHIVED, version=QcItem.version + 1, updated_at=now)).rowcount
     if n != 1:
         raise ArchiveError("ოქმი უკვე არქივირებულია.")
     db.expire(item)
-    db.add(ItemArchive(item_id=item.id, archived_by_id=user.id, archived_by_role=role, reason=reason,
+    db.add(ItemArchive(item_id=item.id, archived_by_id=user.id, archived_by_role=role, reason=reason or "",
                        previous_state=prev, request_id=req.id if req is not None else None))
-    _log(db, item, user, role, "archived", prev, D.ARCHIVED, reason,
+    _log(db, item, user, role, "archived", prev, D.ARCHIVED, reason or None,
          {"request_id": req.id if req is not None else None,
           "requested_by_id": req.requested_by_id if req is not None else None, "previous_state": prev})
     _close_open_requests(db, item, user, role, now)
@@ -162,14 +179,47 @@ def approve(db, req_id, user, role, reason) -> ItemDeleteRequest:
 
 
 def archive_direct(db, item, user, role, reason):
-    """QC მენეჯერი / ადმინი — პირდაპირ. აქტიური მოთხოვნა თუ არსებობს — იმავე გადაწყვეტილებით იხურება."""
+    """QC მენეჯერი / ადმინი — პირდაპირ. აქტიური მოთხოვნა თუ არსებობს — იმავე გადაწყვეტილებით იხურება.
+    მიზეზი: QC მენეჯერს — სავალდებულო; ადმინს — არა (T-071, ლუკა 2026-12-04 14:14Z)."""
     if not enabled() or role not in MANAGERS:
         raise ArchiveError("პირდაპირი არქივირება მხოლოდ QC მენეჯერსა და ადმინს შეუძლია.")
-    reason = _reason(reason)
+    reason = _optional(reason) if role == D.ADMIN else _reason(reason)
     req = pending_request(db, item.id)
     if req is not None:
         req = _decide(db, req.id, user, "approved", reason)
     _archive(db, item, user, role, reason, req)
+
+
+def restore(db, item_id, user, role, reason) -> str:
+    """T-071: ადმინი — არქივირებული ოქმი → previous_state. აბრუნებს აღდგენილ მდგომარეობას. ორმაგი აღდგენა /
+    აღდგენა vs ხელახალი არქივირება → ArchiveError (route — rollback). მიზეზი არასავალდებულოა (ლუკა 14:14Z)."""
+    if not can_restore(role):
+        raise ArchiveError("აღდგენა მხოლოდ ადმინს შეუძლია.")
+    reason = _optional(reason)
+    arch = db.get(ItemArchive, item_id)
+    item = db.get(QcItem, item_id)
+    if item is None or arch is None or item.state != D.ARCHIVED:
+        raise ArchiveError("ოქმი არქივში არ არის (უკვე აღდგენილია?).")
+    prev = arch.previous_state
+    if prev not in D.STATES:
+        raise ArchiveError("წინა მდგომარეობა უცნობია — აღდგენა შეუძლებელია.")
+    now = dt.datetime.now()
+    from . import item_undo
+    item_undo.note(db, item_id, {"state": D.ARCHIVED})  # T-071 + T-072: core UPDATE — წინა მდგომარეობა undo-log-ისთვის
+    n = db.execute(update(QcItem)
+                   .where(QcItem.id == item_id, QcItem.state == D.ARCHIVED)
+                   .values(state=prev, version=QcItem.version + 1, updated_at=now)).rowcount
+    if n != 1:
+        raise ArchiveError("ოქმი არქივში არ არის (უკვე აღდგენილია?).")
+    snap = {"archived_at": arch.archived_at.isoformat(timespec="seconds") if arch.archived_at else None,
+            "archived_by_id": arch.archived_by_id, "archived_by_role": arch.archived_by_role,
+            "reason": arch.reason or None, "previous_state": prev, "request_id": arch.request_id}
+    # PK = item_id: ერთდროული აღდგენა უკვე UPDATE-მა დაბლოკა; DELETE-იც მხოლოდ ერთხელ (rowcount)
+    if db.execute(delete(ItemArchive).where(ItemArchive.item_id == item_id)).rowcount != 1:
+        raise ArchiveError("ოქმი არქივში არ არის (უკვე აღდგენილია?).")
+    db.expire(item)
+    _log(db, item, user, role, "restored", D.ARCHIVED, prev, reason, {"previous_state": prev, "archive": snap})
+    return prev
 
 
 def _iso(row, *keys):

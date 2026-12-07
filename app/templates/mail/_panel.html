@@ -1,0 +1,40 @@
+{#- T-073 „შეტყობინებები“ — dialog-ის შიგთავსი (GET /mail?folder=… → #mail-panel).
+    ctx: folder (inbox | important | unread | starred), counts {inbox, important, unread, starred}, letters [...] — უახლესი პირველი
+    (წერილის ველები — mail/_letter.html). საქაღალდეები — მარცხნივ (CSS); ტელეფონზე — ჩანართებად ზემოთ.
+    ctx.viewer („მომხმარებლის ხედი“) → მხოლოდ ნახვა: მონიშვნის ღილაკები არ ჩანს. -#}
+{%- from "_icons.html" import icon -%}
+{%- from "mail/_letter.html" import letter_item -%}
+{%- set cnt = counts or {} -%}
+{%- set FOLDERS = [('inbox', 'Inbox'), ('important', 'მნიშვნელოვანი'), ('unread', 'წაუკითხავი'), ('starred', 'ვარსკვლავიანი')] -%}
+{%- set EMPTY = {'inbox': 'შეტყობინება ჯერ არ არის. აქ გამოჩნდება ბოლო 30 დღის მნიშვნელოვანი ცვლილებები.',
+                 'important': 'მნიშვნელოვანი შეტყობინება არ არის.',
+                 'unread': 'წაუკითხავი შეტყობინება არ არის.',
+                 'starred': 'ვარსკვლავით მონიშნული შეტყობინება არ არის. მონიშვნა — ვარსკვლავის ღილაკით, წერილის მარჯვნივ.'} -%}
+{%- set LABELS = dict(FOLDERS) -%}
+{%- set cur = folder if folder in LABELS else 'inbox' -%}
+{%- set flabel = LABELS[cur] -%}
+{%- set rows = letters or [] -%}
+{%- set ro = ctx is defined and ctx and ctx.viewer -%}
+<div class="mail-wrap" data-mail-folder="{{ cur }}" data-mail-summary="{{ flabel }} — {{ rows|length }} შეტყობინება">
+  <nav class="mail-folders" aria-label="საქაღალდეები">
+    {%- for key, label in FOLDERS %}
+    {%- set n = cnt[key] if key in cnt else 0 %}
+    <button type="button" class="mail-folder{% if key == cur %} on{% endif %}" data-folder="{{ key }}" hx-get="/mail?folder={{ key }}" hx-target="#mail-panel" hx-swap="innerHTML"{% if key == cur %} aria-current="true"{% endif %}><span class="mail-folder-l">{% if key == 'starred' %}{{ icon('star', 14) }} {% endif %}{{ label }}</span><span class="mail-folder-n" data-count="{{ key }}"{% if not n %} hidden{% endif %}>{{ n|num }}</span></button>
+    {%- endfor %}
+  </nav>
+  <section class="mail-list" aria-labelledby="mail-list-h">
+    <div class="mail-list-head">
+      <h3 id="mail-list-h">{{ flabel }}</h3>
+      {% if not ro %}<button type="button" class="btn btn-ghost btn-sm" data-mail-readall{% if not cnt.unread %} hidden{% endif %}>ყველას წაკითხულად მონიშვნა</button>{% endif %}
+    </div>
+    {% if rows %}
+    <ul class="mail-letters">
+      {%- for l in rows %}
+      {{ letter_item(l, ro) }}
+      {%- endfor %}
+    </ul>
+    {% else %}
+    <p class="mail-empty">{{ EMPTY[cur] }}</p>
+    {% endif %}
+  </section>
+</div>

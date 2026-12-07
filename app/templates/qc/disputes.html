@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>არ დათანხმებულები{% if ctx.role != D.QC_OPERATOR %} — QC მენეჯერის გადაწყვეტილება{% endif %}</h1>
-    {% if ctx.role == D.QC_OPERATOR and not (sub is defined and sub == 'returned') %}<div class="notice info" style="margin-top:8px">თქვენი სადავო ოქმები. „არ ვეთანხმები“ ჯერ თქვენთან მოდის: გახსენით ოქმი და აირჩიეთ — „ხარვეზი რჩება“ (განმარტებით, QC მენეჯერს) ან „ველი მართალია“. თქვენი გადაწყვეტილების შემდეგ ოქმი „გასავლელიდან“ ქრება. „ყველა“: აქტიური ოქმები — თქვენი პასუხის ან მენეჯერის გადაწყვეტილების მოლოდინში.</div>{% endif %}
+    {% if ctx.role == D.QC_OPERATOR and not (sub is defined and sub == 'returned') %}<div class="notice info u-mt8">თქვენი სადავო ოქმები. „არ ვეთანხმები“ ჯერ თქვენთან მოდის: გახსენით ოქმი და აირჩიეთ — „ხარვეზი რჩება“ (განმარტებით, QC მენეჯერს) ან „ველი მართალია“. თქვენი გადაწყვეტილების შემდეგ ოქმი „გასავლელიდან“ ქრება. „ყველა“: აქტიური ოქმები — თქვენი პასუხის ან მენეჯერის გადაწყვეტილების მოლოდინში.</div>{% endif %}
     {% if ctx.role != D.QC_OPERATOR %}
     <div class="sub">ველი არ ეთანხმება კონტროლის გადაწყვეტილებას. „არ ვეთანხმები“ ჯერ QC ოპერატორთან მიდის; „გადასამოწმებელში“ ჩანს ის, რაზეც ოპერატორმა „ხარვეზი რჩება“ დატოვა. „ოპერატორთან“ მყოფზეც შეგიძლიათ ოპერატორამდე გადაწყვიტოთ. ოქმზე ერთ ფორმაში: ① გადაწყვეტილება ამზომველისთვის; ② QC ოპერატორის შეფასება; ერთი „გაგზავნა“.</div>
     {% endif %}
@@ -31,7 +31,7 @@
 {% if msubs %}
 <nav class="wtabs dsp-sub" aria-label="არ დათანხმებულები">
   {% for k, label in msubs.items() %}{% set n = sub_counts.get(k, 0) if sub_counts is defined else 0 %}
-  <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?{{ qs(sub=k, page=None) }}">{{ label }} <span class="cnt{% if k == 'review' and n %} hot{% endif %}"{% if k == 'review' and n %} title="გადასამოწმებელი"{% endif %}>{{ n|num }}</span></a>
+  <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?{{ qs(sub=k, page=None) }}">{{ label }} <span class="cnt{% if k == 'review' and n %} hot{% endif %}"{% if k == 'review' and n %} title="გადასამოწმებელი"{% endif %}>{{ n|num }}{% if k == 'review' and n %}<span class="sr-only"> — გადასამოწმებელი</span>{% endif %}</span></a>
   {% endfor %}
 </nav>
 {% if sub == 'operator' %}<p class="hint dsp-op-note">ოპერატორს ჯერ არ უპასუხია. შეგიძლიათ ოპერატორამდე გადაწყვიტოთ — თქვენი გადაწყვეტილების შემდეგ ოპერატორის ეტაპი დაიხურება. გამონაკლისი: ძველი, ოპერატორთან ხელახლა გასავლელად დაბრუნებული ოქმი (ნიშანი „ოპერატორთანაა“) დაბლოკილია, სანამ ოპერატორი არ დაასრულებს.</p>{% endif %}
@@ -39,17 +39,17 @@
 {% if rw %}{% set rwn = returned_total if returned_total is defined else 0 %}
 <nav class="wtabs dsp-sub" aria-label="არ დათანხმებულები">
   {% for k, label in (osubs or {}).items() %}{% set n = op_sub_counts.get(k, 0) if op_sub_counts is defined else 0 %}
-  <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?{{ qs(sub=k, page=None) }}">{{ label }} <span class="cnt{% if k == 'todo' and n %} hot{% endif %}"{% if k == 'todo' and n %} title="დასამუშავებელი"{% endif %}>{{ n|num }}</span></a>
+  <a class="wtab{% if sub == k %} active{% endif %}"{% if sub == k %} aria-current="page"{% endif %} href="/qc/disagreements?{{ qs(sub=k, page=None) }}">{{ label }} <span class="cnt{% if k == 'todo' and n %} hot{% endif %}"{% if k == 'todo' and n %} title="დასამუშავებელი"{% endif %}>{{ n|num }}{% if k == 'todo' and n %}<span class="sr-only"> — დასამუშავებელი</span>{% endif %}</span></a>
   {% endfor %}
   {% if rwn or rework %}<a class="wtab{% if rework %} active{% endif %}"{% if rework %} aria-current="page"{% endif %} href="/qc/disagreements?{{ qs(sub='returned', page=None) }}">ხელახლა გასავლელი{% if rwn %} <span class="cnt hot" title="დასამუშავებელი">{{ rwn|num }}</span>{% endif %}</a>{% endif %}
 </nav>
 {% if rework %}<div class="notice warn dsp-rework-note">QC მენეჯერმა ეს ოქმები ხელახლა განსახილველად დაგიბრუნათ — აქტიური სამუშაოა. გახსენით, წაიკითხეთ დაბრუნების მიზეზი, საჭიროებისას შეცვალეთ და დაუბრუნეთ ამზომველს შენიშვნით.</div>{% endif %}
 {% endif %}
-<div class="wtabs">
-  <a class="wtab {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}active{% endif %}" href="/qc/disagreements?kind=all{% if qsub %}&sub={{ qsub }}{% endif %}">ყველა <span class="cnt">{{ ((by_kind.get(D.SYSTEMATIC) or 0) + (by_kind.get(D.SPORADIC) or 0))|num }}</span></a>
-  <a class="wtab {% if p.kind == D.SYSTEMATIC %}active{% endif %}" href="/qc/disagreements?kind={{ D.SYSTEMATIC }}{% if qsub %}&sub={{ qsub }}{% endif %}">სისტემური <span class="cnt">{{ (by_kind.get(D.SYSTEMATIC) or 0)|num }}</span></a>
-  <a class="wtab {% if p.kind == D.SPORADIC %}active{% endif %}" href="/qc/disagreements?kind={{ D.SPORADIC }}{% if qsub %}&sub={{ qsub }}{% endif %}">სპორადული <span class="cnt">{{ (by_kind.get(D.SPORADIC) or 0)|num }}</span></a>
-</div>
+<nav class="wtabs" aria-label="სახეობა">
+  <a class="wtab {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}active{% endif %}"{% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %} aria-current="page"{% endif %} href="/qc/disagreements?kind=all{% if qsub %}&sub={{ qsub }}{% endif %}">ყველა <span class="cnt">{{ ((by_kind.get(D.SYSTEMATIC) or 0) + (by_kind.get(D.SPORADIC) or 0))|num }}</span></a>
+  <a class="wtab {% if p.kind == D.SYSTEMATIC %}active{% endif %}"{% if p.kind == D.SYSTEMATIC %} aria-current="page"{% endif %} href="/qc/disagreements?kind={{ D.SYSTEMATIC }}{% if qsub %}&sub={{ qsub }}{% endif %}">სისტემური <span class="cnt">{{ (by_kind.get(D.SYSTEMATIC) or 0)|num }}</span></a>
+  <a class="wtab {% if p.kind == D.SPORADIC %}active{% endif %}"{% if p.kind == D.SPORADIC %} aria-current="page"{% endif %} href="/qc/disagreements?kind={{ D.SPORADIC }}{% if qsub %}&sub={{ qsub }}{% endif %}">სპორადული <span class="cnt">{{ (by_kind.get(D.SPORADIC) or 0)|num }}</span></a>
+</nav>
 <div class="card"><div class="card-body">
   <form class="filters" method="get" action="/qc/disagreements">
     <input type="hidden" name="kind" value="{{ p.kind or 'all' }}">{% if qsub %}<input type="hidden" name="sub" value="{{ qsub }}">{% endif %}
@@ -70,7 +70,7 @@
       <thead><tr>
         <th>საკადასტრო კოდი</th><th>ამზომველი 1</th><th>ამზომველი 2</th><th>მენეჯერი</th>
         {% if ctx.role != D.QC_OPERATOR %}<th>ოპერატორი</th>{% endif %}
-        <th>სტატუსი</th><th>ველის სტატუსი</th>
+        <th>სტატუსი</th><th>ველის სტატუსი</th><th>ვისთანაა</th>
       </tr></thead>
       <tbody>
       {% for i in rows %}
@@ -82,6 +82,8 @@
           {% if ctx.role != D.QC_OPERATOR %}<td data-label="ოპერატორი">{{ ell(i.operator.full_name) if i.operator else '—' }}</td>{% endif %}
           <td data-label="სტატუსი">{{ verdict(i.verdict) }}</td>
           <td data-label="ველის სტატუსი">{{ response(i.field_response) }}</td>
+          {#- T-070 #5: ვისთანაა ოქმი — ტექსტით (ფერი მარტო არ არის; Backend row.with_operator) -#}
+          <td data-label="ვისთანაა" class="dsp-who">{% if i.state == D.AWAITING_QCM %}{{ 'ოპერატორთან' if i.with_operator else 'QC მენეჯერთან' }}{% else %}{{ STATE_LABELS[i.state] }}{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

@@ -71,19 +71,28 @@
   });
 
   // ── ცხრილს გაგრძელება აქვს — მარჯვენა კიდე მინიშნებას აჩვენებს ─────
+  // T-070 (INF-009 P3): ზომა იზომება ResizeObserver-ში — განლაგების შემდეგ; სიის ჩატვირთვისას / htmx-ის შემდეგ
+  // სინქრონული scrollWidth-ის კითხვა (იძულებითი reflow, 76–107 ms) აღარ არის. ძველ ბრაუზერში — როგორც იყო.
   function markScroll(w) {
     w.classList.toggle('more-right', w.scrollWidth - w.clientWidth - w.scrollLeft > 2);
   }
+  const scrollRO = 'ResizeObserver' in window
+    ? new ResizeObserver(function (entries) { entries.forEach(function (en) { markScroll(en.target); }); }) : null;
+  // T-070-F1 (Codex P3): htmx-ით ჩანაცვლებული (DOM-იდან მოხსნილი) .table-wrap-ს თვალყური აღარ ედევნება — მეხსიერებაში არ რჩება
+  const scrollWatched = new Set();
   function initTableScroll() {
+    if (scrollRO) scrollWatched.forEach(function (w) {
+      if (!w.isConnected) { scrollRO.unobserve(w); scrollWatched.delete(w); }
+    });
     document.querySelectorAll('.table-wrap').forEach(function (w) {
-      markScroll(w);
-      if (w.dataset.scrollHint) return;
+      if (w.dataset.scrollHint) { if (!scrollRO) markScroll(w); return; }
       w.dataset.scrollHint = '1';
+      if (scrollRO) { scrollRO.observe(w); scrollWatched.add(w); } else markScroll(w);
       w.addEventListener('scroll', function () { markScroll(w); }, { passive: true });
     });
   }
   initTableScroll();
-  window.addEventListener('resize', initTableScroll);
+  if (!scrollRO) window.addEventListener('resize', initTableScroll);
   document.addEventListener('htmx:afterSettle', initTableScroll);
 
   // ── გადახედვის შედეგი ფორმიდან შორსაა — ტელეფონზე თავად გამოჩნდეს ───
@@ -637,6 +646,20 @@ document.addEventListener('click', function (e) {
     document.addEventListener(n, htmxDone);
   });
 
+  // ── T-070 #7/#8: სიის ფილტრი (#results) — შეცდომისას შეტყობინება; ახალი შედეგის რაოდენობა ეკრანის წამკითხველს ─
+  function resultsBox(t, sel) { var p = t && t.id === 'results' ? t.parentNode : null; return p ? p.querySelector(sel) : null; }
+  function resultsFail(e) {
+    var err = resultsBox(e.detail && e.detail.target, '[data-results-err]');
+    if (err) err.hidden = false;
+  }
+  ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) { document.addEventListener(n, resultsFail); });
+  document.addEventListener('htmx:afterSwap', function (e) {
+    var t = e.detail && e.detail.target;
+    var err = resultsBox(t, '[data-results-err]'), st = resultsBox(t, '[data-results-status]');
+    if (err) err.hidden = true;
+    if (st) { var c = t.querySelector('[data-results-count]'); st.textContent = c ? c.textContent.trim() : ''; }
+  });
+
   // Back / forward cache: the page comes back exactly as it was left — „ინახება…“ must not stay.
   window.addEventListener('pageshow', function (e) {
     if (!e.persisted) return;
@@ -667,7 +690,7 @@ document.addEventListener('click', function (e) {
 /* ოქმის ამზომველები: მაქსიმუმ data-max (3, 2026-11-25), ნაგულისხმევად — ოქმის მენეჯერის გუნდი, „ყველა ამზომველის ჩვენება“ (2026-11-17).
    JS-ის გარეშე: ჩვეულებრივი სია (ყველა), ერთი დამატება შენახვაზე; ზღვარს სერვერი ამოწმებს. */
 (function () {
-  document.querySelectorAll('.sv-picker').forEach(function (box) {
+  document.querySelectorAll('.sv-picker').forEach(function (box, n) {
     var max = parseInt(box.dataset.max, 10) || 3;
     var sel = box.querySelector('.sv-select'), all = box.querySelector('.sv-all');
     var chosen = box.querySelector('.sv-chosen'), note = box.querySelector('.sv-note'), full = box.querySelector('.sv-full');
@@ -678,6 +701,7 @@ document.addEventListener('click', function (e) {
     // ძებნა (2026-11-17): ველი JS-ით ემატება — JS-ის გარეშე ჩვეულებრივი სია რჩება
     var search = document.createElement('input');
     search.type = 'search'; search.className = 'sv-search'; search.autocomplete = 'off';
+    search.id = 'sv-search-' + n; if (!all.id) all.id = 'sv-all-' + n;   // T-070: id (name — არა: ფორმაში გაიგზავნებოდა)
     search.placeholder = 'ამზომველის ძებნა…'; search.setAttribute('aria-label', 'ამზომველის ძებნა');
     sel.parentNode.insertBefore(search, sel);
     var hit = document.createElement('p'); hit.className = 'hint sv-hit'; hit.hidden = true; hit.setAttribute('aria-live', 'polite');

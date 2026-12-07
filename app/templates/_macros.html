@@ -1,6 +1,8 @@
-{% macro state_chip(state, view='qc', reason=None, draft=False) -%}
+{#- T-070 #A1 (სალომე, 2026-12-04): QC როლებისთვის „არ დათანხმებული“, რომელიც ოპერატორის მხარესაა (Backend row.with_operator —
+    პირველი ეტაპი ან QC მენეჯრის დაბრუნება) — „… — ოპერატორთან“. ველის როლები უცვლელია (FIELD_STATE_LABELS). -#}
+{% macro state_chip(state, view='qc', reason=None, draft=False, with_op=False) -%}
   {%- set color = operator_color(state, draft) if view == 'qc' else field_color(state) -%}
-  <span class="chip c-{{ color }}" title="{{ COLOR_LABELS[color] }}">{% if draft and state == D.PENDING %}შენახული — გასაგზავნი{% else %}{{ STATE_LABELS[state] }}{% endif %}{% if state == D.CLOSED and reason %} · {{ CLOSE_REASON_LABELS[reason] }}{% endif %}</span>
+  <span class="chip c-{{ color }}" title="{{ COLOR_LABELS[color] }}">{% if draft and state == D.PENDING %}შენახული — გასაგზავნი{% elif with_op and state == D.AWAITING_QCM and view == 'qc' and ctx.role in (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN) %}არ დათანხმებული — ოპერატორთან{% else %}{{ STATE_LABELS[state] }}{% endif %}{% if state == D.CLOSED and reason %} · {{ CLOSE_REASON_LABELS[reason] }}{% endif %}</span>
 {%- endmacro %}
 
 {% macro verdict(v) -%}
@@ -42,6 +44,7 @@
   <span><i class="sw lightgreen"></i>გაგზავნილია</span>
   <span><i class="sw yellow"></i>ველმა უპასუხა</span>
   <span><i class="sw green"></i>დასრულებული</span>
+  <span><i class="sw crit"></i>არ დათანხმებული</span>
   {% else %}
   <span><i class="sw orange"></i>პასუხი სჭირდება</span>
   <span><i class="sw lightgreen"></i>გაგზავნილია — QC-ს მხარეს</span>
@@ -86,7 +89,7 @@
 <td data-label="ამზომველი 1">{% if n1 %}{{ ell(n1) }}{% else %}—{% endif %}</td>
 <td data-label="ამზომველი 2" class="sv2">{% if s2 is not none %}{{ ell(_pname(s2)|trim) }}{% else %}<span class="muted">—</span>{% endif %}
 {%- if more %}{% set ns = namespace(t=[]) %}{% for p in more %}{% set ns.t = ns.t + [_pname(p)|trim] %}{% endfor %}
- <button type="button" class="sv-more" data-tip="{{ ns.t|join(', ') }}" aria-label="კიდევ {{ more|length }} ამზომველი: {{ ns.t|join(', ') }}">+{{ more|length }}</button>{% endif %}</td>
+ <button type="button" class="sv-more" data-tip="{{ ns.t|join(', ') }}" aria-label="კიდევ {{ more|length }} ამზომველი: {{ ns.t|join(', ') }}">+{{ more|length }}</button><span class="sv-rest">, {{ ns.t|join(', ') }}</span>{% endif %}</td>
 {%- endmacro %}
 
 {#- T-068b R11: „ჩანაწერი გვერდზე“ (Backend T-068a: per_page, per_page_options; პარამეტრი — per). -#}
@@ -98,7 +101,7 @@
 {%- endmacro %}
 
 {# ყვითელი მოციმციმე ნიშანი — ავსებს presence.js, როცა ოქმს სხვა ხსნის #}
-{% macro presence(item) -%}<span class="presence" data-presence="{{ item.id }}" hidden><i class="presence-dot" aria-hidden="true"></i></span>{%- endmacro %}
+{% macro presence(item) -%}<span class="presence" data-presence="{{ item.id }}" hidden><i class="presence-dot" aria-hidden="true"></i><span class="sr-only presence-who"></span></span>{%- endmacro %}
 
 {#- T-063: სიის სტრიქონის ნიშნები (Backend: routes/qc.mark_rows) — has_manager_note (QC მენეჯერის შენიშვნა);
     at_operator — „არ ვეთანხმები“ ჯერ QC ოპერატორთანაა (ნიშანი მხოლოდ მენეჯერს / ადმინს). -#}

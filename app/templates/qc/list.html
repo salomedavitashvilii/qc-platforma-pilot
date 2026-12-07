@@ -11,7 +11,7 @@
     {# Excel (2026-11-18): მხოლოდ სტატუსი + ტიპი; თარიღის გარეშე — სრული შესაბამისი არჩევანი (Backend: kind, source=new) #}
     <form class="qc-export exp-bar" method="get" action="/qc/export.xlsx" aria-label="ოქმების Excel">
       <input type="hidden" name="source" value="new">
-      <details class="exp-status"><summary class="ms-sum exp-sum" aria-label="სტატუსი">სტატუსი: ყველა</summary>
+      <details class="exp-status"><summary class="ms-sum exp-sum">სტატუსი: ყველა</summary>
         <div class="exp-pop">
           {# ღილაკები (aria-pressed) — გაგზავნისას JS ამატებს state= / verdict= ველებს; JS-ის გარეშე — ძველი ქცევა #}
           <div class="exp-group" role="group" aria-label="მდგომარეობა"><span class="label">მდგომარეობა</span>{% for st, lbl in state_labels.items() %}<button type="button" class="kchip" data-exp="state" data-v="{{ st }}" aria-pressed="false">{{ lbl }}</button>{% endfor %}</div>
@@ -20,16 +20,16 @@
         </div>
       </details>
       <select name="kind" class="exp-kind" aria-label="ტიპი"><option value="all">ყველა ტიპი</option><option value="{{ D.SYSTEMATIC }}">სისტემური</option><option value="{{ D.SPORADIC }}">სპორადული</option></select>
-      <button class="btn btn-secondary" type="submit" title="ოქმები Excel-ად — არჩეული სტატუსითა და ტიპით">⤓ Excel</button>
+      <button class="btn btn-secondary" type="submit" title="ოქმები Excel-ად — არჩეული სტატუსითა და ტიპით"><span aria-hidden="true">⤓</span> Excel</button>
     </form>
     {% if ctx.role == D.QC_OPERATOR and counts.todo %}
-    <a class="btn btn-primary btn-lg" href="/qc/next{% if p.kind in (D.SYSTEMATIC, D.SPORADIC) %}?kind={{ p.kind }}{% endif %}"{% if p.kind in (D.SYSTEMATIC, D.SPORADIC) %} title="შემდეგი ოქმი ამ განყოფილებიდან: {{ KIND_LABELS[p.kind] }}"{% endif %}>▶ შემდეგი ოქმი</a>
+    <a class="btn btn-primary btn-lg" href="/qc/next{% if p.kind in (D.SYSTEMATIC, D.SPORADIC) %}?kind={{ p.kind }}{% endif %}"{% if p.kind in (D.SYSTEMATIC, D.SPORADIC) %} title="შემდეგი ოქმი ამ განყოფილებიდან: {{ KIND_LABELS[p.kind] }}"{% endif %}><span aria-hidden="true">▶</span> შემდეგი ოქმი</a>
     {% endif %}
   </div>
 </div>
 
 {% if daily %}
-<div class="daybar" role="status" aria-label="დღის რაოდენობა">
+<div class="daybar">
   <div class="day-main"><span class="day-num">{{ daily.today|num }}</span><span class="day-lbl">დღეს გავლილი<small>გაგზავნილი ოქმი{% if CLARIFICATION_ENABLED %} — დაზუსტების კითხვის ჩათვლით{% endif %}</small></span></div>
   <div class="day-side"><span>გუშინ <b>{{ daily.yesterday|num }}</b></span><span>ამ კვირაში <b>{{ daily.week|num }}</b></span><span>გასავლელი <b>{{ daily.pending|num }}</b></span><span title="ველიდან დაბრუნებულ პასუხზე: დადასტურება, ხელახლა დაბრუნება{% if CLARIFICATION_ENABLED %}, დაზუსტების გადაწყვეტა{% endif %}">ველის პასუხის გადამოწმება: დღეს <b>{{ daily.recheck_today|num }}</b> · გუშინ <b>{{ daily.recheck_yesterday|num }}</b> · კვირაში <b>{{ daily.recheck_week|num }}</b></span></div>
 </div>
@@ -38,12 +38,12 @@
 
 <nav class="wtabs" aria-label="ოქმების ჩანართები">
   {% for key, (label, _cond) in tabs.items() %}
-  <a class="wtab {% if tab == key %}active{% endif %}"{% if tab == key %} aria-current="page"{% endif %} href="/qc?tab={{ key }}{% if p.kind %}&kind={{ p.kind }}{% endif %}">{{ label }} <span class="cnt {% if key in ('returned', 'disputed') and counts[key] %}hot{% endif %}">{{ counts[key]|num }}</span></a>
+  <a class="wtab {% if tab == key %}active{% endif %}"{% if tab == key %} aria-current="page"{% endif %} href="/qc?tab={{ key }}{% if p.kind %}&kind={{ p.kind }}{% endif %}">{{ label }} <span class="cnt {% if key in ('returned', 'disputed') and counts[key] %}hot{% endif %}"{% if key in ('returned', 'disputed') and counts[key] %} title="რეაგირება სჭირდება"{% endif %}>{{ counts[key]|num }}{% if key in ('returned', 'disputed') and counts[key] %}<span class="sr-only"> — რეაგირება სჭირდება</span>{% endif %}</span></a>
   {% endfor %}
   <span class="kind-chips" role="group" aria-label="სახეობა">
-    <a class="kchip {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}on{% endif %}" href="/qc?tab={{ tab }}&kind=all">ყველა</a>
-    <a class="kchip {% if p.kind == D.SYSTEMATIC %}on{% endif %}" href="/qc?tab={{ tab }}&kind={{ D.SYSTEMATIC }}">სისტემური</a>
-    <a class="kchip {% if p.kind == D.SPORADIC %}on{% endif %}" href="/qc?tab={{ tab }}&kind={{ D.SPORADIC }}">სპორადული</a>
+    <a class="kchip {% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %}on{% endif %}"{% if p.kind not in (D.SYSTEMATIC, D.SPORADIC) %} aria-current="true"{% endif %} href="/qc?tab={{ tab }}&kind=all">ყველა</a>
+    <a class="kchip {% if p.kind == D.SYSTEMATIC %}on{% endif %}"{% if p.kind == D.SYSTEMATIC %} aria-current="true"{% endif %} href="/qc?tab={{ tab }}&kind={{ D.SYSTEMATIC }}">სისტემური</a>
+    <a class="kchip {% if p.kind == D.SPORADIC %}on{% endif %}"{% if p.kind == D.SPORADIC %} aria-current="true"{% endif %} href="/qc?tab={{ tab }}&kind={{ D.SPORADIC }}">სპორადული</a>
   </span>
 </nav>
 
@@ -90,7 +90,7 @@
       {% set st_counts = counts.states if tab == 'all' else counts.sent_states %}
       <div class="field f-state"><span class="label" id="f-state-l">მდგომარეობა</span>
         <details class="ms-drop state-multi">
-          <summary class="ms-sum" aria-labelledby="f-state-l">{% if states %}{% if states|length == 1 %}{{ state_labels.get(states[0], states[0]) }}{% else %}არჩეულია {{ states|length }}{% endif %}{% else %}— ყველა —{% endif %}</summary>
+          <summary class="ms-sum" id="f-state-sum" aria-labelledby="f-state-l f-state-sum">{% if states %}{% if states|length == 1 %}{{ state_labels.get(states[0], states[0]) }}{% else %}არჩეულია {{ states|length }}{% endif %}{% else %}— ყველა —{% endif %}</summary>
           <div class="ms-pop" role="group" aria-labelledby="f-state-l">
             {% for st, lbl in st_opts %}<label class="ms-opt"><input type="checkbox" name="state" value="{{ st }}"{% if st in states %} checked{% endif %}><span>{{ lbl }}</span><span class="ms-n">{{ st_counts.get(st, 0)|num }}</span></label>{% endfor %}
           </div>
@@ -102,11 +102,14 @@
       <div class="field"><label for="f-dt">თარიღი — მდე</label><input id="f-dt" type="date" name="date_to" value="{{ p.date_to or '' }}"></div>
       {% endif %}
       {{ per_page_field() }}
-      <div class="filters-actions"><a class="btn btn-ghost" href="/qc?tab={{ tab }}">გასუფთავება</a><button class="btn btn-primary" type="submit">ძებნა</button></div>
+      <div class="filters-actions"><a class="btn btn-ghost" href="/qc?tab={{ tab }}">გასუფთავება</a><button class="btn btn-secondary" type="submit">ძებნა</button></div>
     </form>
   </div>
 </div>
 
+{#- T-070 #7/#8: htmx ფილტრის შეცდომა (role=alert) და ახალი რაოდენობის გამოცხადება (role=status) — app.js -#}
+<p class="sr-only" role="status" data-results-status></p>
+<div class="notice err" role="alert" data-results-err hidden>შედეგი ვერ ჩაიტვირთა — შეამოწმეთ კავშირი და სცადეთ ხელახლა. ქვემოთ ძველი შედეგია.</div>
 <div id="results">{% include "qc/_table.html" %}</div>
 {% endblock %}
 {% block scripts %}<script src="/static/js/presence.js?v={{ ASSET_V }}"></script>{% endblock %}
