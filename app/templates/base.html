@@ -13,7 +13,7 @@
 </head>
 {% from "_icons.html" import icon, brand_mark %}
 {#- T-073 „შეტყობინებები“ — ყველა როლს (D-017, 2026-12-07); შიგთავსი როლის მიხედვით — Backend -#}
-{% set mail_on = ctx and true %}
+{% set mail_on = ctx and mail_enabled() %}
 <body>
 <a class="sr skip-link" href="#main">მთავარ შიგთავსზე გადასვლა</a>
 <div class="app{% if not ctx %} app-bare{% endif %}" id="app">

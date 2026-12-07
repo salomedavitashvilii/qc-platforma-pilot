@@ -431,6 +431,12 @@ class Background:
                 refresh_due(self.stop)
             except Exception as ex:                         # noqa: BLE001 — ნაკადი არ კვდება
                 log.warning("stats background loop: %s", type(ex).__name__)
+            try:                                            # T-073: ვადიანი წერილები (QCP_MAIL=1; lazy fallback — /mail/badge)
+                from ..db import SessionLocal
+                from . import mail
+                mail.tick(SessionLocal)
+            except Exception as ex:                         # noqa: BLE001
+                log.warning("mail background tick: %s", type(ex).__name__)
 
     def shutdown(self, timeout=5.0):
         self.stop.set()

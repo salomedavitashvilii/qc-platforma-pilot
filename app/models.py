@@ -1189,3 +1189,33 @@ class DistOperatorState(Base):
     singles_credit: Mapped[int] = mapped_column(Integer, default=0)
     last_refill_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     last_refill_try_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  T-073 „შეტყობინებები“ (D-017) — ერთადერთი ახალი ცხრილი (ლუკა, Q1). 🔐 migration-only (scripts/migrate_mail.py)
+# ══════════════════════════════════════════════════════════════════════
+class MailLetter(Base):
+    """შენახული წერილი, თითო ადრესატზე: ადმინის შეტყობინება (`broadcast`) და სტატისტიკის წერილი (`fm_stats`, `qcm_stats`).
+    დანარჩენი წერილები არ ინახება — გამოითვლება qc_events / dist_pool_uploads / feedback_notes-იდან (services/mail).
+    `role` — რომელ როლში ჩანს (NULL = ნებისმიერში, broadcast). `slot` — სტატისტიკის დრო „kind:role:YYYY-MM-DDTHH“
+    (თბილისი): (user_id, slot) უნიკალურია → თითო დროზე ზუსტად ერთი წერილი, რამდენი პროცესიც არ უნდა იყოს."""
+    __tablename__ = "mail_letters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    role: Mapped[str | None] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16))
+    important: Mapped[bool] = mapped_column(Boolean, default=False)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str | None] = mapped_column(Text)
+    stats: Mapped[list | None] = mapped_column(JSON)
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    batch: Mapped[str | None] = mapped_column(String(36))
+    slot: Mapped[str | None] = mapped_column(String(48))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+    __table_args__ = (
+        CheckConstraint(_in("kind", ("broadcast", "fm_stats", "qcm_stats")), name="ck_mail_kind"),
+        UniqueConstraint("user_id", "slot", name="uq_mail_user_slot"),
+        Index("ix_mail_user_created", "user_id", "created_at"),
+    )

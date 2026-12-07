@@ -60,8 +60,9 @@ from .services.block_order import TABLES as _BLOCK_ORDER_TABLES  # noqa: E402  (
 from .services.distribution_api import TABLES as _DIST_API_TABLES  # noqa: E402  (scripts/migrate_dist_api.py)
 from .services.pool import TABLES as _POOL_TABLES  # noqa: E402  (scripts/migrate_dist_pool.py)
 from .services.item_revert import TABLES as _REVERT_TABLES  # noqa: E402  (scripts/migrate_item_revert.py, T-072)
+from .services.mail import TABLES as _MAIL_TABLES  # noqa: E402  (scripts/migrate_mail.py, T-073)
 _MIGRATION_ONLY = (_ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES + _BLOCK_ORDER_TABLES + _DIST_API_TABLES
-                   + _POOL_TABLES + _REVERT_TABLES)
+                   + _POOL_TABLES + _REVERT_TABLES + _MAIL_TABLES)
 Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name not in _MIGRATION_ONLY])
 
 # 📊 T-040: სტატისტიკის snapshot-ების ფონური განახლება — სერვერის სიცოცხლის განმავლობაში (lifespan); გაჩერებისას
@@ -111,6 +112,8 @@ app.include_router(legacy_review.router)
 app.include_router(archive_routes.router)
 from .routes import item_revert as item_revert_routes  # noqa: E402  (T-072)
 app.include_router(item_revert_routes.router)
+from .routes import mail as mail_routes  # noqa: E402  (T-073)
+app.include_router(mail_routes.router)
 app.include_router(deputies_routes.router)
 app.include_router(decision_change_routes.router)
 app.include_router(report_adjustments_routes.router)

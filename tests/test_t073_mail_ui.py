@@ -28,6 +28,13 @@ TITLE_B = "ინფორმაცია განახლდა არ და
 ADMIN_VIEW = SimpleNamespace(full_name="ადმინი")
 
 
+@pytest.fixture(autouse=True)
+def _mail_on(monkeypatch):
+    """კონვერტი მხოლოდ QCP_MAIL=1-ზე (services/mail.ENABLED; Production-ში გამორთულია)."""
+    from app.services import mail
+    monkeypatch.setattr(mail, "ENABLED", True)
+
+
 def badge(**kw):
     return env.get_template("mail/_badge.html").render(**kw)
 
