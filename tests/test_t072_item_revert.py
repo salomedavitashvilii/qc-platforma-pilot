@@ -97,6 +97,22 @@ def test_archive_core_update_is_noted_no_gaps(db, people, monkeypatch):
     assert U.GAPS == [] and U.ORPHANS == []
 
 
+def test_restore_core_update_is_noted_no_gaps(db, people, monkeypatch):
+    """T-071 + T-072: აღდგენის core UPDATE-იც undo-log-ში წერს წინა მდგომარეობას („archived“) — GAPS სუფთაა."""
+    from app import config
+    from app.services import archive as A
+    monkeypatch.setattr(config, "ARCHIVE_ENABLED", True)
+    it = make_item(db, people, "7720012", "c12")
+    A.archive_direct(db, it, people["admin"], D.ADMIN, "ტესტი")
+    db.commit()
+    U.GAPS.clear(), U.ORPHANS.clear()
+    assert A.restore(db, it.id, people["admin"], D.ADMIN, None) == D.PENDING
+    db.commit()
+    ev = _ev(db, it, "restored")
+    assert db.get(QcEventUndo, ev.id).data["c"] == {"s": D.ARCHIVED}
+    assert U.GAPS == [] and U.ORPHANS == []
+
+
 # ── წვდომა / ჩართვა ─────────────────────────────────────────────────────────────────────────────────
 def test_flag_off_404_and_roles(db, people, on, monkeypatch):
     it = flow(db, people)

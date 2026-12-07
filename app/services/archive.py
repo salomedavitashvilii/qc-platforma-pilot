@@ -201,6 +201,8 @@ def restore(db, item_id, user, role, reason) -> str:
     if prev not in D.STATES:
         raise ArchiveError("წინა მდგომარეობა უცნობია — აღდგენა შეუძლებელია.")
     now = dt.datetime.now()
+    from . import item_undo
+    item_undo.note(db, item_id, {"state": D.ARCHIVED})  # T-071 + T-072: core UPDATE — წინა მდგომარეობა undo-log-ისთვის
     n = db.execute(update(QcItem)
                    .where(QcItem.id == item_id, QcItem.state == D.ARCHIVED)
                    .values(state=prev, version=QcItem.version + 1, updated_at=now)).rowcount
