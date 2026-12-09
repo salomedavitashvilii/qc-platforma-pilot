@@ -149,7 +149,8 @@ def events_for(role, events, db=None, item=None):
     if db is None:
         return [field_safe(e, lambda v: v) if is_legacy_event(e) else e for e in events]
     mask = field_mask(role, db, item)       # 🔐 HOTFIX PR #41: QC ოპერატორი / მენეჯერი / ადმინი — ყველა ოქმზე
-    return [field_safe(e, mask) if is_legacy_event(e) else FieldEvent(e, mask) if e.action in RETURN_TEXT_EVENTS
+    return [field_safe(e, mask) if is_legacy_event(e)
+            else FieldEvent(e, mask, direct_return_reason(db, e)) if e.action in RETURN_TEXT_EVENTS
             else e for e in events]
 
 
@@ -195,16 +196,17 @@ def field_mask(role, db, item=None):
 class FieldEvent:
     """მოვლენის ხედი ველისთვის: comment და დაბრუნების შენიშვნის რედაქტირების ძველი / ახალი ტექსტი (data.before /
     data.after .comment) — დაფარული; სხვა ყველაფერი — მოვლენიდან უცვლელად. ORM ობიექტი არ იცვლება."""
-    __slots__ = ("_ev", "_mask")
+    __slots__ = ("_ev", "_mask", "_text")
 
-    def __init__(self, ev, mask):
+    def __init__(self, ev, mask, text=None):
         object.__setattr__(self, "_ev", ev)
         object.__setattr__(self, "_mask", mask)
+        object.__setattr__(self, "_text", text)          # ჩვენების ტექსტი (direct_return_reason) ან None — მოვლენისა
 
     def __getattr__(self, k):
         v = getattr(self._ev, k)
         if k == "comment":
-            return self._mask(v)
+            return self._mask(self._text if self._text else v)
         if k == "data" and isinstance(v, dict) and any(isinstance(v.get(x), dict) for x in ("before", "after")):
             v = dict(v)
             for x in ("before", "after"):
@@ -214,3 +216,19 @@ class FieldEvent:
 
     def __setattr__(self, k, v):
         raise AttributeError("read-only view")
+
+
+def direct_return_reason(db, ev):
+    """HOTFIX 2026-12-09 (ისტორია): QC მენეჯრის / ადმინის **პირდაპირი** შეცვლა → „დაბრუნება“, ამზომველის ცალკე
+    განმარტების გარეშე: ფორმა წერს „მიზეზი ველს ჩაუვა, როგორც დაბრუნების შენიშვნა“, მოვლენაში კი (notes_v2) მხოლოდ
+    ნეიტრალური წარწერაა → ისტორიაში ვაჩვენებთ ამ მიზეზს. ოპერატორის მოთხოვნის შიდა მიზეზი (direct = False) — არასოდეს.
+    მხოლოდ ჩვენება — მოვლენა და მოთხოვნა ბაზაში უცვლელია. სხვა შემთხვევაში None."""
+    d = ev.data if isinstance(ev.data, dict) else {}
+    if ev.action != "decision_changed" or d.get("to") != "return" or not d.get("direct") or not d.get("request_id"):
+        return None
+    from ..models import DecisionChangeRequest
+    req = db.get(DecisionChangeRequest, d["request_id"])
+    if (req is None or not req.direct or req.status != "approved" or req.to_decision != "return"
+            or (req.data or {}).get("surveyor_note")):
+        return None
+    return (req.reason or "").strip() or None
