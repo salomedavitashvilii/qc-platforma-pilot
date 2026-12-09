@@ -401,40 +401,60 @@ def return_note(item, request=None, role=None):
       მხოლოდ surveyor_note ჩადიოდა, პირდაპირ ფორმას კი ასეთი ველი არ აქვს → ამზომველი მიზეზს ვერ ხედავდა.
       მიმდინარე = ბოლო გადაწყვეტილების მოვლენა სწორედ ეს decision_changed (to=return).
     • 🔐 ოპერატორის მოთხოვნის გზა (direct = False) — reason შიდაა და არ ჩანს; ავტორი არ ჩანს. ბაზა არ იცვლება.
-    • 🔐 QA P1: ველის როლს ისტორიულ ოქმზე — ტექსტში QC-ის სახელები იფარება იმავე მექანიზმით, რითაც returned_comment
-      (legacy_privacy.item_for → masker(operator_names)); დანარჩენი ტექსტი სრულად ჩანს.
-    • QA P2: QC მენეჯრის „ველი მართალია“ / „ორივე მართალია“ (ოქმი დადებითით დაიხურა) დაბრუნების შემდეგ → მიმდინარე
-      შენიშვნად აღარ ჩანს (ისტორია და ჩანაწერები უცვლელია)."""
+    • 🔐 QA P1 (რაუნდი 2): ველის როლს (ამზომველი / საველე მენეჯერი) ტექსტში იფარება QC ოპერატორის, QC მენეჯრისა და
+      ადმინის სახელები — ყველა ოქმზე, ორივე წყაროზე (returned_comment და ისტორიიდან ამოღებული მიზეზი); არსებული
+      მექანიზმი legacy_privacy.masker → „ხარისხის კონტროლი“. ამ ოქმის საკუთარი ამზომველი (ორმაგი როლი) არ იფარება
+      (legacy_privacy.own_surveyors). ხარვეზის შინაარსი სრულად ჩანს; QC / ადმინს — უცვლელად.
+    • QA P2 (რაუნდი 2): დაბრუნების ციკლი დასრულებულია (ოქმი დახურულია / არქივშია — დადასტურება, „ველი მართალია“,
+      „ორივე მართალია“, დახურვა გამოსწორების გარეშე) → მიმდინარე შენიშვნა არ ჩანს — ორივე წყაროზე. ისტორია უცვლელია."""
     if item is None:
         return None
-    if item.returned_comment:
-        return item.returned_comment        # ველის როლს ისტორიულ ოქმზე item უკვე FieldItem-ია (დაფარული)
     try:
-        from sqlalchemy import select
-
-        from .models import DecisionChangeRequest, QcEvent
-        from .services import decision_change as C, legacy_privacy as LP
+        from .services import legacy_privacy as LP
         raw = getattr(item, "_item", item)  # FieldItem → ORM ოქმი
+        if raw.state in (D.CLOSED, D.ARCHIVED):
+            return None                     # P2 — ციკლი დასრულებულია
+        if item.returned_comment and not LP.hides(role):
+            return item.returned_comment
         with _session(request) as db:
-            ev = db.scalar(select(QcEvent).where(QcEvent.item_id == raw.id, QcEvent.action.in_(C.DECISION_EVENTS))
-                           .order_by(QcEvent.id.desc()).limit(1))
-            data = (ev.data or {}) if ev is not None else {}
-            if ev is None or ev.action != "decision_changed" or data.get("to") != C.RETURN:
-                return None
-            if db.scalar(select(QcEvent.id).where(QcEvent.item_id == raw.id, QcEvent.id > ev.id,
-                                                  QcEvent.action.in_(("qcm_field_right", "qcm_both_right")))
-                         .limit(1)) is not None:
-                return None                 # P2 — დაბრუნება აღარ არის მიმდინარე
-            req = db.get(DecisionChangeRequest, data["request_id"]) if data.get("request_id") else None
-            if (req is None or not req.direct or req.status != "approved" or req.to_decision != C.RETURN
-                    or (req.data or {}).get("surveyor_note")):
-                return None
-            text = (req.reason or "").strip() or None
-            if text and LP.hides(role) and raw.is_legacy:
-                text = LP.masker(LP.operator_names(db, raw))(text)     # P1 — იგივე ნიღაბი, რაც returned_comment-ზე
+            text = item.returned_comment or _direct_return_reason(db, raw)
+            if text and LP.hides(role):
+                text = LP.masker(_qc_staff_names(db, raw))(text)      # P1
             return text
     except Exception:                       # დამხმარეა — შეცდომისას არაფერი ჩანს (არც დაუფარავი ტექსტი)
         return None
+
+
+def _direct_return_reason(db, raw):
+    """მიმდინარე დაბრუნება = ბოლო გადაწყვეტილების მოვლენა decision_changed (to=return), პირდაპირი (direct, approved)
+    შეცვლა surveyor_note-ის გარეშე → მისი მიზეზი; სხვა შემთხვევაში None."""
+    from sqlalchemy import select
+
+    from .models import DecisionChangeRequest, QcEvent
+    from .services import decision_change as C
+    ev = db.scalar(select(QcEvent).where(QcEvent.item_id == raw.id, QcEvent.action.in_(C.DECISION_EVENTS))
+                   .order_by(QcEvent.id.desc()).limit(1))
+    data = (ev.data or {}) if ev is not None else {}
+    if ev is None or ev.action != "decision_changed" or data.get("to") != C.RETURN:
+        return None
+    req = db.get(DecisionChangeRequest, data["request_id"]) if data.get("request_id") else None
+    if (req is None or not req.direct or req.status != "approved" or req.to_decision != C.RETURN
+            or (req.data or {}).get("surveyor_note")):
+        return None
+    return (req.reason or "").strip() or None
+
+
+def _qc_staff_names(db, raw):
+    """🔐 QC ოპერატორები (+ ისტორიული ფურცლის სახელი) — legacy_privacy.operator_names; + QC მენეჯრები და ადმინები.
+    ამ ოქმის საკუთარი ამზომველი (ორმაგი როლი) — გამონაკლისი, როგორც operator_names-ში."""
+    from sqlalchemy import select
+
+    from .models import User, UserRole
+    from .services import legacy_privacy as LP
+    names = LP.operator_names(db, raw)
+    staff = {n.strip() for n in db.scalars(select(User.full_name).join(UserRole, UserRole.user_id == User.id)
+                                           .where(UserRole.role.in_((D.QC_MANAGER, D.ADMIN)))) if n and n.strip()}
+    return names | (staff - LP.own_surveyors(raw, staff))
 
 
 def _returned_count(db, ctx):

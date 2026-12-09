@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """HOTFIX 2026-12-09: QC მენეჯრის / ადმინის პირდაპირი „დაბრუნების“ მიზეზი ამზომველსა და საველე მენეჯერს ოქმის ბარათზე უჩანს
 („QC-ის შენიშვნა — რა დარჩა გასასწორებელი“), ავტორის გარეშე. ოპერატორის მოთხოვნის შიდა მიზეზი — არა. ბაზა არ იცვლება.
 მხოლოდ გამოგონილი მონაცემი."""
@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app import config
 from app import domain as D
-from app.models import DecisionChangeRequest, QcItem
+from app.models import DecisionChangeRequest, QcEvent, QcItem
 from app.services import decision_change as C
 from tests.test_decision_change import _do
 from tests.test_decision_change_nofix import ack_item
@@ -126,3 +126,63 @@ def test_p2_after_qcm_field_right_old_return_reason_not_current(db, people):
     assert db.scalar(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "decision_changed"))
     req = db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == it.id))
     assert req.reason == REASON and req.status == "approved"                                     # ჩანაწერი უცვლელი
+
+
+# ── QA NO-GO, რაუნდი 2 (2026-12-09) ──────────────────────────────────────────────────────────────────────────────────
+
+def _qc_staff(db):
+    from tests.conftest import make_user
+    s = {"op": make_user(db, "ნინო ზოიძე", D.QC_OPERATOR), "qcm": make_user(db, "თამარ კვარაცხელია", D.QC_MANAGER),
+         "admin": make_user(db, "ლევან ბაქრაძე", D.ADMIN)}
+    db.commit()
+    return s
+
+
+TEXT_R2 = ("ხელმოწერა აკლია 7312. თამარ კვარაცხელიამ და ლევან ბაქრაძემ გადაამოწმეს, ნინო ზოიძის შენიშვნა: "
+           "დაკავშირება დაასაბუთეთ.")
+NAMES_R2 = ("ნინო", "ზოიძ", "თამარ", "კვარაცხელია", "ლევან", "ბაქრაძ")
+
+
+@pytest.mark.parametrize("source", ["reason", "surveyor_note"])
+def test_r2_p1_qc_manager_admin_operator_names_masked_for_field_any_item(db, people, source):
+    """R2-P1: ველის როლს — QC ოპერატორის, QC მენეჯრისა და ადმინის სახელები დაფარულია (არაისტორიულ ოქმზეც), ორივე
+    წყაროში: ისტორიიდან ამოღებული მიზეზი (reason) და returned_comment (surveyor_note). შინაარსი სრულად; QC — უცვლელად."""
+    from app.services import legacy_privacy as LP
+    _qc_staff(db)
+    extra = {"surveyor_note": TEXT_R2} if source == "surveyor_note" else {}
+    it = ack_item(db, people, "7312001" if source == "reason" else "7312002")
+    assert not it.is_legacy
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_confirm")
+    r = login(people["qcm"], D.QC_MANAGER).post(
+        f"/items/{it.id}/decision-change/direct",
+        data={"to": C.RETURN, "reason": TEXT_R2 if source == "reason" else "შიდა 7312", **extra},
+        headers=SAME, follow_redirects=False)
+    assert r.status_code == 303 and "ok=" in r.headers["location"]
+    db.expire_all()
+    assert (db.get(QcItem, it.id).returned_comment == TEXT_R2) == (source == "surveyor_note")
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        html = login(people[key], role).get(f"/items/{it.id}").text
+        note = html.split('class="quote ret">', 1)[1].split("</div>", 1)[0]
+        assert note.startswith("ხელმოწერა აკლია 7312.") and note.endswith("დაკავშირება დაასაბუთეთ."), (key, note)
+        assert not any(n in note for n in NAMES_R2), (key, note)
+        assert note.count(LP.MASK) >= 3, (key, note)                                     # სამივე პირი
+    qnote = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text.split('class="quote ret">', 1)[1]
+    assert qnote.startswith(TEXT_R2)                                                              # QC — უცვლელად
+
+
+def test_r2_p2_returned_comment_hidden_once_cycle_completed_history_kept(db, people):
+    """R2-P2: returned_comment-ზეც — ციკლის განმავლობაში ჩანს; დადასტურებით დახურვის შემდეგ მიმდინარე შენიშვნად აღარ;
+    ბაზა (returned_comment) და ისტორია უცვლელია."""
+    note = "ამზომველს: ხელმოწერა დაამატეთ 7313"
+    it = _direct_return(db, people, "7313001", surveyor_note=note)
+    assert it.returned_comment == note
+    _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_CORRECTED, comment="გასწორდა 7313")
+    assert it.state != D.CLOSED
+    html = login(people["sv"], D.SURVEYOR).get(f"/items/{it.id}").text
+    assert HEAD in html and note in html                                                          # ციკლი ღიაა — ჩანს
+    n_events = len(list(db.scalars(select(QcEvent.id).where(QcEvent.item_id == it.id))))
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_confirm")
+    assert it.state == D.CLOSED and it.returned_comment == note                                  # ბაზა უცვლელი
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER), ("qcm", D.QC_MANAGER)):
+        assert HEAD not in login(people[key], role).get(f"/items/{it.id}").text, key
+    assert len(list(db.scalars(select(QcEvent.id).where(QcEvent.item_id == it.id)))) == n_events + 1   # ისტორია — მხოლოდ +confirm
