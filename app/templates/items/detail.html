@@ -346,10 +346,15 @@
   {# ── ველის პასუხი ─────────────────────────────────────────── #}
   {% if item.first_sent_at and item.verdict != D.POSITIVE or item.field_response or item.qcm_decision %}
   <div class="card">
-    <div class="card-head"><h2>ველის პასუხი</h2>{% if item.field_response and item.field_responded_at %}<span class="muted small">{{ item_dt(item, 'field_responded_at') }}</span>{% endif %}</div>
+    <div class="card-head"><h2>ველის პასუხი</h2>{% if item.field_response and item.field_responded_at %}<span class="muted small">{{ item_dt(item, 'field_responded_at') }}</span>{% elif item.field_response and item.is_legacy %}<span class="muted small">თარიღი უცნობია</span>{% endif %}</div>
     <div class="card-body">
       {% if item.field_response %}
         <p>{{ response(item.field_response, True) }}</p>
+        {#- ძველი სისტემიდან აღდგენილი მიმდინარე პასუხი (legacy_history, data.restored_field_response; 2026-12-09):
+            ნიშანი + ძველი ცხრილის თავდაპირველი სტატუსი, თუ განსხვავდება. ველის როლს data არ გადაეცემა → ნიშანი არ ჩანს. -#}
+        {% set rst = namespace(e=none) %}
+        {% for e in events if e.action == 'legacy_history' and e.data and e.data.restored_field_response and e.data.response == item.field_response %}{% set rst.e = e %}{% endfor %}
+        {% if rst.e %}<p class="small muted"><span class="tag legacy">აღდგენილია ძველი სისტემიდან</span>{% if rst.e.data.jstatus and rst.e.data.jstatus != RESPONSE_LABELS.get(item.field_response) %} · ძველ ცხრილში: „{{ rst.e.data.jstatus }}“{% endif %}</p>{% endif %}
         {% if item.field_comment %}<div class="quote field">{{ item.field_comment }}</div>{% endif %}
       {% elif 'field_respond' not in acts %}
         <p class="muted">პასუხი ჯერ არ გაგზავნილა.</p>
@@ -936,19 +941,29 @@
       {% for e in events|reverse %}
         {% set e_hidden = e.hidden|default(false) %}
         {% set e_rev = can_revert and e.revertible|default(false) %}
+        {#- ძველი ცხრილის ხაზი (legacy_history): წაკითხვადი წარწერა ნაცვლად ტექნიკური სახელისა; აღდგენილი საველე პასუხი
+            (data.restored_field_response) ცალკე. თავდაპირველი თარიღი უცნობია (data.date_unknown, Excel-ის შენიშვნის
+            გარდა) → ტექნიკური ჩაწერის დრო ველის პასუხის თარიღად არ ჩანს. -#}
+        {% set e_restored = e.action == 'legacy_history' and e.data and e.data.restored_field_response %}
+        {% set e_label = ('აღდგენილი საველე პასუხი (ძველი სისტემა)' if e_restored else 'ძველი ცხრილის ჩანაწერი') if e.action == 'legacy_history' else EVENT_LABELS.get(e.action, e.action) %}
+        {% set e_date_unknown = e.action == 'legacy_history' and e.data and e.data.date_unknown and not e.data.excel_note and (e_restored or e.data.import_run) %}
         <li class="tl a-{{ e.action }}{% if e.action == 'decision_changed' and e.data %} a-{{ 'qc_returned' if e.data.to == 'return' else 'qc_confirmed' }}{% endif %}{% if e_hidden %} is-hidden{% endif %}{% if e_rev %} is-revertible{% endif %}">
           {% if e_rev %}
           <form class="tl-revert" method="post" action="/items/{{ item.id }}/revert">
             <input type="hidden" name="event_id" value="{{ e.id }}">
             <input type="hidden" name="version" value="{{ item.version }}">
-            <button class="dot dot-btn" type="submit" title="ამ ეტაპზე დაბრუნება" aria-label="ამ ეტაპზე დაბრუნება: {{ EVENT_LABELS.get(e.action, e.action) }}, {{ e|event_dt }}"
+            <button class="dot dot-btn" type="submit" title="ამ ეტაპზე დაბრუნება" aria-label="ამ ეტაპზე დაბრუნება: {{ e_label }}, {{ e|event_dt }}"
                     data-confirm="დავაბრუნო ამ ეტაპზე?&#10;&#10;გაფრთხილება: უკვე გაგზავნილ მეილებს და იმას, რაც ველმა უკვე ნახა, ეს ვერ დააბრუნებს. შემდეგი ნაბიჯები ისტორიაში დაიმალება (ადმინს ბაცად უჩანს და დაჭერით შეუძლია დაბრუნდეს)."></button>
           </form>
           {% else %}
           <span class="dot"{% if can_revert and e.revert_reason|default(none) %} title="{{ e.revert_reason }}"{% endif %}></span>
           {% endif %}
+          {% if e_date_unknown %}
+          <div class="when"><span title="ძველ ცხრილში თარიღი არ იყო — მითითებულია მხოლოდ ჩაწერის (ტექნიკური) დრო">თავდაპირველი თარიღი უცნობია</span> · <span class="muted">ჩაწერილია {{ e|event_dt }}</span></div>
+          {% else %}
           <div class="when">{{ e|event_dt }}{% if e.approx %} · <span title="ძველი ცხრილი სტატუსებსა და დროებს ზედ წერდა — ზუსტი ქრონოლოგია აღდგენადი არ არის">მიახლოებით</span>{% endif %}</div>
-          <div class="what">{% if e_hidden %}<span class="tag tl-hidden-tag">დამალული</span> {% endif %}{{ EVENT_LABELS.get(e.action, e.action) }}
+          {% endif %}
+          <div class="what">{% if e_hidden %}<span class="tag tl-hidden-tag">დამალული</span> {% endif %}{{ e_label }}
             {% if e.data and e.data.response %} — {{ RESPONSE_LABELS.get(e.data.response, e.data.response) }}{% endif %}
             {% if e.action in ('sent', 'clarification_resolved') and e.data and e.data.verdict %} — {{ VERDICT_LABELS[e.data.verdict] }}{% endif %}
             {% if e.action in ('verdict_changed', 'verdict_change_requested', 'verdict_change_approved', 'verdict_change_rejected') and e.data %} — {{ VERDICT_LABELS.get(e.data.before or e.data.get('from'), '—') }} → {{ VERDICT_LABELS.get(e.data.verdict or e.data.get('to'), '—') }}{% endif %}
@@ -961,7 +976,7 @@
           {% set rn_diff = e.action == 'return_note_edited' and e.data and e.data.before is mapping and e.data.after is mapping %}
           {% if rn_diff %}<ul class="small tl-diff"><li>ძველი: „{{ e.data.before.comment or '—' }}“</li><li>ახალი: „{{ e.data.after.comment or '—' }}“</li></ul>{% endif %}
           {% if edit_diffs.get(e.id) %}<ul class="small tl-diff">{% for line in edit_diffs[e.id] %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
-          {% set who = actor_name(e.actor, e.actor_role) if e.actor else 'სისტემა' %}
+          {% set who = actor_name(e.actor, e.actor_role) if e.actor else ('ავტორი უცნობია (ძველი სისტემა)' if e_restored else 'სისტემა') %}
           <div class="who">{{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} · {{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}{% endif %}
             {% if e.from_state and e.to_state and e.from_state != e.to_state %} · <span class="muted">{{ STATE_LABELS[e.from_state] }} → {{ STATE_LABELS[e.to_state] }}</span>{% endif %}</div>
           {% if e.comment and not rn_diff %}<div class="text quote u-fs13">{{ e.comment|qc_text }}</div>{% endif %}
@@ -975,6 +990,15 @@
               {% if s.fixed %}<dt>M გასწორდა</dt><dd>{{ 'დიახ' if s.fixed in ('true', 'TRUE') else 'არა' }}</dd>{% endif %}
               {% if s.qtime %}<dt>Q / S sync</dt><dd>{{ s.qtime|dt }}{% if s.stime %} / {{ s.stime|dt }}{% endif %}</dd>{% endif %}
               {% if s.type and show_qc_error %}<dt>TYPE</dt><dd>{{ s.type }}</dd>{% endif %}
+            </dl>
+          {% endif %}
+          {#- ძველი ცხრილის ხაზი: საველე სტატუსი ისე, როგორც ცხრილში ეწერა (J); აღდგენილზე — რა აღდგა მიმდინარე პასუხად. -#}
+          {% if e.action == 'legacy_history' and e.data and e.data.jstatus %}
+            {% set r = e.data.restore if e.data.restore is mapping else {} %}
+            <dl class="kv small u-mt6 u-g120">
+              <dt>{{ 'თავდაპირველი სტატუსი' if e_restored else 'J ველი' }}</dt><dd>„{{ e.data.jstatus }}“ (ძველი ცხრილი)</dd>
+              {% if r.current_response_restored and e.data.response %}<dt>მიმდინარე პასუხი</dt><dd>{{ RESPONSE_LABELS.get(e.data.response, e.data.response) }}{% if r.status_by_decision %} — ინდივიდუალური გადაწყვეტილებით{% endif %}</dd>{% endif %}
+              {% if r.ldate %}<dt>L უკუკავშირი</dt><dd>{{ r.ldate|dt }}</dd>{% endif %}
             </dl>
           {% endif %}
           {% if atts.get(e.id) %}<div class="thumbs">{% for a in atts[e.id] %}<a href="/attachments/{{ a.id }}" target="_blank" title="{{ a.filename }} (ახალ ფანჯარაში)">{% if a.content_type.startswith('image/') %}<img src="/attachments/{{ a.id }}" alt="{{ a.filename }}" loading="lazy">{% else %}<span class="file">PDF</span>{% endif %}<span class="sr-only"> (ახალ ფანჯარაში)</span></a>{% endfor %}</div>{% endif %}
