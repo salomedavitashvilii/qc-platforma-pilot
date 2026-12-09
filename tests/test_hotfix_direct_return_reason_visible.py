@@ -73,3 +73,56 @@ def test_not_shown_after_later_confirm(db, people):
     db.expire_all()
     html = login(people["sv"], D.SURVEYOR).get(f"/items/{it.id}").text
     assert REASON not in html
+
+
+# ── QA NO-GO (2026-12-09) — რეგრესიული ტესტები ─────────────────────────────────────────────────────────────────────
+
+def test_p1_legacy_item_masks_qc_names_for_field_keeps_defect_text(db, people):
+    """P1: ისტორიულ ოქმზე პირდაპირი დაბრუნების მიზეზში QC-ის სახელი ველს დაფარული უჩანს (legacy_privacy-ის ნიღაბი);
+    ხარვეზის შინაარსი სრულად ჩანს. QC-ს — უცვლელად."""
+    from app.services import legacy_privacy as LP
+    from tests.conftest import make_user
+    qc = make_user(db, "ნინო ზოიძე", D.QC_OPERATOR)
+    db.commit()
+    it = ack_item(db, people, "7311006")
+    it.is_legacy = True
+    db.commit()
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_confirm")
+    reason = "ოქმი ხელმოწერის გარეშეა 7311. ნინო ზოიძემ შეამოწმა, ზოიძის შენიშვნა: დაკავშირება დაასაბუთეთ."
+    r = login(people["qcm"], D.QC_MANAGER).post(f"/items/{it.id}/decision-change/direct",
+                                                data={"to": C.RETURN, "reason": reason}, headers=SAME,
+                                                follow_redirects=False)
+    assert r.status_code == 303 and "ok=" in r.headers["location"]
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        html = login(people[key], role).get(f"/items/{it.id}").text
+        assert HEAD in html, key
+        assert "ოქმი ხელმოწერის გარეშეა 7311." in html and "დაკავშირება დაასაბუთეთ." in html, key   # შინაარსი სრულად
+        assert "ნინო" not in html and "ზოიძე" not in html and "ზოიძის" not in html, key             # 🔐 სახელი — არა
+        assert f"{LP.MASK} შეამოწმა" in html, key
+    qhtml = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text
+    assert "ნინო ზოიძემ შეამოწმა" in qhtml                                                         # QC — უცვლელად
+
+
+def test_p2_after_qcm_field_right_old_return_reason_not_current(db, people):
+    """P2: დაბრუნების შემდეგ QC მენეჯრის „ველი მართალია“ → ძველი მიზეზი მიმდინარე შენიშვნად აღარ ჩანს;
+    ისტორია (decision_changed, მოთხოვნა) უცვლელია."""
+    from app.models import QcEvent
+    it = _direct_return(db, people, "7311007")
+    assert REASON in login(people["sv"], D.SURVEYOR).get(f"/items/{it.id}").text      # მანამდე — ჩანს
+    _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment="არ ვეთანხმები 7311")
+    if it.state == D.AWAITING_MANAGER:
+        _do(db, it, people["mgr"], D.FIELD_MANAGER, "manager_approve")
+    if it.state != D.AWAITING_QCM:
+        _do(db, it, people["op"], D.QC_OPERATOR, "operator_dispute_stand", comment="ხარვეზი რჩება 7311")
+    assert it.state == D.AWAITING_QCM, it.state
+    _do(db, it, people["qcm"], D.QC_MANAGER, "qcm_field_right", confirm_positive="on", comment="ველი მართალია 7311")
+    assert it.state == D.CLOSED and it.qcm_decision == D.QCM_FIELD_RIGHT
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER), ("qcm", D.QC_MANAGER)):
+        html = login(people[key], role).get(f"/items/{it.id}").text
+        assert HEAD not in html, key                     # მიმდინარე შენიშვნა — არა (ძველი დაბრუნება რეაგირების ისტორიაში რჩება)
+        if key != "qcm":
+            assert REASON not in html, key
+    assert "მიზეზი: " + REASON in html                                                           # QC-ის ისტორიაში რჩება
+    assert db.scalar(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "decision_changed"))
+    req = db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == it.id))
+    assert req.reason == REASON and req.status == "approved"                                     # ჩანაწერი უცვლელი

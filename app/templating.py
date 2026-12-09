@@ -393,35 +393,47 @@ def _surveyor_note(req, request=None):
     return None
 
 
-def return_note(item, request=None):
+def return_note(item, request=None, role=None):
     """HOTFIX (2026-12-09): ოქმის ბარათზე „რა დარჩა გასასწორებელი“.
     • ჩვეულებრივ — item.returned_comment (უცვლელად).
     • ცარიელია და მიმდინარე დაბრუნება QC მენეჯრის / ადმინის **პირდაპირი** შეცვლით მოხდა (ფორმა: „მიზეზი ველს ჩაუვა,
       როგორც დაბრუნების შენიშვნა“), ამზომველის ცალკე განმარტების გარეშე → ამ შეცვლის მიზეზი. notes_v2-ის შემდეგ ველს
       მხოლოდ surveyor_note ჩადიოდა, პირდაპირ ფორმას კი ასეთი ველი არ აქვს → ამზომველი მიზეზს ვერ ხედავდა.
       მიმდინარე = ბოლო გადაწყვეტილების მოვლენა სწორედ ეს decision_changed (to=return).
-    • 🔐 ოპერატორის მოთხოვნის გზა (direct = False) — reason შიდაა და არ ჩანს; ავტორი არ ჩანს. ბაზა არ იცვლება."""
+    • 🔐 ოპერატორის მოთხოვნის გზა (direct = False) — reason შიდაა და არ ჩანს; ავტორი არ ჩანს. ბაზა არ იცვლება.
+    • 🔐 QA P1: ველის როლს ისტორიულ ოქმზე — ტექსტში QC-ის სახელები იფარება იმავე მექანიზმით, რითაც returned_comment
+      (legacy_privacy.item_for → masker(operator_names)); დანარჩენი ტექსტი სრულად ჩანს.
+    • QA P2: QC მენეჯრის „ველი მართალია“ / „ორივე მართალია“ (ოქმი დადებითით დაიხურა) დაბრუნების შემდეგ → მიმდინარე
+      შენიშვნად აღარ ჩანს (ისტორია და ჩანაწერები უცვლელია)."""
     if item is None:
         return None
     if item.returned_comment:
-        return item.returned_comment
+        return item.returned_comment        # ველის როლს ისტორიულ ოქმზე item უკვე FieldItem-ია (დაფარული)
     try:
         from sqlalchemy import select
 
         from .models import DecisionChangeRequest, QcEvent
-        from .services import decision_change as C
+        from .services import decision_change as C, legacy_privacy as LP
+        raw = getattr(item, "_item", item)  # FieldItem → ORM ოქმი
         with _session(request) as db:
-            ev = db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action.in_(C.DECISION_EVENTS))
+            ev = db.scalar(select(QcEvent).where(QcEvent.item_id == raw.id, QcEvent.action.in_(C.DECISION_EVENTS))
                            .order_by(QcEvent.id.desc()).limit(1))
             data = (ev.data or {}) if ev is not None else {}
             if ev is None or ev.action != "decision_changed" or data.get("to") != C.RETURN:
                 return None
+            if db.scalar(select(QcEvent.id).where(QcEvent.item_id == raw.id, QcEvent.id > ev.id,
+                                                  QcEvent.action.in_(("qcm_field_right", "qcm_both_right")))
+                         .limit(1)) is not None:
+                return None                 # P2 — დაბრუნება აღარ არის მიმდინარე
             req = db.get(DecisionChangeRequest, data["request_id"]) if data.get("request_id") else None
             if (req is None or not req.direct or req.status != "approved" or req.to_decision != C.RETURN
                     or (req.data or {}).get("surveyor_note")):
                 return None
-            return (req.reason or "").strip() or None
-    except Exception:                       # დამხმარეა — შეცდომა გვერდს არ აჩერებს
+            text = (req.reason or "").strip() or None
+            if text and LP.hides(role) and raw.is_legacy:
+                text = LP.masker(LP.operator_names(db, raw))(text)     # P1 — იგივე ნიღაბი, რაც returned_comment-ზე
+            return text
+    except Exception:                       # დამხმარეა — შეცდომისას არაფერი ჩანს (არც დაუფარავი ტექსტი)
         return None
 
 

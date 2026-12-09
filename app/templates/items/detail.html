@@ -358,7 +358,7 @@
       {% if item.qcm_explanation %}<p class="small u-mt10"><b>{{ 'ხარისხის კონტროლის' if field_view else 'QC მენეჯერის' }} ახსნა{% if item.qcm_decision %} — {{ QCM_DECISION_LABELS[item.qcm_decision] }}{% endif %}:</b></p><div class="quote qcm">{{ item.qcm_explanation }}</div>{% endif %}
       {#- HOTFIX 2026-12-09: returned_comment ან (ცარიელზე) QC მენეჯრის / ადმინის პირდაპირი დაბრუნების მიზეზი
           (templating.return_note; ავტორი არ ჩანს, ბაზა არ იცვლება). -#}
-      {% set ret_note = return_note(item, request) %}
+      {% set ret_note = return_note(item, request, ctx.role) %}
       {% if ret_note %}<p class="small u-mt10"><b>{% if item.verdict == D.CLARIFICATION %}დამატებითი კითხვა (QC){% else %}QC-ის შენიშვნა — რა დარჩა გასასწორებელი{% endif %}:</b></p><div class="quote ret">{{ ret_note }}</div>{% endif %}
       {#- T-047: დაბრუნების შენიშვნის რედაქტირება — Backend-ის `edit_return_note` (ვინ / როდის — available_actions:
           უფლებამოსილი QC და მხოლოდ ველის პასუხამდე). იცვლება მხოლოდ ტექსტი; ძველი → ახალი ისტორიაშია. -#}
