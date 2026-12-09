@@ -186,3 +186,77 @@ def test_r2_p2_returned_comment_hidden_once_cycle_completed_history_kept(db, peo
     for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER), ("qcm", D.QC_MANAGER)):
         assert HEAD not in login(people[key], role).get(f"/items/{it.id}").text, key
     assert len(list(db.scalars(select(QcEvent.id).where(QcEvent.item_id == it.id)))) == n_events + 1   # ისტორია — მხოლოდ +confirm
+
+
+# ── QA NO-GO, რაუნდი 3 (2026-12-09): P1 — ერთიანი ნიღაბი სამივე გამოტანის გზაზე ─────────────────────────────────────
+# ორივე საველე როლი × ისტორიული / ახალი ოქმი × მიზეზის ორივე წყარო (returned_comment: ჩვეულებრივი qc_return +
+# რედაქტირება და surveyor_note; ისტორიიდან ამოღებული პირდაპირი დაბრუნების მიზეზი) × ბარათი / რეაგირების ისტორია / API.
+
+TEXT_R3 = ("შესწორება 7314: თამარ კვარაცხელიამ შეამოწმა, ლევან ბაქრაძის მითითებით, ნინო ზოიძემ დაადასტურა — "
+           "ხელმოწერა აკლია.")
+
+
+def _r3_item(db, people, n, legacy, source):
+    from tests.conftest import make_item
+    if source == "qc_return":
+        it = make_item(db, people, protocol=f"731400{n}", cad=f"202.51.12.40.731.{n:03d}")
+        it.is_legacy = legacy
+        db.commit()
+        _do(db, it, people["op"], D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ფოტო აკლია 7314")
+        _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_CORRECTED, comment="გასწორდა 7314")
+        _do(db, it, people["op"], D.QC_OPERATOR, "qc_return", comment="პირველი: " + TEXT_R3)
+        _do(db, it, people["op"], D.QC_OPERATOR, "edit_return_note", comment=TEXT_R3)    # ძველი / ახალი — ისტორიაში
+        assert it.returned_comment == TEXT_R3
+        return it
+    it = ack_item(db, people, f"731400{n}")
+    it.is_legacy = legacy
+    db.commit()
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_confirm")
+    data = {"to": C.RETURN, "reason": TEXT_R3 if source == "reason" else "შიდა 7314"}
+    if source == "surveyor_note":
+        data["surveyor_note"] = TEXT_R3
+    r = login(people["qcm"], D.QC_MANAGER).post(f"/items/{it.id}/decision-change/direct", data=data, headers=SAME,
+                                                follow_redirects=False)
+    assert r.status_code == 303 and "ok=" in r.headers["location"]
+    db.expire_all()
+    return db.get(QcItem, it.id)
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["new", "legacy"])
+@pytest.mark.parametrize("source", ["qc_return", "surveyor_note", "reason"])
+def test_r3_p1_no_qc_staff_name_on_any_field_path(db, people, legacy, source):
+    import json
+
+    from app.services import legacy_privacy as LP, response_history
+    from tests.conftest import ctx as mk_ctx
+    _qc_staff(db)
+    n = {"qc_return": 1, "surveyor_note": 2, "reason": 3}[source] + (3 if legacy else 0)
+    it = _r3_item(db, people, n, legacy, source)
+    assert it.state == D.AWAITING_FIELD and bool(it.is_legacy) == legacy
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        c = login(people[key], role)
+        html = c.get(f"/items/{it.id}").text
+        assert not any(x in html for x in NAMES_R2), (key, [x for x in NAMES_R2 if x in html])  # ბარათი + ისტორია
+        note = html.split('class="quote ret">', 1)[1].split("</div>", 1)[0]                     # ① მიმდინარე ბარათი
+        assert note.startswith("შესწორება 7314:") and note.endswith("ხელმოწერა აკლია."), (key, note)
+        assert note.count(LP.MASK) >= 3, (key, note)
+        rh = response_history.history(db, mk_ctx(people[key], role), it)                       # ② რეაგირების ისტორია
+        rh_text = json.dumps([x["comment"] for x in rh], ensure_ascii=False)
+        assert not any(x in rh_text for x in NAMES_R2), (key, rh_text)
+        api = c.get(f"/api/items/{it.id}")                                                      # ③ API
+        assert api.status_code == 200
+        api_text = json.dumps(api.json(), ensure_ascii=False)
+        assert not any(x in api_text for x in NAMES_R2), (key, api_text)
+        if source != "reason":                                                                  # ტექსტი ისტორიაშიც — დაფარული
+            assert "ხელმოწერა აკლია." in rh_text and LP.MASK in rh_text, (key, rh_text)
+            assert "ხელმოწერა აკლია." in api_text and LP.MASK in api_text, (key, api_text)
+    for key, role in (("qcm", D.QC_MANAGER), ("op", D.QC_OPERATOR), ("admin", D.ADMIN)):       # QC — სრული ტექსტი
+        c = login(people[key], role)
+        html = c.get(f"/items/{it.id}").text
+        assert html.split('class="quote ret">', 1)[1].startswith(TEXT_R3), key
+        if source != "reason":
+            assert TEXT_R3 in json.dumps(c.get(f"/api/items/{it.id}").json(), ensure_ascii=False), key
+            assert any(x["comment"] and TEXT_R3 in x["comment"]
+                       for x in response_history.history(db, mk_ctx(people[key], role), it)), key
+    db.expire_all()
+    assert db.get(QcItem, it.id).returned_comment in (TEXT_R3, None)                               # ბაზა უცვლელი

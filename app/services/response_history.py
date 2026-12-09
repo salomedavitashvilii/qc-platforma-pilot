@@ -73,12 +73,13 @@ def history(db, ctx, item) -> list[dict]:
         out.insert(mig[0] + 1 if mig else 0, {"kind": "qc_return", "at": None, "response": None,
                        "label": "QC-მ ხარვეზი კვლავ დააფიქსირა (ისტორიული ცხრილი)", "comment": item.returned_comment,
                        "author": D.QC_ANON_LABEL if ctx.role in D.FIELD_ROLES else None, "source": "legacy"})
-    # 🔐 ისტორიული ოქმი + ველის როლი: QC ოპერატორის სახელი / ფურცელი ტექსტში — დაფარული (იგივე წესი, რაც ბარათში:
-    # services/legacy_privacy.item_for). QC-ის ხედი — უცვლელი.
-    if legacy_privacy.hides(ctx.role) and item.is_legacy:
-        mask = legacy_privacy.masker(legacy_privacy.operator_names(db, item))
+    # 🔐 ველის როლი: QC ოპერატორის / მენეჯრის / ადმინის სახელი და ფურცელი ტექსტში — დაფარული, ყველა ოქმზე (ერთიანი
+    # მექანიზმი: legacy_privacy.field_mask — HOTFIX PR #41). QC-ის ხედი — უცვლელი.
+    if legacy_privacy.hides(ctx.role):
+        mask = legacy_privacy.field_mask(ctx.role, db, getattr(item, "_item", item))
         for x in out:
-            x["comment"] = mask(x["comment"])
+            if item.is_legacy or x["kind"] == "qc_return":    # ახალ ოქმზე — მხოლოდ დაბრუნების ტექსტი
+                x["comment"] = mask(x["comment"])
     # მიმდინარე პასუხი — არსებულ ბარათშია; აქ მხოლოდ წინა
     if item.field_response and last_resp_ev is not None and out[last_resp_ev]["response"] == item.field_response \
             and not any(x["kind"] == "qc_return" for x in out[last_resp_ev + 1:]):

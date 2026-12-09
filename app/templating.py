@@ -418,9 +418,7 @@ def return_note(item, request=None, role=None):
             return item.returned_comment
         with _session(request) as db:
             text = item.returned_comment or _direct_return_reason(db, raw)
-            if text and LP.hides(role):
-                text = LP.masker(_qc_staff_names(db, raw))(text)      # P1
-            return text
+            return LP.field_mask(role, db, raw)(text) if text else None   # P1 — ერთიანი მექანიზმი
     except Exception:                       # დამხმარეა — შეცდომისას არაფერი ჩანს (არც დაუფარავი ტექსტი)
         return None
 
@@ -442,19 +440,6 @@ def _direct_return_reason(db, raw):
             or (req.data or {}).get("surveyor_note")):
         return None
     return (req.reason or "").strip() or None
-
-
-def _qc_staff_names(db, raw):
-    """🔐 QC ოპერატორები (+ ისტორიული ფურცლის სახელი) — legacy_privacy.operator_names; + QC მენეჯრები და ადმინები.
-    ამ ოქმის საკუთარი ამზომველი (ორმაგი როლი) — გამონაკლისი, როგორც operator_names-ში."""
-    from sqlalchemy import select
-
-    from .models import User, UserRole
-    from .services import legacy_privacy as LP
-    names = LP.operator_names(db, raw)
-    staff = {n.strip() for n in db.scalars(select(User.full_name).join(UserRole, UserRole.user_id == User.id)
-                                           .where(UserRole.role.in_((D.QC_MANAGER, D.ADMIN)))) if n and n.strip()}
-    return names | (staff - LP.own_surveyors(raw, staff))
 
 
 def _returned_count(db, ctx):
