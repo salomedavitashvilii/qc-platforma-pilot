@@ -393,6 +393,55 @@ def _surveyor_note(req, request=None):
     return None
 
 
+def return_note(item, request=None, role=None):
+    """HOTFIX (2026-12-09): ოქმის ბარათზე „რა დარჩა გასასწორებელი“.
+    • ჩვეულებრივ — item.returned_comment (უცვლელად).
+    • ცარიელია და მიმდინარე დაბრუნება QC მენეჯრის / ადმინის **პირდაპირი** შეცვლით მოხდა (ფორმა: „მიზეზი ველს ჩაუვა,
+      როგორც დაბრუნების შენიშვნა“), ამზომველის ცალკე განმარტების გარეშე → ამ შეცვლის მიზეზი. notes_v2-ის შემდეგ ველს
+      მხოლოდ surveyor_note ჩადიოდა, პირდაპირ ფორმას კი ასეთი ველი არ აქვს → ამზომველი მიზეზს ვერ ხედავდა.
+      მიმდინარე = ბოლო გადაწყვეტილების მოვლენა სწორედ ეს decision_changed (to=return).
+    • 🔐 ოპერატორის მოთხოვნის გზა (direct = False) — reason შიდაა და არ ჩანს; ავტორი არ ჩანს. ბაზა არ იცვლება.
+    • 🔐 QA P1 (რაუნდი 2): ველის როლს (ამზომველი / საველე მენეჯერი) ტექსტში იფარება QC ოპერატორის, QC მენეჯრისა და
+      ადმინის სახელები — ყველა ოქმზე, ორივე წყაროზე (returned_comment და ისტორიიდან ამოღებული მიზეზი); არსებული
+      მექანიზმი legacy_privacy.masker → „ხარისხის კონტროლი“. ამ ოქმის საკუთარი ამზომველი (ორმაგი როლი) არ იფარება
+      (legacy_privacy.own_surveyors). ხარვეზის შინაარსი სრულად ჩანს; QC / ადმინს — უცვლელად.
+    • QA P2 (რაუნდი 2): დაბრუნების ციკლი დასრულებულია (ოქმი დახურულია / არქივშია — დადასტურება, „ველი მართალია“,
+      „ორივე მართალია“, დახურვა გამოსწორების გარეშე) → მიმდინარე შენიშვნა არ ჩანს — ორივე წყაროზე. ისტორია უცვლელია."""
+    if item is None:
+        return None
+    try:
+        from .services import legacy_privacy as LP
+        raw = getattr(item, "_item", item)  # FieldItem → ORM ოქმი
+        if raw.state in (D.CLOSED, D.ARCHIVED):
+            return None                     # P2 — ციკლი დასრულებულია
+        if item.returned_comment and not LP.hides(role):
+            return item.returned_comment
+        with _session(request) as db:
+            text = item.returned_comment or _direct_return_reason(db, raw)
+            return LP.field_mask(role, db, raw)(text) if text else None   # P1 — ერთიანი მექანიზმი
+    except Exception:                       # დამხმარეა — შეცდომისას არაფერი ჩანს (არც დაუფარავი ტექსტი)
+        return None
+
+
+def _direct_return_reason(db, raw):
+    """მიმდინარე დაბრუნება = ბოლო გადაწყვეტილების მოვლენა decision_changed (to=return), პირდაპირი (direct, approved)
+    შეცვლა surveyor_note-ის გარეშე → მისი მიზეზი; სხვა შემთხვევაში None."""
+    from sqlalchemy import select
+
+    from .models import DecisionChangeRequest, QcEvent
+    from .services import decision_change as C
+    ev = db.scalar(select(QcEvent).where(QcEvent.item_id == raw.id, QcEvent.action.in_(C.DECISION_EVENTS))
+                   .order_by(QcEvent.id.desc()).limit(1))
+    data = (ev.data or {}) if ev is not None else {}
+    if ev is None or ev.action != "decision_changed" or data.get("to") != C.RETURN:
+        return None
+    req = db.get(DecisionChangeRequest, data["request_id"]) if data.get("request_id") else None
+    if (req is None or not req.direct or req.status != "approved" or req.to_decision != C.RETURN
+            or (req.data or {}).get("surveyor_note")):
+        return None
+    return (req.reason or "").strip() or None
+
+
 def _returned_count(db, ctx):
     from .services import operator_return
     return operator_return.returned_count(db, ctx)
@@ -540,6 +589,7 @@ def viewer_role(request):
 env.globals["viewer_role"] = viewer_role
 env.globals["ui_contract"] = ui_contract
 env.globals["cr_notes"] = cr_notes
+env.globals["return_note"] = return_note
 env.globals["rework_count"] = rework_count
 env.globals["friendly_err"] = friendly_err
 env.globals["request_counts"] = request_counts

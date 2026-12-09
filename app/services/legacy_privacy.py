@@ -146,10 +146,11 @@ def events_for(role, events, db=None, item=None):
     if not hides(role):
         return list(events)
     events = list(events)
-    if not any(is_legacy_event(e) for e in events):
-        return events
-    mask = masker(operator_names(db, item)) if db is not None else (lambda v: v)
-    return [field_safe(e, mask) if is_legacy_event(e) else e for e in events]
+    if db is None:
+        return [field_safe(e, lambda v: v) if is_legacy_event(e) else e for e in events]
+    mask = field_mask(role, db, item)       # 🔐 HOTFIX PR #41: QC ოპერატორი / მენეჯერი / ადმინი — ყველა ოქმზე
+    return [field_safe(e, mask) if is_legacy_event(e) else FieldEvent(e, mask) if e.action in RETURN_TEXT_EVENTS
+            else e for e in events]
 
 
 def source_label(role, item) -> str | None:
@@ -159,3 +160,57 @@ def source_label(role, item) -> str | None:
     if hides(role):
         return NEUTRAL
     return f"ძველი ცხრილიდან · {item.legacy_source}, მწკრ. {item.legacy_row}"
+
+
+# ── 🔐 HOTFIX PR #41 (2026-12-09, QA P1): QC თანამშრომლის სახელი ველს არცერთი გზით ──────────────────────────────────
+# ერთიანი მექანიზმი (იგივე masker → „ხარისხის კონტროლი“): QC ოპერატორი (operator_names, ისტორიული ფურცლის ჩათვლით) +
+# QC მენეჯერი + ადმინი; ამ ოქმის საკუთარი ამზომველი (ორმაგი როლი) — გამონაკლისი (own_surveyors). ველის ორივე როლს,
+# ყველა ოქმზე (ისტორიულსა და ახალზე). იყენებს: ოქმის ბარათი (templating.return_note), რეაგირების ისტორია
+# (response_history), ისტორია და API (events_for). QC / ადმინს — უცვლელად. ბაზაში არაფერი იცვლება (მხოლოდ ჩვენება).
+QC_STAFF_ROLES = (D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN)
+# მოვლენები, რომელთა ტექსტი დაბრუნების შენიშვნაა (returned_comment-ს წერს / ცვლის — workflow: qc_return,
+# operator_return_to_field, clarify_again, edit_return_note; decision_change: decision_changed). არაისტორიულ ოქმზე
+# ნიღაბი მხოლოდ მათ ეხება — ველის საკუთარი და QC-ის სხვა ტექსტი უცვლელია (ისტორიულ ოქმზე — როგორც დღემდე, ყველა).
+RETURN_TEXT_EVENTS = frozenset({"qc_returned", "operator_returned_to_field", "clarify_again", "return_note_edited",
+                                "decision_changed"})
+
+
+def qc_staff_names(db, item=None) -> set[str]:
+    from ..models import User, UserRole
+    names = operator_names(db, item)
+    staff = {n.strip() for n in db.scalars(select(User.full_name).join(UserRole, UserRole.user_id == User.id)
+                                           .where(UserRole.role.in_((D.QC_MANAGER, D.ADMIN)))) if n and n.strip()}
+    if item is not None:
+        staff -= own_surveyors(item, staff)
+    return names | staff
+
+
+def field_mask(role, db, item=None):
+    """ველის როლს — QC თანამშრომლების სახელების ნიღაბი; სხვას (ან ბაზის გარეშე) — უცვლელი ტექსტი."""
+    if not hides(role) or db is None:
+        return lambda v: v
+    return masker(qc_staff_names(db, item))
+
+
+class FieldEvent:
+    """მოვლენის ხედი ველისთვის: comment და დაბრუნების შენიშვნის რედაქტირების ძველი / ახალი ტექსტი (data.before /
+    data.after .comment) — დაფარული; სხვა ყველაფერი — მოვლენიდან უცვლელად. ORM ობიექტი არ იცვლება."""
+    __slots__ = ("_ev", "_mask")
+
+    def __init__(self, ev, mask):
+        object.__setattr__(self, "_ev", ev)
+        object.__setattr__(self, "_mask", mask)
+
+    def __getattr__(self, k):
+        v = getattr(self._ev, k)
+        if k == "comment":
+            return self._mask(v)
+        if k == "data" and isinstance(v, dict) and any(isinstance(v.get(x), dict) for x in ("before", "after")):
+            v = dict(v)
+            for x in ("before", "after"):
+                if isinstance(v.get(x), dict) and "comment" in v[x]:
+                    v[x] = {**v[x], "comment": self._mask(v[x]["comment"])}
+        return v
+
+    def __setattr__(self, k, v):
+        raise AttributeError("read-only view")
