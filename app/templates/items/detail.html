@@ -351,10 +351,15 @@
       {% if item.field_response %}
         <p>{{ response(item.field_response, True) }}</p>
         {#- ძველი სისტემიდან აღდგენილი მიმდინარე პასუხი (legacy_history, data.restored_field_response; 2026-12-09):
-            ნიშანი + ძველი ცხრილის თავდაპირველი სტატუსი, თუ განსხვავდება. ველის როლს data არ გადაეცემა → ნიშანი არ ჩანს. -#}
+            ნიშანი + ძველი ცხრილის თავდაპირველი სტატუსი, თუ განსხვავდება. ნიშანი მიბმულია კონკრეტულ აღდგენის მოვლენას
+            (Codex QA P2): მის შემდეგ ჩვეულებრივი პასუხი (field_responded / manager_responded) ან აღდგენის გაუქმება →
+            ნიშანი აღარ ჩანს, თუნდაც პასუხი იგივე იყოს; აღდგენილ პასუხს ავტორი (field_responder_id) არ ჰყავს. -#}
         {% set rst = namespace(e=none) %}
-        {% for e in events if e.action == 'legacy_history' and e.data and e.data.restored_field_response and e.data.response == item.field_response %}{% set rst.e = e %}{% endfor %}
-        {% if rst.e %}<p class="small muted"><span class="tag legacy">აღდგენილია ძველი სისტემიდან</span>{% if rst.e.data.jstatus and rst.e.data.jstatus != RESPONSE_LABELS.get(item.field_response) %} · ძველ ცხრილში: „{{ rst.e.data.jstatus }}“{% endif %}</p>{% endif %}
+        {% for e in events %}
+          {% if e.action == 'legacy_history' and e.data and e.data.restored_field_response %}{% set rst.e = e %}
+          {% elif e.action in ('field_responded', 'manager_responded') or (e.action == 'legacy_history' and e.data and e.data.restore_rolled_back) %}{% set rst.e = none %}{% endif %}
+        {% endfor %}
+        {% if rst.e and rst.e.data.response == item.field_response and item.field_responder_id is none %}<p class="small muted"><span class="tag legacy">აღდგენილია ძველი სისტემიდან</span>{% if rst.e.data.jstatus and rst.e.data.jstatus != RESPONSE_LABELS.get(item.field_response) %} · ძველ ცხრილში: „{{ rst.e.data.jstatus }}“{% endif %}</p>{% endif %}
         {% if item.field_comment %}<div class="quote field">{{ item.field_comment }}</div>{% endif %}
       {% elif 'field_respond' not in acts %}
         <p class="muted">პასუხი ჯერ არ გაგზავნილა.</p>
@@ -945,7 +950,7 @@
             (data.restored_field_response) ცალკე. თავდაპირველი თარიღი უცნობია (data.date_unknown, Excel-ის შენიშვნის
             გარდა) → ტექნიკური ჩაწერის დრო ველის პასუხის თარიღად არ ჩანს. -#}
         {% set e_restored = e.action == 'legacy_history' and e.data and e.data.restored_field_response %}
-        {% set e_label = ('აღდგენილი საველე პასუხი (ძველი სისტემა)' if e_restored else 'ძველი ცხრილის ჩანაწერი') if e.action == 'legacy_history' else EVENT_LABELS.get(e.action, e.action) %}
+        {% set e_label = ('აღდგენილი საველე პასუხი (ძველი სისტემა)' if e_restored else 'აღდგენის გაუქმება (ტექნიკური)' if e.data and e.data.restore_rolled_back else 'ძველი ცხრილის ჩანაწერი') if e.action == 'legacy_history' else EVENT_LABELS.get(e.action, e.action) %}
         {% set e_date_unknown = e.action == 'legacy_history' and e.data and e.data.date_unknown and not e.data.excel_note and (e_restored or e.data.import_run) %}
         <li class="tl a-{{ e.action }}{% if e.action == 'decision_changed' and e.data %} a-{{ 'qc_returned' if e.data.to == 'return' else 'qc_confirmed' }}{% endif %}{% if e_hidden %} is-hidden{% endif %}{% if e_rev %} is-revertible{% endif %}">
           {% if e_rev %}

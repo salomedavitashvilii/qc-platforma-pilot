@@ -17,7 +17,39 @@ LEGACY_ACTIONS = frozenset({"legacy_import", "legacy_note", "legacy_history"})
 # საკუთარი რეაგირება — ძველი ცხრილის საველე სტატუსი (J, `jstatus`), აღდგენილი მიმდინარე პასუხი (`response`) და მისი
 # ნიშანი (`restored_field_response`; სალომე, 2026-12-09). QC-ის ვინაობა / ფურცელი (`row`, `raw`), QC სტატუსი (`status`),
 # აღდგენის დეტალები (`restore`), Excel-ის შენიშვნის სვეტი და იმპორტის ნომერი — ისევ იჭრება.
-SAFE_DATA = ("snapshot", "date_unknown", "jstatus", "response", "restored_field_response")
+SAFE_DATA = ("snapshot", "date_unknown", "jstatus", "response", "restored_field_response", "restore_rolled_back")
+# 🔐 Codex QA P1 (2026-12-09): ძველ ცხრილში J სვეტი თავისუფალი ტექსტია და შეიძლება QC თანამშრომლის სახელს შეიცავდეს —
+# ველს გადაეცემა მხოლოდ წინასწარ განსაზღვრული საველე სტატუსი (ცხრილის სტატუსები + „ნაწილობრივ შესწორდა“),
+# სხვა ნებისმიერი ტექსტი იჭრება. QC / ადმინი ხედავს უცვლელად.
+FIELD_STATUSES = frozenset(D.RESPONSE_FROM_SHEET) | {"ნაწილობრივ შესწორდა"}
+_FLAGS = frozenset({"date_unknown", "restored_field_response", "restore_rolled_back"})
+
+
+def field_status(v) -> str | None:
+    """ძველი ცხრილის საველე სტატუსი ველისთვის: მხოლოდ ცნობილი მნიშვნელობა (ზედმეტი სივრცის გარეშე), სხვა — None."""
+    s = " ".join(v.split()) if isinstance(v, str) else ""
+    return s if s in FIELD_STATUSES else None
+
+
+def _safe_data(d: dict) -> dict | None:
+    out = {}
+    for k in SAFE_DATA:
+        if k not in d:
+            continue
+        v = d[k]
+        if k == "jstatus":
+            v = field_status(v)
+        elif k == "response":
+            v = v if isinstance(v, str) and v in D.RESPONSE_LABELS else None
+        elif k in _FLAGS:
+            v = v if isinstance(v, bool) else None
+        elif k == "snapshot" and isinstance(v, dict) and "jstatus" in v:
+            v = {**v, "jstatus": field_status(v["jstatus"])}
+            if v["jstatus"] is None:
+                del v["jstatus"]
+        if v is not None:
+            out[k] = v
+    return out or None
 
 
 def hides(role) -> bool:
@@ -142,7 +174,7 @@ def field_safe(e, mask=lambda v: v):
         id=e.id, item_id=e.item_id, item=e.item, at=e.at, approx=e.approx, action=e.action,
         actor=e.actor, actor_id=e.actor_id, actor_role=e.actor_role,
         from_state=e.from_state, to_state=e.to_state,
-        comment=_comment(e, mask), data={k: d[k] for k in SAFE_DATA if k in d} or None)
+        comment=_comment(e, mask), data=_safe_data(d))
 
 
 def events_for(role, events, db=None, item=None):
