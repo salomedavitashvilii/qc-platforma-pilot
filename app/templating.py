@@ -393,6 +393,38 @@ def _surveyor_note(req, request=None):
     return None
 
 
+def return_note(item, request=None):
+    """HOTFIX (2026-12-09): ოქმის ბარათზე „რა დარჩა გასასწორებელი“.
+    • ჩვეულებრივ — item.returned_comment (უცვლელად).
+    • ცარიელია და მიმდინარე დაბრუნება QC მენეჯრის / ადმინის **პირდაპირი** შეცვლით მოხდა (ფორმა: „მიზეზი ველს ჩაუვა,
+      როგორც დაბრუნების შენიშვნა“), ამზომველის ცალკე განმარტების გარეშე → ამ შეცვლის მიზეზი. notes_v2-ის შემდეგ ველს
+      მხოლოდ surveyor_note ჩადიოდა, პირდაპირ ფორმას კი ასეთი ველი არ აქვს → ამზომველი მიზეზს ვერ ხედავდა.
+      მიმდინარე = ბოლო გადაწყვეტილების მოვლენა სწორედ ეს decision_changed (to=return).
+    • 🔐 ოპერატორის მოთხოვნის გზა (direct = False) — reason შიდაა და არ ჩანს; ავტორი არ ჩანს. ბაზა არ იცვლება."""
+    if item is None:
+        return None
+    if item.returned_comment:
+        return item.returned_comment
+    try:
+        from sqlalchemy import select
+
+        from .models import DecisionChangeRequest, QcEvent
+        from .services import decision_change as C
+        with _session(request) as db:
+            ev = db.scalar(select(QcEvent).where(QcEvent.item_id == item.id, QcEvent.action.in_(C.DECISION_EVENTS))
+                           .order_by(QcEvent.id.desc()).limit(1))
+            data = (ev.data or {}) if ev is not None else {}
+            if ev is None or ev.action != "decision_changed" or data.get("to") != C.RETURN:
+                return None
+            req = db.get(DecisionChangeRequest, data["request_id"]) if data.get("request_id") else None
+            if (req is None or not req.direct or req.status != "approved" or req.to_decision != C.RETURN
+                    or (req.data or {}).get("surveyor_note")):
+                return None
+            return (req.reason or "").strip() or None
+    except Exception:                       # დამხმარეა — შეცდომა გვერდს არ აჩერებს
+        return None
+
+
 def _returned_count(db, ctx):
     from .services import operator_return
     return operator_return.returned_count(db, ctx)
@@ -540,6 +572,7 @@ def viewer_role(request):
 env.globals["viewer_role"] = viewer_role
 env.globals["ui_contract"] = ui_contract
 env.globals["cr_notes"] = cr_notes
+env.globals["return_note"] = return_note
 env.globals["rework_count"] = rework_count
 env.globals["friendly_err"] = friendly_err
 env.globals["request_counts"] = request_counts
