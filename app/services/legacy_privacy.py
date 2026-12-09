@@ -13,7 +13,11 @@ from .. import domain as D
 
 NEUTRAL = "გადმოტანილია ისტორიული მონაცემებიდან"
 LEGACY_ACTIONS = frozenset({"legacy_import", "legacy_note", "legacy_history"})
-SAFE_DATA = ("snapshot", "date_unknown")      # ძველი Google იმპორტის ანაბეჭდი — ოპერატორის ველი მასში არ არის
+# ველს გადაეცემა მხოლოდ: ძველი Google იმპორტის ანაბეჭდი (ოპერატორის ველი მასში არ არის), თარიღის უცნობობა და ველის
+# საკუთარი რეაგირება — ძველი ცხრილის საველე სტატუსი (J, `jstatus`), აღდგენილი მიმდინარე პასუხი (`response`) და მისი
+# ნიშანი (`restored_field_response`; სალომე, 2026-12-09). QC-ის ვინაობა / ფურცელი (`row`, `raw`), QC სტატუსი (`status`),
+# აღდგენის დეტალები (`restore`), Excel-ის შენიშვნის სვეტი და იმპორტის ნომერი — ისევ იჭრება.
+SAFE_DATA = ("snapshot", "date_unknown", "jstatus", "response", "restored_field_response")
 
 
 def hides(role) -> bool:

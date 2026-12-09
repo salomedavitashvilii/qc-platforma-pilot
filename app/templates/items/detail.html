@@ -996,7 +996,7 @@
           {% if e.action == 'legacy_history' and e.data and e.data.jstatus %}
             {% set r = e.data.restore if e.data.restore is mapping else {} %}
             <dl class="kv small u-mt6 u-g120">
-              <dt>{{ 'თავდაპირველი სტატუსი' if e_restored else 'J ველი' }}</dt><dd>„{{ e.data.jstatus }}“ (ძველი ცხრილი)</dd>
+              <dt>{{ 'თავდაპირველი სტატუსი' if e_restored else 'საველე სტატუსი' }}</dt><dd>„{{ e.data.jstatus }}“ (ძველი ცხრილი)</dd>
               {% if r.current_response_restored and e.data.response %}<dt>მიმდინარე პასუხი</dt><dd>{{ RESPONSE_LABELS.get(e.data.response, e.data.response) }}{% if r.status_by_decision %} — ინდივიდუალური გადაწყვეტილებით{% endif %}</dd>{% endif %}
               {% if r.ldate %}<dt>L უკუკავშირი</dt><dd>{{ r.ldate|dt }}</dd>{% endif %}
             </dl>
