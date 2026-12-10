@@ -3,6 +3,7 @@ name: Statistics visual audit
 on:
   push:
     branches: [ui/stats-visual-audit]
+    paths: [tools/qa/stats_visual_audit.py, .github/workflows/stats-visual-audit.yml, .ci-visual-trigger]
 
 permissions:
   contents: read

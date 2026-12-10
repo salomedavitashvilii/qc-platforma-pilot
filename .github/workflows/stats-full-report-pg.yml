@@ -1,0 +1,61 @@
+name: Statistics full report on PostgreSQL 16
+
+on:
+  push:
+    branches: [ui/stats-visual-audit]
+    paths: [tools/qa/stats_full_report_pg.py, .github/workflows/stats-full-report-pg.yml, .ci-report-trigger]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qcp_ci_admin
+          POSTGRES_PASSWORD: ci-admin-not-secret
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U qcp_ci_admin -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: candidate
+    env:
+      QCP_AGENT: "1"
+      QCP_DEMO_LOGIN: "1"
+      QCP_COOKIE_SECURE: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ vars.REPORT_REF || 'ui/stats-visual-fixes' }}
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Full report test
+        env:
+          PGPASSWORD: ci-app-not-secret
+          QCP_TEST_FULL_PG: "1"
+          QCP_TEST_DATABASE_URL: postgresql+psycopg://qcp_app@localhost:5432/qcp_test_app
+        run: |
+          git rev-parse HEAD
+          python -m pip install -q -r requirements.txt
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect("host=localhost dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret", autocommit=True) as conn:
+              conn.execute("CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' NOSUPERUSER NOCREATEDB NOCREATEROLE")
+              conn.execute("CREATE DATABASE qcp_test_app OWNER qcp_app")
+          PY
+          cp ../ci/tools/qa/stats_full_report_pg.py tests/_ci_stats_full_report_pg.py
+          python -m pytest -q -rs -p no:cacheprovider tests/_ci_stats_full_report_pg.py tests/test_full_report.py
