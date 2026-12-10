@@ -53,7 +53,7 @@ def settle(page, ms=900):
 
 def click(page, sel):
     loc = page.locator(sel)
-    if loc.count() and loc.first.is_visible():
+    if loc.count() and loc.first.is_visible() and loc.first.is_enabled():
         loc.first.click()
         settle(page, 700)
         return True
