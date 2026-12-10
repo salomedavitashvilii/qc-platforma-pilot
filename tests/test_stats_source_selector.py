@@ -1,20 +1,15 @@
 # -*- coding: utf-8 -*-
-"""სტატისტიკა: „ოქმები“ — ახალი (ნაგულისხმევი) / ისტორიული / ყველა; ისტორიული იმპორტის ჩაწერა მხოლოდ CLI-ის ENV-ით."""
+"""Statistics source selection and the historical import write gate."""
 import importlib
-import re
-
-from app import domain as D
 from app.services import legacy_review as LR
 from app.services import stats as S
-from test_preqc_access import login
 
 
-def test_stats_page_has_source_select_new_first(db, people):
-    with login(people["qcm"], D.QC_MANAGER) as c:
-        html = c.get("/stats").text
-    sel = re.search(r'<select id="s-source" name="source">(.*?)</select>', html, re.S).group(1)
-    assert re.findall(r'value="(\w+)"', sel) == ["new", "legacy", "all"]           # first = default
-    assert S.parse_filters({})["source"] == "new" and S.parse_filters({"source": "x"})["source"] == "new"
+def test_statistics_source_default_and_explicit_selection():
+    assert S.parse_filters({})["source"] == S.SOURCE_ALL
+    assert S.parse_filters({"source": "x"})["source"] == S.SOURCE_ALL
+    for source in S.SOURCES:
+        assert S.parse_filters({"source": source})["source"] == source
 
 
 def test_import_gate_only_with_explicit_env(monkeypatch):

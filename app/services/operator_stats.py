@@ -40,8 +40,13 @@ METRICS = {
     "defects": {"label": "აღმოჩენილი ხარვეზები (კოდები)", "unit": "კოდი"},
     "rechecked": {"label": "დაბრუნებული პასუხების დამუშავება", "unit": "მოვლენა"},
     "daily_avg": {"label": "აქტიური დღის საშუალო", "unit": "ოქმი/დღე"},
+    "positive": {"label": "დადებითი გადაწყვეტილებები", "unit": "ოქმი"},
+    "recommendation": {"label": "რეკომენდაციები", "unit": "ოქმი"},
+    "positive_rate": {"label": "დადებითის წილი", "unit": "%"},
+    "recommendation_rate": {"label": "რეკომენდაციის წილი", "unit": "%"},
+    "rechecked_items": {"label": "უნიკალური გადამოწმებული ოქმები", "unit": "ოქმი"},
 }
-COUNTS = ("passed", "checked", "negative", "defects", "rechecked")
+COUNTS = ("passed", "checked", "positive", "negative", "recommendation", "defects", "rechecked")
 
 
 def allowed(ctx) -> bool:
@@ -76,8 +81,15 @@ def _range(f, by):
     today = dt.datetime.now(S.TBILISI).date()
     lo, hi = S._day(f.get("date_from")), S._day(f.get("date_to"))
     hi = min(hi or today, today)
-    lo = lo or hi - dt.timedelta(days=DEFAULT_SPAN[by] - 1)
-    return min(lo, hi), hi
+    if lo is None:
+        lo = _bucket(hi, by) - dt.timedelta(weeks=11) if by == "week" else hi - dt.timedelta(days=DEFAULT_SPAN[by] - 1)
+    bound = _bucket(hi, by)
+    if by == "month":
+        month = bound.year * 12 + bound.month - MAX_BUCKETS
+        bound = dt.date(month // 12, month % 12 + 1, 1)
+    else:
+        bound -= dt.timedelta(days=(MAX_BUCKETS - 1) * (7 if by == "week" else 1))
+    return max(min(lo, hi), bound), hi
 
 
 def series(db, ctx, f, by="week") -> dict:
@@ -94,8 +106,12 @@ def _series(db, ctx, f, by="week") -> dict:
     lo, hi = _range(f, by)
     ff = {**f, "date_from": lo.isoformat(), "date_to": hi.isoformat()}
     t1, t2 = S._date(ff["date_from"]), S._date(ff["date_to"], True)
-    nodate = S.conditions(ctx, {**ff, "date_from": "", "date_to": ""}, checked_only=False, db=db)
-    dated = S.conditions(ctx, ff, db=db)                       # checked_at პერიოდში (KPI-ის „შემოწმებული“)
+    sender, checker = S.sender_operator(), S.checked_operator()
+    nodate = S.event_item_conditions(db, ctx, ff)
+    dated = S.conditions(ctx, ff, db=db, operator_col=checker)
+    passed = S.conditions(ctx, {**ff, "date_from": "", "date_to": ""},
+                          checked_only=False, db=db, operator_col=sender)
+    selected = S.operator_ids(f)
 
     keys, cur = [], _bucket(lo, by)
     while cur <= hi and len(keys) < MAX_BUCKETS:
@@ -105,48 +121,60 @@ def _series(db, ctx, f, by="week") -> dict:
     pos = {k: n for n, k in enumerate(keys)}
     data = defaultdict(lambda: {m: [0] * len(keys) for m in COUNTS})
     active_days = defaultdict(set)                           # დღეები ≥1 შემოწმებით (checked_at)
+    rechecked_items = defaultdict(lambda: defaultdict(set))
 
-    def add(op, ts, metric, n=1):
-        b = _bucket(S.tbilisi_date(ts), by)
+    def add(op, day, metric):
+        b = _bucket(day, by)
         if b in pos:
-            data[op][metric][pos[b]] += n
+            data[op][metric][pos[b]] += 1
 
-    for op, ts in db.execute(select(QcItem.operator_id, QcItem.first_sent_at).where(
-            nodate, QcItem.first_sent_at >= t1, QcItem.first_sent_at <= t2)):
-        add(op, ts, "passed")
-    for op, ts, neg in db.execute(select(QcItem.operator_id, QcItem.checked_at, QcItem.verdict == D.NEGATIVE)
-                                  .where(dated)):
-        add(op, ts, "checked")
-        active_days[op].add(S.tbilisi_date(ts))
-        if neg:
-            add(op, ts, "negative")
-    for op, ts in db.execute(select(QcItem.operator_id, QcItem.checked_at)
+    for op, ts, excel in db.execute(select(sender, QcItem.first_sent_at, S.legacy_calendar(QcItem.first_sent_at)).where(
+            passed, S.passed_condition(), *S.work_date_conditions(QcItem.first_sent_at, ff))):
+        add(op, S.work_day(ts, excel), "passed")
+    calendar = S.legacy_calendar(QcItem.checked_at)
+    for op, ts, verdict, excel in db.execute(select(checker, QcItem.checked_at, QcItem.verdict, calendar).where(dated)):
+        day = S.work_day(ts, excel)
+        add(op, day, "checked")
+        active_days[op].add(day)
+        if verdict in D.FINAL_VERDICTS:
+            add(op, day, verdict)
+    for op, ts, excel in db.execute(select(checker, QcItem.checked_at, calendar)
                              .join(QcItemCode, QcItemCode.item_id == QcItem.id)
                              .join(DefectCode, DefectCode.code == QcItemCode.code)
                              .where(dated, QcItem.verdict == D.NEGATIVE, CD.confirmed_codes(db))):
-        add(op, ts, "defects")
-    for actor, ts in db.execute(select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id).where(
-            nodate, QcEvent.action.in_(S.RECHECK_ACTIONS), QcEvent.actor_role == D.QC_OPERATOR,
-            QcEvent.at >= t1, QcEvent.at <= t2)):
-        add(actor, ts, "rechecked")
+        add(op, S.work_day(ts, excel), "defects")
+    rechecks = select(QcEvent.actor_id, QcEvent.at, QcEvent.item_id).join(QcItem).where(
+        nodate, QcEvent.action.in_(S.RECHECK_ACTIONS), QcEvent.actor_role == D.QC_OPERATOR,
+        QcEvent.at >= t1, QcEvent.at <= t2)
+    if selected:
+        rechecks = rechecks.where(QcEvent.actor_id.in_(selected))
+    for actor, ts, item_id in db.execute(rechecks):
+        day = S.tbilisi_date(ts)
+        add(actor, day, "rechecked")
+        rechecked_items[actor][_bucket(day, by)].add(item_id)
 
-    only = int(f["operator"]) if str(f.get("operator") or "").isdigit() else None
     ops = {u.id: u for u in db.scalars(select(User).join(UserRole).where(UserRole.role == D.QC_OPERATOR))}
     ids = {i for i, u in ops.items() if u.active} | {i for i in data if i is not None}
-    if only is not None:
-        ids &= {only}
+    if selected:
+        ids &= selected
     missing = ids - set(ops)
     if missing:
         ops.update({u.id: u for u in db.scalars(select(User).where(User.id.in_(missing)))})
     total_days = (hi - lo).days + 1
 
-    def pack(d, active=None):
+    def pack(op):
+        d, active = data.get(op, zero), active_days.get(op, set())
         totals = {m: sum(d[m]) for m in COUNTS}
         ser = {m: list(d[m]) for m in COUNTS}
-        ser["negative_rate"] = [round(100.0 * n / c, 1) if c else None for n, c in zip(d["negative"], d["checked"])]
+        for verdict in D.FINAL_VERDICTS:
+            rate = verdict + "_rate"
+            ser[rate] = [round(100.0 * n / c, 1) if c else None for n, c in zip(d[verdict], d["checked"])]
+            totals[rate] = round(100.0 * totals[verdict] / totals["checked"], 1) if totals["checked"] else None
+        items = rechecked_items.get(op, {})
+        ser["rechecked_items"] = [len(items.get(k, ())) for k in keys]
+        totals["rechecked_items"] = len(set().union(*items.values()))
         act = Counter(_bucket(x, by) for x in (active or ()))
         ser["daily_avg"] = [round(c / act[k], 1) if act.get(k) else 0 for c, k in zip(d["checked"], keys)]
-        totals["negative_rate"] = round(100.0 * totals["negative"] / totals["checked"], 1) if totals["checked"] else None
         totals["reliable"] = totals["checked"] >= S.MIN_N
         totals["daily_avg"] = round(totals["checked"] / len(active), 1) if active else 0
         totals["active_days"] = len(active or ())
@@ -155,11 +183,11 @@ def _series(db, ctx, f, by="week") -> dict:
     zero = {m: [0] * len(keys) for m in COUNTS}
     out = []
     for i in ids:
-        totals, ser = pack(data.get(i, zero), active_days.get(i, set()))
+        totals, ser = pack(i)
         out.append({"id": i, "name": ops[i].full_name if i in ops else "—", "active": bool(ops[i].active) if i in ops
                     else False, "totals": totals, "series": ser})
     out.sort(key=lambda x: (-x["totals"]["passed"], x["name"]))
-    un_totals, _ = pack(data.get(None, zero), active_days.get(None, set()))
+    un_totals, _ = pack(None)
     return {"by": by, "date_from": lo.isoformat(), "date_to": hi.isoformat(), "calendar_days": total_days,
             "buckets": [{"key": k.isoformat(), "label": _label(k, by), "days": days_in[k]} for k in keys],
             "metrics": METRICS, "operators": out, "unassigned": un_totals, "reliable_min": S.MIN_N,
