@@ -450,6 +450,12 @@
     }
     return {
       get on() { return !!st; },
+      async probe() {                                               // 503 (პირველი გამოქვეყნებამდე) — მსუბუქი მდგომარეობა; 404 → ძველი რეჟიმი
+        try {
+          const r = await fetch(STATE, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+          if (r.ok) { const b = await r.json(); if (b && typeof b === 'object' && 'last_successful_refresh_at' in b) this.apply(b); }
+        } catch (e) { /* კავშირი — ძველი 503-ის შეტყობინება რჩება */ }
+      },
       applies: (d) => !!d && typeof d === 'object' && 'last_successful_refresh_at' in d,
       apply(d) {
         const n = pick(d);
@@ -563,6 +569,7 @@
       if (e.status === 503) {                                      // წინა გამოსახულება რჩება; ვადაგასული snapshot არ ჩანს
         const again = retryN < RETRY_MAX;
         setStatus(busyText(e, again));
+        if (auto !== true) RS.probe();                             // გეგმური რეჟიმი: „ჯერ არ მომზადებულა“ / მიმდინარეობს
         if (again) {
           retryN += 1;
           retryT = setTimeout(() => { if (my === loadSeq) load(fresh, true); }, e.retryAfter * 1000);
