@@ -32,7 +32,7 @@ import threading
 import time
 from collections import OrderedDict
 
-from sqlalchemy import Delete, Insert, Update, event, inspect
+from sqlalchemy import Delete, Insert, Update, event, inspect, text
 from sqlalchemy.orm import Session
 
 from .. import scope
@@ -252,6 +252,10 @@ def note_use(k, endpoint, ctx, f, extra):
 
 def _compute_with(db, endpoint, ctx, f, extra):
     with H.heavy(db):
+        if endpoint == "stats" and db.get_bind().dialect.name == "postgresql":
+            # On the small PostgreSQL instance, compiling these one-off aggregates
+            # took longer than executing them. Rollback restores the session setting.
+            db.execute(text("SET LOCAL jit = off"))
         return _computers[endpoint](db, ctx, f, extra)
 
 

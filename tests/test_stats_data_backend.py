@@ -6,7 +6,7 @@ import io
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app import domain as D
@@ -19,6 +19,7 @@ from app.services import plan_adjustments as PA
 from app.services import report_adjustments as RA
 from app.services import stat_reports as SR
 from app.services import stats as S
+from app.services import stats_snapshots as SNAP
 
 
 def _item(db, operator, seq, verdict, stamp=None, legacy=False):
@@ -129,6 +130,19 @@ def test_response_time_stream_retains_original_denominator(db, people):
         "response_median": 3.0, "response_p75": 2.0, "response_n": 2, "response_legacy_share": 67,
     }
     assert S.response_times(db, ctx, filters, group="manager") == {manager: 3.0}
+
+
+def test_dashboard_jit_change_stays_within_its_postgresql_transaction(db, monkeypatch):
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("PostgreSQL session setting")
+    original = db.scalar(text("SHOW jit"))
+    show_jit = lambda session, *_args: session.scalar(text("SHOW jit"))
+    monkeypatch.setitem(SNAP._computers, "stats", show_jit)
+    monkeypatch.setitem(SNAP._computers, "reports", show_jit)
+
+    assert SNAP._compute_with(db, "stats", None, {}, ()) == "off"
+    assert db.scalar(text("SHOW jit")) == original
+    assert SNAP._compute_with(db, "reports", None, {}, ()) == original
 
 
 def test_shared_plan_ledger_preview_edit_revoke(db, people):
