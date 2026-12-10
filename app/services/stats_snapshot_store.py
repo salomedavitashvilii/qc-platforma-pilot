@@ -27,8 +27,9 @@ FACTS = {
         ", ".join(ITEM_COLUMNS)
         + ", json_build_object('sent_at_import_time', legacy_extra->'sent_at_import_time') AS legacy_extra",
         "WHERE state <> 'archived'",
+        # (cadcode varchar_pattern_ops) — removed: unused by the cadastral filter (0 scans, 2.4 MB per slot)
         ("(operator_id)", "(checked_at)", "(first_sent_at)", "(field_manager_id)",
-         "(protocol_creator_id)", "(protocol_number)", "(cadcode varchar_pattern_ops)"),
+         "(protocol_creator_id)", "(protocol_number)"),
     ),
     "qc_events": (
         "id, item_id, at, actor_id, actor_role, action, "
@@ -42,10 +43,11 @@ FACTS = {
         "NULL::text AS comment, NULL::varchar(24) AS from_state, "
         "NULL::varchar(24) AS to_state, approx",
         "WHERE action IN (" + ", ".join("'" + action + "'" for action in EVENT_ACTIONS) + ")",
-        ("(item_id)", "(action, item_id)", "(at)"),
+        # None keeps index names stable: (action, item_id) removed, (item_id) serves those reads (4.1 MB per slot)
+        ("(item_id)", None, "(at)"),
     ),
     "item_people": ("id, item_id, kind, user_id", "", ("(item_id, kind)", "(user_id, kind)")),
-    "qc_item_codes": ("item_id, code", "", ("(code)",)),
+    "qc_item_codes": ("item_id, code", "", ()),          # (code) removed: 0 scans; primary key (item_id, code) remains
     "qc_reviews": ("item_id, marks, source", "", ()),
     "report_adjustments": (
         "id, operator_id, day, kind, delta, obligation_pct, created_at, NULL::integer AS created_by_id, "
@@ -85,7 +87,8 @@ def migration_sql():
             yield f"CREATE TABLE IF NOT EXISTS {schema}.{name} AS SELECT {columns} FROM public.{name} WITH NO DATA"
             yield f"CREATE UNIQUE INDEX IF NOT EXISTS pk_{name} ON {schema}.{name} ({', '.join(KEYS[name])})"
             for number, keys in enumerate(indexes):
-                yield f"CREATE INDEX IF NOT EXISTS ix_{name}_{number} ON {schema}.{name} {keys}"
+                if keys:
+                    yield f"CREATE INDEX IF NOT EXISTS ix_{name}_{number} ON {schema}.{name} {keys}"
         yield f"""CREATE TABLE IF NOT EXISTS {schema}.{DECISIONS} (
             id integer PRIMARY KEY, decision_event_id integer, to_decision varchar(24), item_id integer, status varchar(20)
         )"""

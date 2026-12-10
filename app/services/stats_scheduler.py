@@ -157,7 +157,7 @@ def run_once(now=None, *, prepare=_stage_defaults):
                 return "idle"
             slot = 1 if before["slot"] == 0 else 0
             cutoff = db.scalar(text("SELECT transaction_timestamp()"))
-            budget = int(os.environ.get("QCP_STATS_STORAGE_MIB", "96")) * 2**20
+            budget = int(os.environ.get("QCP_STATS_STORAGE_MIB", "112")) * 2**20
             try:
                 with db.begin_nested():
                     STORE.stage(db, slot, fresh=before["generation"] < 2)
