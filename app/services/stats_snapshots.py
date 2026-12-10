@@ -432,7 +432,9 @@ class Background:
     def _run(self):
         while not self.stop.wait(BG_TICK):
             try:
-                refresh_due(self.stop)
+                from . import stats_scheduler
+                if not stats_scheduler.enabled():
+                    refresh_due(self.stop)
             except Exception as ex:                         # noqa: BLE001 — ნაკადი არ კვდება
                 log.warning("stats background loop: %s", type(ex).__name__)
             try:                                            # T-073: ვადიანი წერილები (QCP_MAIL=1; lazy fallback — /mail/badge)

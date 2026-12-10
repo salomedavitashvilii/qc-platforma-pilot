@@ -21,14 +21,14 @@ from . import domain as D
 from .models import ItemPerson, QcEvent, QcItem, Team, TeamMember
 
 
-def items_of(column, kind, user_id):
+def items_of(column, kind, user_id, *, item=QcItem, people=ItemPerson):
     """`QcItem.id IN (ოქმები, სადაც <column> = user ∪ ოქმის ადამიანებში user / kind)` — იგივე შედეგი, რაც
     `column == user OR EXISTS(item_people …)`, ოღონდ ორივე ნაწილი ინდექსით იძებნება (ix_*_id, ix_people_user_kind) და
     მთელი qc_items ყოველ მოთხოვნაზე აღარ გადაიკითხება (წარმადობა, 2026-11-17 — 52 ათასი ოქმი). ალიასებით —
     გარე მოთხოვნის QcItem / ItemPerson არ „შეიწოვება"."""
-    qi, ip = aliased(QcItem), aliased(ItemPerson)
-    return QcItem.id.in_(union(select(qi.id).where(getattr(qi, column) == user_id),
-                               select(ip.item_id).where(ip.kind == kind, ip.user_id == user_id)))
+    qi, ip = aliased(item), aliased(people)
+    return item.id.in_(union(select(qi.id).where(getattr(qi, column) == user_id).correlate(None),
+                             select(ip.item_id).where(ip.kind == kind, ip.user_id == user_id).correlate(None)))
 
 
 def manager_id(user):
@@ -37,17 +37,17 @@ def manager_id(user):
     return getattr(user, "acting_for_id", None) or user.id
 
 
-def item_filter(ctx):
+def item_filter(ctx, *, item=QcItem, people=ItemPerson):
     """WHERE პირობა აქტიური როლისთვის (სტატისტიკისთვისაც)."""
     u, r = ctx.user, ctx.role
     if r in (D.ADMIN, D.QC_MANAGER, D.COORDINATOR, D.HEAD_OF_SERVICE):
         return true()
     if r == D.QC_OPERATOR:
-        return QcItem.operator_id == u.id
+        return item.operator_id == u.id
     if r == D.FIELD_MANAGER:
-        return items_of("field_manager_id", D.P_MANAGER, manager_id(u))
+        return items_of("field_manager_id", D.P_MANAGER, manager_id(u), item=item, people=people)
     if r == D.SURVEYOR:
-        return items_of("protocol_creator_id", D.P_SURVEYOR, u.id)
+        return items_of("protocol_creator_id", D.P_SURVEYOR, u.id, item=item, people=people)
     return false()
 
 

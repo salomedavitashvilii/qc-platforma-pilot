@@ -25,13 +25,14 @@
   ოპერატორის შეცდომა / QC მენეჯერის შეფასება / ცრუ გასწორება — მხოლოდ შეზღუდულ ნაწილში
 """
 import datetime as dt
+from contextvars import ContextVar
 import functools
 import json
 import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from sqlalchemy import BigInteger, and_, case, cast, exists, func, or_, select
+from sqlalchemy import BigInteger, MetaData, and_, case, cast, exists, func, or_, select
 from sqlalchemy.orm import aliased
 
 from .. import domain as D
@@ -46,6 +47,13 @@ RECHECK_CONFIRM, RECHECK_RETURN = ("qc_confirmed",), ("qc_returned",)
 RECHECK_CLARIFY = ("clarification_resolved",)      # რეალური გადაწყვეტა; „დამატებითი კითხვა“ არ ითვლება
 RECHECK_NO_FIX = ("qc_closed_no_fix",)           # დაიხურა გამოსწორების გარეშე (2026-11-19) — ცალკე, „გასწორდა“ არა
 RECHECK_ACTIONS = RECHECK_CONFIRM + RECHECK_RETURN + RECHECK_CLARIFY + RECHECK_NO_FIX
+snapshot_cutoff = ContextVar("stats_snapshot_cutoff", default=None)
+
+_live = MetaData()
+_live_item = aliased(QcItem, QcItem.__table__.to_metadata(_live, schema="public").alias("live_stats_item"),
+                     adapt_on_names=True)
+_live_people = aliased(ItemPerson, ItemPerson.__table__.to_metadata(_live, schema="public").alias("live_stats_people"),
+                       adapt_on_names=True)
 
 
 def _recheck_q(*where):
@@ -233,7 +241,12 @@ def passed_condition():
 
 def conditions(ctx, f, checked_only=True, db=None, *, operator_col=None):
     """db-ით კოდის / ჯგუფის / სიმძიმის ფილტრი QC მენეჯერის მიერ უარყოფილ კოდს არ ითვლის (code_decisions)."""
-    c = [scope.item_filter(ctx), QcItem.state != D.ARCHIVED]   # არქივი (წაშლილი) — სტატისტიკაში არა, ნებისმიერი წინა მდგომარეობიდან
+    access = scope.item_filter(ctx)
+    if snapshot_cutoff.get() is not None and ctx.role in (*D.FIELD_ROLES, D.QC_OPERATOR):
+        # Metrics and filters use frozen facts; the item's authorization uses its current owners.
+        current = scope.item_filter(ctx, item=_live_item, people=_live_people)
+        access = QcItem.id.in_(select(_live_item.id).where(_live_item.state != D.ARCHIVED, current).correlate(None))
+    c = [access, QcItem.state != D.ARCHIVED]
     if checked_only:
         c.append(QcItem.checked_at.is_not(None))
     c.extend(work_date_conditions(QcItem.checked_at, f))
@@ -384,6 +397,11 @@ LOCAL_TZ = None                                        # None = სერვე�
 MAX_DAYS = 400                                         # დღიური ხედის შევსების ზედა ზღვარი (ცარიელი დღეები)
 
 
+def stats_today():
+    cutoff = snapshot_cutoff.get()
+    return (cutoff.astimezone(TBILISI) if cutoff is not None else dt.datetime.now(TBILISI)).date()
+
+
 def _day(s):
     try:
         return dt.date.fromisoformat(s or "")
@@ -438,13 +456,13 @@ def trend(db, ctx, f, by="week", *, days=None):
         return []
     first, last = min(buckets), max(buckets)
     if by == "day":                                    # დღიური — არჩეული პერიოდის ფარგლებში ცარიელი დღეებიც (≤ დღეს)
-        today = dt.datetime.now(TBILISI).date()
+        today = stats_today()
         lo, hi = _day(f.get("date_from")), _day(f.get("date_to"))     # თბილისის კალენდარული დღე
         if lo:
             first = min(first, max(lo, last - dt.timedelta(days=MAX_DAYS)))
         if hi:
             last = max(last, min(hi, today))
-    this_year = dt.datetime.now(TBILISI).year
+    this_year = stats_today().year
     out, cur = [], first
     while cur <= last:
         b = buckets.get(cur, dict.fromkeys(keys, 0))
@@ -819,7 +837,7 @@ def trend_by_operator(db, ctx, f, max_days=366):
     """ოპერატორი × დღე — იგივე თარიღი და ჭრილი, რაც `trend(by="day")`-ში (checked_at, თბილისის დროით, `conditions`).
     მხოლოდ მონაცემიანი დღეები. დიაპაზონი ≤ max_days (date_from-ის გარეშე — date_to-მდე ბოლო max_days დღე).
     active_day_avg = შემოწმებული ÷ აქტიური დღე (≥1 შემოწმება) — „აქტიური დღის საშუალო“ (სალომე, 2026-11-17)."""
-    today = dt.datetime.now(TBILISI).date()
+    today = stats_today()
     hi = min(_day(f.get("date_to")) or today, today)
     lo = _day(f.get("date_from")) or hi - dt.timedelta(days=max_days - 1)
     lo = max(min(lo, hi), hi - dt.timedelta(days=max_days - 1))

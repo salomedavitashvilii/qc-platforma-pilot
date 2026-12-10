@@ -38,7 +38,7 @@ def allowed(ctx) -> bool:
 
 
 def _period(f, kind):
-    today = dt.datetime.now(S.TBILISI).date()
+    today = S.stats_today()
     hi = min(S._day(f.get("date_to")) or today, today)
     lo = S._day(f.get("date_from")) or hi - dt.timedelta(days=4 if kind != "weekly" else 27)
     lo = min(lo, hi)
@@ -300,7 +300,7 @@ def _weekday_idx(cols):
 def full_period(f):
     """(lo, hi, since): hi — date_to ან დღეს (შაბათ-კვირას — წინა პარასკევი); lo — hi-ის კვირის ორშაბათი;
     since — `since` ან D.REPORT_SINCE (1 ივლისი)."""
-    today = dt.datetime.now(S.TBILISI).date()
+    today = S.stats_today()
     hi = min(S._day(f.get("date_to")) or today, today)
     while hi.weekday() >= 5:
         hi -= dt.timedelta(days=1)
