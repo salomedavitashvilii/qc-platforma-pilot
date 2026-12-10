@@ -785,20 +785,13 @@ class ReportAdjustment(Base):
     `kind` ∈ `D.REPORT_ADJ_KINDS` — მოწმდება კოდში და არა CHECK-ით, რომ ახალი სახე ბაზის შეცვლას არ ითხოვდეს.
     """
     __tablename__ = "report_adjustments"
-    __table_args__ = (
-        Index("ix_report_adj_day_operator", "day", "operator_id"),
-        Index("uq_report_adj_active_day", "operator_id", "day", unique=True,
-              postgresql_where=sql_text("revoked_at IS NULL AND kind <> 'count'"),
-              sqlite_where=sql_text("revoked_at IS NULL AND kind <> 'count'")),
-        CheckConstraint("obligation_pct BETWEEN 0 AND 100", name="ck_report_adj_obligation_pct"),
-    )
+    __table_args__ = (Index("ix_report_adj_day_operator", "day", "operator_id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     operator_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     day: Mapped[dt.date] = mapped_column(Date)
     kind: Mapped[str] = mapped_column(String(16))
     delta: Mapped[int] = mapped_column(Integer, default=0)          # მხოლოდ D.ADJ_COUNT-ზე: +N / −N
-    obligation_pct: Mapped[int | None] = mapped_column(Integer)
     note: Mapped[str | None] = mapped_column(String(300))
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)

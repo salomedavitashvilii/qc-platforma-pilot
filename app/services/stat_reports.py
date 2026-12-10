@@ -2,7 +2,7 @@
 """
 სტატისტიკის Excel რეპორტები (2026-11-17) — ნიმუშების მიხედვით; QC მენეჯერი, ადმინი, კოორდინატორი, სამსახურის უფროსი.
 
-ფილტრები = `stats.conditions` (ახალი / ისტორიული / ყველა — ნაგულისხმევი „ყველა“, ზონა, ოპერატორი, მდგომარეობა, სახეობა,
+ფილტრები = `stats.conditions` (ახალი / ისტორიული / ყველა — ნაგულისხმევი „ახალი“, ზონა, ოპერატორი, მდგომარეობა, სახეობა,
 ვერდიქტი, კოდი…), ამიტომ რიცხვები /stats-ის იმავე ფილტრებით ემთხვევა:
   A daily     ოპერატორი × დღე — **შემოწმებული** (სტატუსი მიენიჭა, checked_at; = /api/stats `trend_by_operator` და
               `trend_daily`) არჩეულ პერიოდში; „სულ“, „უარყოფითი გადაწყვეტილებების %“ (უარყოფითი ÷ შემოწმებული; ნიმუშის „ხარვეზი %“ არ არის — მისი ფორმულა დაუდგენელია) და „აქტიური დღის საშუალო“ —
@@ -85,15 +85,15 @@ def build(db, ctx, f, kind) -> dict:
                k: v for k, v in f.items() if v and k not in ("date_from", "date_to")}}
 
     if kind == "decisions":
+        dated = S.conditions(ctx, {**f, "date_from": since.isoformat(), "date_to": hi.isoformat()}, db=db)
         per = defaultdict(lambda: [0] * len(cols))
         tot = defaultdict(int)
-        ff = {**f, "date_from": since.isoformat(), "date_to": hi.isoformat()}
-        for d, counts in S.decision_days(db, ctx, ff).items():
-            for metric, count in counts.items():
-                tot[metric] += count
-                if lo <= d <= hi and col_of(d) in pos:
-                    per[metric][pos[col_of(d)]] += count
-        checked = tot["checked"]
+        for ts, verdict in db.execute(select(QcItem.checked_at, QcItem.verdict).where(dated)):
+            d = S.tbilisi_date(ts)
+            tot[verdict] += 1
+            if lo <= d <= hi and col_of(d) in pos:
+                per[verdict][pos[col_of(d)]] += 1
+        checked = sum(tot.values())
         rows = []
         for v, label in VERDICT_ROWS:
             if v == D.CLARIFICATION and not tot.get(v):
@@ -101,23 +101,21 @@ def build(db, ctx, f, kind) -> dict:
             rows.append({"key": v, "label": label, "values": per[v], "total": tot.get(v, 0),
                          "pct": round(100.0 * tot.get(v, 0) / checked, 2) if checked else None,
                          "share": tot.get(v, 0) / checked if checked else None})      # ზუსტი — Excel-ისთვის
-        rows.append({"key": "checked", "label": "სულ შემოწმდა", "values": per["checked"], "total": checked, "pct": None})
+        day_tot = [sum(per[v][i] for v, _ in VERDICT_ROWS) for i in range(len(cols))]
+        rows.append({"key": "checked", "label": "სულ შემოწმდა", "values": day_tot, "total": checked, "pct": None})
         out.update(rows=rows, totals={"checked": checked},
-                   undated=S.undated_decisions(db, ctx, f),
                    definitions="სტატუსი მიენიჭა (checked_at), თბილისის დროით; სულ და % — "
                                f"{since.isoformat()}-იდან {hi.isoformat()}-მდე; ფილტრები — /stats-ის იგივე.")
         return out
 
-    op_col = S.checked_operator()
-    dated = S.conditions(ctx, {**f, "date_from": since.isoformat(), "date_to": hi.isoformat()}, db=db,
-                         operator_col=op_col)
+    dated = S.conditions(ctx, {**f, "date_from": since.isoformat(), "date_to": hi.isoformat()}, db=db)
     per = defaultdict(lambda: [0] * len(cols))
     total, neg, active = defaultdict(int), defaultdict(int), defaultdict(set)
     col_days = defaultdict(lambda: defaultdict(set))           # ოპერატორი → სვეტი → აქტიური დღეები (კვირეულისთვის)
-    for op, ts, is_neg, excel in db.execute(select(op_col, QcItem.checked_at, QcItem.verdict == D.NEGATIVE,
-                                                   S.legacy_calendar(QcItem.checked_at))
+    op_col = S.sender_operator() if f.get("operator_by") == "sender" else QcItem.operator_id
+    for op, ts, is_neg in db.execute(select(op_col, QcItem.checked_at, QcItem.verdict == D.NEGATIVE)
                                      .where(dated)):
-        d = S.work_day(ts, excel)
+        d = S.tbilisi_date(ts)
         total[op] += 1
         neg[op] += 1 if is_neg else 0
         active[op].add(d)
@@ -147,10 +145,11 @@ def build(db, ctx, f, kind) -> dict:
                                              allowed={only} if only is not None else
                                              (set(f["operators"]) if f.get("operators") else None))
     out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows)},
-               statuses=_statuses(db, ids, lo, hi) if kind == "weekly" else {},
+               leave="მონაცემი არ არის",
                definitions="შემოწმებული = სტატუსი მიენიჭა (checked_at), თბილისის დროით — /stats-ის იგივე ჭრილი. "
                            "აქტიური დღის საშუალო = შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა. უარყოფითი გადაწყვეტილებების % = უარყოფითი ÷ "
-                           f"შემოწმებული. სულ — {since.isoformat()}-იდან {hi.isoformat()}-მდე.")
+                           f"შემოწმებული. სულ — {since.isoformat()}-იდან {hi.isoformat()}-მდე. "
+                           "შვებულება / ტექნიკური: მონაცემი არ არის.")
     return out
 
 
@@ -166,7 +165,7 @@ def _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since, allowed=No
     მისი დამუშავება არ იკარგება: ბრუნდება ცალკე სიით (`recheck_extra`) — მხოლოდ ამ ბლოკისთვის, ძირითადი ცხრილი უცვლელია.
     `allowed` — ოპერატორის ფილტრი (ერთი / რამდენიმე); None — ყველა."""
     from ..models import QcEvent
-    nodate = S.event_item_conditions(db, ctx, f)
+    nodate = S.conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db)
     t1, t2 = S._date(since.isoformat()), S._date(hi.isoformat(), True)
     by_op = {r["operator_id"]: r for r in rows}
     for r in rows:
@@ -174,8 +173,6 @@ def _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since, allowed=No
     q = (select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id)
          .where(nodate, QcEvent.action.in_(S.RECHECK_ACTIONS), QcEvent.actor_role == D.QC_OPERATOR,
                 QcEvent.at >= t1, QcEvent.at <= t2))
-    if allowed:
-        q = q.where(QcEvent.actor_id.in_(allowed))
     extra = {}
     for actor, ts in db.execute(q):
         r = by_op.get(actor)
@@ -250,27 +247,16 @@ def workbook(data):
         w2 = wb.create_sheet("კვირის საშუალო")
         w2.append(["სპეციალისტი"] + labels)
         for r in data["rows"]:
-            status = data["statuses"].get(r["operator_id"], {})
-            w2.append([r["label"]] + [status[c["key"]] if not r["values"][i] and c["key"] in status else v
-                                      for i, (c, v) in enumerate(zip(data["columns"], r["week_avg"]))])
+            w2.append([r["label"]] + r["week_avg"])
         for c in w2[1]:
             c.font, c.fill = Font(bold=True), head_fill
         w2.column_dimensions["A"].width = 30
         w2.append([])
-        w2.append(["კვირის საშუალო = კვირის შემოწმებული ÷ ამ კვირის აქტიური დღეები."])
+        w2.append(["კვირის საშუალო = კვირის შემოწმებული ÷ ამ კვირის აქტიური დღეები. შვებულება / ტექნიკური: მონაცემი არ არის."])
     ws.append([])
     ws.append([data["definitions"]])
     ws.append([f"წყარო: {data['source']}; ფილტრები: {data['filters'] or '—'}"])
-    if data["kind"] == "decisions" and data["undated"]["checked"]:
-        _write_undated(ws, data["undated"])
     return wb
-
-
-def _write_undated(ws, counts):
-    ws.append(["ისტორიული გადაწყვეტილებები თარიღის გარეშე", counts["checked"]])
-    for verdict, label in VERDICT_ROWS:
-        if verdict in counts:
-            ws.append([label, counts[verdict]])
 
 
 
@@ -328,13 +314,16 @@ def _statuses(db, ids, lo, hi):
 
 
 def error_rates(db, ctx, f, start, hi) -> dict:
-    """Unique error items / checked items for the same cohort and checking operator."""
+    """„ხარვეზი %“ (2026-11-18): {ოპერატორი: (შეცდომა, შემოწმებული)} — შემოწმებული ოქმები [start, hi] (checked_at, იგივე
+    ფილტრები და არქივის წესი, რაც რეპორტში); შეცდომა = stats.qc_error_clause (ერთხელ ოქმზე). ოპერატორი — ვინც ოქმი
+    გაგზავნა (პირველი `sent` მოვლენა QC ოპერატორის როლით; გადანაწილება მას არ ცვლის). ისტორიული ოქმი არ შედის —
+    ფურცლების დანარჩენ ჯამებში რჩება."""
     from sqlalchemy import case
     cond = S.conditions(ctx, {**f, "date_from": start.isoformat(), "date_to": hi.isoformat()}, db=db)
     # 2026-11-19 (სალომე): ისტორიულიც შედის — შეცდომა = stats.operator_error_clause (ისტორიული: „არ ვეთანხმები“ +
     # „დადებითი“; ახალი: QC მენეჯერის დადასტურებული), ერთხელ ოქმზე; მნიშვნელი — ყველა შემოწმებული ოქმი
     err = case((S.operator_error_clause(db), 1), else_=0)
-    rows = db.execute(select(S.checked_operator(), err).where(cond)).all()
+    rows = db.execute(select(S.sender_operator(), err).where(cond)).all()
     out = defaultdict(lambda: [0, 0])
     for op, e in rows:
         d = out[op]
@@ -349,8 +338,9 @@ def full_report(db, ctx, f, source=None) -> dict:
     ოპერატორ(ებ)ი, ვერდიქტი, სახეობა, მენეჯერი, ზონა, QC შეცდომა…) — სამივე ფურცელზე და „ხარვეზი %“-ზე ერთნაირად.
     date_to — რეპორტის კვირა; date_from — „სულ“-ის და საშუალოს დასაწყისი (ნაგულისხმევი: სულ — მთელი დრო,
     საშუალო — D.REPORT_SINCE)."""
-    selected_source = source if source in S.SOURCES else f.get("source")
-    f = {**f, "source": selected_source if selected_source in S.SOURCES else S.SOURCE_ALL}
+    f = {**f, "source": source if source in S.SOURCES else S.SOURCE_ALL}
+    if f.get("operator") or f.get("operators"):       # ოპერატორის ფილტრი — თავდაპირველი გამგზავნით, ყველა ფურცელზე
+        f["operator_by"] = "sender"
     lo, hi, since = full_period(f)
     start = S._day(f.get("date_from"))                # ზუსტად — ორშაბათამდე არ ფართოვდება (2026-11-18)
     since = start or since
@@ -374,6 +364,7 @@ def full_report(db, ctx, f, source=None) -> dict:
     w_lo = lo - dt.timedelta(days=7 * (D.REPORT_WEEKS_DEFAULT - 1))
     weekly = build(db, ctx, {**base, "date_from": w_lo.isoformat(), "since": max(w_lo, start or w_lo).isoformat(),
                              "weekdays_only": True}, "weekly")
+    weekly["statuses"] = _statuses(db, [r["operator_id"] for r in weekly["rows"]], w_lo, hi)
     for c in weekly["columns"]:                           # კვირა = ორშ–პარ (ნიმუში: 19.10–23.10)
         m = dt.date.fromisoformat(c["key"])
         c["label"] = f"{m:%d.%m}–{m + dt.timedelta(days=4):%d.%m}"
@@ -459,8 +450,8 @@ def full_workbook(rep):
               f"წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
               "„ხარვეზი %“ = დადასტურებული QC შეცდომის ოქმები ÷ ოპერატორის შემოწმებული ოქმები (იგივე პერიოდი და ფილტრები). "
               "შეცდომა: QC მენეჯერმა ველი გაამართლა (სრულად ან ნაწილობრივ, კოდებით); QC მენეჯრის შეფასება „არასწორი "
-              "ხარვეზი“; „გამორჩენილი ხარვეზი“ დადებით ოქმზე. ისტორიულ ოქმზე შეცდომაა „არ ვეთანხმები“ და საბოლოო "
-              "„დადებითი“ ერთად. ოპერატორი — ვინც სტატუსი პირველად მიანიჭა."
+              "ხარვეზი“; „გამორჩენილი ხარვეზი“ დადებით ოქმზე. ოპერატორი — ვინც ოქმი გაგზავნა. ისტორიული (Excel) ოქმები "
+              "„ხარვეზი %“-ში არ შედის (არც მრიცხველში, არც მნიშვნელში); დანარჩენ ჯამებში — კი."
               if rep.get("show_errors") else "„ხარვეზი %“ — თქვენს როლს არ უჩანს.",
               "ფილტრები: " + (", ".join(f"{FILTER_LABELS[k]}: {v}" for k, v in rep.get("filters", {}).items())
                               or "— (სტანდარტული რეპორტი)")):
@@ -488,7 +479,7 @@ def full_workbook(rep):
     w2.append([])
     w2.append(["მნიშვნელობა = კვირის შემოწმებული ÷ ამ კვირის აქტიური დღეები (დღე, როცა ≥1 ოქმი შემოწმდა). "
                "სტატუსი (შვებულება / ბიულეტინი / …) — ხელით შესწორებებიდან (report_adjustments), თუ კვირაში "
-               "შემოწმება არ არის."])
+               "შემოწმება არ არის. „ტექნიკური“ — წყარო პლატფორმაში არ არის."])
 
     # ── 3. QC შედეგების შეჯამება ──
     c3 = rep["decisions"]
@@ -514,6 +505,4 @@ def full_workbook(rep):
     w3.append([])
     w3.append([f"სტატუსი მიენიჭა (checked_at), თბილისის დროით. დღეები — მიმდინარე კვირა (ორშ–პარ); „სულ“ და % — მთელი "
                f"დრო, {rep['date_to']}-მდე. წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება."])
-    if c3["undated"]["checked"]:
-        _write_undated(w3, c3["undated"])
     return wb
