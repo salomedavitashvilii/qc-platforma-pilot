@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: pre-stats
-            sha: b8f129387de25ac56084151ab67204a9189fc1b7
           - variant: live
+            sha: d67ea6e09b49bc1774a0e850051fcff9348ca10e
+          - variant: fixed
             sha: d67ea6e09b49bc1774a0e850051fcff9348ca10e
     services:
       postgres:
@@ -29,7 +29,7 @@ jobs:
           POSTGRES_DB: postgres
         ports: ["5432:5432"]
         options: >-
-          --memory 256m --cpus 0.1
+          --memory 256m
           --health-cmd "pg_isready -U qcp_ci_admin -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     defaults:
@@ -56,6 +56,10 @@ jobs:
       - name: Verify source and prepare synthetic database
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          if [[ '${{ matrix.variant }}' == fixed ]]; then
+            git apply --index ../ci/tools/qa/stats-perf-candidate.patch
+            test "$(git write-tree)" = "05d97f22366dd5991f0042c29f30350fd95dfd5d"
+          fi
           python -m pip install -r requirements.txt
           python - <<'PY'
           import psycopg
@@ -63,13 +67,46 @@ jobs:
               conn.execute("CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' NOSUPERUSER NOCREATEDB NOCREATEROLE")
               conn.execute("CREATE DATABASE qcp_test_stats OWNER qcp_app")
           PY
-      - name: Cold and warm authenticated statistics
+      - name: Targeted statistics correctness and access checks
+        if: matrix.variant == 'fixed'
+        env:
+          QCP_AGENT: "1"
+          QCP_TEST_FULL_PG: "1"
+          QCP_TEST_DATABASE_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats
+        run: |
+          set +e
+          python -B -m pytest -q -p no:cacheprovider \
+            tests/test_stats_data_backend.py::test_calendar_source_and_reports_match \
+            tests/test_stats_data_backend.py::test_completed_work_stays_with_the_actor \
+            tests/test_stats_data_backend.py::test_restricted_preserves_unresolved_actor_error_counts \
+            tests/test_stats_source_selector.py tests/test_stats_speed.py tests/test_qcm_code_decisions_stats.py \
+            tests/test_stats_snapshots.py::test_snapshot_equals_direct_compute_per_role \
+            2>&1 | tee "$RUNNER_TEMP/stats-targeted.log"
+          test_exit=${PIPESTATUS[0]}
+          while IFS= read -r line; do printf '::notice title=Statistics tests::%s\n' "$line"; done \
+            < <(grep -E '^(FAILED|ERROR|.* passed|.* skipped)' "$RUNNER_TEMP/stats-targeted.log")
+          exit "$test_exit"
+      - name: Seed representative data and limit PostgreSQL CPU
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/stats-data"
           mkdir -p "$QCP_STATS_BENCH_DATA"
+          python -B ../ci/tools/qa/stats_api_perf_bench.py --phase seed
+          python -m pip install -r requirements.txt --target "$RUNNER_TEMP/stats-deps"
+          docker pull python:3.12-slim
+          docker update --cpus 0.1 "$PG_CONTAINER"
+      - name: Cold and warm authenticated statistics
+        run: |
           set +e
-          python -B ../ci/tools/qa/stats_api_perf_bench.py --explain 2>&1 | tee "$RUNNER_TEMP/stats-bench.log"
+          docker run --rm --network host --memory 512m --cpus 0.15 \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$RUNNER_TEMP:/qa" \
+            -w /workspace/candidate \
+            -e PGPASSWORD -e QCP_SESSION_SECRET -e QCP_STATS_BENCH_DB_URL \
+            -e PYTHONPATH=/qa/stats-deps -e QCP_STATS_BENCH_DATA=/qa/stats-data \
+            python:3.12-slim python -B ../ci/tools/qa/stats_api_perf_bench.py --phase measure --explain \
+            2>&1 | tee "$RUNNER_TEMP/stats-bench.log"
           bench_exit=${PIPESTATUS[0]}
           while IFS= read -r line; do printf '::notice title=Statistics benchmark::%s\n' "$line"; done \
-            < <(grep -E '^(HOT_SQL|BENCH|Traceback|[A-Za-z]+Error:|AssertionError)' "$RUNNER_TEMP/stats-bench.log")
+            < <(grep -E '^(HOT_SQL|BENCH|Traceback|[A-Za-z]+Error:|AssertionError|docker:)' "$RUNNER_TEMP/stats-bench.log")
           exit "$bench_exit"

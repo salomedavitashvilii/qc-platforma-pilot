@@ -1,0 +1,173 @@
+diff --git a/app/services/stats.py b/app/services/stats.py
+index 1b60630..f04abbe 100644
+--- a/app/services/stats.py
++++ b/app/services/stats.py
+@@ -31,7 +31,7 @@ import statistics
+ from collections import defaultdict
+ from pathlib import Path
+ 
+-from sqlalchemy import and_, case, exists, func, or_, select
++from sqlalchemy import BigInteger, and_, case, cast, exists, func, or_, select
+ from sqlalchemy.orm import aliased
+ 
+ from .. import domain as D
+@@ -133,8 +133,8 @@ def _work_operator(checked):
+              .where(ev.item_id == QcItem.id, actions).order_by(ev.id).limit(1).correlate(QcItem).scalar_subquery())
+     # Excel's D value already had its own operator before subsequent platform activity.
+     stamp = QcItem.checked_at if checked else QcItem.first_sent_at
+-    return func.nullif(case((legacy_calendar(stamp), _original_assignment()),
+-                            else_=func.coalesce(first, _original_assignment())), 0)
++    actor = case((legacy_calendar(stamp), None), else_=first)
++    return func.nullif(func.coalesce(actor, _original_assignment()), 0)
+ 
+ 
+ def sender_operator():
+@@ -402,7 +402,7 @@ DECISION_COUNTS = ("checked", *D.VERDICTS)
+ def decision_days(db, ctx, f):
+     """Current verdict by the date of first verdict, the same dated cohort as KPI."""
+     q = select(QcItem.checked_at, QcItem.verdict, legacy_calendar(QcItem.checked_at)).where(
+-        conditions(ctx, f, db=db))
++        conditions(ctx, f, db=db)).execution_options(yield_per=1000)
+     days = {}
+     for ts, verdict, excel in db.execute(q):
+         counts = days.setdefault(work_day(ts, excel), dict.fromkeys(DECISION_COUNTS, 0))
+@@ -479,8 +479,9 @@ def by_operator(db, ctx, f):
+                              func.sum(case((QcItem.return_count > 0, 1), else_=0)).label("returned"))
+                       .where(dated).group_by(checked_by)).all()
+     active = defaultdict(set)
+-    for op, ts, excel in db.execute(select(checked_by, QcItem.checked_at, legacy_calendar(QcItem.checked_at))
+-                                    .where(dated)):
++    active_days = (select(checked_by, QcItem.checked_at, legacy_calendar(QcItem.checked_at))
++                   .where(dated).execution_options(yield_per=1000))
++    for op, ts, excel in db.execute(active_days):
+         active[op].add(work_day(ts, excel))
+     readiness = defaultdict(dict)
+     for op, state, count in db.execute(select(QcItem.operator_id, QcItem.state, func.count(QcItem.id))
+@@ -696,7 +697,7 @@ def response_times(db, ctx, f, group=None):
+     rows = db.execute(select(QcItem.sent_at, QcItem.field_responded_at, QcItem.is_legacy,
+                              QcItem.field_manager_id)
+                       .where(conditions(ctx, f, db=db), QcItem.sent_at.is_not(None),
+-                             QcItem.field_responded_at.is_not(None))).all()
++                             QcItem.field_responded_at.is_not(None)).execution_options(yield_per=1000))
+     if group == "manager":
+         per = defaultdict(list)
+         for s_, r_, _l, m in rows:
+@@ -704,9 +705,12 @@ def response_times(db, ctx, f, group=None):
+             if d >= 0:
+                 per[m].append(d)
+         return {m: round(statistics.median(v), 1) for m, v in per.items() if v}
+-    vals = [(r_ - s_).total_seconds() / 86400 for s_, r_, _l, _m in rows]
+-    vals = [v for v in vals if v >= 0]
+-    legacy = sum(1 for _s, _r, l, _m in rows if l)
++    vals, legacy = [], 0
++    for sent, responded, imported, _manager_id in rows:
++        d = (responded - sent).total_seconds() / 86400
++        if d >= 0:
++            vals.append(d)
++        legacy += bool(imported)
+     if not vals:
+         return {"response_median": None, "response_p75": None, "response_n": 0,
+                 "response_legacy_share": 0}
+@@ -728,13 +732,21 @@ def restricted(db, ctx, f):
+     if scope.can_see_qc_error_stats(ctx):
+         s_ = lambda c: func.sum(case((c, 1), else_=0))
+         op = checked_operator()
++        by_actor = (select(op.label("actor_id"), func.count(QcItem.id).label("checked"),
++                           s_(QcItem.qc_error.is_(True)).label("qc_errors"),
++                           s_(QcItem.both_right.is_(True)).label("both_right"),
++                           s_(QcItem.dispute_count > 0).label("disputed"),
++                           s_(QcItem.verdict == D.NEGATIVE).label("negative"),
++                           s_(operator_error_clause(db)).label("error_items"))
++                    .where(cond).group_by(op).subquery())
++        # An unknown former assignee has no User row. Keep their checked count
++        # under the unresolved group, as before, without attributing their errors.
++        errors = case((and_(User.id.is_(None), by_actor.c.actor_id.is_not(None)), 0), else_=by_actor.c.error_items)
++        count_cols = ("checked", "qc_errors", "both_right", "disputed", "negative")
+         rows = db.execute(select(User.id, User.full_name.label("name"),
+-                                 func.count(QcItem.id).label("checked"),
+-                                 s_(QcItem.qc_error.is_(True)).label("qc_errors"),
+-                                 s_(QcItem.both_right.is_(True)).label("both_right"),
+-                                 s_(QcItem.dispute_count > 0).label("disputed"),
+-                                 s_(QcItem.verdict == D.NEGATIVE).label("negative"))
+-                          .select_from(QcItem).outerjoin(User, User.id == op).where(cond)
++                                 *(cast(func.sum(by_actor.c[col]), BigInteger).label(col) for col in count_cols),
++                                 cast(func.sum(errors), BigInteger).label("error_items"))
++                          .select_from(by_actor).outerjoin(User, User.id == by_actor.c.actor_id)
+                           .group_by(User.id, User.full_name)).all()
+         per = {r.id: {**dict(r._mapping), **{m: 0 for m in D.REVIEW_MARKS}, "reviewed": 0, "qc_partial_errors": 0}
+                for r in rows}
+@@ -747,9 +759,10 @@ def restricted(db, ctx, f):
+                 if op_id in per:
+                     per[op_id]["qc_partial_errors"] += 1
+         rev_src = {"manual": 0, "legacy": 0}
+-        for op_id, marks, src in db.execute(select(op, QcReview.marks, QcReview.source)
+-                                            .join(QcReview, QcReview.item_id == QcItem.id)
+-                                            .where(cond)):
++        review_rows = (select(op, QcReview.marks, QcReview.source)
++                       .join(QcReview, QcReview.item_id == QcItem.id)
++                       .where(cond).execution_options(yield_per=1000))
++        for op_id, marks, src in db.execute(review_rows):
+             d = per.get(op_id)
+             if d is None:
+                 continue
+@@ -758,14 +771,8 @@ def restricted(db, ctx, f):
+             for m in marks or []:
+                 if m in d:
+                     d[m] += 1
+-        # შეცდომის % (2026-11-19): ოქმები operator_error_clause-ით (ერთხელ ოქმზე; ისტორიული + ახალი) ÷ შემოწმებული
+-        for op_id, n in db.execute(select(op, func.count(QcItem.id))
+-                                   .where(cond, operator_error_clause(db)).group_by(op)):
+-            if op_id in per:
+-                per[op_id]["error_items"] = n
+         for d in per.values():
+             d["errors_total"] = d["qc_errors"] + sum(d[m] for m in D.ERROR_MARKS)
+-            d.setdefault("error_items", 0)
+             d["error_rate"] = round(100.0 * d["error_items"] / d["checked"], 1) if d["checked"] else None
+         out["qc_errors"] = sorted(per.values(), key=lambda x: -x["errors_total"])
+         out["review_sources"] = rev_src
+@@ -816,9 +823,9 @@ def trend_by_operator(db, ctx, f, max_days=366):
+     ff = {**f, "date_from": lo.isoformat(), "date_to": hi.isoformat()}
+     per = defaultdict(lambda: defaultdict(lambda: {"checked": 0, "positive": 0, "negative": 0, "recommendation": 0}))
+     op_expr = checked_operator()
+-    for op, ts, verdict, excel in db.execute(select(op_expr, QcItem.checked_at, QcItem.verdict,
+-                                                   legacy_calendar(QcItem.checked_at))
+-                                            .where(conditions(ctx, ff, db=db, operator_col=op_expr))):
++    trend_rows = (select(op_expr, QcItem.checked_at, QcItem.verdict, legacy_calendar(QcItem.checked_at))
++                  .where(conditions(ctx, ff, db=db, operator_col=op_expr)).execution_options(yield_per=1000))
++    for op, ts, verdict, excel in db.execute(trend_rows):
+         if op is None:
+             continue
+         d = per[op][work_day(ts, excel).isoformat()]
+diff --git a/tests/test_stats_data_backend.py b/tests/test_stats_data_backend.py
+index 04d83c7..13c8f55 100644
+--- a/tests/test_stats_data_backend.py
++++ b/tests/test_stats_data_backend.py
+@@ -91,6 +91,28 @@ def test_completed_work_stays_with_the_actor(db, people, monkeypatch):
+     assert SR.error_rates(db, ctx, f, stamp.date(), stamp.date()) == {first: (1, 1)}
+ 
+ 
++def test_restricted_preserves_unresolved_actor_error_counts(db, people):
++    op = people["op"].id
++    stamp = dt.datetime(2026, 11, 9, 10)
++    unresolved = _item(db, op, 5, D.NEGATIVE, stamp)
++    missing_user = _item(db, op, 6, D.NEGATIVE, stamp)
++    resolved = _item(db, op, 7, D.NEGATIVE, stamp)
++    for item in (unresolved, missing_user, resolved):
++        item.qc_error = True
++    db.add_all([
++        QcEvent(item_id=unresolved.id, action="sent", actor_role=D.QC_MANAGER,
++                data={"verdict": D.NEGATIVE}, at=stamp),
++        QcEvent(item_id=missing_user.id, action="reassigned", data={"from": 999_999}, at=stamp),
++    ])
++    db.commit()
++
++    ctx = Ctx(people["qcm"], D.QC_MANAGER)
++    rows = {r["id"]: r for r in S.restricted(db, ctx, S.parse_filters({}))["qc_errors"]}
++    assert (rows[None]["checked"], rows[None]["qc_errors"], rows[None]["error_items"]) == (2, 2, 1)
++    assert rows[None]["error_rate"] == 50.0
++    assert (rows[op]["checked"], rows[op]["error_items"]) == (1, 1)
++
++
+ def test_shared_plan_ledger_preview_edit_revoke(db, people):
+     op, op2, author = people["op"].id, people["op2"].id, people["qcm"]
+     day = dt.date(2026, 7, 1)

@@ -1,5 +1,6 @@
 """Measure authenticated /api/stats on a synthetic in-memory or loopback database."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import hashlib
 import json
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 
@@ -71,6 +73,7 @@ def seed(db, n):
                               "state": D.PENDING if pending else D.CLOSED, "verdict": None if pending else verdict,
                               "original_verdict": None if pending else verdict, "is_legacy": legacy,
                               "checked_at": checked, "first_sent_at": checked, "assigned_at": stamp,
+                              "sent_at": checked,
                               "field_responded_at": stamp + dt.timedelta(days=3) if i % 4 == 0 else None,
                               "qc_error": i % 113 == 0, "return_count": int(i % 19 == 0),
                               "false_fix_count": int(i % 61 == 0)})
@@ -123,6 +126,20 @@ def measure(db, explain):
     assert client.post("/login/demo", headers=origin, data={"role": D.ADMIN, "user_id": 1}).status_code == 303
     SNAP.clear()
     findings, slow = {}, []
+    rss_samples = []
+    stop_sampling = threading.Event()
+
+    def sample_rss():
+        proc = Path("/proc/self/status")
+        if not proc.is_file():
+            return
+        while not stop_sampling.is_set():
+            value = next(line for line in proc.read_text().splitlines() if line.startswith("VmRSS:"))
+            rss_samples.append(int(value.split()[1]))
+            stop_sampling.wait(0.05)
+
+    sampler = threading.Thread(target=sample_rss, daemon=True)
+    sampler.start()
     for phase in ("cold", "warm"):
         records.clear()
         t = time.perf_counter()
@@ -139,30 +156,8 @@ def measure(db, explain):
             data.pop("computed_at", None)
             findings[phase]["sha256"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
-    event_counts = []
     event.remove(db.engine, "before_cursor_execute", start)
     event.remove(db.engine, "after_cursor_execute", finish)
-    for seconds, stmt, params in slow:
-        sketch = {"ms": round(seconds * 1000), "events_refs": stmt.count("qc_events AS"),
-                  "has_ordered_limit": "LIMIT" in stmt, "sql_prefix": " ".join(stmt.split())[:180]}
-        if explain and db.engine.dialect.name == "postgresql":
-            try:
-                with db.engine.begin() as conn:
-                    conn.exec_driver_sql("SET LOCAL statement_timeout = '45s'")
-                    plan = conn.exec_driver_sql("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + stmt, params).scalar()[0]
-                stack = [plan["Plan"]]
-                while stack:
-                    p = stack.pop()
-                    if p.get("Actual Loops", 0) > 1000 or p.get("Index Name"):
-                        event_counts.append((p["Node Type"], p.get("Index Name"), p["Actual Loops"],
-                                             p.get("Rows Removed by Filter", 0)))
-                    stack.extend(p.get("Plans", []))
-                sketch.update(explain_ms=round(plan["Execution Time"]), lock_wait_unmeasured=True)
-            except Exception as exc:
-                sketch["explain_error"] = getattr(getattr(exc, "orig", None), "sqlstate", None) or type(exc).__name__
-        print("HOT_SQL", json.dumps(sketch))
-
-    generation = SNAP.generation()
     operator = TestClient(app, follow_redirects=False)
     assert operator.post("/login/demo", headers=origin, data={"role": D.QC_OPERATOR, "user_id": 2}).status_code == 303
     pending = SimpleNamespace(id=53, version=1)
@@ -171,25 +166,99 @@ def measure(db, explain):
         item = s.scalar(select(QcItem).where(QcItem.state == D.PENDING, QcItem.operator_id == 2))
         if item:
             pending = SimpleNamespace(id=item.id, version=item.version)
+    findings["cache_bytes"] = SNAP.memory()["bytes"]
+    if db.engine.dialect.name == "postgresql":
+        SNAP.clear()
+        heavy_started = threading.Event()
+
+        def observed(conn, cursor, stmt, params, context, many):
+            if threading.current_thread().name.startswith("qcp-stats") and "qc_items" in stmt:
+                heavy_started.set()
+
+        def stats_request(source):
+            caller = TestClient(app, cookies=client.cookies)
+            started = time.perf_counter()
+            response = caller.get(f"/api/stats?source={source}")
+            return {"status": response.status_code, "cache": response.headers.get("x-stats-snapshot"),
+                    "ms": round((time.perf_counter() - started) * 1000)}
+
+        event.listen(db.engine, "before_cursor_execute", observed)
+        executor = ThreadPoolExecutor(max_workers=3)
+        pending_reads = [executor.submit(stats_request, source) for source in ("all", "all", "legacy")]
+        try:
+            assert heavy_started.wait(45), "No active statistics computation"
+            findings["writes"] = write_checks(db, operator, origin, pending)
+            findings["concurrent"] = [f.result() for f in pending_reads]
+        finally:
+            executor.shutdown()
+            event.remove(db.engine, "before_cursor_execute", observed)
+    else:
+        findings["writes"] = write_checks(db, operator, origin, pending)
+    stop_sampling.set()
+    sampler.join()
+    if rss_samples:
+        findings["rss_start_mib"] = round(rss_samples[0] / 1024, 1)
+        findings["rss_peak_mib"] = round(max(rss_samples) / 1024, 1)
+        findings["rss_end_mib"] = round(rss_samples[-1] / 1024, 1)
+    for seconds, stmt, params in slow:
+        sketch = {"ms": round(seconds * 1000), "events_refs": stmt.count("qc_events AS"),
+                  "has_ordered_limit": "LIMIT" in stmt, "sql_prefix": " ".join(stmt.split())[:180]}
+        if explain and db.engine.dialect.name == "postgresql":
+            try:
+                with db.engine.begin() as conn:
+                    conn.exec_driver_sql("SET LOCAL statement_timeout = '30s'")
+                    plan = conn.exec_driver_sql("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + stmt, params).scalar()[0]
+                scans = []
+                stack = [plan["Plan"]]
+                while stack:
+                    p = stack.pop()
+                    if p.get("Subplan Name") or p.get("Index Name"):
+                        scans.append((p.get("Subplan Name"), p["Node Type"], p.get("Index Name"),
+                                      p["Actual Loops"], p.get("Rows Removed by Filter", 0)))
+                    stack.extend(p.get("Plans", []))
+                sketch.update(explain_ms=round(plan["Execution Time"]), scans=scans[:14],
+                              jit_ms=round(plan.get("JIT", {}).get("Timing", {}).get("Total", 0)))
+            except Exception as exc:
+                sketch["explain_error"] = getattr(getattr(exc, "orig", None), "sqlstate", None) or type(exc).__name__
+        print("HOT_SQL", json.dumps(sketch), flush=True)
+    return findings
+
+
+def write_checks(db, operator, origin, pending):
+    from app import domain as D
+    from app.models import QcEvent, QcItem
+    from app.services import stats_snapshots as SNAP
+
+    initial = SNAP.generation()
+    t = time.perf_counter()
     presence = operator.post(f"/api/presence/{pending.id}", headers=origin)
-    presence_generation = SNAP.generation()
+    presence_ms = round((time.perf_counter() - t) * 1000)
+    after_ping = SNAP.generation()
+    t = time.perf_counter()
     sent = operator.post(f"/items/{pending.id}/action", headers=origin,
                          data={"action": "send", "version": pending.version, "verdict": D.POSITIVE})
-    findings["writes"] = {"presence_status": presence.status_code, "presence_cache_resets": presence_generation - generation,
-                          "send_status": sent.status_code, "send_cache_resets": SNAP.generation() - presence_generation}
-    findings["cache_bytes"] = SNAP.memory()["bytes"]
-    findings["subplans"] = event_counts[:22]
-    if sys.platform.startswith("linux"):
-        import resource
-        findings["peak_rss_mib"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
-    return findings
+    send_ms = round((time.perf_counter() - t) * 1000)
+    after_send = SNAP.generation()
+    with db.SessionLocal() as session:
+        saved = session.get(QcItem, pending.id)
+        send_event = session.scalar(select(QcEvent.id).where(QcEvent.item_id == pending.id, QcEvent.action == "sent"))
+        committed = saved.verdict == D.POSITIVE and saved.checked_at is not None and send_event is not None
+    return {"presence_status": presence.status_code, "presence_ms": presence_ms,
+            "presence_cache_resets": after_ping - initial, "send_status": sent.status_code,
+            "send_ms": send_ms, "send_committed": committed, "send_cache_resets": after_send - after_ping}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rows", type=int, default=57_301)
     parser.add_argument("--explain", action="store_true")
+    parser.add_argument("--phase", choices=("seed", "measure", "all"), default="all")
     args = parser.parse_args()
     database = setup()
-    seed(database, args.rows)
-    print("BENCH", json.dumps({"rows": args.rows, **measure(database, args.explain)}, ensure_ascii=True))
+    if args.phase != "measure":
+        seed(database, args.rows)
+    if args.phase != "seed":
+        result = measure(database, args.explain)
+        print("BENCH", json.dumps({"rows": args.rows, **result}, ensure_ascii=True), flush=True)
+        assert result["cold"]["status"] == result["warm"]["status"] == 200
+        assert result["warm"]["cache"] == "hit" and result["writes"]["send_committed"]
