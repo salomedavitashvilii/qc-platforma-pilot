@@ -705,20 +705,23 @@ def response_times(db, ctx, f, group=None):
             if d >= 0:
                 per[m].append(d)
         return {m: round(statistics.median(v), 1) for m, v in per.items() if v}
-    vals, legacy = [], 0
+    vals, legacy, total = [], 0, 0
     for sent, responded, imported, _manager_id in rows:
         d = (responded - sent).total_seconds() / 86400
         if d >= 0:
             vals.append(d)
         legacy += bool(imported)
+        total += 1
     if not vals:
         return {"response_median": None, "response_p75": None, "response_n": 0,
                 "response_legacy_share": 0}
     vals.sort()
-    return {"response_median": round(statistics.median(vals), 1),
-            "response_p75": round(vals[int(0.75 * (len(vals) - 1))], 1),
-            "response_n": len(vals),
-            "response_legacy_share": round(100.0 * legacy / len(rows)) if rows else 0}
+    n = len(vals)
+    median = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
+    return {"response_median": round(median, 1),
+            "response_p75": round(vals[int(0.75 * (n - 1))], 1),
+            "response_n": n,
+            "response_legacy_share": round(100.0 * legacy / total)}
 
 
 def restricted(db, ctx, f):

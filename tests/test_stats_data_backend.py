@@ -113,6 +113,24 @@ def test_restricted_preserves_unresolved_actor_error_counts(db, people):
     assert (rows[op]["checked"], rows[op]["error_items"]) == (1, 1)
 
 
+def test_response_time_stream_retains_original_denominator(db, people):
+    op = people["op"].id
+    manager = people["mgr"].id
+    stamp = dt.datetime(2026, 11, 9, 10)
+    for i, (days, legacy) in enumerate(((2, False), (4, True), (-1, True)), start=8):
+        item = _item(db, op, i, D.NEGATIVE, stamp, legacy=legacy)
+        item.sent_at, item.field_responded_at = stamp, stamp + dt.timedelta(days=days)
+        item.field_manager_id = manager
+    db.commit()
+
+    ctx = Ctx(people["qcm"], D.QC_MANAGER)
+    filters = S.parse_filters({})
+    assert S.response_times(db, ctx, filters) == {
+        "response_median": 3.0, "response_p75": 2.0, "response_n": 2, "response_legacy_share": 67,
+    }
+    assert S.response_times(db, ctx, filters, group="manager") == {manager: 3.0}
+
+
 def test_shared_plan_ledger_preview_edit_revoke(db, people):
     op, op2, author = people["op"].id, people["op2"].id, people["qcm"]
     day = dt.date(2026, 7, 1)
