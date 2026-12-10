@@ -923,6 +923,7 @@
   const REP = { def: true, unit: 'week', off: 0, from: '', to: '' };
   const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   function repRange() {
+    if (repType === 'weekly' && REP.unit === 'week') REP.unit = 'month';   // კვირეულ რეპორტში ერთეული — თვე ან დიაპაზონი
     if (REP.def) return null;
     if (REP.unit === 'range') return REP.from && REP.to ? [REP.from <= REP.to ? REP.from : REP.to, REP.from <= REP.to ? REP.to : REP.from] : null;
     const t = new Date(); t.setHours(12, 0, 0, 0);
