@@ -10,7 +10,7 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -27,7 +27,7 @@ jobs:
       run:
         working-directory: candidate
     env:
-      CANDIDATE_SHA: c1a8fe8a976b61b64992d021d2895217dccd0279
+      CANDIDATE_SHA: 444ba99cebbd156cef5a390950df5771a41511a4
       PGPASSWORD: ci-app-not-secret
       QCP_SESSION_SECRET: synthetic-scheduled-statistics-key-123
       QCP_STATS_BENCH_DB_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats_sched_bench
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: c1a8fe8a976b61b64992d021d2895217dccd0279
+          ref: 444ba99cebbd156cef5a390950df5771a41511a4
           path: candidate
       - uses: actions/setup-python@v5
         with:
@@ -58,5 +58,10 @@ jobs:
         run: |
           docker update --cpus 0.1 "$PG_CONTAINER"
           export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/scheduled-data"
+          ( while true; do docker exec "$PG_CONTAINER" du -sk /var/lib/postgresql/data/base /var/lib/postgresql/data/pg_wal 2>/dev/null | awk '{printf "%s,", $1} END {print ""}' >> "$RUNNER_TEMP/disk.csv"; sleep 2; done ) &
+          SAMPLER=$!
           python -B ../ci/tools/qa/stats_store_measure.py 2>&1 | tee "$RUNNER_TEMP/measure.log"
-          exit "${PIPESTATUS[0]}"
+          rc=${PIPESTATUS[0]}
+          kill $SAMPLER || true
+          awk -F, 'NF>=2 && $1>0 {if(!n++){b=$1;w=$2} if($1>pb)pb=$1; if($2>pw)pw=$2; if($1+$2>pt)pt=$1+$2} END {print "MEASURE DISK samples=" n " base_start_mib=" int(b/1024) " base_peak_mib=" int(pb/1024) " wal_start_mib=" int(w/1024) " wal_peak_mib=" int(pw/1024) " total_start_mib=" int((b+w)/1024) " total_peak_mib=" int(pt/1024)}' "$RUNNER_TEMP/disk.csv"
+          exit "$rc"
