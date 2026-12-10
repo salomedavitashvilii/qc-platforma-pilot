@@ -113,9 +113,11 @@ def operator_send():
 def main():
     have = q("SELECT count(*) FROM public.item_people")[0][0]
     if have < PROD_PEOPLE:
-        q("INSERT INTO public.item_people (item_id, user_id, kind, position, is_primary) "
-          "SELECT item_id, 26 + ((coalesce(user_id, 0) + 7) % 120), kind, 1, false FROM public.item_people "
-          "ORDER BY id LIMIT :n", {"n": PROD_PEOPLE - have})
+        cols = [c for (c,) in q("SELECT column_name FROM information_schema.columns WHERE table_schema='public' "
+                                "AND table_name='item_people' AND column_name <> 'id' ORDER BY ordinal_position")]
+        sel = {"user_id": "26 + ((coalesce(user_id, 0) + 7) % 120)", "position": "1", "is_primary": "false"}
+        q(f"INSERT INTO public.item_people ({', '.join(cols)}) SELECT {', '.join(sel.get(c, c) for c in cols)} "
+          "FROM public.item_people ORDER BY id LIMIT :n", {"n": PROD_PEOPLE - have})
         q("ANALYZE public.item_people")
     out("START", {"items": q("SELECT count(*) FROM public.qc_items")[0][0], "events": q("SELECT count(*) FROM public.qc_events")[0][0],
                   "people": q("SELECT count(*) FROM public.item_people")[0][0], "idle_send": operator_send()})
