@@ -88,7 +88,9 @@ def audit_stats(browser, role, width, height, theme, tag):
     shot(page, f"{tag}-02-expanded")
     if role in ("admin", "qc_manager"):
         for sel, name in (("#ops-tabs [data-pane=dec]", "dec-week"), ("#dec-by [data-v=day]", "dec-day"),
-                          ("#dec-by [data-v=month]", "dec-month"), ("#dec-view [data-v=table]", "dec-table")):
+                          ("#dec-by [data-v=month]", "dec-month"), ("#dec-nav [data-pn=prev]", "dec-month-prev"),
+                          ("#dec-by [data-v=week]", "dec-week2"), ("#dec-nav [data-pn=prev]", "dec-week-prev"),
+                          ("#dec-view [data-v=table]", "dec-table")):
             if click(page, sel):
                 page.locator("#ops-sec").screenshot(path=str(OUT / f"{tag}-ops-{name}.png"))
         click(page, "#ops-tabs [data-pane=ops]")
@@ -101,15 +103,24 @@ def audit_stats(browser, role, width, height, theme, tag):
         page.locator("#ops-sec").screenshot(path=str(OUT / f"{tag}-ops-table.png"))
         click(page, "#opv-view [data-v=chart]")
         for sel, name in (("#rep-view [data-v=sum]", "rep-daily-sum"), ("#rep-view [data-v=table]", "rep-daily-table"),
-                          ("#rep-type [data-rep=weekly]", "rep-weekly-table"), ("#rep-view [data-v=sum]", "rep-weekly-sum")):
+                          ("#rep-type [data-rep=weekly]", "rep-weekly-table"), ("#rep-view [data-v=sum]", "rep-weekly-sum"),
+                          ("#rep-type [data-rep=daily]", "rep-daily-sum2"), ("#rep-nav [data-pn=prev]", "rep-daily-prevweek"),
+                          ("#rep-view [data-v=table]", "rep-daily-prevweek-table"), ("#rep-nav [data-pn=cur]", "rep-daily-current-table")):
             if click(page, sel):
                 settle(page, 1200)
                 page.locator("#reports").screenshot(path=str(OUT / f"{tag}-{name}.png"))
+        if page.locator("#rep-unit").is_visible():
+            page.select_option("#rep-unit", "month")
+            settle(page, 1500)
+            page.locator("#reports").screenshot(path=str(OUT / f"{tag}-rep-month.png"))
+            report["states"][f"{tag}-rep-month-label"] = page.locator("#rep-nav .pn-label").inner_text()
         report["states"][f"{tag}-rep"] = page.evaluate(CHART_STATE)
         click(page, "#rep-type [data-rep=daily]")
         for v in ("sum", "day", "week"):
             if click(page, f"#chk-view [data-v={v}]"):
                 page.locator("#chk-ans").screenshot(path=str(OUT / f"{tag}-chk-{v}.png"))
+        if click(page, "#chk-view [data-v=day]") and click(page, "#chk-nav [data-pn=prev]"):
+            page.locator("#chk-ans").screenshot(path=str(OUT / f"{tag}-chk-day-prev.png"))
         click(page, "#chk-view [data-v=sum]")
         for pane in ("err", "ff"):
             if click(page, f"#rs-tabs [data-pane={pane}]"):

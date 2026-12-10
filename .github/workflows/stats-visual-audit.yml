@@ -41,7 +41,7 @@ jobs:
         working-directory: candidate
         run: |
           export QCP_DATA_DIR="$GITHUB_WORKSPACE/qc-demo-data"
-          python scripts/build_demo_db.py --out "$QCP_DATA_DIR" --today "$(TZ=Asia/Tbilisi date +%F)"
+          python scripts/build_demo_db.py --out "$QCP_DATA_DIR" --today "$(TZ=Asia/Tbilisi date +%F)" --items 900
           nohup python scripts/run_local.py --no-browser > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 1 60); do curl -fsS "http://127.0.0.1:8300/login" >/dev/null && break; sleep 1; done
       - name: Visual audit
