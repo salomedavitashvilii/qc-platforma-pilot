@@ -31,7 +31,7 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from sqlalchemy import and_, case, exists, func, select
+from sqlalchemy import and_, case, exists, func, or_, select
 from sqlalchemy.orm import aliased
 
 from .. import domain as D
@@ -55,7 +55,20 @@ def _recheck_q(*where):
             .group_by(QcEvent.actor_id, QcEvent.action))
 
 
-def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> dict:
+def operator_ids(f):
+    """The same UI selection is applied to the actor/owner appropriate to each metric."""
+    if f.get("operators"):
+        return set(f["operators"])
+    op = str(f.get("operator") or "")
+    return {int(op)} if op.isdigit() else set()
+
+
+def event_item_conditions(db, ctx, f):
+    return conditions(ctx, {**f, "date_from": "", "date_to": "", "operator": "", "operators": []},
+                      checked_only=False, db=db)
+
+
+def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None, selected=None) -> dict:
     """{operator_id: {"rechecked", "confirmed", "returned", "clarified"}} — მოვლენის თარიღით."""
     where = []
     if date_from:
@@ -80,7 +93,7 @@ def rechecks_by_operator(db, item_cond=None, date_from=None, date_to=None) -> di
         d["returned"] += adj["returned"]
         d["closed_no_fix"] = d.get("closed_no_fix", 0) + adj.get("closed_no_fix", 0)
         d["changed"] = d.get("changed", 0) + adj["changed"]
-    return dict(out)
+    return {uid: value for uid, value in out.items() if not selected or uid in selected}
 
 
 def parse_filters(q) -> dict:
@@ -94,19 +107,42 @@ def parse_filters(q) -> dict:
     if f["state"] not in D.STATES:                      # ოქმის მიმდინარე მდგომარეობა (2026-11-17); არასწორი → ფილტრის გარეშე
         f["state"] = ""
     if f["source"] not in SOURCES:
-        f["source"] = SOURCE_NEW
+        f["source"] = SOURCE_ALL
     if f["qc_error"] not in ("yes", "no"):              # დადასტურებული QC შეცდომა (qc_error_clause); სხვა → ფილტრის გარეშე
         f["qc_error"] = ""
     return f
 
 
+def _original_assignment():
+    # Import/older records have an assigned operator rather than a sent event.
+    # The oldest recorded reassignment preserves the prior operator, even if unknown.
+    ev = aliased(QcEvent)
+    before = select(func.coalesce(ev.data["from"].as_integer(), 0)).where(
+        ev.item_id == QcItem.id, ev.action == "reassigned").order_by(ev.id).limit(1).correlate(QcItem)
+    return func.coalesce(before.scalar_subquery(), QcItem.operator_id)
+
+
+def _work_operator(checked):
+    ev = aliased(QcEvent)
+    actions = ev.action == "sent"
+    if checked:
+        actions = or_(and_(ev.action.in_(("sent", "clarification_resolved", "verdict_changed",
+                                        "verdict_change_approved")), ev.data["verdict"].as_string().in_(D.FINAL_VERDICTS)),
+                      ev.action.in_(("qcm_field_right", "qcm_both_right", "operator_dispute_field_right")))
+    first = (select(case((ev.actor_role == D.QC_OPERATOR, func.coalesce(ev.actor_id, 0)), else_=0))
+             .where(ev.item_id == QcItem.id, actions).order_by(ev.id).limit(1).correlate(QcItem).scalar_subquery())
+    # Excel's D value already had its own operator before subsequent platform activity.
+    stamp = QcItem.checked_at if checked else QcItem.first_sent_at
+    return func.nullif(case((legacy_calendar(stamp), _original_assignment()),
+                            else_=func.coalesce(first, _original_assignment())), 0)
+
+
 def sender_operator():
-    """ოქმის თავდაპირველი QC ოპერატორი: პირველი `sent` მოვლენის ავტორი QC ოპერატორის როლით; მის გარეშე (ისტორიული) —
-    operator_id. გადანაწილება მას არ ცვლის (რეპორტის ოპერატორის ფილტრი / სტრიქონები, 2026-11-18)."""
-    first = (select(QcEvent.actor_id).where(QcEvent.item_id == QcItem.id, QcEvent.action == "sent",
-                                             QcEvent.actor_role == D.QC_OPERATOR)
-             .order_by(QcEvent.id).limit(1).correlate(QcItem).scalar_subquery())
-    return func.coalesce(first, QcItem.operator_id)
+    return _work_operator(checked=False)
+
+
+def checked_operator():
+    return _work_operator(checked=True)
 
 
 def qc_error_clause(db):
@@ -142,8 +178,7 @@ def operator_error_clause(db):
     return or_(legacy_error_clause(), qc_error_clause(db))
 
 
-# წყარო (სალომე, 2026-11-16): ნაგულისხმევი — „ახალი“ (პლატფორმაში); „ისტორიული“ (`is_legacy` — ძველი ცხრილი /
-# Excel); „ყველა“. ისტორიული მიმდინარე სამუშაოს სტატისტიკაში არ ერევა, სანამ მომხმარებელი თავად არ აირჩევს.
+# წყარო: ყველა (ნაგულისხმევი), მხოლოდ პლატფორმის, ან მხოლოდ ისტორიული ოქმები.
 SOURCE_NEW, SOURCE_LEGACY, SOURCE_ALL = "new", "legacy", "all"
 SOURCES = (SOURCE_NEW, SOURCE_LEGACY, SOURCE_ALL)
 
@@ -161,26 +196,59 @@ def _date(s, end=False):
     return local.replace(tzinfo=None) - (dt.timedelta(microseconds=1) if end else dt.timedelta(0))
 
 
-def conditions(ctx, f, checked_only=True, db=None):
+def legacy_calendar(stamp):
+    """Imported Excel D is a Tbilisi wall-clock value; native events use the server clock."""
+    ev = aliased(QcEvent)
+    return and_(QcItem.is_legacy.is_(True), exists(select(ev.id).where(
+        ev.item_id == QcItem.id, ev.action == "legacy_import", ev.at == stamp,
+        ev.data["date_unknown"].as_boolean().is_not(True)).correlate(QcItem)))
+
+
+def work_day(ts, excel_clock=False):
+    return ts.date() if excel_clock else tbilisi_date(ts)
+
+
+def work_date_conditions(stamp, f):
+    lo, hi = _day(f.get("date_from")), _day(f.get("date_to"))
+    clauses = []
+    for day, end in ((lo, False), (hi, True)):
+        if day is not None:
+            wall = dt.datetime.combine(day, dt.time.max if end else dt.time.min)
+            local = _date(day.isoformat(), end=end)
+            compare = stamp.__le__ if end else stamp.__ge__
+            if wall == local:
+                clauses.append(compare(local))
+                continue
+            narrow, broad = sorted((wall, local), reverse=not end)
+            clauses.extend((compare(broad), case((compare(narrow), True),
+                                                (legacy_calendar(stamp), compare(wall)), else_=compare(local))))
+    return clauses
+
+
+def passed_condition():
+    """An imported 'sent at import time' placeholder is not evidence of work on that day."""
+    return and_(QcItem.first_sent_at.is_not(None),
+                QcItem.legacy_extra["sent_at_import_time"].as_boolean().is_not(True))
+
+
+def conditions(ctx, f, checked_only=True, db=None, *, operator_col=None):
     """db-ით კოდის / ჯგუფის / სიმძიმის ფილტრი QC მენეჯერის მიერ უარყოფილ კოდს არ ითვლის (code_decisions)."""
     c = [scope.item_filter(ctx), QcItem.state != D.ARCHIVED]   # არქივი (წაშლილი) — სტატისტიკაში არა, ნებისმიერი წინა მდგომარეობიდან
     if checked_only:
         c.append(QcItem.checked_at.is_not(None))
-    if f.get("date_from") and _date(f["date_from"]):
-        c.append(QcItem.checked_at >= _date(f["date_from"]))
-    if f.get("date_to") and _date(f["date_to"], True):
-        c.append(QcItem.checked_at <= _date(f["date_to"], True))
+    c.extend(work_date_conditions(QcItem.checked_at, f))
     if f.get("kind") in (D.SYSTEMATIC, D.SPORADIC):
         c.append(QcItem.kind == f["kind"])
     if f.get("source") == SOURCE_LEGACY:
         c.append(QcItem.is_legacy.is_(True))
     elif f.get("source") == SOURCE_NEW:
         c.append(QcItem.is_legacy.is_not(True))
-    op_col = sender_operator() if f.get("operator_by") == "sender" else QcItem.operator_id
-    if f.get("operators") and scope.can_see_operator_stats(ctx):
-        c.append(op_col.in_(f["operators"]))
-    elif f.get("operator", "").isdigit() and scope.can_see_operator_stats(ctx):
-        c.append(op_col == int(f["operator"]))
+    ops = operator_ids(f)
+    if ops and scope.can_see_operator_stats(ctx):
+        if operator_col is None:
+            operator_col = (sender_operator() if f.get("operator_by") == "sender" else
+                            checked_operator() if checked_only else QcItem.operator_id)
+        c.append(operator_col.in_(ops))
     if f.get("manager", "").isdigit():
         mid = int(f["manager"])
         c.append(scope.items_of("field_manager_id", D.P_MANAGER, mid))
@@ -328,24 +396,44 @@ def tbilisi_date(ts) -> dt.date:
     return aware.astimezone(TBILISI).date()
 
 
-def trend(db, ctx, f, by="week"):
-    """შემოწმების შედეგები დროის მიხედვით — by="week" (ორშაბათი–კვირა) ან "day"; თარიღი თბილისის დროით.
-    თითო ერთეულზე: checked / positive / negative / recommendation, defect_rate = უარყოფითი ÷ შემოწმებული,
-    reliable = checked ≥ MIN_N (პროცენტი მცირე შერჩევაზე არ ისახება). შუალედური ცარიელი ერთეული — ნულით.
-    ჭრილი — იგივე `conditions` (როლი, პერიოდი, ფილტრები), რაც KPI-ში; ჯამი KPI-ის „შემოწმებულს“ უდრის."""
-    is_pos, is_neg, is_rec = _cat_exprs(db)
-    rows = db.execute(select(QcItem.checked_at, is_pos.label("positive"), is_neg.label("negative"),
-                             is_rec.label("recommendation"))
-                      .where(conditions(ctx, f, db=db), QcItem.checked_at.is_not(None))).all()
-    keys = ("checked", "positive", "negative", "recommendation")
-    step = dt.timedelta(days=7 if by == "week" else 1)
-    key = (lambda d: d - dt.timedelta(days=d.weekday())) if by == "week" else (lambda d: d)
+DECISION_COUNTS = ("checked", *D.VERDICTS)
+
+
+def decision_days(db, ctx, f):
+    """Current verdict by the date of first verdict, the same dated cohort as KPI."""
+    q = select(QcItem.checked_at, QcItem.verdict, legacy_calendar(QcItem.checked_at)).where(
+        conditions(ctx, f, db=db))
+    days = {}
+    for ts, verdict, excel in db.execute(q):
+        counts = days.setdefault(work_day(ts, excel), dict.fromkeys(DECISION_COUNTS, 0))
+        counts["checked"] += 1
+        if verdict in D.VERDICTS:
+            counts[verdict] += 1
+    return days
+
+
+def undated_decisions(db, ctx, f):
+    """Historical decisions without a usable date are kept outside time buckets."""
+    q = (select(QcItem.verdict, func.count(QcItem.id))
+         .where(conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False,
+                           db=db, operator_col=checked_operator()),
+                QcItem.is_legacy.is_(True), QcItem.checked_at.is_(None),
+                QcItem.verdict.in_(D.FINAL_VERDICTS), QcItem.original_verdict.in_(D.FINAL_VERDICTS))
+         .group_by(QcItem.verdict))
+    counts = dict.fromkeys(D.FINAL_VERDICTS, 0)
+    counts.update(dict(db.execute(q).all()))
+    return {"checked": sum(counts.values()), **counts}
+
+
+def trend(db, ctx, f, by="week", *, days=None):
+    """The same checked cohort as KPI, bucketed by Tbilisi day, week or month."""
+    from .operator_stats import _bucket, _next
+    keys = DECISION_COUNTS
     buckets = {}
-    for r in rows:
-        b = buckets.setdefault(key(tbilisi_date(r.checked_at)), dict.fromkeys(keys, 0))
-        b["checked"] += 1
-        for k in keys[1:]:
-            b[k] += 1 if getattr(r, k) else 0
+    for day, counts in (decision_days(db, ctx, f) if days is None else days).items():
+        b = buckets.setdefault(_bucket(day, by), dict.fromkeys(keys, 0))
+        for k in keys:
+            b[k] += counts[k]
     if not buckets:
         return []
     first, last = min(buckets), max(buckets)
@@ -365,6 +453,8 @@ def trend(db, ctx, f, by="week"):
             f_ = "%d.%m" if end.year == this_year else "%d.%m.%y"
             d = {"week": cur.isoformat(), "week_start": cur.isoformat(), "week_end": end.isoformat(),
                  "label": f"{cur.strftime('%d.%m')}–{end.strftime(f_)}", **b}
+        elif by == "month":
+            d = {"month": cur.isoformat(), "label": cur.strftime("%m.%Y"), **b}
         else:
             d = {"day": cur.isoformat(), "label": cur.strftime("%d.%m" if cur.year == this_year else "%d.%m.%y"), **b}
         chk = d["checked"]
@@ -372,7 +462,7 @@ def trend(db, ctx, f, by="week"):
         # სანდოობის დამცავი (qc-dashboard-ის MIN_N): 30-ზე ნაკლებ შემოწმებაზე % არ ისახება
         d["reliable"] = chk >= MIN_N
         out.append(d)
-        cur += step
+        cur = _next(cur, by)
     return out
 
 
@@ -383,44 +473,47 @@ def by_operator(db, ctx, f):
     """„კონტროლის სტატისტიკა" — მხოლოდ QC მხარეს (scope.can_see_operator_stats)."""
     if not scope.can_see_operator_stats(ctx):
         return []
-    days = func.count(func.distinct(func.date(QcItem.checked_at)))
-    rows = db.execute(select(User.id, User.full_name.label("name"), *_agg_cols(db),
-                             days.label("active_days"),
+    checked_by = checked_operator()
+    dated = conditions(ctx, f, db=db, operator_col=checked_by)
+    rows = db.execute(select(checked_by.label("id"), *_agg_cols(db),
                              func.sum(case((QcItem.return_count > 0, 1), else_=0)).label("returned"))
-                      .join(User, User.id == QcItem.operator_id)
-                      .where(conditions(ctx, f, db=db)).group_by(User.id, User.full_name)).all()
-    pend = dict(db.execute(select(QcItem.operator_id, func.count(QcItem.id))
-                           .where(conditions(ctx, {**f, "date_from": "", "date_to": ""},
-                                             checked_only=False, db=db), QcItem.state == D.PENDING)
-                           .group_by(QcItem.operator_id)).all())
-    pc = [conditions(ctx, {**f, "date_from": "", "date_to": "", "verdict": ""}, checked_only=False, db=db),
-          QcItem.first_sent_at.is_not(None)]
-    if f.get("date_from") and _date(f["date_from"]):
-        pc.append(QcItem.first_sent_at >= _date(f["date_from"]))
-    if f.get("date_to") and _date(f["date_to"], True):
-        pc.append(QcItem.first_sent_at <= _date(f["date_to"], True))
-    passed = dict(db.execute(select(QcItem.operator_id, func.count(QcItem.id)).where(*pc)
-                             .group_by(QcItem.operator_id)).all())
+                      .where(dated).group_by(checked_by)).all()
+    active = defaultdict(set)
+    for op, ts, excel in db.execute(select(checked_by, QcItem.checked_at, legacy_calendar(QcItem.checked_at))
+                                    .where(dated)):
+        active[op].add(work_day(ts, excel))
+    readiness = defaultdict(dict)
+    for op, state, count in db.execute(select(QcItem.operator_id, QcItem.state, func.count(QcItem.id))
+            .where(conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db),
+                   QcItem.state.in_((D.PENDING, D.AWAITING_QC))).group_by(QcItem.operator_id, QcItem.state)):
+        readiness[op][state] = count
+    sender = sender_operator()
+    pc = conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db, operator_col=sender)
+    passed = dict(db.execute(select(sender, func.count(QcItem.id)).where(
+        pc, passed_condition(), *work_date_conditions(QcItem.first_sent_at, f)).group_by(sender)).all())
     rc = rechecks_by_operator(
-        db, conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db),
-        _date(f["date_from"]) if f.get("date_from") else None,
-        _date(f["date_to"], True) if f.get("date_to") else None)
-    zero = {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0, "closed_no_fix": 0}
+        db, event_item_conditions(db, ctx, f), _date(f.get("date_from")), _date(f.get("date_to"), True),
+        selected=operator_ids(f))
+    zero = {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0, "closed_no_fix": 0, "changed": 0}
+    counted = {r.id: _row_dict(r) for r in rows}
+    ids = set(counted) | set(rc) | set(readiness) | set(passed)
+    if ctx.role == D.QC_OPERATOR:
+        ids &= {ctx.user.id}
+    names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids - {None}))).all())
+    empty = {k: 0 for k in ("checked", "positive", "negative", "recommendation", "critical", "in_field", "awaiting_qc",
+                             "awaiting_qcm", "corrected", "acknowledged", "closed_no_fix", "disputed", "sporadic",
+                             "systematic", "returned", "defect_rate", "critical_rate", "corrected_rate")}
     out = []
-    for r in rows:
-        d = _row_dict(r)
-        d["pending"] = pend.get(r.id, 0)
-        d["passed"] = passed.get(r.id, 0)
+    for uid in ids:
+        d = {**empty, **counted.get(uid, {}), "id": uid, "name": names.get(uid, "ოპერატორი ვერ დადგინდა"),
+             "passed": passed.get(uid, 0), "pending": readiness[uid].get(D.PENDING, 0),
+             "returned_to_check": readiness[uid].get(D.AWAITING_QC, 0), "active_days": len(active[uid])}
         d["daily_avg"] = round(d["checked"] / d["active_days"], 1) if d["active_days"] else 0
-        d.update({"recheck_" + k: v for k, v in rc.get(r.id, zero).items()})
+        for v in D.FINAL_VERDICTS:
+            d[v + "_rate"] = round(100.0 * d[v] / d["checked"], 1) if d["checked"] else None
+        d.update({"recheck_" + k: v for k, v in {**zero, **rc.get(uid, {})}.items()})
         out.append(d)
-    seen = {r.id for r in rows}
-    for uid, name in db.execute(select(User.id, User.full_name).where(User.id.in_(set(rc) - seen))):
-        d = dict.fromkeys(out[0].keys(), 0) if out else {"checked": 0}   # T-063: შემოწმებული ოქმი არცერთს — KeyError აღარ
-        d.update({"id": uid, "name": name, "passed": passed.get(uid, 0), "pending": pend.get(uid, 0)})
-        d.update({"recheck_" + k: v for k, v in rc[uid].items()})
-        out.append(d)
-    return sorted(out, key=lambda x: -x["checked"])
+    return sorted(out, key=lambda x: (-x["checked"], x["name"], x["id"] or 0))
 
 
 def teams(db, ctx, f, managers=None):
@@ -634,24 +727,27 @@ def restricted(db, ctx, f):
     cond = conditions(ctx, f, db=db)
     if scope.can_see_qc_error_stats(ctx):
         s_ = lambda c: func.sum(case((c, 1), else_=0))
+        op = checked_operator()
         rows = db.execute(select(User.id, User.full_name.label("name"),
                                  func.count(QcItem.id).label("checked"),
                                  s_(QcItem.qc_error.is_(True)).label("qc_errors"),
                                  s_(QcItem.both_right.is_(True)).label("both_right"),
                                  s_(QcItem.dispute_count > 0).label("disputed"),
                                  s_(QcItem.verdict == D.NEGATIVE).label("negative"))
-                          .join(User, User.id == QcItem.operator_id).where(cond)
+                          .select_from(QcItem).outerjoin(User, User.id == op).where(cond)
                           .group_by(User.id, User.full_name)).all()
         per = {r.id: {**dict(r._mapping), **{m: 0 for m in D.REVIEW_MARKS}, "reviewed": 0, "qc_partial_errors": 0}
                for r in rows}
+        if None in per:
+            per[None]["name"] = "ოპერატორი ვერ დადგინდა"
         # ნაწილობრივი შეცდომა: QC მენეჯერმა ზოგი კოდი უარყო, ზოგი დაადასტურა — ცალკე, „შეცდომა სულ“-ში არ შედის
         part = CD.partial_error_items(db)
         if part:
-            for op_id, in db.execute(select(QcItem.operator_id).where(cond, QcItem.id.in_(part))):
+            for op_id, in db.execute(select(op).where(cond, QcItem.id.in_(part))):
                 if op_id in per:
                     per[op_id]["qc_partial_errors"] += 1
         rev_src = {"manual": 0, "legacy": 0}
-        for op_id, marks, src in db.execute(select(QcItem.operator_id, QcReview.marks, QcReview.source)
+        for op_id, marks, src in db.execute(select(op, QcReview.marks, QcReview.source)
                                             .join(QcReview, QcReview.item_id == QcItem.id)
                                             .where(cond)):
             d = per.get(op_id)
@@ -663,8 +759,8 @@ def restricted(db, ctx, f):
                 if m in d:
                     d[m] += 1
         # შეცდომის % (2026-11-19): ოქმები operator_error_clause-ით (ერთხელ ოქმზე; ისტორიული + ახალი) ÷ შემოწმებული
-        for op_id, n in db.execute(select(QcItem.operator_id, func.count(QcItem.id))
-                                   .where(cond, operator_error_clause(db)).group_by(QcItem.operator_id)):
+        for op_id, n in db.execute(select(op, func.count(QcItem.id))
+                                   .where(cond, operator_error_clause(db)).group_by(op)):
             if op_id in per:
                 per[op_id]["error_items"] = n
         for d in per.values():
@@ -674,12 +770,12 @@ def restricted(db, ctx, f):
         out["qc_errors"] = sorted(per.values(), key=lambda x: -x["errors_total"])
         out["review_sources"] = rev_src
     if scope.can_see_false_fix_stats(ctx):
-        rows = db.execute(select(User.full_name.label("name"),
+        rows = db.execute(select(User.id.label("manager_id"), User.full_name.label("name"),
                                  func.sum(QcItem.false_fix_count).label("false_fix"),
                                  func.sum(case((QcItem.return_count > 0, 1), else_=0)).label("returned_items"),
                                  func.sum(QcItem.return_count).label("returns"))
                           .join(User, User.id == QcItem.field_manager_id).where(cond)
-                          .group_by(User.full_name)).all()
+                          .group_by(User.id, User.full_name)).all()
         out["false_fix_by_manager"] = sorted((dict(r._mapping) for r in rows),
                                              key=lambda x: -(x["returns"] or 0))
     return out
@@ -688,8 +784,12 @@ def restricted(db, ctx, f):
 def filter_options(db, ctx):
     cond = scope.item_filter(ctx)
     # IN (…) — იგივე სია, რაც JOIN + GROUP BY; ყველა ოქმზე (true) item_people-ის JOIN qc_items-თან აღარ სრულდება
-    ops = db.execute(select(User.id, User.full_name).where(LF.item_users(QcItem.operator_id, cond))
-                     .order_by(User.full_name)).all() if scope.can_see_operator_stats(ctx) else []
+    ops = []
+    if scope.can_see_operator_stats(ctx):
+        eligible = LF.item_users(QcItem.operator_id, cond)
+        if ctx.role != D.QC_OPERATOR:
+            eligible = or_(eligible, User.id.in_(select(UserRole.user_id).where(UserRole.role == D.QC_OPERATOR)))
+        ops = db.execute(select(User.id, User.full_name).where(eligible).order_by(User.full_name)).all()
     mgrs = db.execute(select(User.id, User.full_name).where(LF.person_users(D.P_MANAGER, cond))
                       .order_by(User.full_name)).all()
     zs = [z for (z,) in db.execute(select(QcItem.zone).where(cond, QcItem.zone.is_not(None))
@@ -715,9 +815,13 @@ def trend_by_operator(db, ctx, f, max_days=366):
     lo = max(min(lo, hi), hi - dt.timedelta(days=max_days - 1))
     ff = {**f, "date_from": lo.isoformat(), "date_to": hi.isoformat()}
     per = defaultdict(lambda: defaultdict(lambda: {"checked": 0, "positive": 0, "negative": 0, "recommendation": 0}))
-    for op, ts, verdict in db.execute(select(QcItem.operator_id, QcItem.checked_at, QcItem.verdict)
-                                      .where(conditions(ctx, ff, db=db), QcItem.operator_id.is_not(None))):
-        d = per[op][tbilisi_date(ts).isoformat()]
+    op_expr = checked_operator()
+    for op, ts, verdict, excel in db.execute(select(op_expr, QcItem.checked_at, QcItem.verdict,
+                                                   legacy_calendar(QcItem.checked_at))
+                                            .where(conditions(ctx, ff, db=db, operator_col=op_expr))):
+        if op is None:
+            continue
+        d = per[op][work_day(ts, excel).isoformat()]
         d["checked"] += 1
         if verdict in ("positive", "negative", "recommendation"):
             d[verdict] += 1
