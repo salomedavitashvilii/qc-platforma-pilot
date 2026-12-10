@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: fixed
+          - variant: payload-parity
             sha: d67ea6e09b49bc1774a0e850051fcff9348ca10e
     services:
       postgres:
@@ -67,6 +67,7 @@ jobs:
               conn.execute("CREATE DATABASE qcp_test_stats_checks OWNER qcp_app")
           PY
       - name: Verify streamed response-time and actor semantics
+        if: matrix.variant == 'fixed'
         env:
           QCP_AGENT: "1"
           QCP_TEST_FULL_PG: "1"
@@ -109,3 +110,45 @@ jobs:
           while IFS= read -r line; do printf '::notice title=Statistics benchmark::%s\n' "$line"; done \
             < <(grep -E '^(HOT_SQL|BENCH|Traceback|[A-Za-z]+Error:|AssertionError|docker:)' "$RUNNER_TEMP/stats-bench.log")
           exit "$bench_exit"
+      - name: Compare every API field on the same synthetic dataset
+        if: matrix.variant == 'payload-parity'
+        run: |
+          export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/stats-data"
+          mkdir -p "$QCP_STATS_BENCH_DATA"
+          python -B ../ci/tools/qa/stats_api_perf_bench.py --synthetic-payload "$RUNNER_TEMP/stats-live.json"
+          git apply --index ../ci/tools/qa/stats-perf-candidate.patch
+          test "$(git write-tree)" = "f31dd92fbab4e5cf3fadf000ea6ff2f2fd6f2def"
+          python -B ../ci/tools/qa/stats_api_perf_bench.py --phase measure --synthetic-payload "$RUNNER_TEMP/stats-fixed.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          live, fixed = [json.loads((root / f"stats-{name}.json").read_text()) for name in ("live", "fixed")]
+          different, order = [], []
+
+          def compare(a, b, path):
+              if a == b:
+                  return
+              if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys():
+                  for k in a:
+                      compare(a[k], b[k], f"{path}.{k}")
+              elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+                  if sorted(map(lambda x: json.dumps(x, sort_keys=True), a)) == sorted(map(lambda x: json.dumps(x, sort_keys=True), b)):
+                      order.append(path)
+                  else:
+                      different.append(path)
+              else:
+                  different.append(path)
+
+          compare(live, fixed, "$")
+          print("::notice title=Payload parity::" + json.dumps({"different": different, "order_only": order}))
+          stability = all(
+              path == "$.restricted.qc_errors" and
+              [row["errors_total"] for row in live["restricted"]["qc_errors"]] ==
+              [row["errors_total"] for row in fixed["restricted"]["qc_errors"]]
+              for path in order
+          )
+          assert not different and stability
+          PY

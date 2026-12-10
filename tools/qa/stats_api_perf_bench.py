@@ -250,16 +250,34 @@ def write_checks(db, operator, origin, pending):
             "send_ms": send_ms, "send_committed": committed, "send_cache_resets": after_send - after_ping}
 
 
+def export_synthetic_payload(filename):
+    from fastapi.testclient import TestClient
+    from app import domain as D
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        assert client.post("/login/demo", headers={"Origin": "http://testserver"},
+                           data={"role": D.ADMIN, "user_id": 1}).status_code == 303
+        response = client.get("/api/stats?source=all")
+        assert response.status_code == 200
+        data = response.json()
+        data.pop("computed_at", None)
+        filename.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rows", type=int, default=57_301)
     parser.add_argument("--explain", action="store_true")
     parser.add_argument("--phase", choices=("seed", "measure", "all"), default="all")
+    parser.add_argument("--synthetic-payload", type=Path)
     args = parser.parse_args()
     database = setup()
     if args.phase != "measure":
         seed(database, args.rows)
-    if args.phase != "seed":
+    if args.synthetic_payload is not None:
+        export_synthetic_payload(args.synthetic_payload)
+    elif args.phase != "seed":
         result = measure(database, args.explain)
         print("BENCH", json.dumps({"rows": args.rows, **result}, ensure_ascii=True), flush=True)
         assert result["cold"]["status"] == result["warm"]["status"] == 200
