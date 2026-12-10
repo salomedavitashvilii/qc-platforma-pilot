@@ -26,7 +26,7 @@ jobs:
       run:
         working-directory: candidate
     env:
-      CANDIDATE_SHA: fbc9cd93c31f40f6221b8e40cfb734be58e46449
+      CANDIDATE_SHA: 9659b4bff2c18d7618d621c84267714044acce1f
       QCP_AGENT: "1"
       QCP_DEMO_LOGIN: "1"
       QCP_COOKIE_SECURE: "0"
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: fbc9cd93c31f40f6221b8e40cfb734be58e46449
+          ref: 9659b4bff2c18d7618d621c84267714044acce1f
           path: candidate
       - uses: actions/setup-python@v5
         with:
@@ -67,7 +67,7 @@ jobs:
               assert 160000 <= version < 170000 and not superuser
               print(f"PostgreSQL {version}, non-superuser")
           PY
-          python -m pytest -q -rs -p no:cacheprovider tests/test_stats_obligation_pg.py
+          python -m pytest -q -rs -p no:cacheprovider tests/test_stats_obligation_pg.py tests/test_presence.py tests/test_send_requires_status.py tests/test_stats_snapshots.py
       - name: Browser smoke on synthetic SQLite and two viewport sizes
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
