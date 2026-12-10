@@ -357,7 +357,7 @@
   }
   function showAsOf(at, cached, data) {
     const el = document.getElementById('stats-asof');
-    if (RS.applies(data)) { RS.apply(data); return; }               // გეგმური განახლება (09:00 / 13:00 / 18:00)
+    if (RS.applies(data)) { RS.apply(data); if (cached) RS.probe(); return; }   // გეგმური განახლება; შენახულზე — მიმდინარე მდგომარეობა
     if (!el || !at) return;
     const hm = computedHHMM(data);
     const tail = cached ? ' (შენახული)' : '';
@@ -453,7 +453,7 @@
       async probe() {                                               // 503 (პირველი გამოქვეყნებამდე) — მსუბუქი მდგომარეობა; 404 → ძველი რეჟიმი
         try {
           const r = await fetch(STATE, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-          if (r.ok) { const b = await r.json(); if (b && typeof b === 'object' && 'last_successful_refresh_at' in b) this.apply(b); }
+          if (r.ok) { const b = await r.json(); if (b && typeof b === 'object' && 'last_successful_refresh_at' in b) settle(pick(b)); }   // ახალი განახლება → მონაცემი თავიდან
         } catch (e) { /* კავშირი — ძველი 503-ის შეტყობინება რჩება */ }
       },
       applies: (d) => !!d && typeof d === 'object' && 'last_successful_refresh_at' in d,
