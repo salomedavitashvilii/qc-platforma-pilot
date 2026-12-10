@@ -48,7 +48,7 @@ jobs:
       - name: Verify exact candidate and prepare loopback database
         run: |
           git apply --index ../ci/tools/qa/stats-scheduled-candidate.patch
-          test "$(git write-tree)" = "d5c1b405f32ac5d94d4d7e74473db9948018459a"
+          test "$(git write-tree)" = "62b88fac5a44fd3f84268492a143b4c4c9f31e5e"
           python -m pip install -r requirements.txt
           python - <<'PY'
           import psycopg
@@ -110,5 +110,5 @@ jobs:
           awk -F, 'NF==2 {if (!n++) {base=$1; bw=$2} if($1>peak)peak=$1;if($2>pw)pw=$2;end=$1;ew=$2}
             END {printf "::notice title=Scheduled disk::samples=%d pgdata_base_kib=%d pgdata_peak_kib=%d pgdata_end_kib=%d wal_base_kib=%d wal_peak_kib=%d wal_end_kib=%d\n",n,base,peak,end,bw,pw,ew}' "$disk"
           while IFS= read -r line; do printf '::notice title=Scheduled metrics::%s\n' "$line"; done \
-            < <(grep -E '^(CYCLE|FINAL|AssertionError|[A-Za-z]+Error:|docker:)' "$RUNNER_TEMP/scheduled-bench.log")
+            < <(grep -E '^(CYCLE|FINAL|PARITY|AssertionError|[A-Za-z]+Error:|docker:)' "$RUNNER_TEMP/scheduled-bench.log")
           exit "$bench_exit"

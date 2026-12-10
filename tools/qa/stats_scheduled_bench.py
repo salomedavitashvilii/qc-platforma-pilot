@@ -45,12 +45,17 @@ def authenticate(client, role, user):
 
 
 def measure(db):
+    from fastapi.encoders import jsonable_encoder
     from fastapi.testclient import TestClient
     from app import domain as D
     from app.main import app
     from app.models import QcItem
+    from app.routes.stats import compute
+    from app.security import Ctx
+    from app.services import heavy
     from app.services import stats_scheduler as q
     from app.services import stats_snapshot_store as store
+    from app.services import stats_snapshots as snap
 
     admin = authenticate(TestClient(app, follow_redirects=False), D.ADMIN, 1)
     operator = authenticate(TestClient(app, follow_redirects=False), D.QC_OPERATOR, 2)
@@ -66,6 +71,14 @@ def measure(db):
     assert normal["send_committed"]
     results = []
     for cycle in range(4):
+        if cycle >= 2:
+            with db.engine.begin() as conn:
+                conn.exec_driver_sql(f"""UPDATE public.qc_items SET qc_error = NOT qc_error
+                    WHERE id >= {cycle * 2500} AND id < {cycle * 2500 + 1500}""")
+                conn.exec_driver_sql(f"""INSERT INTO public.qc_events
+                    (item_id, at, actor_id, actor_role, action, approx)
+                    SELECT id, clock_timestamp(), operator_id, 'qc_operator', 'qc_confirmed', false
+                    FROM public.qc_items WHERE id >= {cycle * 2500} AND id < {cycle * 2500 + 1500}""")
         with db.engine.begin() as conn:
             conn.exec_driver_sql("UPDATE qcp_stats.refresh_state SET manual_requested_at=clock_timestamp()")
         before = sample(db)
@@ -120,6 +133,21 @@ def measure(db):
         assert response.status_code == 200 and response.headers.get("X-Stats-Snapshot") == "published"
         if cycle == 1:
             assert previous_read["http"] == 200 and concurrent["send_committed"] and concurrent["overlapped"]
+        if cycle == 0:
+            with db.SessionLocal() as s, heavy.heavy(s):
+                s.execute(text("SET LOCAL jit = off"))
+                ctx = Ctx(SimpleNamespace(id=1), D.ADMIN)
+                reference = jsonable_encoder(compute(s, ctx, snap.default_filters()))
+            actual = response.json()
+            def normalized(value):
+                if isinstance(value, dict):
+                    return {k: normalized(v) for k, v in value.items()}
+                if isinstance(value, list) and all(isinstance(v, dict) for v in value):
+                    return sorted((normalized(v) for v in value), key=lambda v: json.dumps(v, sort_keys=True))
+                return value
+            differences = [key for key, value in reference.items() if normalized(value) != normalized(actual.get(key))]
+            print("PARITY", json.dumps({"fields": len(reference), "differing_fields": differences}), flush=True)
+            assert not differences
         results.append(result["generation"])
     assert results == [1, 2, 3, 3] and response.json()["refresh_failed"]
     print("FINAL", json.dumps({"generations": results, "rows": 57301}), flush=True)
