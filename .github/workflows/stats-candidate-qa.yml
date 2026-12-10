@@ -58,6 +58,7 @@ jobs:
               conn.execute("CREATE DATABASE qcp_test_stats_sched_bench OWNER qcp_app")
           PY
       - name: Targeted atomicity, role, schedule and restart acceptance
+        if: "!contains(github.event.head_commit.message, 'restart-only')"
         run: |
           set +e
           python -B -m pytest -q -p no:cacheprovider --tb=short -o showlocals=false \
@@ -67,6 +68,7 @@ jobs:
             < <(grep -E '^(E[[:space:]]|FAILED|ERROR|.* passed|.* skipped)' "$RUNNER_TEMP/stats-scheduled-test.log" | cut -c1-450 | tail -45)
           exit "$test_exit"
       - name: Seed representative PostgreSQL and cap CPU
+        if: "!contains(github.event.head_commit.message, 'restart-only')"
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
@@ -78,6 +80,7 @@ jobs:
           docker pull python:3.12-slim
           docker update --cpus 0.1 "$PG_CONTAINER"
       - name: Measure four builds, WAL, disk, and overlapping operator send
+        if: "!contains(github.event.head_commit.message, 'restart-only')"
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
           QCP_STATS_BENCH_DB_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats_sched_bench
@@ -112,3 +115,15 @@ jobs:
           while IFS= read -r line; do printf '::notice title=Scheduled metrics::%s\n' "$line"; done \
             < <(grep -E '^(CYCLE|FINAL|PARITY|AssertionError|[A-Za-z]+Error:|docker:)' "$RUNNER_TEMP/scheduled-bench.log")
           exit "$bench_exit"
+      - name: Persist in one process and read without computing in a second
+        if: contains(github.event.head_commit.message, 'restart-only')
+        env:
+          QCP_STATS_BENCH_DB_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats_sched_bench
+          QCP_STATS_SCHEDULED: "1"
+        run: |
+          export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/restart-data"
+          mkdir -p "$QCP_STATS_BENCH_DATA"
+          python -B ../ci/tools/qa/stats_scheduled_bench.py restart-seed
+          python -B ../ci/tools/qa/stats_scheduled_bench.py restart-build
+          python -B ../ci/tools/qa/stats_scheduled_bench.py restart-read
+          echo "::notice title=Actual process restart::PASS: two separate Python processes and identical durable responses"

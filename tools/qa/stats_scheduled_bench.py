@@ -44,6 +44,38 @@ def authenticate(client, role, user):
     return client
 
 
+def restart_bench(db, phase):
+    import hashlib
+    import os
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+    from app import domain as D
+    from app.main import app
+    from app.services import stats_scheduler as q
+    from app.services import stats_snapshots as snap
+
+    if phase == "restart-build":
+        assert q.run_once() == "published"
+    else:
+        def unexpected(*_args):
+            raise AssertionError("Ordinary GET recomputed after process restart")
+        snap._computers["stats"] = unexpected
+        snap._computers["operators"] = unexpected
+    admin = authenticate(TestClient(app, follow_redirects=False), D.ADMIN, 1)
+    response = admin.get("/api/stats")
+    ops = admin.get("/api/stats/operators")
+    assert response.status_code == ops.status_code == 200
+    assert response.headers["X-Stats-Snapshot"] == ops.headers["X-Stats-Snapshot"] == "published"
+    digest = hashlib.sha256(response.content + ops.content).hexdigest()
+    marker = Path(os.environ["QCP_STATS_BENCH_DATA"]) / "restart-digest.txt"
+    if phase == "restart-build":
+        marker.write_text(digest)
+    else:
+        assert digest == marker.read_text()
+        print("RESTART PASS: another Python process returned identical persisted dashboard and comparison")
+
+
 def measure(db):
     from fastapi.encoders import jsonable_encoder
     from fastapi.testclient import TestClient
@@ -158,9 +190,11 @@ if __name__ == "__main__":
     assert db.engine.dialect.name == "postgresql"
     with db.engine.connect() as check:
         assert int(check.exec_driver_sql("SHOW server_version_num").scalar()) // 10000 == 16
-    if sys.argv[1:] == ["seed"]:
-        seed(db, 57_301)
+    if sys.argv[1:] in (["seed"], ["restart-seed"]):
+        seed(db, 57_301 if sys.argv[1] == "seed" else 3_000)
         install(db)
+    elif sys.argv[1:] in (["restart-build"], ["restart-read"]):
+        restart_bench(db, sys.argv[1])
     else:
         assert sys.argv[1:] == ["measure"]
         measure(db)
