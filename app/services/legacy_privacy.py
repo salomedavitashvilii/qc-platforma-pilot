@@ -177,12 +177,16 @@ def field_safe(e, mask=lambda v: v):
         comment=_comment(e, mask), data=_safe_data(d))
 
 
+# 🔐 PR #43 QA P1: მკაფიო allowlist — პირდაპირი დაბრუნების სრული მიზეზი ისტორიაში მხოლოდ ამ როლებს (სხვა როლი — უცვლელად)
+QC_RETURN_REASON_ROLES = frozenset({D.ADMIN, D.QC_MANAGER, D.QC_OPERATOR})
+
+
 def events_for(role, events, db=None, item=None):
     """ველის როლს — ისტორიული მოვლენები ასლით, ოპერატორის ვინაობის გარეშე; დანარჩენს — უცვლელად."""
     if not hides(role):
         events = list(events)
-        if db is None:
-            return events
+        if db is None or role not in QC_RETURN_REASON_ROLES:
+            return events                   # კოორდინატორი და სხვა როლები — PR #43-მდე არსებული ქცევა, უცვლელად
         # HOTFIX 2026-12-10: პირდაპირი „დაბრუნების“ მიზეზი QC / ადმინის ისტორიაშიც — სრული ტექსტით (ნიღბის გარეშე)
         return [FieldEvent(e, lambda v: v, r) if (r := qc_direct_return_text(db, e)) else e for e in events]
     events = list(events)

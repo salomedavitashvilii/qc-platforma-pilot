@@ -149,3 +149,39 @@ def test_qc_and_admin_see_full_reason_and_surveyor_note(db, people):
         hist = _history_html(c.get(f"/items/{it.id}").text)
         assert NOTE in hist and REASON not in hist, key
         assert REASON not in json.dumps(c.get(f"/api/items/{it.id}").json(), ensure_ascii=False), key
+
+
+ALL_ROLES = (("admin", D.ADMIN), ("qcm", D.QC_MANAGER), ("op", D.QC_OPERATOR), ("sv", D.SURVEYOR),
+             ("mgr", D.FIELD_MANAGER), ("coord", D.COORDINATOR), ("head", D.HEAD_OF_SERVICE))
+
+
+@pytest.mark.parametrize("with_note", [False, True], ids=["no_note", "surveyor_note"])
+def test_p1_role_allowlist_matrix(db, people, with_note):
+    """PR #43 QA P1: სრული მიზეზი მხოლოდ allowlist-ს (ადმინი / QC მენეჯერი / QC ოპერატორი); ველი — უცვლელად;
+    კოორდინატორი და სხვა როლები — PR #43-მდე არსებული ქცევა (ჩანაცვლება არა)."""
+    assert set(r for _, r in ALL_ROLES) == set(D.ROLES)               # ახალი როლი → ამ მატრიცის განახლება
+    assert LP.QC_RETURN_REASON_ROLES == {D.ADMIN, D.QC_MANAGER, D.QC_OPERATOR}
+    NOTE = "ამზომველს — ცალკე განმარტება 7510"
+    extra = {"surveyor_note": NOTE} if with_note else {}
+    it = _scenario(db, people, 10 + with_note, True, **extra)
+    ev = _ev(db, it)
+    for key, role in ALL_ROLES:
+        c = login(people[key], role)
+        page, api = c.get(f"/items/{it.id}"), c.get(f"/api/items/{it.id}")
+        hist = _history_html(page.text) if page.status_code == 200 and "<h2>ისტორია</h2>" in page.text else ""
+        api_hist = json.dumps(api.json().get("history", []), ensure_ascii=False) if api.status_code == 200 else ""
+        if role in (D.ADMIN, D.QC_MANAGER, D.QC_OPERATOR):
+            assert page.status_code == 200 and api.status_code == 200, key
+            assert REASON in hist and REASON in api_hist and LABEL not in hist, key
+            if with_note:
+                assert NOTE in hist and NOTE in api_hist, key
+        elif role in (D.SURVEYOR, D.FIELD_MANAGER):                     # PR #41/#42 — უცვლელად
+            assert page.status_code == 200 and api.status_code == 200, key
+            if with_note:
+                assert NOTE in hist and REASON not in hist and REASON not in api.text, key
+            else:
+                assert REASON in hist and REASON in api_hist, key
+        else:                                                           # კოორდინატორი / სამსახურის უფროსი
+            assert LP.events_for(role, [ev], db, it)[0] is ev, key      # ჩანაცვლება არა — PR #43-მდე
+            assert REASON not in hist and REASON not in api_hist, key
+            assert "შიდა მიზეზი" not in api_hist, key
