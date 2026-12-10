@@ -48,7 +48,8 @@ FACTS = {
     ),
 }
 DECISIONS = "decision_change_requests"
-REQUIRED = (*FACTS, DECISIONS, "default_payloads")
+HIDDEN = "qc_event_hidden"
+REQUIRED = (*FACTS, DECISIONS, HIDDEN, "default_payloads")
 
 
 def migration_sql():
@@ -75,6 +76,7 @@ def migration_sql():
         yield f"""CREATE TABLE IF NOT EXISTS {schema}.{DECISIONS} (
             id integer, decision_event_id integer, to_decision varchar(24), item_id integer, status varchar(20)
         )"""
+        yield f"CREATE TABLE IF NOT EXISTS {schema}.{HIDDEN} (event_id integer PRIMARY KEY)"
         yield f"""CREATE TABLE IF NOT EXISTS {schema}.default_payloads (
             endpoint text NOT NULL, role text NOT NULL, body jsonb NOT NULL, PRIMARY KEY (endpoint, role)
         )"""
@@ -86,8 +88,9 @@ def configured(db):
     )
 
 
-def state(db):
-    return db.execute(text(f"SELECT * FROM {CONTROL}.refresh_state WHERE singleton")).mappings().one()
+def state(db, *, lock=False):
+    suffix = " FOR UPDATE NOWAIT" if lock else ""
+    return db.execute(text(f"SELECT * FROM {CONTROL}.refresh_state WHERE singleton{suffix}")).mappings().one()
 
 
 def writer_lock(db, *, shared=False):
@@ -95,8 +98,16 @@ def writer_lock(db, *, shared=False):
     return db.scalar(text(f"SELECT {func}(:namespace, :key)"), {"namespace": LOCK_NS, "key": WRITER})
 
 
-def heavy_lock(db):
+def filter_lock(db):
     return db.scalar(text("SELECT pg_try_advisory_xact_lock(:namespace, 3)"), {"namespace": LOCK_NS})
+
+
+def writer_running(db):
+    return db.scalar(text("""
+        SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND classid = CAST(:namespace AS oid) AND objid = 0 AND objsubid = 2 AND mode = 'ExclusiveLock')
+    """), {"namespace": LOCK_NS})
 
 
 def slot_lock(db, slot, *, shared):
@@ -112,6 +123,9 @@ def set_search_path(db, slot):
     if not present:
         raise RuntimeError("Incomplete statistics snapshot schema")
     db.execute(text(f"SET LOCAL search_path TO pg_catalog, {schema}, public, pg_temp"))
+    # The ORM's existing hide rule must use the frozen visibility table without
+    # putting its presence into the process cache for ordinary public queries.
+    db.info["hid_tx"] = True
 
 
 def pin(db):
@@ -142,7 +156,9 @@ def stage(db, slot):
         db.execute(text(f"""INSERT INTO {schema}.{DECISIONS}
             SELECT id, decision_event_id, to_decision, item_id, status
             FROM public.{DECISIONS} WHERE status = 'approved'"""))
-    for name in (*FACTS, DECISIONS):
+    if db.scalar(text("SELECT to_regclass('public.qc_event_hidden') IS NOT NULL")):
+        db.execute(text(f"INSERT INTO {schema}.{HIDDEN} SELECT event_id FROM public.{HIDDEN}"))
+    for name in (*FACTS, DECISIONS, HIDDEN):
         db.execute(text(f"ANALYZE {schema}.{name}"))
 
 

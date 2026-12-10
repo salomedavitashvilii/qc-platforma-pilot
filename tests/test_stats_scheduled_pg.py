@@ -151,6 +151,7 @@ def test_worker_overlap_slot_pin_failure_and_auth(scheduled, people, db):
         try:
             assert started.wait(15)
             assert admin.get("/api/stats").status_code == 200
+            assert admin.get("/api/stats?protocol=9900150").json()["kpi"]["checked"] == 1
             assert admin.get("/api/stats/refresh-state").json()["refresh_in_progress"]
             assert manager.post("/api/stats/refresh", headers=ORIGIN).status_code == 202
             assert Q.run_once() == "busy"

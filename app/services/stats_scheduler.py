@@ -85,7 +85,7 @@ def refresh_state(ctx):
         if not STORE.configured(db):
             raise _unavailable()
         state = STORE.state(db)
-        return _metadata(state, now, ctx, not STORE.writer_lock(db, shared=True))
+        return _metadata(state, now, ctx, STORE.writer_running(db))
 
 
 def request_manual(ctx):
@@ -148,14 +148,14 @@ def run_once(now=None, *, prepare=_stage_defaults):
                 return "unavailable"
             if not STORE.writer_lock(db):
                 return "busy"
-            before = STORE.state(db)
+            # In REPEATABLE READ this also rejects a stale transaction that began
+            # just before the previous writer committed, before touching a slot.
+            before = STORE.state(db, lock=True)
             if before["retry_at"] and now < before["retry_at"]:
                 return "backoff"
             scheduled_due = not before["covered_slot_at"] or before["covered_slot_at"] < due
             if not scheduled_due and before["manual_requested_at"] is None:
                 return "idle"
-            if not STORE.heavy_lock(db):
-                return "busy"
             slot = 1 if before["slot"] == 0 else 0
             cutoff = db.scalar(text("SELECT transaction_timestamp()"))
             budget = int(os.environ.get("QCP_STATS_STORAGE_MIB", "96")) * 2**20
@@ -213,8 +213,9 @@ def published_view(db):
         published = STORE.pin(db)
         if published is None:
             raise _unavailable()
-        # One heavy calculation across instances. The light default path never acquires it.
-        if not STORE.heavy_lock(db):
+        # Allow one exact filtered read beside the refresh, from the old immutable
+        # generation. The light default path needs neither computation nor this lock.
+        if not STORE.filter_lock(db):
             raise H._busy()
         db.execute(text("SET LOCAL jit = off"))
         with as_of(published["cutoff_at"]):
@@ -231,22 +232,23 @@ def get(endpoint, ctx, f, extra=()):
             raise _unavailable()
         payload = _get_default(db, published, endpoint, ctx, f, extra)
         if payload is not None:
-            meta = _metadata(published, now, ctx, not STORE.writer_lock(db, shared=True))
+            meta = _metadata(published, now, ctx, STORE.writer_running(db))
             return {**payload, **meta, "computed_at": published["last_successful_refresh_at"]}, "published"
         cacheable = SNAP.cacheable(ctx)
         k = ("scheduled", published["generation"], *SNAP.key(endpoint, ctx, f, extra))
         existing = SNAP.lookup(k) if cacheable else None
         if existing is not None:
-            meta = _metadata(published, now, ctx, not STORE.writer_lock(db, shared=True))
+            meta = _metadata(published, now, ctx, STORE.writer_running(db))
             return {**existing["payload"], **meta, "computed_at": published["last_successful_refresh_at"]}, "hit"
         # The quick read transaction has ended before entering the heavy guard.
         cache_generation = SNAP.generation()
         with published_view(db) as published:
             k = ("scheduled", published["generation"], *SNAP.key(endpoint, ctx, f, extra))
             payload = SNAP._computers[endpoint](db, ctx, f, extra)
+            running = STORE.writer_running(db)
         if cacheable:
             SNAP.store(k, payload, cache_generation)
-        meta = _metadata(published, now, ctx, False)
+        meta = _metadata(published, now, ctx, running)
         return {**payload, **meta, "computed_at": published["last_successful_refresh_at"]}, "published-filter"
 
 
