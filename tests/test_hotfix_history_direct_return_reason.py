@@ -1,0 +1,105 @@
+# -*- coding: utf-8 -*-
+"""HOTFIX 2026-12-09 (ისტორია): QC მენეჯრის / ადმინის პირდაპირი „დაბრუნების“ მიზეზი ისტორიაშიც ჩანს (ოქმის გვერდის
+„ისტორია“, API, „რეაგირების ისტორია“) — ნეიტრალური წარწერის ნაცვლად; ველს QC-ის სახელები დაფარულია. ოპერატორის
+მოთხოვნის შიდა მიზეზი — არა. ბაზაში არაფერი იცვლება. მხოლოდ გამოგონილი მონაცემი."""
+import datetime as dt
+import json
+
+import pytest
+from sqlalchemy import select
+
+from app import config
+from app import domain as D
+from app.models import DecisionChangeRequest, QcEvent, QcItem
+from app.services import decision_change as C, legacy_privacy as LP, response_history
+from tests.conftest import ctx as mk_ctx, make_item, make_user
+from tests.test_decision_change import _do
+from tests.test_preqc_access import login
+
+SAME = {"origin": "http://testserver"}
+REASON = ("ოქმი ხელის მოწერის გარეშეა დასრულებული 7501. ამის გარდა, დაკავშირებული ოქმის შენიშვნაში უნდა ეწეროს "
+          "კონკრეტულად რა გაასწორეთ.")
+LABEL = "არ არის გასწორებული — დაბრუნება."
+
+
+@pytest.fixture(autouse=True)
+def on(monkeypatch):
+    monkeypatch.setattr(config, "DECISION_CHANGE_ENABLED", True)
+
+
+def _history_html(html):
+    return html.split("<h2>ისტორია</h2>", 1)[1]
+
+
+def _scenario(db, people, n, legacy=True, reason=REASON, **extra):
+    """ისტორიული იმპორტი (ველის პასუხით) → პლატფორმაზე „QC-მ დაადასტურა“ → QC მენეჯრის პირდაპირი დაბრუნება."""
+    it = make_item(db, people, protocol=f"750100{n}", cad=f"202.51.12.40.750.00{n}")
+    it.is_legacy, it.verdict, it.state = legacy, D.NEGATIVE, D.AWAITING_QC
+    it.field_response, it.first_sent_at = D.R_CORRECTED, dt.datetime(2026, 10, 23, 16, 58)
+    db.add(QcEvent(item_id=it.id, action="legacy_import", approx=True, comment="იმპორტი"))
+    db.commit()
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_confirm")
+    r = login(people["qcm"], D.QC_MANAGER).post(f"/items/{it.id}/decision-change/direct",
+                                                data={"to": C.RETURN, "reason": reason, **extra}, headers=SAME,
+                                                follow_redirects=False)
+    assert r.status_code == 303 and "ok=" in r.headers["location"]
+    db.expire_all()
+    return db.get(QcItem, it.id)
+
+
+def _ev(db, it):
+    return db.scalar(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "decision_changed"))
+
+
+@pytest.mark.parametrize("legacy", [True, False], ids=["legacy", "new"])
+def test_direct_return_reason_in_history_for_field_roles(db, people, legacy):
+    it = _scenario(db, people, 1 if legacy else 2, legacy)
+    ev = _ev(db, it)
+    assert ev.comment == LABEL                                          # ბაზა — უცვლელი
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        c = login(people[key], role)
+        page = c.get(f"/items/{it.id}")
+        assert page.status_code == 200, key
+        hist = _history_html(page.text)
+        assert REASON in hist and LABEL not in hist, key                # ① ისტორია — მიზეზი
+        assert "QC-ის შენიშვნა — რა დარჩა გასასწორებელი" in page.text      # ბარათი (PR #41) — უცვლელად
+        api = c.get(f"/api/items/{it.id}").json()["history"]            # ② API
+        assert any(h["comment"] == REASON for h in api) and not any(h["comment"] == LABEL for h in api), key
+        rh = response_history.history(db, mk_ctx(people[key], role), it)  # ③ რეაგირების ისტორია
+        assert any(x["kind"] == "qc_return" and x["comment"] == REASON for x in rh), key
+        assert people["qcm"].full_name not in page.text, key           # 🔐 ავტორი — „ხარისხის კონტროლი“
+
+
+def test_qc_staff_names_inside_reason_masked_for_field_only(db, people):
+    qcm = make_user(db, "თამარ კვარაცხელია", D.QC_MANAGER)
+    db.commit()
+    it = _scenario(db, people, 3, True, reason="ხელმოწერა აკლია 7501 — თამარ კვარაცხელიამ შეამოწმა.")
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        c = login(people[key], role)
+        hist = _history_html(c.get(f"/items/{it.id}").text)
+        assert "ხელმოწერა აკლია 7501" in hist and "კვარაცხელია" not in hist and LP.MASK in hist, key
+        api = json.dumps(c.get(f"/api/items/{it.id}").json(), ensure_ascii=False)
+        assert "კვარაცხელია" not in api and "ხელმოწერა აკლია 7501" in api, key
+    qhtml = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text
+    assert "თამარ კვარაცხელიამ შეამოწმა" in qhtml and qcm.id                # QC — სრული ტექსტი
+
+
+def test_surveyor_note_keeps_priority_in_history(db, people):
+    it = _scenario(db, people, 4, True, surveyor_note="ამზომველს — ცალკე განმარტება 7501")
+    hist = _history_html(login(people["sv"], D.SURVEYOR).get(f"/items/{it.id}").text)
+    assert "ამზომველს — ცალკე განმარტება 7501" in hist and REASON not in hist
+
+
+def test_operator_request_internal_reason_never_in_field_history(db, people):
+    it = make_item(db, people, protocol="7501005", cad="202.51.12.40.750.005")
+    _do(db, it, people["op"], D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ფოტო აკლია 7501")
+    _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_CORRECTED, comment="გასწორდა 7501")
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_confirm")
+    C.request(db, it, people["op"], D.QC_OPERATOR, "შიდა მიზეზი 7501", to=C.RETURN)
+    C.approve(db, C.pending(db, it.id).id, people["qcm"], D.QC_MANAGER)
+    db.commit()
+    assert not db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == it.id)).direct
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        c = login(people[key], role)
+        assert "შიდა მიზეზი 7501" not in c.get(f"/items/{it.id}").text, key
+        assert "შიდა მიზეზი 7501" not in json.dumps(c.get(f"/api/items/{it.id}").json(), ensure_ascii=False), key

@@ -56,7 +56,8 @@ def history(db, ctx, item) -> list[dict]:
                         "author": name(e.actor_id, e.actor_role), "source": "event"})
         elif e.action == "qc_returned" or (e.action == "decision_changed" and d.get("to") == "return"):
             out.append({"kind": "qc_return", "at": e.at, "response": None, "label": "QC-მ ხარვეზი კვლავ დააფიქსირა",
-                        "comment": e.comment, "author": name(e.actor_id, e.actor_role), "source": "event"})
+                        # HOTFIX 2026-12-09: პირდაპირი დაბრუნების მიზეზი ნეიტრალური წარწერის ნაცვლად (ველს — დაფარული)
+                        "comment": legacy_privacy.direct_return_reason(db, e) or e.comment, "author": name(e.actor_id, e.actor_role), "source": "event"})
         elif e.action == "state_migrated":
             prev = d.get("prev") or {}
             if prev.get("field_response"):

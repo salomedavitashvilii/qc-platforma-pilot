@@ -72,7 +72,8 @@ def test_not_shown_after_later_confirm(db, people):
     _do(db, it, people["op"], D.QC_OPERATOR, "qc_confirm")
     db.expire_all()
     html = login(people["sv"], D.SURVEYOR).get(f"/items/{it.id}").text
-    assert REASON not in html
+    assert HEAD not in html                                   # მიმდინარე შენიშვნა — არა
+    assert REASON in html.split("<h2>ისტორია</h2>", 1)[1]     # ისტორიაში რჩება (HOTFIX 2026-12-09, ისტორია)
 
 
 # ── QA NO-GO (2026-12-09) — რეგრესიული ტესტები ─────────────────────────────────────────────────────────────────────
@@ -120,8 +121,8 @@ def test_p2_after_qcm_field_right_old_return_reason_not_current(db, people):
     for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER), ("qcm", D.QC_MANAGER)):
         html = login(people[key], role).get(f"/items/{it.id}").text
         assert HEAD not in html, key                     # მიმდინარე შენიშვნა — არა (ძველი დაბრუნება რეაგირების ისტორიაში რჩება)
-        if key != "qcm":
-            assert REASON not in html, key
+        if key != "qcm":                                           # ველს — ისტორიაში რჩება (HOTFIX 2026-12-09)
+            assert REASON in html.split("<h2>ისტორია</h2>", 1)[1], key
     assert "მიზეზი: " + REASON in html                                                           # QC-ის ისტორიაში რჩება
     assert db.scalar(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.action == "decision_changed"))
     req = db.scalar(select(DecisionChangeRequest).where(DecisionChangeRequest.item_id == it.id))
