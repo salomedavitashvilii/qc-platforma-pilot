@@ -224,14 +224,19 @@
       }));
       const rows = per.filter((r) => r.total).slice().sort((a, b) => (b.total || 0) - (a.total || 0));
       const get = (r, c) => val.get(`${r.operator_id}|${c.key}`) || 0;
+      const long = cols.length > 31;                          // გრძელ პერიოდში — მხოლოდ დღეები ≥1 პასუხით
+      if (long) { const act = cols.filter((c) => rows.some((r) => get(r, c))); cols.length = 0; act.forEach((c, k) => cols.push(Object.assign(c, { wk: k === 0 || act[k - 1].week !== c.week }))); }
+      const WD = ['კვ', 'ორ', 'სა', 'ოთ', 'ხუ', 'პა', 'შა'];
+      const head = (c) => (/^\d{4}-\d{2}-\d{2}$/.test(c.key) ? [WD[new Date(c.key + 'T12:00:00').getDay()], `${c.key.slice(8, 10)}.${c.key.slice(5, 7)}${long ? '.' + c.key.slice(2, 4) : ''}`] : String(c.label).split(' '));
       const max = Math.max(0, ...rows.map((r) => Math.max(0, ...cols.map((c) => get(r, c)))));
       const maxT = Math.max(0, ...rows.map((r) => r.total || 0));
       const ws = (c) => (c.wk ? ' wk-start' : '');
       box.innerHTML = !rows.length || !cols.length ? '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>' :
-        `<table class="data compact rep hm-t"><thead><tr><th>სპეციალისტი</th>${cols.map((c) => { const [wd, dd] = String(c.label).split(' '); return `<th class="num${ws(c)}">${esc(wd)}<small>${esc(dd || '')}</small></th>`; }).join('')}<th class="num">პერიოდის ჯამი</th></tr></thead><tbody>` +
+        `<table class="data compact rep hm-t"><thead><tr><th>სპეციალისტი</th>${cols.map((c) => { const [wd, dd] = head(c); return `<th class="num${ws(c)}">${esc(wd)}<small>${esc(dd || '')}</small></th>`; }).join('')}<th class="num">პერიოდის ჯამი</th></tr></thead><tbody>` +
         rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cols.map((c) => hm(get(r, c), max).replace('<td class="num hm', `<td class="num${ws(c)} hm`)).join('')}${tbar(r.total, maxT)}</tr>`).join('') +
         `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${cols.map((c) => `<td class="num${ws(c)}">${fmt(rows.reduce((t, r) => t + get(r, c), 0))}</td>`).join('')}<td class="num r-sum"><b>${fmt(tot)}</b></td></tr></tfoot></table>` +
-        '<p class="hint rep-note">სვეტი — სამუშაო დღე (ორშ.–პარ.), ხაზი — ახალი კვირა; ფერის სიმკვრივე — რაოდენობა ცხრილის მაქსიმუმთან შედარებით.</p>';
+        `<p class="hint rep-note">სვეტი — სამუშაო დღე (ორშ.–პარ.)${long ? ', მხოლოდ დღეები ≥1 პასუხით' : ''}, ხაზი — ახალი კვირა; ფერის სიმკვრივე — რაოდენობა ცხრილის მაქსიმუმთან შედარებით.</p>`;
+      box.scrollLeft = box.scrollWidth;                       // უახლესი დღეები — ხილვად არეში
     }
     // კვირეული: სპეციალისტი × კვირა (სითბური უჯრები) + პერიოდის ჯამი
     const wk = $('chk-weekly');
@@ -245,6 +250,7 @@
         `<table class="data compact rep hm-t"><thead><tr><th>სპეციალისტი</th>${ws.map((w) => `<th class="num nowrap">${esc(w.label)}</th>`).join('')}<th class="num">პერიოდის ჯამი</th></tr></thead><tbody>` +
         pr.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${ws.map((w) => hm(val(w, r.operator_id), max)).join('')}${tbar(r.total, maxT)}</tr>`).join('') +
         `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${ws.map((w) => `<td class="num">${fmt(sum(w.rows || [], 'total'))}</td>`).join('')}<td class="num r-sum"><b>${fmt(tot)}</b></td></tr></tfoot></table>`;
+      wk.scrollLeft = wk.scrollWidth;                         // უახლესი კვირები — ხილვად არეში
     }
     const el = $('ch-chk');
     if (el && visible(el)) { const r = per.slice().sort((a, b) => (b.total || 0) - (a.total || 0)); hbars(el, r.map((x) => x.label), [{ name: 'გადამოწმებული პასუხი', color: C.blue, data: r.map((x) => x.total || 0) }]); }
