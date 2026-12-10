@@ -78,26 +78,23 @@
     hbars(el, rows.map((r) => r.name), [{ name: lbl, color: C[col], data: rows.map((r) => r[m] ?? 0) }], { pct: m === 'defect_rate' });
   }
 
-  // ── 2. გადაწყვეტილებების განაწილება (trend_daily / trend; თვე = დღეების ჯამი) ─────────────
+  // ── 2. გადაწყვეტილებების განაწილება ───────────────────────────────────
   const MON = ['იან', 'თებ', 'მარ', 'აპრ', 'მაი', 'ივნ', 'ივლ', 'აგვ', 'სექ', 'ოქტ', 'ნოე', 'დეკ'];
   const dLabel = (iso) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
   function decSeries(d, by) {
-    if (by === 'week') return (d.trend || []).map((t) => ({ key: t.week_start || t.week, label: `${dLabel(t.week_start || t.week)} – ${dLabel(t.week_end || t.week_start)}`, short: t.label, ...t }));
-    const days = d.trend_daily || [];
-    if (by === 'day') return days.map((t) => ({ key: t.day, label: dLabel(t.day), short: t.label, ...t }));
-    const m = new Map();
-    days.forEach((t) => {
-      const k = t.day.slice(0, 7), x = m.get(k) || { key: k, label: `${MON[Number(k.slice(5)) - 1]} ${k.slice(0, 4)}`, short: `${k.slice(5)}.${k.slice(2, 4)}`, checked: 0, positive: 0, recommendation: 0, negative: 0 };
-      ['checked', 'positive', 'recommendation', 'negative'].forEach((f) => { x[f] += t[f] || 0; }); m.set(k, x);
-    });
-    return Array.from(m.values());
+    if (by === 'week') return (d.trend || []).map((t) => ({ ...t, label: `${dLabel(t.week_start)} – ${dLabel(t.week_end)}`, short: t.label }));
+    if (by === 'day') return (d.trend_daily || []).map((t) => ({ ...t, label: dLabel(t.day), short: t.label }));
+    return (d.trend_monthly || []).map((t) => ({ ...t, label: `${MON[Number(t.month.slice(5, 7)) - 1]} ${t.month.slice(0, 4)}`, short: t.label }));
   }
   function drawDec(d) {
     const pane = root.querySelector('.ins-pane[data-pane="dec"]'); if (!pane) return;
     const by = ui.decBy || 'week', rows = decSeries(d, by).filter((r) => r.checked || r.positive || r.negative || r.recommendation);
     const ck = sum(rows, 'checked'), ps = sum(rows, 'positive'), rc = sum(rows, 'recommendation'), ng = sum(rows, 'negative');
+    const undated = d.decisions_undated || {};
     kpi($('dec-kpis'), [['შემოწმებული', fmt(ck), rows.length ? `${rows[0].label.split(' – ')[0]} – ${rows[rows.length - 1].label.split(' – ').pop()}` : '', 'blue'],
-      ['დადებითი', fmt(ps), pc(pct(ps, ck)), 'pos'], ['რეკომენდაცია', fmt(rc), pc(pct(rc, ck)), 'rec'], ['უარყოფითი', fmt(ng), pc(pct(ng, ck)), 'neg']]);
+      ['დადებითი', fmt(ps), pc(pct(ps, ck)), 'pos'], ['რეკომენდაცია', fmt(rc), pc(pct(rc, ck)), 'rec'], ['უარყოფითი', fmt(ng), pc(pct(ng, ck)), 'neg'],
+      ...(undated.checked ? [['ისტორიული თარიღის გარეშე', fmt(undated.checked),
+        `დადებითი ${fmt(undated.positive)} · რეკომენდაცია ${fmt(undated.recommendation)} · უარყოფითი ${fmt(undated.negative)}`]] : [])]);
     const tb = $('dec-table');
     if (tb && visible(tb.parentElement.parentElement || tb)) {
       if (!rows.length) tb.innerHTML = '<p class="empty">არჩეულ ჭრილში შემოწმებული ოქმი არ არის.</p>';
@@ -134,14 +131,15 @@
     const per = (ca.period && ca.period.rows) || [], weeks = ca.weeks || [];
     const tot = sum(per, 'total'), top = per.slice().sort((a, b) => (b.total || 0) - (a.total || 0))[0];
     kpi($('chk-kpis'), [['გადამოწმებული პასუხი', fmt(tot), ca.period ? `${esc(dLabel(ca.period.date_from || ''))} – ${esc(dLabel(ca.period.date_to || ''))}`.replace(/undefined/g, '') : '', 'blue'],
+      ['უნიკალური ოქმები', fmt(ca.period?.unique_items), ''],
       ['სპეციალისტი', fmt(per.filter((r) => r.total).length), 'პერიოდში აქტიური'], ['კვირა', fmt(weeks.length), ''], top && top.total ? ['ყველაზე მეტი', fmt(top.total), esc(top.label)] : null].filter(Boolean));
     const wk = $('chk-weekly');
     if (wk && visible(wk)) {
-      const names = per.map((r) => r.label), ws = weeks.slice();
-      const val = (w, nm) => { const r = (w.rows || []).find((x) => x.label === nm); return r ? (r.total || 0) : 0; };
-      wk.innerHTML = !names.length ? '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>' :
+      const ws = weeks.slice();
+      const val = (w, id) => { const r = (w.rows || []).find((x) => x.operator_id === id); return r ? (r.total || 0) : 0; };
+      wk.innerHTML = !per.length ? '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>' :
         `<table class="data compact ins-dec"><thead><tr><th>სპეციალისტი</th>${ws.map((w) => `<th class="num nowrap">${esc(w.label)}</th>`).join('')}<th class="num">პერიოდის ჯამი</th></tr></thead><tbody>` +
-        per.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${ws.map((w) => `<td class="num">${fmt(val(w, r.label))}</td>`).join('')}<td class="num"><b>${fmt(r.total || 0)}</b></td></tr>`).join('') +
+        per.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${ws.map((w) => `<td class="num">${fmt(val(w, r.operator_id))}</td>`).join('')}<td class="num"><b>${fmt(r.total || 0)}</b></td></tr>`).join('') +
         `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${ws.map((w) => `<td class="num">${fmt(sum(w.rows || [], 'total'))}</td>`).join('')}<td class="num"><b>${fmt(tot)}</b></td></tr></tfoot></table>`;
     }
     const el = $('ch-chk');

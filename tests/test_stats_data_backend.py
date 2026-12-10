@@ -133,9 +133,64 @@ def test_plan_api_permissions(db, people):
         assert client.post("/login/demo", data={"user_id": people[key].id, "role": role}, headers=origin,
                            follow_redirects=False).status_code == 303
         got = client.get("/api/stats/plan")
+        page = client.get("/stats/plan")
         preview = client.post("/api/stats/plan/preview", json={
             "operators": [people["op"].id], "date_from": "2026-07-01", "reason": "duty", "pct": 75,
         }, headers=origin)
         wanted = 200 if role in RA.MANAGERS else 403
-        assert (got.status_code, preview.status_code) == (wanted, wanted), (
-            role, got.status_code, preview.status_code, preview.text[:300])
+        assert (got.status_code, page.status_code, preview.status_code) == (wanted,) * 3, (
+            role, got.status_code, page.status_code, preview.status_code)
+        if wanted == 200:
+            assert 'data-api="/api/stats/plan"' in page.text
+
+
+def test_integrated_statistics_and_plan_requests(db, people, monkeypatch):
+    monkeypatch.setattr(S, "LOCAL_TZ", dt.timezone.utc)
+    stamp = dt.datetime(2026, 11, 9, 12)
+    op = people["op"].id
+    _item(db, op, 7, D.POSITIVE, stamp)
+    old = _item(db, op, 8, D.NEGATIVE, stamp, legacy=True)
+    db.add(QcEvent(item_id=old.id, action="legacy_import", at=stamp, data={"date_unknown": False}))
+    db.commit()
+    client, origin = TestClient(app), {"origin": "http://testserver"}
+    client.post("/login/demo", data={"user_id": people["qcm"].id, "role": D.QC_MANAGER}, headers=origin)
+    page = client.get("/stats")
+    assert page.status_code == 200 and '<option value="all" selected>' in page.text
+    assert 'href="/stats/plan"' in page.text and 'id="chk-kpis"' in page.text
+    query = "?date_from=2026-11-09&date_to=2026-11-09"
+    stats = client.get("/api/stats" + query).json()
+    assert stats["source"] == "all" and stats["kpi"]["checked"] == 2
+    assert stats["trend_monthly"][0]["checked"] == stats["operators"][0]["checked"] == 2
+    for kind in SR.KINDS:
+        rep = client.get(f"/api/stats/reports/{kind}{query}").json()
+        downloaded = client.get(f"/stats/reports/{kind}.xlsx{query}")
+        assert rep["source"] == "all" and downloaded.status_code == 200
+        sheet = load_workbook(io.BytesIO(downloaded.content)).active
+        if kind == "decisions":
+            assert sheet.cell(5, 2).value == rep["totals"]["checked"] == 2
+        else:
+            assert sum(r["values"][0] for r in rep["rows"]) == sum(
+                sheet.cell(row, 2).value for row in range(2, 2 + len(rep["rows"]))) == 2
+    for path in ("/stats/export.xlsx", "/stats/full-report.xlsx"):
+        resp = client.get(path + query)
+        assert resp.status_code == 200 and load_workbook(io.BytesIO(resp.content)).worksheets
+
+    body = {"date_from": "2026-11-09", "operators": [op], "reason": "duty", "pct": 0}
+    preview = client.post("/api/stats/plan/preview", json=body, headers=origin)
+    payload = {**body, "version": preview.json()["version"]}
+    saved = client.post("/api/stats/plan", json=payload, headers=origin)
+    assert saved.status_code == 200 and saved.json()["entries"][0]["pct"] == 0
+    active = saved.json()["entries"][0]
+    again = client.post("/api/stats/plan", json=payload, headers=origin)
+    assert again.status_code == 409
+    assert client.get("/api/stats" + query).json()["kpi"]["checked"] == 2
+    revoked = client.post("/api/stats/plan/revoke", headers=origin,
+                          json={"group": active["group"], "active_ids": [active["id"]]})
+    assert revoked.status_code == 200 and revoked.json()["revoked"] == 1
+    for key, role in (("mgr", D.FIELD_MANAGER), ("sv", D.SURVEYOR)):
+        field = TestClient(app)
+        field.post("/login/demo", data={"user_id": people[key].id, "role": role}, headers=origin)
+        data = field.get("/api/stats" + query).json()
+        assert not {"operators", "checked_answers", "report_exports"} & data.keys()
+        assert "qc_errors" not in data.get("restricted", {})
+        assert field.get("/stats/full-report.xlsx" + query).status_code == 403
