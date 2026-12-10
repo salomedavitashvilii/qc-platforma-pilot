@@ -9,16 +9,21 @@
 """
 import datetime as dt
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 
 from .. import domain as D
 from ..db import get_db
 from ..security import require, same_origin
 from ..services import report_adjustments as RA
+from ..services import plan_adjustments as PA
 from .common import redirect, render
 
 router = APIRouter()
 URL = "/stats/adjustments"
+PLAN_PAGE = "/stats/plan"
+PLAN_API = "/api/stats/plan"
 
 
 def _date(v):
@@ -26,6 +31,13 @@ def _date(v):
         return dt.date.fromisoformat((v or "").strip())
     except ValueError:
         return None
+
+
+@router.get(PLAN_PAGE)
+def plan_page(request: Request, ctx=Depends(require(*RA.MANAGERS))):
+    from ..services.stats import TBILISI
+    return render(request, ctx, "stats/plan.html", active="stats", plan_api_url=PLAN_API,
+                  today=dt.datetime.now(TBILISI).date())
 
 
 @router.get(URL)
@@ -47,6 +59,9 @@ async def create(request: Request, ctx=Depends(require(*RA.MANAGERS)), db=Depend
     except RA.AdjustmentError as e:
         db.rollback()
         return redirect(URL, err=str(e))
+    except IntegrityError:
+        db.rollback()
+        return redirect(URL, err="სტატუსი უკვე შეიცვალა. განაახლეთ გვერდი.")
     except ValueError:
         db.rollback()
         return redirect(URL, err="აირჩიეთ QC ოპერატორი.")
@@ -63,3 +78,61 @@ def revoke(anchor_id: int, request: Request, ctx=Depends(require(*RA.MANAGERS)),
         db.rollback()
         return redirect(URL, err=str(e))
     return redirect(URL, ok=f"გაუქმდა: {n} დღე (ისტორია ინახება).")
+
+
+async def _plan_body(request: Request):
+    same_origin(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(422, "არასწორი მოთხოვნა.")
+    return body
+
+
+@router.get(PLAN_API)
+def plan_state(response: Response, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
+    response.headers["Cache-Control"] = "no-store"
+    return PA.state(db, ctx.role)
+
+
+def _plan_error(message, status):
+    return JSONResponse({"error": message}, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@router.post(PLAN_API + "/preview")
+def plan_preview(response: Response, body=Depends(_plan_body), ctx=Depends(require(*RA.MANAGERS)),
+                 db=Depends(get_db, scope="function")):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return PA.preview(db, ctx.role, body)
+    except PA.Conflict as exc:
+        return _plan_error(str(exc), 409)
+    except RA.AdjustmentError as exc:
+        return _plan_error(str(exc), 422)
+
+
+def _plan_write(db, ctx, body, action):
+    try:
+        result = action(db, ctx.user, ctx.role, body)
+        state = PA.state(db, ctx.role)
+        db.commit()
+    except (PA.Conflict, IntegrityError) as exc:
+        db.rollback()
+        return _plan_error(str(exc) if isinstance(exc, PA.Conflict)
+                           else "მონაცემები შეიცვალა. განაახლეთ გვერდი.", 409)
+    except RA.AdjustmentError as exc:
+        db.rollback()
+        return _plan_error(str(exc), 422)
+    return JSONResponse({"ok": True, **result, **state}, headers={"Cache-Control": "no-store"})
+
+
+@router.post(PLAN_API)
+def plan_apply(body=Depends(_plan_body), ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
+    return _plan_write(db, ctx, body, PA.apply)
+
+
+@router.post(PLAN_API + "/revoke")
+def plan_revoke(body=Depends(_plan_body), ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
+    return _plan_write(db, ctx, body, PA.revoke)

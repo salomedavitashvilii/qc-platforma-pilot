@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}გეგმის კორექტირება{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/stats-insights.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+{# გეგმის ინდივიდუალური კორექტირება — მხოლოდ UI. მონაცემი და უფლება — სერვერიდან (Backend): GET {api} → can_edit, reasons,
+   operators, entries; POST {api}/preview, {api}, {api}/revoke. ფორმა ჩანს მხოლოდ can_edit = true-ზე; სერვერიც ამოწმებს. #}
+<div class="page-head">
+  <div>
+    <div class="small head-links"><a href="/stats">← სტატისტიკა</a></div>
+    <h1>გეგმის კორექტირება</h1>
+    <div class="sub">QC ოპერატორის გეგმის ვალდებულება (%) კონკრეტულ დღეებზე: შვებულება, ბიულეტენი, მივლინება და სხვა.<span id="p-std-wrap" hidden> სტანდარტული გეგმა — <b id="p-std"></b> ოქმი სამუშაო დღეზე.</span></div>
+  </div>
+</div>
+<div id="plan-root" data-api="{{ plan_api_url or '/api/stats/plan' }}" data-today="{{ today.isoformat() if today else '' }}">
+<div class="card pl-card" id="p-form-card" hidden>
+  <div class="card-head"><h2 id="p-form-h">ახალი კორექტირება</h2><button class="btn btn-ghost btn-sm" type="button" id="p-cancel" hidden>რედაქტირების გაუქმება</button></div>
+  <div class="card-body">
+    <form class="pl-form" id="p-form" autocomplete="off" novalidate>
+      <div class="field pl-ops">
+        <label class="label" for="p-ops-q">QC ოპერატორ(ებ)ი</label>
+        <div class="pl-ms" id="p-ms">
+          <div class="pl-chips" id="p-chips"></div>
+          <input id="p-ops-q" type="search" placeholder="ძებნა და არჩევა…" role="combobox" aria-expanded="false" aria-controls="p-ops-list" aria-autocomplete="list">
+          <ul class="pl-ms-list" id="p-ops-list" role="listbox" aria-multiselectable="true" hidden></ul>
+        </div>
+      </div>
+      <div class="field pl-dates">
+        <span class="label">პერიოდი</span>
+        <div class="pl-range"><input id="p-from" type="date" aria-label="დან" required><span aria-hidden="true">–</span><input id="p-to" type="date" aria-label="მდე" required></div>
+      </div>
+      <div class="field pl-reason"><label class="label" for="p-reason">მიზეზი</label><select id="p-reason" required></select></div>
+      <div class="field pl-pct">
+        <label class="label" for="p-pct">ვალდებულება, %</label>
+        <div class="pl-pct-row">
+          <span class="pl-pct-in"><input id="p-pct" type="number" min="0" max="100" step="1" inputmode="numeric" required><span aria-hidden="true">%</span></span>
+          <span class="seg" id="p-quick" role="group" aria-label="სწრაფი არჩევანი"><button type="button" data-q="0" aria-pressed="false">0</button><button type="button" data-q="25" aria-pressed="false">25</button><button type="button" data-q="50" aria-pressed="false">50</button><button type="button" data-q="75" aria-pressed="false">75</button><button type="button" data-q="100" aria-pressed="false">100</button></span>
+        </div>
+        <p class="hint pl-pct-hint">დღის გეგმის რა ნაწილი ეკისრება ოპერატორს: <b>100%</b> — სრული გეგმა, <b>50%</b> — ნახევარი, <b>0%</b> — ამ დღეს გეგმა არ ეკისრება.</p>
+      </div>
+      <div class="field pl-note"><label class="label" for="p-note">შენიშვნა <span class="muted small">(სურვილისამებრ)</span></label><input id="p-note" type="text" maxlength="300"></div>
+      <div class="pl-actions"><span class="hint" id="p-msg" role="status"></span><button class="btn btn-primary" type="submit" id="p-save">შენახვა</button></div>
+    </form>
+    <div class="notice warn pl-conf" id="p-conf" hidden></div>
+  </div>
+</div>
+<div class="card">
+  <div class="card-head pl-hist-head"><h2>ისტორია</h2><span class="muted small" id="p-count"></span>
+    <input id="p-q" type="search" class="pl-q" placeholder="ოპერატორი ან მიზეზი…" aria-label="ისტორიაში ძებნა">
+    <label class="check small"><input type="checkbox" id="p-all"> გაუქმებულიც</label></div>
+  <div class="card-body flush table-wrap" id="p-list"><div class="empty">იტვირთება…</div></div>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/stats-plan.js?v={{ ASSET_V }}"></script>
+{% endblock %}

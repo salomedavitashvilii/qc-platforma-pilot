@@ -801,8 +801,8 @@
     }
   }
 
-  // ── რეპორტები: გადაწყვეტილებების განაწილება (trend_daily-დან) · პროდუქტიულობა (trend_by_operator — როცა Backend დაამატებს)
-  let repType = 'decisions';
+  // Report tables and their downloads use the same server aggregation.
+  let repType = 'daily', repSeq = 0;
   const repSeg = document.getElementById('rep-type');
   if (repSeg) repSeg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-rep]');
@@ -811,67 +811,45 @@
     if (last) renderReports(last);
   });
   const cell = (v, cls) => `<td class="num${cls ? ' ' + cls : ''}">${v}</td>`;
-  function weekKey(iso) {                                         // ორშაბათი — კვირის გასაღები
-    const d = new Date(iso + 'T00:00:00'); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  }
   const dm = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
-  function renderReports(d) {
+  async function renderReports(d) {
     const sec = document.getElementById('reports');
     if (!sec) return;
-    const days = d.trend_daily || [];
-    const byOp = Array.isArray(d.trend_by_operator) ? d.trend_by_operator : null;
-    sec.hidden = !d.trend;
+    sec.hidden = !d.report_exports;
     if (sec.hidden) return;
-    sec.querySelectorAll('[data-rep=daily],[data-rep=weekly]').forEach((b) => { b.hidden = !byOp; });
-    if (!byOp && repType !== 'decisions') repType = 'decisions';
     sec.querySelectorAll('[data-rep]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.rep === repType ? 'true' : 'false'));
-    const title = { daily: 'ყოველდღიური პროდუქტიულობა', weekly: 'კვირეული პროდუქტიულობა', decisions: 'გადაწყვეტილებების განაწილება' }[repType];
-    document.getElementById('rep-title').textContent = title;
     const box = document.getElementById('rep-table');
-    if (repType === 'decisions') {
-      if (!days.length) { box.innerHTML = '<p class="empty">არჩეულ ჭრილში შემოწმებული ოქმი არ არის.</p>'; return; }
-      const rows = [['negative', 'უარყოფითი', 'r-neg'], ['positive', 'დადებითი', 'r-pos'], ['recommendation', 'რეკომენდაცია', 'r-rec']];
-      const tot = days.map((t) => t.checked || ((t.positive || 0) + (t.recommendation || 0) + (t.negative || 0)));
-      const all = tot.reduce((a, v) => a + v, 0);
-      let h = '<table class="data compact rep"><thead><tr><th></th>' + days.map((t) => `<th class="num">${esc(t.label)}</th>`).join('') +
-        '<th class="num">სულ შემოწმებული</th><th class="num">წილი</th></tr></thead><tbody>';
-      rows.forEach(([k, lbl, cls]) => {
-        const sum = days.reduce((a, t) => a + (t[k] || 0), 0);
-        h += `<tr class="${cls}"><th scope="row">${lbl}</th>` + days.map((t) => cell(fmt(t[k] || 0))).join('') +
-          cell(`<b>${fmt(sum)}</b>`, 'r-sum') + cell(all ? pct(p1(100 * sum / all)) : '—', 'r-sum') + '</tr>';
-      });
-      h += '<tr class="r-tot"><th scope="row">სულ შემოწმდა</th>' + tot.map((v) => cell(fmt(v))).join('') + cell(`<b>${fmt(all)}</b>`, 'r-sum') + cell('', 'r-sum') + '</tr>';
-      box.innerHTML = h + '</tbody></table><p class="hint rep-note">წილი = სტრიქონის ჯამი ÷ „სულ შემოწმდა“ არჩეულ პერიოდში. ყოველი სვეტი — ერთი დღე, როცა ოქმი შემოწმდა.</p>';
-      return;
+    const kind = repType, request = ++repSeq, parent = loadSeq, query = params();
+    const current = () => request === repSeq && parent === loadSeq;
+    box.textContent = 'იტვირთება…';
+    try {
+      const { data } = await getJSON(`/api/stats/reports/${kind}`, query, true, current);
+      if (!current()) return;
+      document.getElementById('rep-title').textContent = data.title;
+      const columns = data.columns.map((c) => `<th class="num">${esc(c.label)}</th>`).join('');
+      const headings = '<th class="num">აქტიური დღის საშუალო</th><th class="num">სულ შემოწმებული</th><th class="num">უარყოფითი გადაწყვეტილებების %</th>';
+      const rows = data.rows.map((r) => {
+        const status = data.statuses?.[r.operator_id] || {};
+        const values = r.values.map((v, i) => kind === 'weekly'
+          ? (!v && status[data.columns[i].key] ? esc(status[data.columns[i].key]) : fmt(r.week_avg[i]))
+          : fmt(v));
+        return `<tr><th scope="row">${esc(r.label)}</th>` + values.map((v) => cell(v)).join('') +
+          cell(fmt(r.active_day_avg), 'r-sum') + cell(fmt(r.total), 'r-sum') + cell(pct(r.negative_pct), 'r-sum') + '</tr>';
+      }).join('');
+      const rechecks = [...data.rows, ...(data.recheck_extra || [])].filter((r) => r.rechecked_total);
+      const detail = rechecks.length ? '<h3>დაბრუნებული პასუხების დამუშავება</h3><table class="data compact rep"><thead><tr><th>ოპერატორი</th>' +
+        columns + '<th class="num">სულ</th></tr></thead><tbody>' + rechecks.map((r) =>
+          `<tr><th scope="row">${esc(r.label)}</th>${r.rechecked.map((v) => cell(fmt(v))).join('')}${cell(fmt(r.rechecked_total))}</tr>`).join('') +
+        '</tbody></table>' : '';
+      box.innerHTML = '<table class="data compact rep"><thead><tr><th>ოპერატორი</th>' + columns + headings +
+        '</tr></thead><tbody>' + rows + '</tbody></table>' + detail + `<p class="hint rep-note">${esc(data.definitions)} ` +
+        `<a href="/stats/reports/${kind}.xlsx?${esc(query.toString())}" download>Excel — იგივე ფილტრები</a></p>`;
+    } catch (e) {
+      if (!current()) return;
+      if (e.status === 401) { wipeAll(e.status); return; }
+      if (e.status === 403) { sec.hidden = true; SC.dropApi(`/api/stats/reports/${kind}`); }
+      box.textContent = 'რეპორტი ვერ ჩაიტვირთა.';
     }
-    // პროდუქტიულობა — Backend-ის trend_by_operator: [{id, name, days:[{day, checked, negative, …}]}]
-    const dayset = Array.from(new Set(byOp.flatMap((o) => o.days.map((q) => q.day)))).sort();
-    if (!dayset.length) { box.innerHTML = '<p class="empty">არჩეულ ჭრილში შემოწმებული ოქმი არ არის.</p>'; return; }
-    const cols = repType === 'daily' ? dayset : Array.from(new Set(dayset.map(weekKey))).sort();
-    const colLabel = (c) => {
-      if (repType === 'daily') return c;
-      const e = new Date(c + 'T00:00:00'); e.setDate(e.getDate() + 4);
-      return `${dm(c)}–${String(e.getDate()).padStart(2, '0')}.${String(e.getMonth() + 1).padStart(2, '0')}`;
-    };
-    let h = '<table class="data compact rep"><thead><tr><th>ოპერატორი</th>' + cols.map((c) => `<th class="num">${esc(colLabel(c))}</th>`).join('') +
-      '<th class="num">აქტიური დღის საშუალო</th><th class="num">სულ შემოწმებული</th><th class="num">უარყოფითი გადაწყვეტილებების %</th></tr></thead><tbody>';
-    byOp.forEach((o) => {
-      const m = {}; o.days.forEach((q) => { m[q.day] = q; });
-      const active = o.days.filter((q) => q.checked > 0);
-      const sum = active.reduce((a, q) => a + q.checked, 0), neg = o.days.reduce((a, q) => a + (q.negative || 0), 0);
-      const vals = cols.map((c) => {
-        if (repType === 'daily') return m[c] ? m[c].checked : 0;
-        const wk = o.days.filter((q) => weekKey(q.day) === c && q.checked > 0);   // კვირა: საშუალო სამუშაო დღეზე
-        return wk.length ? Math.round(wk.reduce((a, q) => a + q.checked, 0) / wk.length) : null;
-      });
-      h += `<tr><th scope="row">${esc(o.name)}</th>` + vals.map((v) => cell(v === null ? '<span class="muted small">მონაცემი არ არის</span>' : fmt(v))).join('') +
-        cell(active.length ? fmt(Math.round(sum / active.length)) : '—', 'r-sum') + cell(`<b>${fmt(sum)}</b>`, 'r-sum') +
-        cell(sum ? pct(p1(100 * neg / sum)) : '—', 'r-sum') + '</tr>';
-    });
-    box.innerHTML = h + '</tbody></table><p class="hint rep-note">' + (repType === 'daily'
-      ? 'სვეტი — შემოწმებული ოქმი დღეში. აქტიური დღის საშუალო = ჯამი ÷ დღეები, როცა ≥1 ოქმი შემოწმდა.'
-      : 'სვეტი — კვირის (ორშ.–პარ.) საშუალო სამუშაო დღეზე: კვირის ჯამი ÷ ამ კვირის დღეები, როცა ≥1 ოქმი შემოწმდა; „მონაცემი არ არის“ — ამ კვირაში შემოწმება არ არის (შვებულება / ტექნიკური სისტემაში არ აღირიცხება).') + '</p>';
   }
 
   // ── T-063 §5 / T-064: შემოწმებული პასუხების სტატისტიკა — Backend checked_answers:
@@ -1036,7 +1014,7 @@
       { key: 'recommendation', label: 'რეკომ.', num: true, fmt: n },
       { key: 'defect_rate', label: 'უარყოფითი გადაწყვეტილებების %', num: true, fmt: rateBar },
       { key: 'pending', label: 'გასავლელი', num: true, fmt: n },
-      { key: 'awaiting_qc', label: 'დაბრუნებული შესამოწმებელი', num: true, fmt: n },
+      { key: 'returned_to_check', label: 'დაბრუნებული შესამოწმებელი (ახლა)', num: true, fmt: n },
       { key: 'returned', label: 'QC-მ დააბრუნა', num: true, fmt: n },
       { key: 'daily_avg', label: 'აქტიური დღის საშუალო', num: true, fmt: n },
       { key: 'sporadic', label: 'მ.შ. სპორადული', num: true, fmt: n },
@@ -1098,6 +1076,8 @@
         { key: 'returns', label: 'დაბრუნება სულ', num: true, fmt: n },
       ], r.false_fix_by_manager, { sort: 'returns' });
     }
+    // stats-insights.js (შეჯამებები / დიაგრამები) — იგივე პასუხი, ახალი მოთხოვნის გარეშე
+    try { window.dispatchEvent(new CustomEvent('qcp:stats', { detail: d })); } catch (e) { /* ძველი ბრაუზერი */ }
   }
 
   // ── განმარტებები: ერთი popover მთელ გვერდზე (info-btn → <template id="tip-…">) ─────────────────────
