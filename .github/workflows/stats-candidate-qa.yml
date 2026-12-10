@@ -26,7 +26,7 @@ jobs:
       run:
         working-directory: candidate
     env:
-      CANDIDATE_SHA: 919cf2f14319a2a61f0f939023337a80fc1122c3
+      CANDIDATE_SHA: c1a8fe8a976b61b64992d021d2895217dccd0279
       QCP_AGENT: "1"
       QCP_DEMO_LOGIN: "1"
       QCP_COOKIE_SECURE: "0"
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 919cf2f14319a2a61f0f939023337a80fc1122c3
+          ref: c1a8fe8a976b61b64992d021d2895217dccd0279
           path: candidate
       - uses: actions/setup-python@v5
         with:
