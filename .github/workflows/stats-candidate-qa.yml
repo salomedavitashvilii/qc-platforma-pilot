@@ -67,7 +67,9 @@ jobs:
               assert 160000 <= version < 170000 and not superuser
               print(f"PostgreSQL {version}, non-superuser")
           PY
-          python -m pytest -q -rs -p no:cacheprovider tests/test_stats_obligation_pg.py tests/test_presence.py tests/test_send_requires_status.py tests/test_stats_snapshots.py
+          python -m pytest -q -rs -p no:cacheprovider tests/test_stats_obligation_pg.py
+          python -c "import psycopg; c = psycopg.connect('host=localhost dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret', autocommit=True); c.execute('CREATE DATABASE qcp_test_app2 OWNER qcp_app')"
+          QCP_TEST_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_app2 python -m pytest -q -rs -p no:cacheprovider tests/test_presence.py tests/test_send_requires_status.py tests/test_stats_snapshots.py
       - name: Browser smoke on synthetic SQLite and two viewport sizes
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
