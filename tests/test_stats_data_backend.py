@@ -194,3 +194,24 @@ def test_integrated_statistics_and_plan_requests(db, people, monkeypatch):
         assert not {"operators", "checked_answers", "report_exports"} & data.keys()
         assert "qc_errors" not in data.get("restricted", {})
         assert field.get("/stats/full-report.xlsx" + query).status_code == 403
+
+
+def test_plan_revoke_accepts_group_or_entry_ids(db, people):
+    client, origin = TestClient(app), {"origin": "http://testserver"}
+    assert client.post("/login/demo", data={"user_id": people["qcm"].id, "role": D.QC_MANAGER}, headers=origin,
+                       follow_redirects=False).status_code == 303
+    api = "/api/stats/plan"
+    body = {"operators": [people["op"].id], "date_from": "2026-11-09", "date_to": "2026-11-10",
+            "reason": "duty", "pct": 25}
+    preview = client.post(api + "/preview", json=body, headers=origin)
+    saved = client.post(api, json={**body, "version": preview.json()["version"]}, headers=origin)
+    assert saved.status_code == 200
+    group, entries = saved.json()["group"], saved.json()["entries"]
+    ids = {"ids": [entries[0]["id"]], "note": "synthetic cancellation"}
+    single = client.post(api + "/revoke", json=ids, headers=origin)
+    assert single.status_code == 200 and single.json()["revoked"] == 1
+    assert not single.json()["entries"][1]["revoked_at"]
+    assert client.post(api + "/revoke", json=ids, headers=origin).status_code == 409
+    rest = client.post(api + "/revoke", json={"group": group}, headers=origin)
+    assert rest.status_code == 200 and rest.json()["revoked"] == 1
+    assert all(e["revoked_at"] for e in rest.json()["entries"])

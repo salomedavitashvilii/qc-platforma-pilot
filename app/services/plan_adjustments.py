@@ -151,18 +151,36 @@ def apply(db, user, role, body):
 
 def revoke(db, user, role, body):
     _require(role)
-    group, expected = body.get("group"), body.get("active_ids")
-    if type(group) is not int or group <= 0 or not isinstance(expected, list) or not expected or any(
-            type(i) is not int for i in expected):
-        raise RA.AdjustmentError("მიუთითეთ ჯგუფი და მისი აქტიური ჩანაწერები.")
-    rows = _group(db, group)
+    group, ids, expected = body.get("group"), body.get("ids"), body.get("active_ids")
+    if group is not None and type(group) is int and group > 0 and ids is None:
+        target = RA.group_id() == group
+    elif group is None and ids is not None and expected is None:
+        expected = ids
+        target = None
+    else:
+        raise RA.AdjustmentError("მიუთითეთ ჯგუფი ან გასაუქმებელი ჩანაწერები.")
+    if expected is not None and (not isinstance(expected, list) or not expected or any(
+            type(i) is not int or i <= 0 for i in expected)):
+        raise RA.AdjustmentError("მიუთითეთ აქტიური ჩანაწერები.")
+    if target is None:
+        target = ReportAdjustment.id.in_(expected)
+    note = body.get("note") or ""
+    if not isinstance(note, str) or len(note.strip()) > RA.NOTE_MAX:
+        raise RA.AdjustmentError(f"შენიშვნა მაქსიმუმ {RA.NOTE_MAX} სიმბოლოა.")
+    stmt = (RA.active_rows().where(target, ReportAdjustment.kind.in_(LABELS))
+            .execution_options(populate_existing=True))
+    rows = db.scalars(stmt).all()
+    initial_ids = {r.id for r in rows}
+    if not initial_ids or (expected is not None and initial_ids != set(expected)):
+        raise Conflict("კორექტირება შეიცვალა ან უკვე გაუქმებულია.")
     RA.lock_operators(db, sorted({r.operator_id for r in rows}))
-    rows = _group(db, group)
-    if {r.id for r in rows} != set(expected):
+    rows = db.scalars(stmt).all()
+    active_ids = {r.id for r in rows}
+    if active_ids != initial_ids:
         raise Conflict("კორექტირება შეიცვალა ან უკვე გაუქმებულია.")
     now = dt.datetime.now()
     _revoke(rows, user, now)
     db.add(AuditLog(actor_id=user.id, at=now, action=ACTIONS[2], entity="report_adjustment", entity_id=group,
-                    detail={"revoked_ids": sorted(expected)}))
+                    detail={"revoked_ids": sorted(active_ids), "note": note.strip() or None}))
     db.flush()
     return {"revoked": len(rows)}
