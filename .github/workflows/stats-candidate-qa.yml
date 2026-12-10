@@ -1,4 +1,4 @@
-name: Statistics synthetic performance
+name: Scheduled statistics PostgreSQL QA
 
 on:
   push:
@@ -8,16 +8,9 @@ permissions:
   contents: read
 
 jobs:
-  benchmark:
-    name: Stats benchmark ${{ matrix.variant }}
+  isolated:
     runs-on: ubuntu-latest
-    timeout-minutes: 24
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - variant: payload-parity
-            sha: d67ea6e09b49bc1774a0e850051fcff9348ca10e
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -34,10 +27,11 @@ jobs:
       run:
         working-directory: candidate
     env:
-      CANDIDATE_SHA: ${{ matrix.sha }}
-      QCP_SESSION_SECRET: synthetic-stats-benchmark-test-key
+      QCP_AGENT: "1"
+      QCP_TEST_FULL_PG: "1"
+      QCP_TEST_DATABASE_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats_scheduled
       PGPASSWORD: ci-app-not-secret
-      QCP_STATS_BENCH_DB_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats
+      QCP_SESSION_SECRET: synthetic-scheduled-statistics-key-123
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,109 +40,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ matrix.sha }}
+          ref: d67ea6e09b49bc1774a0e850051fcff9348ca10e
           path: candidate
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify source and prepare synthetic database
+      - name: Verify exact candidate and prepare loopback database
         run: |
-          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          if [[ '${{ matrix.variant }}' == fixed ]]; then
-            git apply --index ../ci/tools/qa/stats-perf-candidate.patch
-            test "$(git write-tree)" = "f31dd92fbab4e5cf3fadf000ea6ff2f2fd6f2def"
-          fi
+          git apply --index ../ci/tools/qa/stats-scheduled-candidate.patch
+          test "$(git write-tree)" = "c8c7acfacc3101c3fbf69ded81a2240abd74befc"
           python -m pip install -r requirements.txt
           python - <<'PY'
           import psycopg
           with psycopg.connect("host=127.0.0.1 dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret", autocommit=True) as conn:
               conn.execute("CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' NOSUPERUSER NOCREATEDB NOCREATEROLE")
-              conn.execute("CREATE DATABASE qcp_test_stats OWNER qcp_app")
-              conn.execute("CREATE DATABASE qcp_test_stats_checks OWNER qcp_app")
+              conn.execute("CREATE DATABASE qcp_test_stats_scheduled OWNER qcp_app")
           PY
-      - name: Verify streamed response-time and actor semantics
-        if: matrix.variant == 'fixed'
-        env:
-          QCP_AGENT: "1"
-          QCP_TEST_FULL_PG: "1"
-          QCP_TEST_DATABASE_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats_checks
+      - name: Targeted atomicity, role, schedule and restart acceptance
         run: |
           set +e
-          python -B -m pytest -q -p no:cacheprovider \
-            tests/test_stats_data_backend.py::test_response_time_stream_retains_original_denominator \
-            tests/test_stats_data_backend.py::test_restricted_preserves_unresolved_actor_error_counts \
-            tests/test_stats_data_backend.py::test_dashboard_jit_change_stays_within_its_postgresql_transaction \
-            2>&1 | tee "$RUNNER_TEMP/stats-targeted.log"
+          python -B -m pytest -q -p no:cacheprovider --tb=short -o showlocals=false \
+            tests/test_stats_scheduled_pg.py 2>&1 | tee "$RUNNER_TEMP/stats-scheduled-test.log"
           test_exit=${PIPESTATUS[0]}
-          while IFS= read -r line; do printf '::notice title=Statistics tests::%s\n' "$line"; done \
-            < <(grep -E '^(FAILED|ERROR|.* passed|.* skipped)' "$RUNNER_TEMP/stats-targeted.log")
+          while IFS= read -r line; do printf '::notice title=Scheduled statistics tests::%s\n' "$line"; done \
+            < <(grep -E '^(E[[:space:]]|FAILED|ERROR|.* passed|.* skipped)' "$RUNNER_TEMP/stats-scheduled-test.log" | cut -c1-450 | tail -45)
           exit "$test_exit"
-      - name: Seed representative data and limit PostgreSQL CPU
-        if: matrix.variant == 'fixed'
-        env:
-          PG_CONTAINER: ${{ job.services.postgres.id }}
-        run: |
-          export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/stats-data"
-          mkdir -p "$QCP_STATS_BENCH_DATA"
-          python -B ../ci/tools/qa/stats_api_perf_bench.py --phase seed
-          python -m pip install -r requirements.txt --target "$RUNNER_TEMP/stats-deps"
-          docker pull python:3.12-slim
-          docker update --cpus 0.1 "$PG_CONTAINER"
-      - name: Cold and warm authenticated statistics
-        if: matrix.variant == 'fixed'
-        run: |
-          set +e
-          docker run --rm --network host --memory 512m --cpus 0.15 \
-            -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$RUNNER_TEMP:/qa" \
-            -w /workspace/candidate \
-            -e PGPASSWORD -e QCP_SESSION_SECRET -e QCP_STATS_BENCH_DB_URL \
-            -e QCP_STATS_BENCH_JIT_OFF=1 \
-            -e PYTHONPATH=/qa/stats-deps -e QCP_STATS_BENCH_DATA=/qa/stats-data \
-            python:3.12-slim python -B ../ci/tools/qa/stats_api_perf_bench.py --phase measure --explain \
-            2>&1 | tee "$RUNNER_TEMP/stats-bench.log"
-          bench_exit=${PIPESTATUS[0]}
-          while IFS= read -r line; do printf '::notice title=Statistics benchmark::%s\n' "$line"; done \
-            < <(grep -E '^(HOT_SQL|BENCH|Traceback|[A-Za-z]+Error:|AssertionError|docker:)' "$RUNNER_TEMP/stats-bench.log")
-          exit "$bench_exit"
-      - name: Compare every API field on the same synthetic dataset
-        if: matrix.variant == 'payload-parity'
-        run: |
-          export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/stats-data"
-          mkdir -p "$QCP_STATS_BENCH_DATA"
-          python -B ../ci/tools/qa/stats_api_perf_bench.py --synthetic-payload "$RUNNER_TEMP/stats-live.json"
-          git apply --index ../ci/tools/qa/stats-perf-candidate.patch
-          test "$(git write-tree)" = "f31dd92fbab4e5cf3fadf000ea6ff2f2fd6f2def"
-          python -B ../ci/tools/qa/stats_api_perf_bench.py --phase measure --synthetic-payload "$RUNNER_TEMP/stats-fixed.json"
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          root = Path(os.environ["RUNNER_TEMP"])
-          live, fixed = [json.loads((root / f"stats-{name}.json").read_text()) for name in ("live", "fixed")]
-          different, order = [], []
-
-          def compare(a, b, path):
-              if a == b:
-                  return
-              if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys():
-                  for k in a:
-                      compare(a[k], b[k], f"{path}.{k}")
-              elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-                  if sorted(map(lambda x: json.dumps(x, sort_keys=True), a)) == sorted(map(lambda x: json.dumps(x, sort_keys=True), b)):
-                      order.append(path)
-                  else:
-                      different.append(path)
-              else:
-                  different.append(path)
-
-          compare(live, fixed, "$")
-          print("::notice title=Payload parity::" + json.dumps({"different": different, "order_only": order}))
-          stability = all(
-              path == "$.restricted.qc_errors" and
-              [row["errors_total"] for row in live["restricted"]["qc_errors"]] ==
-              [row["errors_total"] for row in fixed["restricted"]["qc_errors"]]
-              for path in order
-          )
-          assert not different and stability
-          PY

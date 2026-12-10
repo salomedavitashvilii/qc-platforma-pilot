@@ -1,0 +1,1316 @@
+diff --git a/.github/workflows/stats-scheduled-wake.yml b/.github/workflows/stats-scheduled-wake.yml
+new file mode 100644
+index 0000000..1648b0f
+--- /dev/null
++++ b/.github/workflows/stats-scheduled-wake.yml
+@@ -0,0 +1,32 @@
++name: Scheduled statistics wake
++
++on:
++  schedule:
++    - cron: '0 9,13,18 * * *'
++      timezone: 'Asia/Tbilisi'
++
++permissions: {}
++concurrency:
++  group: stats-scheduled-wake
++  cancel-in-progress: false
++
++jobs:
++  request:
++    if: vars.QCP_STATS_WAKE_ENABLED == '1'
++    runs-on: ubuntu-latest
++    timeout-minutes: 7
++    env:
++      WAKE_ORIGIN: ${{ vars.QCP_STATS_WAKE_ORIGIN }}
++      WAKE_TOKEN: ${{ secrets.QCP_STATS_SCHEDULE_TOKEN }}
++    steps:
++      - name: Wake the service and notify the due-slot worker
++        shell: bash
++        run: |
++          if [[ ! "$WAKE_ORIGIN" =~ ^https://[A-Za-z0-9.-]+$ || ${#WAKE_TOKEN} -lt 32 ]]; then
++            echo "Invalid scheduled statistics wake configuration."
++            exit 1
++          fi
++          curl --proto '=https' --fail --silent --show-error --output /dev/null \
++            --max-time 85 --retry 3 --retry-connrefused --retry-delay 10 \
++            --request POST --header "Authorization: Bearer $WAKE_TOKEN" \
++            "$WAKE_ORIGIN/internal/stats/scheduled-refresh"
+diff --git a/app/main.py b/app/main.py
+index 8ab0845..6fb111a 100644
+--- a/app/main.py
++++ b/app/main.py
+@@ -70,6 +70,7 @@ Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables
+ import contextlib  # noqa: E402
+ 
+ from .services import stats_snapshots as _snap  # noqa: E402
++from .services import stats_scheduler as _stats_schedule  # noqa: E402
+ 
+ _base_lifespan = app.router.lifespan_context
+ 
+@@ -94,9 +95,11 @@ async def _lifespan(a):
+     async with _base_lifespan(a) as state:
+         _warm_presence()
+         _snap.background.start()
++        _stats_schedule.background.start()
+         try:
+             yield state
+         finally:
++            _stats_schedule.background.shutdown()
+             _snap.background.shutdown()
+ 
+ 
+@@ -129,7 +132,9 @@ async def csrf_guard(request: Request, call_next):
+     """CSRF — ყველა მდგომარეობის შემცვლელ მოთხოვნაზე, მაშინაც, თუ route-მა same_origin() დაივიწყა."""
+     if request.method in UNSAFE_METHODS:
+         try:
+-            if request.method == "POST" and request.url.path == PREQC_ENDPOINT:
++            if request.method == "POST" and request.scope["path"] == _stats_schedule.MACHINE_PATH:
++                _stats_schedule.authenticate_wake(request)
++            elif request.method == "POST" and request.url.path == PREQC_ENDPOINT:
+                 preqc_authenticate(request)
+             elif request.method == "PUT" and PREQC_MAP_PATH.fullmatch(request.scope["path"]):
+                 # 🗺 machine-only (Bearer, no session cookie); switched off → as if the route did not exist
+diff --git a/app/routes/stats.py b/app/routes/stats.py
+index 69ab464..2898132 100644
+--- a/app/routes/stats.py
++++ b/app/routes/stats.py
+@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
+ from openpyxl import Workbook
+ from openpyxl.styles import Font, PatternFill
+ from sqlalchemy import select
++from starlette.concurrency import run_in_threadpool
+ 
+ from .. import domain as D
+ from .. import scope
+@@ -23,6 +24,7 @@ from ..services import operator_stats as OS
+ from ..services import report_adjustments as RA
+ from ..services import stat_reports as SR
+ from ..services import stats as S
++from ..services import stats_scheduler as SCHEDULE
+ from ..services import stats_snapshots as SNAP
+ from .common import render
+ from .items import zone_names
+@@ -63,7 +65,7 @@ def _compute(db, ctx, f):
+     if "operators" in sec:
+         out["operators"] = S.by_operator(db, ctx, f)
+         out["operators_range"] = {"date_from": S._day(f.get("date_from")), "date_to": S._day(f.get("date_to")),
+-                                  "backlog_as_of": dt.datetime.now(S.TBILISI).date().isoformat()}
++                                  "backlog_as_of": S.stats_today().isoformat()}
+     if "managers" in sec:
+         out["managers"] = S.by_manager(db, ctx, f)
+         out["teams"] = S.teams(db, ctx, f, managers=out["managers"])     # მენეჯერი → ამზომველი (ოქმის მიხედვით)
+@@ -131,6 +133,11 @@ def _by(by) -> str:
+ 
+ 
+ async def _snapshot(response: Response, endpoint, ctx, f, extra=()):
++    if SCHEDULE.enabled():
++        data, how = await run_in_threadpool(SCHEDULE.get, endpoint, ctx, f, extra)
++        response.headers["X-Stats-Snapshot"] = how
++        response.headers["Cache-Control"] = "no-store"
++        return data
+     e, how = await SNAP.get(endpoint, ctx, f, extra)
+     response.headers["X-Stats-Snapshot"] = how     # hit | miss | joined | bypass (დიაგნოსტიკა; მონაცემი არა)
+     response.headers["Cache-Control"] = "no-store"
+@@ -143,6 +150,26 @@ async def stats_api(request: Request, response: Response, ctx=Depends(current)):
+     return await _snapshot(response, "stats", ctx, f)
+ 
+ 
++@router.get("/api/stats/refresh-state")
++def stats_refresh_state(response: Response, ctx=Depends(current)):
++    response.headers["Cache-Control"] = "no-store"
++    return SCHEDULE.refresh_state(ctx)
++
++
++@router.post("/api/stats/refresh", status_code=202)
++def stats_refresh(response: Response, ctx=Depends(current)):
++    response.headers["Cache-Control"] = "no-store"
++    return SCHEDULE.request_manual(ctx)
++
++
++@router.post(SCHEDULE.MACHINE_PATH, status_code=202)
++def stats_scheduled_wake(request: Request, response: Response):
++    SCHEDULE.authenticate_wake(request)
++    SCHEDULE.background.wake.set()
++    response.headers["Cache-Control"] = "no-store"
++    return {"accepted": True}
++
++
+ @router.get("/api/stats/operators")
+ async def operators_api(request: Request, response: Response, by: str = "week", ctx=Depends(current)):
+     """QC ოპერატორების სვეტოვანი შედარება (services/operator_stats — მეტრიკების განმარტება). QC მენეჯერი, ადმინი,
+@@ -171,6 +198,9 @@ async def report_api(kind: str, request: Request, response: Response, ctx=Depend
+ def _cached_or(endpoint, ctx, f, extra, db, fn):
+     """Excel: მზა snapshot მხოლოდ ზუსტად იმავე გასაღებზე (endpoint, მნახველი, ფილტრები, პარამეტრები, დღე) —
+     ასლი; სხვა შემთხვევაში fn() — არსებული heavy() ქცევა, შედეგი ინახება (იგივე სემანტიკა)."""
++    if SCHEDULE.enabled():
++        with SCHEDULE.published_view(db):
++            return fn()
+     if not SNAP.cacheable(ctx):                     # scope-ით შეზღუდული როლი — ყოველთვის პირდაპირ (როგორც ადრე)
+         with heavy(db):
+             return fn()
+@@ -218,7 +248,8 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db,
+     q = request.query_params
+     f = S.parse_filters(q)                      # „ფილტრები“ (2026-11-18): იგივე ფილტრები და უფლებები, რაც /stats-ში
+     f["since"] = (q.get("since") or "").strip()
+-    with heavy(db):
++    guard = SCHEDULE.published_view if SCHEDULE.enabled() else heavy
++    with guard(db):
+         rep = SR.full_report(db, ctx, f, source=(q.get("source") or "").strip() or None)
+     buf = io.BytesIO()
+     SR.full_workbook(rep).save(buf)
+@@ -232,7 +263,15 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db,
+ @router.get("/stats/export.xlsx", dependencies=[Depends(stats_slot)])
+ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
+     f = S.parse_filters(request.query_params)
+-    data = _cached_or("stats", ctx, f, (), db, lambda: compute(db, ctx, f))
++    by = _by(request.query_params.get("by") or "week")
++    comparison = None
++    if SCHEDULE.enabled():
++        with SCHEDULE.published_view(db):
++            data = compute(db, ctx, f)
++            if OS.allowed(ctx):
++                comparison = OS.series(db, ctx, f, by)
++    else:
++        data = _cached_or("stats", ctx, f, (), db, lambda: compute(db, ctx, f))
+     wb = Workbook()
+     ws = wb.active
+     ws.title = "ჯამური"
+@@ -269,9 +308,10 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db, scop
+         for i, c in enumerate([c for c in data["codes"] if c["count"]], 1):
+             w.append([i, c["code"], c["name"], c["group"], c["severity"], c["count"], c["share"], c["recommendation"]])
+     if OS.allowed(ctx):          # ოპერატორების შედარება — იგივე ფილტრები და იგივე რიცხვები, რაც /api/stats/operators
+-        by = _by(request.query_params.get("by") or "week")
+-        sr = (SNAP.peek_payload(SNAP.key("operators", ctx, f, (by,))) if SNAP.cacheable(ctx) else None) \
+-            or OS.series(db, ctx, f, by)   # ადრე — heavy()-ის გარეთ
++        sr = comparison
++        if sr is None:
++            sr = (SNAP.peek_payload(SNAP.key("operators", ctx, f, (by,))) if SNAP.cacheable(ctx) else None) \
++                or OS.series(db, ctx, f, by)
+         w = wb.create_sheet("ოპერატორები (შედარება)")
+         columns = ("passed", "checked", "negative", "negative_rate", "defects", "rechecked", "daily_avg")
+         w.append(["ოპერატორი"] + [f'{OS.METRICS[m]["label"]} ({OS.METRICS[m]["unit"]})' for m in columns]
+diff --git a/app/scope.py b/app/scope.py
+index 8eaa86a..95b779d 100644
+--- a/app/scope.py
++++ b/app/scope.py
+@@ -21,14 +21,14 @@ from . import domain as D
+ from .models import ItemPerson, QcEvent, QcItem, Team, TeamMember
+ 
+ 
+-def items_of(column, kind, user_id):
++def items_of(column, kind, user_id, *, item=QcItem, people=ItemPerson):
+     """`QcItem.id IN (ოქმები, სადაც <column> = user ∪ ოქმის ადამიანებში user / kind)` — იგივე შედეგი, რაც
+     `column == user OR EXISTS(item_people …)`, ოღონდ ორივე ნაწილი ინდექსით იძებნება (ix_*_id, ix_people_user_kind) და
+     მთელი qc_items ყოველ მოთხოვნაზე აღარ გადაიკითხება (წარმადობა, 2026-11-17 — 52 ათასი ოქმი). ალიასებით —
+     გარე მოთხოვნის QcItem / ItemPerson არ „შეიწოვება"."""
+-    qi, ip = aliased(QcItem), aliased(ItemPerson)
+-    return QcItem.id.in_(union(select(qi.id).where(getattr(qi, column) == user_id),
+-                               select(ip.item_id).where(ip.kind == kind, ip.user_id == user_id)))
++    qi, ip = aliased(item), aliased(people)
++    return item.id.in_(union(select(qi.id).where(getattr(qi, column) == user_id).correlate(None),
++                             select(ip.item_id).where(ip.kind == kind, ip.user_id == user_id).correlate(None)))
+ 
+ 
+ def manager_id(user):
+@@ -37,17 +37,17 @@ def manager_id(user):
+     return getattr(user, "acting_for_id", None) or user.id
+ 
+ 
+-def item_filter(ctx):
++def item_filter(ctx, *, item=QcItem, people=ItemPerson):
+     """WHERE პირობა აქტიური როლისთვის (სტატისტიკისთვისაც)."""
+     u, r = ctx.user, ctx.role
+     if r in (D.ADMIN, D.QC_MANAGER, D.COORDINATOR, D.HEAD_OF_SERVICE):
+         return true()
+     if r == D.QC_OPERATOR:
+-        return QcItem.operator_id == u.id
++        return item.operator_id == u.id
+     if r == D.FIELD_MANAGER:
+-        return items_of("field_manager_id", D.P_MANAGER, manager_id(u))
++        return items_of("field_manager_id", D.P_MANAGER, manager_id(u), item=item, people=people)
+     if r == D.SURVEYOR:
+-        return items_of("protocol_creator_id", D.P_SURVEYOR, u.id)
++        return items_of("protocol_creator_id", D.P_SURVEYOR, u.id, item=item, people=people)
+     return false()
+ 
+ 
+diff --git a/app/services/operator_stats.py b/app/services/operator_stats.py
+index 4e86bb3..922fdbb 100644
+--- a/app/services/operator_stats.py
++++ b/app/services/operator_stats.py
+@@ -78,7 +78,7 @@ def _label(d: dt.date, by: str) -> str:
+ 
+ 
+ def _range(f, by):
+-    today = dt.datetime.now(S.TBILISI).date()
++    today = S.stats_today()
+     lo, hi = S._day(f.get("date_from")), S._day(f.get("date_to"))
+     hi = min(hi or today, today)
+     if lo is None:
+diff --git a/app/services/stat_reports.py b/app/services/stat_reports.py
+index 9e4a29e..cf587ab 100644
+--- a/app/services/stat_reports.py
++++ b/app/services/stat_reports.py
+@@ -38,7 +38,7 @@ def allowed(ctx) -> bool:
+ 
+ 
+ def _period(f, kind):
+-    today = dt.datetime.now(S.TBILISI).date()
++    today = S.stats_today()
+     hi = min(S._day(f.get("date_to")) or today, today)
+     lo = S._day(f.get("date_from")) or hi - dt.timedelta(days=4 if kind != "weekly" else 27)
+     lo = min(lo, hi)
+@@ -300,7 +300,7 @@ def _weekday_idx(cols):
+ def full_period(f):
+     """(lo, hi, since): hi — date_to ან დღეს (შაბათ-კვირას — წინა პარასკევი); lo — hi-ის კვირის ორშაბათი;
+     since — `since` ან D.REPORT_SINCE (1 ივლისი)."""
+-    today = dt.datetime.now(S.TBILISI).date()
++    today = S.stats_today()
+     hi = min(S._day(f.get("date_to")) or today, today)
+     while hi.weekday() >= 5:
+         hi -= dt.timedelta(days=1)
+diff --git a/app/services/stats.py b/app/services/stats.py
+index 1b60630..4b3d4c4 100644
+--- a/app/services/stats.py
++++ b/app/services/stats.py
+@@ -25,13 +25,14 @@
+   ოპერატორის შეცდომა / QC მენეჯერის შეფასება / ცრუ გასწორება — მხოლოდ შეზღუდულ ნაწილში
+ """
+ import datetime as dt
++from contextvars import ContextVar
+ import functools
+ import json
+ import statistics
+ from collections import defaultdict
+ from pathlib import Path
+ 
+-from sqlalchemy import and_, case, exists, func, or_, select
++from sqlalchemy import BigInteger, MetaData, and_, case, cast, exists, func, or_, select
+ from sqlalchemy.orm import aliased
+ 
+ from .. import domain as D
+@@ -46,6 +47,13 @@ RECHECK_CONFIRM, RECHECK_RETURN = ("qc_confirmed",), ("qc_returned",)
+ RECHECK_CLARIFY = ("clarification_resolved",)      # რეალური გადაწყვეტა; „დამატებითი კითხვა“ არ ითვლება
+ RECHECK_NO_FIX = ("qc_closed_no_fix",)           # დაიხურა გამოსწორების გარეშე (2026-11-19) — ცალკე, „გასწორდა“ არა
+ RECHECK_ACTIONS = RECHECK_CONFIRM + RECHECK_RETURN + RECHECK_CLARIFY + RECHECK_NO_FIX
++snapshot_cutoff = ContextVar("stats_snapshot_cutoff", default=None)
++
++_live = MetaData()
++_live_item = aliased(QcItem, QcItem.__table__.to_metadata(_live, schema="public").alias("live_stats_item"),
++                     adapt_on_names=True)
++_live_people = aliased(ItemPerson, ItemPerson.__table__.to_metadata(_live, schema="public").alias("live_stats_people"),
++                       adapt_on_names=True)
+ 
+ 
+ def _recheck_q(*where):
+@@ -133,8 +141,8 @@ def _work_operator(checked):
+              .where(ev.item_id == QcItem.id, actions).order_by(ev.id).limit(1).correlate(QcItem).scalar_subquery())
+     # Excel's D value already had its own operator before subsequent platform activity.
+     stamp = QcItem.checked_at if checked else QcItem.first_sent_at
+-    return func.nullif(case((legacy_calendar(stamp), _original_assignment()),
+-                            else_=func.coalesce(first, _original_assignment())), 0)
++    actor = case((legacy_calendar(stamp), None), else_=first)
++    return func.nullif(func.coalesce(actor, _original_assignment()), 0)
+ 
+ 
+ def sender_operator():
+@@ -233,7 +241,12 @@ def passed_condition():
+ 
+ def conditions(ctx, f, checked_only=True, db=None, *, operator_col=None):
+     """db-ით კოდის / ჯგუფის / სიმძიმის ფილტრი QC მენეჯერის მიერ უარყოფილ კოდს არ ითვლის (code_decisions)."""
+-    c = [scope.item_filter(ctx), QcItem.state != D.ARCHIVED]   # არქივი (წაშლილი) — სტატისტიკაში არა, ნებისმიერი წინა მდგომარეობიდან
++    access = scope.item_filter(ctx)
++    if snapshot_cutoff.get() is not None and ctx.role in (*D.FIELD_ROLES, D.QC_OPERATOR):
++        # Metrics and filters use frozen facts; the item's authorization uses its current owners.
++        current = scope.item_filter(ctx, item=_live_item, people=_live_people)
++        access = QcItem.id.in_(select(_live_item.id).where(_live_item.state != D.ARCHIVED, current).correlate(None))
++    c = [access, QcItem.state != D.ARCHIVED]
+     if checked_only:
+         c.append(QcItem.checked_at.is_not(None))
+     c.extend(work_date_conditions(QcItem.checked_at, f))
+@@ -384,6 +397,11 @@ LOCAL_TZ = None                                        # None = სერვე
+ MAX_DAYS = 400                                         # დღიური ხედის შევსების ზედა ზღვარი (ცარიელი დღეები)
+ 
+ 
++def stats_today():
++    cutoff = snapshot_cutoff.get()
++    return (cutoff.astimezone(TBILISI) if cutoff is not None else dt.datetime.now(TBILISI)).date()
++
++
+ def _day(s):
+     try:
+         return dt.date.fromisoformat(s or "")
+@@ -402,7 +420,7 @@ DECISION_COUNTS = ("checked", *D.VERDICTS)
+ def decision_days(db, ctx, f):
+     """Current verdict by the date of first verdict, the same dated cohort as KPI."""
+     q = select(QcItem.checked_at, QcItem.verdict, legacy_calendar(QcItem.checked_at)).where(
+-        conditions(ctx, f, db=db))
++        conditions(ctx, f, db=db)).execution_options(yield_per=1000)
+     days = {}
+     for ts, verdict, excel in db.execute(q):
+         counts = days.setdefault(work_day(ts, excel), dict.fromkeys(DECISION_COUNTS, 0))
+@@ -438,13 +456,13 @@ def trend(db, ctx, f, by="week", *, days=None):
+         return []
+     first, last = min(buckets), max(buckets)
+     if by == "day":                                    # დღიური — არჩეული პერიოდის ფარგლებში ცარიელი დღეებიც (≤ დღეს)
+-        today = dt.datetime.now(TBILISI).date()
++        today = stats_today()
+         lo, hi = _day(f.get("date_from")), _day(f.get("date_to"))     # თბილისის კალენდარული დღე
+         if lo:
+             first = min(first, max(lo, last - dt.timedelta(days=MAX_DAYS)))
+         if hi:
+             last = max(last, min(hi, today))
+-    this_year = dt.datetime.now(TBILISI).year
++    this_year = stats_today().year
+     out, cur = [], first
+     while cur <= last:
+         b = buckets.get(cur, dict.fromkeys(keys, 0))
+@@ -479,8 +497,9 @@ def by_operator(db, ctx, f):
+                              func.sum(case((QcItem.return_count > 0, 1), else_=0)).label("returned"))
+                       .where(dated).group_by(checked_by)).all()
+     active = defaultdict(set)
+-    for op, ts, excel in db.execute(select(checked_by, QcItem.checked_at, legacy_calendar(QcItem.checked_at))
+-                                    .where(dated)):
++    active_days = (select(checked_by, QcItem.checked_at, legacy_calendar(QcItem.checked_at))
++                   .where(dated).execution_options(yield_per=1000))
++    for op, ts, excel in db.execute(active_days):
+         active[op].add(work_day(ts, excel))
+     readiness = defaultdict(dict)
+     for op, state, count in db.execute(select(QcItem.operator_id, QcItem.state, func.count(QcItem.id))
+@@ -696,7 +715,7 @@ def response_times(db, ctx, f, group=None):
+     rows = db.execute(select(QcItem.sent_at, QcItem.field_responded_at, QcItem.is_legacy,
+                              QcItem.field_manager_id)
+                       .where(conditions(ctx, f, db=db), QcItem.sent_at.is_not(None),
+-                             QcItem.field_responded_at.is_not(None))).all()
++                             QcItem.field_responded_at.is_not(None)).execution_options(yield_per=1000))
+     if group == "manager":
+         per = defaultdict(list)
+         for s_, r_, _l, m in rows:
+@@ -704,17 +723,23 @@ def response_times(db, ctx, f, group=None):
+             if d >= 0:
+                 per[m].append(d)
+         return {m: round(statistics.median(v), 1) for m, v in per.items() if v}
+-    vals = [(r_ - s_).total_seconds() / 86400 for s_, r_, _l, _m in rows]
+-    vals = [v for v in vals if v >= 0]
+-    legacy = sum(1 for _s, _r, l, _m in rows if l)
++    vals, legacy, total = [], 0, 0
++    for sent, responded, imported, _manager_id in rows:
++        d = (responded - sent).total_seconds() / 86400
++        if d >= 0:
++            vals.append(d)
++        legacy += bool(imported)
++        total += 1
+     if not vals:
+         return {"response_median": None, "response_p75": None, "response_n": 0,
+                 "response_legacy_share": 0}
+     vals.sort()
+-    return {"response_median": round(statistics.median(vals), 1),
+-            "response_p75": round(vals[int(0.75 * (len(vals) - 1))], 1),
+-            "response_n": len(vals),
+-            "response_legacy_share": round(100.0 * legacy / len(rows)) if rows else 0}
++    n = len(vals)
++    median = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
++    return {"response_median": round(median, 1),
++            "response_p75": round(vals[int(0.75 * (n - 1))], 1),
++            "response_n": n,
++            "response_legacy_share": round(100.0 * legacy / total)}
+ 
+ 
+ def restricted(db, ctx, f):
+@@ -728,13 +753,21 @@ def restricted(db, ctx, f):
+     if scope.can_see_qc_error_stats(ctx):
+         s_ = lambda c: func.sum(case((c, 1), else_=0))
+         op = checked_operator()
++        by_actor = (select(op.label("actor_id"), func.count(QcItem.id).label("checked"),
++                           s_(QcItem.qc_error.is_(True)).label("qc_errors"),
++                           s_(QcItem.both_right.is_(True)).label("both_right"),
++                           s_(QcItem.dispute_count > 0).label("disputed"),
++                           s_(QcItem.verdict == D.NEGATIVE).label("negative"),
++                           s_(operator_error_clause(db)).label("error_items"))
++                    .where(cond).group_by(op).subquery())
++        # An unknown former assignee has no User row. Keep their checked count
++        # under the unresolved group, as before, without attributing their errors.
++        errors = case((and_(User.id.is_(None), by_actor.c.actor_id.is_not(None)), 0), else_=by_actor.c.error_items)
++        count_cols = ("checked", "qc_errors", "both_right", "disputed", "negative")
+         rows = db.execute(select(User.id, User.full_name.label("name"),
+-                                 func.count(QcItem.id).label("checked"),
+-                                 s_(QcItem.qc_error.is_(True)).label("qc_errors"),
+-                                 s_(QcItem.both_right.is_(True)).label("both_right"),
+-                                 s_(QcItem.dispute_count > 0).label("disputed"),
+-                                 s_(QcItem.verdict == D.NEGATIVE).label("negative"))
+-                          .select_from(QcItem).outerjoin(User, User.id == op).where(cond)
++                                 *(cast(func.sum(by_actor.c[col]), BigInteger).label(col) for col in count_cols),
++                                 cast(func.sum(errors), BigInteger).label("error_items"))
++                          .select_from(by_actor).outerjoin(User, User.id == by_actor.c.actor_id)
+                           .group_by(User.id, User.full_name)).all()
+         per = {r.id: {**dict(r._mapping), **{m: 0 for m in D.REVIEW_MARKS}, "reviewed": 0, "qc_partial_errors": 0}
+                for r in rows}
+@@ -747,9 +780,10 @@ def restricted(db, ctx, f):
+                 if op_id in per:
+                     per[op_id]["qc_partial_errors"] += 1
+         rev_src = {"manual": 0, "legacy": 0}
+-        for op_id, marks, src in db.execute(select(op, QcReview.marks, QcReview.source)
+-                                            .join(QcReview, QcReview.item_id == QcItem.id)
+-                                            .where(cond)):
++        review_rows = (select(op, QcReview.marks, QcReview.source)
++                       .join(QcReview, QcReview.item_id == QcItem.id)
++                       .where(cond).execution_options(yield_per=1000))
++        for op_id, marks, src in db.execute(review_rows):
+             d = per.get(op_id)
+             if d is None:
+                 continue
+@@ -758,14 +792,8 @@ def restricted(db, ctx, f):
+             for m in marks or []:
+                 if m in d:
+                     d[m] += 1
+-        # შეცდომის % (2026-11-19): ოქმები operator_error_clause-ით (ერთხელ ოქმზე; ისტორიული + ახალი) ÷ შემოწმებული
+-        for op_id, n in db.execute(select(op, func.count(QcItem.id))
+-                                   .where(cond, operator_error_clause(db)).group_by(op)):
+-            if op_id in per:
+-                per[op_id]["error_items"] = n
+         for d in per.values():
+             d["errors_total"] = d["qc_errors"] + sum(d[m] for m in D.ERROR_MARKS)
+-            d.setdefault("error_items", 0)
+             d["error_rate"] = round(100.0 * d["error_items"] / d["checked"], 1) if d["checked"] else None
+         out["qc_errors"] = sorted(per.values(), key=lambda x: -x["errors_total"])
+         out["review_sources"] = rev_src
+@@ -809,16 +837,16 @@ def trend_by_operator(db, ctx, f, max_days=366):
+     """ოპერატორი × დღე — იგივე თარიღი და ჭრილი, რაც `trend(by="day")`-ში (checked_at, თბილისის დროით, `conditions`).
+     მხოლოდ მონაცემიანი დღეები. დიაპაზონი ≤ max_days (date_from-ის გარეშე — date_to-მდე ბოლო max_days დღე).
+     active_day_avg = შემოწმებული ÷ აქტიური დღე (≥1 შემოწმება) — „აქტიური დღის საშუალო“ (სალომე, 2026-11-17)."""
+-    today = dt.datetime.now(TBILISI).date()
++    today = stats_today()
+     hi = min(_day(f.get("date_to")) or today, today)
+     lo = _day(f.get("date_from")) or hi - dt.timedelta(days=max_days - 1)
+     lo = max(min(lo, hi), hi - dt.timedelta(days=max_days - 1))
+     ff = {**f, "date_from": lo.isoformat(), "date_to": hi.isoformat()}
+     per = defaultdict(lambda: defaultdict(lambda: {"checked": 0, "positive": 0, "negative": 0, "recommendation": 0}))
+     op_expr = checked_operator()
+-    for op, ts, verdict, excel in db.execute(select(op_expr, QcItem.checked_at, QcItem.verdict,
+-                                                   legacy_calendar(QcItem.checked_at))
+-                                            .where(conditions(ctx, ff, db=db, operator_col=op_expr))):
++    trend_rows = (select(op_expr, QcItem.checked_at, QcItem.verdict, legacy_calendar(QcItem.checked_at))
++                  .where(conditions(ctx, ff, db=db, operator_col=op_expr)).execution_options(yield_per=1000))
++    for op, ts, verdict, excel in db.execute(trend_rows):
+         if op is None:
+             continue
+         d = per[op][work_day(ts, excel).isoformat()]
+diff --git a/app/services/stats_scheduler.py b/app/services/stats_scheduler.py
+new file mode 100644
+index 0000000..b02f8f1
+--- /dev/null
++++ b/app/services/stats_scheduler.py
+@@ -0,0 +1,281 @@
++"""Scheduled refresh and read admission for published statistics."""
++import contextlib
++import datetime as dt
++import hmac
++import json
++import logging
++import os
++import threading
++from types import SimpleNamespace
++from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
++
++from fastapi import HTTPException
++from fastapi.encoders import jsonable_encoder
++from sqlalchemy import text
++from sqlalchemy.exc import SQLAlchemyError
++
++from .. import domain as D
++from ..db import SessionLocal
++from ..security import Ctx
++from . import heavy as H
++from . import report_adjustments as RA
++from . import stats as S
++from . import stats_snapshot_store as STORE
++from . import stats_snapshots as SNAP
++
++log = logging.getLogger("qcp.stats.schedule")
++MACHINE_PATH = "/internal/stats/scheduled-refresh"
++HOURS = (9, 13, 18)
++ROLES = (D.ADMIN, D.QC_MANAGER, D.COORDINATOR, D.HEAD_OF_SERVICE)
++RETRY = dt.timedelta(minutes=5)
++MANUAL_DEDUP = dt.timedelta(seconds=30)
++TICK = 60
++try:
++    TZ = ZoneInfo("Asia/Tbilisi")
++except ZoneInfoNotFoundError:
++    TZ = S.TBILISI                 # Windows Python may have no IANA zone database.
++
++
++def enabled():
++    return os.environ.get("QCP_STATS_SCHEDULED") == "1"
++
++
++def schedule(now):
++    now = now.astimezone(TZ)
++    today = [now.replace(hour=h, minute=0, second=0, microsecond=0) for h in HOURS]
++    latest = max([today[-1] - dt.timedelta(days=1)] + [slot for slot in today if slot <= now])
++    upcoming = min([today[0] + dt.timedelta(days=1)] + [slot for slot in today if slot > now])
++    return latest, upcoming
++
++
++def authorized(ctx):
++    return ctx.role in RA.MANAGERS and SNAP._plain(ctx)
++
++
++def authenticate_wake(request):
++    token = os.environ.get("QCP_STATS_SCHEDULE_TOKEN", "")
++    if not enabled() or len(token) < 32:
++        raise HTTPException(404, "Not Found")
++    expected = ("Bearer " + token).encode()
++    if not hmac.compare_digest(request.headers.get("authorization", "").encode(), expected):
++        raise HTTPException(401, "Unauthorized", headers={"WWW-Authenticate": "Bearer"})
++
++
++def _unavailable():
++    return HTTPException(503, "სტატისტიკის განახლებული მონაცემები ჯერ მზადდება.",
++                         headers={"Retry-After": str(H.RETRY_AFTER_S)})
++
++
++def _metadata(state, now, ctx, running):
++    return {
++        "last_successful_refresh_at": state["last_successful_refresh_at"],
++        "next_scheduled_refresh_at": schedule(now)[1],
++        "refresh_in_progress": bool(running or (state["manual_requested_at"] and
++                                               (not state["retry_at"] or state["retry_at"] <= now))),
++        "refresh_failed": state["failed_at"] is not None,
++        "can_refresh": authorized(ctx),
++    }
++
++
++def refresh_state(ctx):
++    now = dt.datetime.now(TZ)
++    if not enabled():
++        raise HTTPException(404, "Not Found")
++    with SessionLocal() as db:
++        if not STORE.configured(db):
++            raise _unavailable()
++        state = STORE.state(db)
++        return _metadata(state, now, ctx, not STORE.writer_lock(db, shared=True))
++
++
++def request_manual(ctx):
++    if not enabled():
++        raise HTTPException(404, "Not Found")
++    if not authorized(ctx):
++        raise HTTPException(403, "სტატისტიკის განახლების უფლება არ გაქვთ.")
++    now = dt.datetime.now(TZ)
++    with SessionLocal.begin() as db:
++        if not STORE.configured(db):
++            raise _unavailable()
++        db.execute(text("SET LOCAL lock_timeout = '750ms'"))
++        # pg_locks is not a queue. A busy worker already satisfies a duplicate click.
++        if STORE.writer_lock(db, shared=True):
++            db.execute(text("""
++                UPDATE qcp_stats.refresh_state SET manual_requested_at=:now, retry_at=NULL
++                WHERE singleton AND manual_requested_at IS NULL
++                  AND (last_successful_refresh_at IS NULL OR last_successful_refresh_at <= :dedup)
++            """), {"now": now, "dedup": now - MANUAL_DEDUP})
++    background.wake.set()
++    return refresh_state(ctx)
++
++
++@contextlib.contextmanager
++def as_of(cutoff):
++    token = S.snapshot_cutoff.set(cutoff)
++    try:
++        yield
++    finally:
++        S.snapshot_cutoff.reset(token)
++
++
++def _stage_defaults(db, slot, cutoff):
++    STORE.set_search_path(db, slot)
++    with as_of(cutoff):
++        for role in ROLES:
++            # These views have the same effective access regardless of viewer identity.
++            ctx = Ctx(SimpleNamespace(id=None), role)
++            data = SNAP._computers["stats"](db, ctx, SNAP.default_filters(), ())
++            STORE.put_payload(db, slot, "stats", role, json.dumps(jsonable_encoder(data)))
++        # The operator series uses the same metric and global scope for all four allowed roles.
++        ctx = Ctx(SimpleNamespace(id=None), D.ADMIN)
++        operators = SNAP._computers["operators"](db, ctx, SNAP.default_filters(), ("week",))
++        STORE.put_payload(db, slot, "operators", "*", json.dumps(jsonable_encoder(operators)))
++
++
++def run_once(now=None, *, prepare=_stage_defaults):
++    """Build at most one due or manually requested generation, using one checkout."""
++    now = now if now is not None else dt.datetime.now(TZ)
++    due, _ = schedule(now)
++    try:
++        with SessionLocal.begin() as db:
++            if db.get_bind().dialect.name != "postgresql":
++                return "unavailable"
++            db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
++            db.execute(text(f"SET LOCAL statement_timeout = {H.STATEMENT_MS}"))
++            db.execute(text("SET LOCAL lock_timeout = '750ms'"))
++            db.execute(text("SET LOCAL jit = off"))
++            if not STORE.configured(db):
++                return "unavailable"
++            if not STORE.writer_lock(db):
++                return "busy"
++            before = STORE.state(db)
++            if before["retry_at"] and now < before["retry_at"]:
++                return "backoff"
++            scheduled_due = not before["covered_slot_at"] or before["covered_slot_at"] < due
++            if not scheduled_due and before["manual_requested_at"] is None:
++                return "idle"
++            if not STORE.heavy_lock(db):
++                return "busy"
++            slot = 1 if before["slot"] == 0 else 0
++            cutoff = db.scalar(text("SELECT transaction_timestamp()"))
++            budget = int(os.environ.get("QCP_STATS_STORAGE_MIB", "96")) * 2**20
++            try:
++                with db.begin_nested():
++                    STORE.stage(db, slot)
++                    prepare(db, slot, cutoff)
++                    sizes = STORE.footprint(db)
++                    if sum(heap + indexes for _, heap, indexes in sizes) > budget:
++                        raise STORE.SnapshotTooLarge()
++                    # The test clock can be supplied independently of PostgreSQL's wall clock.
++                    covered = due if cutoff >= due else before["covered_slot_at"]
++                    db.execute(text("""
++                        UPDATE qcp_stats.refresh_state SET slot=:slot, generation=generation+1,
++                            cutoff_at=:cutoff, last_successful_refresh_at=clock_timestamp(),
++                            covered_slot_at=:covered, manual_requested_at=NULL,
++                            failed_at=NULL, retry_at=NULL, failure_category=NULL
++                        WHERE singleton
++                    """), {"slot": slot, "cutoff": cutoff, "covered": covered})
++            except STORE.SnapshotBusy:
++                return "busy"
++            except Exception as exc:
++                category = type(exc).__name__
++                db.execute(text("""
++                    UPDATE qcp_stats.refresh_state SET failed_at=clock_timestamp(),
++                        retry_at=:retry, failure_category=:category WHERE singleton
++                """), {"retry": now + RETRY, "category": category})
++                log.warning("Scheduled statistics refresh failed (%s)", category)
++                return "failed"
++            return "published"
++    except SQLAlchemyError as exc:
++        log.warning("Scheduled statistics transaction failed (%s)", type(exc).__name__)
++        return "failed"
++
++
++def _get_default(db, published, endpoint, ctx, f, extra):
++    if not SNAP.cacheable(ctx) or not SNAP._is_default(f):
++        return None
++    if endpoint == "stats" and not extra:
++        role = ctx.role
++    elif endpoint == "operators" and extra == ("week",):
++        role = "*"
++    else:
++        return None
++    return STORE.default_payload(db, published["slot"], endpoint, role)
++
++
++@contextlib.contextmanager
++def published_view(db):
++    """Pinned facts for custom views and exports. Ends before serializing an XLSX."""
++    db.rollback()
++    with H.heavy(db):
++        if not STORE.configured(db):
++            raise _unavailable()
++        published = STORE.pin(db)
++        if published is None:
++            raise _unavailable()
++        # One heavy calculation across instances. The light default path never acquires it.
++        if not STORE.heavy_lock(db):
++            raise H._busy()
++        db.execute(text("SET LOCAL jit = off"))
++        with as_of(published["cutoff_at"]):
++            yield published
++
++
++def get(endpoint, ctx, f, extra=()):
++    now = dt.datetime.now(TZ)
++    with SessionLocal() as db:
++        if not STORE.configured(db):
++            raise _unavailable()
++        published = STORE.pin(db)
++        if published is None:
++            raise _unavailable()
++        payload = _get_default(db, published, endpoint, ctx, f, extra)
++        if payload is not None:
++            meta = _metadata(published, now, ctx, not STORE.writer_lock(db, shared=True))
++            return {**payload, **meta, "computed_at": published["last_successful_refresh_at"]}, "published"
++        cacheable = SNAP.cacheable(ctx)
++        k = ("scheduled", published["generation"], *SNAP.key(endpoint, ctx, f, extra))
++        existing = SNAP.lookup(k) if cacheable else None
++        if existing is not None:
++            meta = _metadata(published, now, ctx, not STORE.writer_lock(db, shared=True))
++            return {**existing["payload"], **meta, "computed_at": published["last_successful_refresh_at"]}, "hit"
++        # The quick read transaction has ended before entering the heavy guard.
++        cache_generation = SNAP.generation()
++        with published_view(db) as published:
++            k = ("scheduled", published["generation"], *SNAP.key(endpoint, ctx, f, extra))
++            payload = SNAP._computers[endpoint](db, ctx, f, extra)
++        if cacheable:
++            SNAP.store(k, payload, cache_generation)
++        meta = _metadata(published, now, ctx, False)
++        return {**payload, **meta, "computed_at": published["last_successful_refresh_at"]}, "published-filter"
++
++
++class Background:
++    def __init__(self):
++        self.stop = threading.Event()
++        self.wake = threading.Event()
++        self.thread = None
++
++    def start(self):
++        if enabled() and (self.thread is None or not self.thread.is_alive()):
++            self.stop.clear()
++            self.thread = threading.Thread(target=self._run, name="qcp-stats-scheduled", daemon=True)
++            self.thread.start()
++
++    def _run(self):
++        while not self.stop.is_set():
++            try:
++                run_once()
++            except Exception as exc:
++                log.warning("Scheduled statistics loop failed (%s)", type(exc).__name__)
++            self.wake.wait(TICK)
++            self.wake.clear()
++
++    def shutdown(self):
++        self.stop.set()
++        self.wake.set()
++        if self.thread is not None:
++            self.thread.join(timeout=5)
++
++
++background = Background()
+diff --git a/app/services/stats_snapshot_store.py b/app/services/stats_snapshot_store.py
+new file mode 100644
+index 0000000..d99bea4
+--- /dev/null
++++ b/app/services/stats_snapshot_store.py
+@@ -0,0 +1,174 @@
++"""Durable statistics facts and atomic publication on PostgreSQL."""
++from sqlalchemy import text
++
++CONTROL = "qcp_stats"
++SLOTS = ("qcp_stats_a", "qcp_stats_b")
++LOCK_NS = 7317
++WRITER = 0
++
++# Column lists are static application SQL. The aliases preserve the existing metric queries.
++ITEM_COLUMNS = (
++    "id", "both_right", "cadcode", "checked_at", "close_reason", "dispute_count",
++    "false_fix_count", "field_manager_id", "field_responded_at", "field_response",
++    "first_sent_at", "is_legacy", "kind", "operator_id", "original_verdict",
++    "protocol_number", "protocol_creator_id", "qc_error", "return_count", "sent_at",
++    "state", "verdict", "zone",
++)
++FACTS = {
++    "qc_items": (
++        ", ".join(ITEM_COLUMNS)
++        + ", json_build_object('sent_at_import_time', legacy_extra->'sent_at_import_time') AS legacy_extra",
++        "WHERE state <> 'archived'",
++        ("(id)", "(operator_id)", "(checked_at)", "(first_sent_at)", "(field_manager_id)",
++         "(protocol_creator_id)", "(protocol_number)", "(cadcode varchar_pattern_ops)"),
++    ),
++    "qc_events": (
++        "id, item_id, at, actor_id, actor_role, action, "
++        "json_build_object('from', CASE WHEN action='reassigned' THEN data->'from' END, "
++        "'to', CASE WHEN action='decision_changed' THEN data->'to' END, "
++        "'verdict', data->'verdict', 'date_unknown', data->'date_unknown', "
++        "'code_decisions', CASE WHEN action IN ('qcm_stand','qcm_field_right','qcm_both_right') "
++        "THEN data->'code_decisions' END, 'decision_event_id', "
++        "CASE WHEN action='decision_changed' THEN data->'decision_event_id' END) AS data, "
++        "NULL::text AS comment, NULL::varchar(24) AS from_state, "
++        "NULL::varchar(24) AS to_state, approx",
++        "",
++        ("(id)", "(item_id)", "(action, item_id)", "(at)"),
++    ),
++    "item_people": ("item_id, kind, user_id", "", ("(item_id, kind)", "(user_id, kind)")),
++    "qc_item_codes": ("item_id, code", "", ("(item_id)", "(code)")),
++    "qc_reviews": ("item_id, marks, source", "", ("(item_id)",)),
++    "report_adjustments": (
++        "id, operator_id, day, kind, delta, obligation_pct, created_at, created_by_id, "
++        "revoked_at, revoked_by_id, NULL::text AS note",
++        "WHERE revoked_at IS NULL", ("(operator_id, day)",),
++    ),
++    "defect_codes": (
++        "code, name, \"group\", severity, page, description, sort, active", "", ("(code)",),
++    ),
++}
++DECISIONS = "decision_change_requests"
++REQUIRED = (*FACTS, DECISIONS, "default_payloads")
++
++
++def migration_sql():
++    yield f"CREATE SCHEMA IF NOT EXISTS {CONTROL}"
++    yield f"""CREATE TABLE IF NOT EXISTS {CONTROL}.refresh_state (
++        singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
++        slot smallint CHECK (slot IN (0, 1)),
++        generation bigint NOT NULL DEFAULT 0,
++        cutoff_at timestamptz,
++        last_successful_refresh_at timestamptz,
++        covered_slot_at timestamptz,
++        manual_requested_at timestamptz,
++        failed_at timestamptz,
++        retry_at timestamptz,
++        failure_category text
++    )"""
++    yield f"INSERT INTO {CONTROL}.refresh_state (singleton) VALUES (true) ON CONFLICT DO NOTHING"
++    for schema in SLOTS:
++        yield f"CREATE SCHEMA IF NOT EXISTS {schema}"
++        for name, (columns, _, indexes) in FACTS.items():
++            yield f"CREATE TABLE IF NOT EXISTS {schema}.{name} AS SELECT {columns} FROM public.{name} WITH NO DATA"
++            for number, keys in enumerate(indexes):
++                yield f"CREATE INDEX IF NOT EXISTS ix_{name}_{number} ON {schema}.{name} {keys}"
++        yield f"""CREATE TABLE IF NOT EXISTS {schema}.{DECISIONS} (
++            id integer, decision_event_id integer, to_decision varchar(24), item_id integer, status varchar(20)
++        )"""
++        yield f"""CREATE TABLE IF NOT EXISTS {schema}.default_payloads (
++            endpoint text NOT NULL, role text NOT NULL, body jsonb NOT NULL, PRIMARY KEY (endpoint, role)
++        )"""
++
++
++def configured(db):
++    return db.get_bind().dialect.name == "postgresql" and db.scalar(
++        text("SELECT to_regclass('qcp_stats.refresh_state') IS NOT NULL")
++    )
++
++
++def state(db):
++    return db.execute(text(f"SELECT * FROM {CONTROL}.refresh_state WHERE singleton")).mappings().one()
++
++
++def writer_lock(db, *, shared=False):
++    func = "pg_try_advisory_xact_lock_shared" if shared else "pg_try_advisory_xact_lock"
++    return db.scalar(text(f"SELECT {func}(:namespace, :key)"), {"namespace": LOCK_NS, "key": WRITER})
++
++
++def heavy_lock(db):
++    return db.scalar(text("SELECT pg_try_advisory_xact_lock(:namespace, 3)"), {"namespace": LOCK_NS})
++
++
++def slot_lock(db, slot, *, shared):
++    func = "pg_try_advisory_xact_lock_shared" if shared else "pg_try_advisory_xact_lock"
++    return db.scalar(text(f"SELECT {func}(:namespace, :key)"), {"namespace": LOCK_NS, "key": slot + 1})
++
++
++def set_search_path(db, slot):
++    schema = SLOTS[slot]
++    relations = [schema + "." + name for name in REQUIRED]
++    present = db.scalar(text("SELECT bool_and(to_regclass(name) IS NOT NULL) FROM unnest(CAST(:names AS text[])) AS t(name)"),
++                        {"names": relations})
++    if not present:
++        raise RuntimeError("Incomplete statistics snapshot schema")
++    db.execute(text(f"SET LOCAL search_path TO pg_catalog, {schema}, public, pg_temp"))
++
++
++def pin(db):
++    """READ COMMITTED recheck prevents pinning a slot that has since been recycled."""
++    published = state(db)
++    for _ in range(3):
++        slot = published["slot"]
++        if slot is None:
++            return None
++        if not slot_lock(db, slot, shared=True):
++            return None
++        current = state(db)
++        if current["generation"] == published["generation"]:
++            set_search_path(db, slot)
++            return current
++        published = current
++    return None
++
++
++def stage(db, slot):
++    schema = SLOTS[slot]
++    if not slot_lock(db, slot, shared=False):
++        raise SnapshotBusy()
++    db.execute(text(f"TRUNCATE {', '.join(schema + '.' + name for name in REQUIRED)}"))
++    for name, (columns, where, _) in FACTS.items():
++        db.execute(text(f"INSERT INTO {schema}.{name} SELECT {columns} FROM public.{name} {where}"))
++    if db.scalar(text("SELECT to_regclass('public.decision_change_requests') IS NOT NULL")):
++        db.execute(text(f"""INSERT INTO {schema}.{DECISIONS}
++            SELECT id, decision_event_id, to_decision, item_id, status
++            FROM public.{DECISIONS} WHERE status = 'approved'"""))
++    for name in (*FACTS, DECISIONS):
++        db.execute(text(f"ANALYZE {schema}.{name}"))
++
++
++class SnapshotBusy(Exception):
++    """The older slot still has an active reader."""
++
++
++class SnapshotTooLarge(Exception):
++    """The staging build exceeded its relation footprint budget."""
++
++
++def footprint(db):
++    """Exact PostgreSQL relation bytes at this point, excluding WAL and sort spill."""
++    return db.execute(text("""
++        SELECT n.nspname, sum(pg_table_size(c.oid))::bigint, sum(pg_indexes_size(c.oid))::bigint
++        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
++        WHERE n.nspname IN ('qcp_stats', 'qcp_stats_a', 'qcp_stats_b') AND c.relkind = 'r'
++        GROUP BY n.nspname
++    """)).all()
++
++
++def default_payload(db, slot, endpoint, role):
++    return db.scalar(text(f"SELECT body FROM {SLOTS[slot]}.default_payloads WHERE endpoint=:ep AND role=:role"),
++                     {"ep": endpoint, "role": role})
++
++
++def put_payload(db, slot, endpoint, role, body):
++    db.execute(text(f"INSERT INTO {SLOTS[slot]}.default_payloads VALUES (:ep, :role, CAST(:body AS jsonb))"),
++               {"ep": endpoint, "role": role, "body": body})
+diff --git a/app/services/stats_snapshots.py b/app/services/stats_snapshots.py
+index fca65c7..c4b2189 100644
+--- a/app/services/stats_snapshots.py
++++ b/app/services/stats_snapshots.py
+@@ -32,7 +32,7 @@ import threading
+ import time
+ from collections import OrderedDict
+ 
+-from sqlalchemy import Delete, Insert, Update, event, inspect
++from sqlalchemy import Delete, Insert, Update, event, inspect, text
+ from sqlalchemy.orm import Session
+ 
+ from .. import scope
+@@ -252,6 +252,10 @@ def note_use(k, endpoint, ctx, f, extra):
+ 
+ def _compute_with(db, endpoint, ctx, f, extra):
+     with H.heavy(db):
++        if endpoint == "stats" and db.get_bind().dialect.name == "postgresql":
++            # On the small PostgreSQL instance, compiling these one-off aggregates
++            # took longer than executing them. Rollback restores the session setting.
++            db.execute(text("SET LOCAL jit = off"))
+         return _computers[endpoint](db, ctx, f, extra)
+ 
+ 
+@@ -428,7 +432,9 @@ class Background:
+     def _run(self):
+         while not self.stop.wait(BG_TICK):
+             try:
+-                refresh_due(self.stop)
++                from . import stats_scheduler
++                if not stats_scheduler.enabled():
++                    refresh_due(self.stop)
+             except Exception as ex:                         # noqa: BLE001 — ნაკადი არ კვდება
+                 log.warning("stats background loop: %s", type(ex).__name__)
+             try:                                            # T-073: ვადიანი წერილები (QCP_MAIL=1; lazy fallback — /mail/badge)
+diff --git a/scripts/migrate_stats_snapshots.py b/scripts/migrate_stats_snapshots.py
+new file mode 100644
+index 0000000..70de154
+--- /dev/null
++++ b/scripts/migrate_stats_snapshots.py
+@@ -0,0 +1,48 @@
++"""Prepare isolated statistics schemas. Default mode only checks prerequisites."""
++import argparse
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++from app.services.stats_snapshot_store import FACTS, migration_sql  # noqa: E402
++
++import perf_indexes as P  # noqa: E402
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--expect-db")
++    parser.add_argument("--print-sql", action="store_true")
++    parser.add_argument("--apply", action="store_true")
++    args = parser.parse_args()
++    if args.print_sql:
++        if args.apply:
++            parser.error("--print-sql cannot be combined with --apply")
++        print(";\n".join(migration_sql()) + ";")
++        return
++    if not args.expect_db:
++        parser.error("--expect-db is required")
++    try:
++        with P._connect(read_only=not args.apply, statement_ms=30_000) as conn, conn.transaction():
++            db, superuser, can_create = conn.execute(
++                "SELECT current_database(), rolsuper, has_database_privilege(current_database(), 'CREATE') "
++                "FROM pg_roles WHERE rolname=current_user"
++            ).fetchone()
++            if db != args.expect_db or superuser or not can_create:
++                raise ValueError("Unexpected database or role privileges")
++            if conn.execute("SHOW transaction_read_only").fetchone()[0] != ("off" if args.apply else "on"):
++                raise ValueError("Unexpected transaction mode")
++            for table, (columns, _, _) in FACTS.items():
++                conn.execute(f"SELECT {columns} FROM public.{table} WHERE false")
++            if args.apply:
++                for statement in migration_sql():
++                    conn.execute(statement)
++    except ValueError as exc:
++        raise SystemExit(f"STOP: {exc}") from None
++    except Exception as exc:
++        raise SystemExit(f"STOP: {type(exc).__name__} SQLSTATE={getattr(exc, 'sqlstate', None) or 'unknown'}") from None
++    print("APPLIED" if args.apply else "READ-ONLY PREFLIGHT PASS")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/test_stats_data_backend.py b/tests/test_stats_data_backend.py
+index 04d83c7..79162cf 100644
+--- a/tests/test_stats_data_backend.py
++++ b/tests/test_stats_data_backend.py
+@@ -6,7 +6,7 @@ import io
+ import pytest
+ from fastapi.testclient import TestClient
+ from openpyxl import load_workbook
+-from sqlalchemy import select
++from sqlalchemy import select, text
+ from sqlalchemy.exc import IntegrityError
+ 
+ from app import domain as D
+@@ -19,6 +19,7 @@ from app.services import plan_adjustments as PA
+ from app.services import report_adjustments as RA
+ from app.services import stat_reports as SR
+ from app.services import stats as S
++from app.services import stats_snapshots as SNAP
+ 
+ 
+ def _item(db, operator, seq, verdict, stamp=None, legacy=False):
+@@ -91,6 +92,59 @@ def test_completed_work_stays_with_the_actor(db, people, monkeypatch):
+     assert SR.error_rates(db, ctx, f, stamp.date(), stamp.date()) == {first: (1, 1)}
+ 
+ 
++def test_restricted_preserves_unresolved_actor_error_counts(db, people):
++    op = people["op"].id
++    stamp = dt.datetime(2026, 11, 9, 10)
++    unresolved = _item(db, op, 5, D.NEGATIVE, stamp)
++    missing_user = _item(db, op, 6, D.NEGATIVE, stamp)
++    resolved = _item(db, op, 7, D.NEGATIVE, stamp)
++    for item in (unresolved, missing_user, resolved):
++        item.qc_error = True
++    db.add_all([
++        QcEvent(item_id=unresolved.id, action="sent", actor_role=D.QC_MANAGER,
++                data={"verdict": D.NEGATIVE}, at=stamp),
++        QcEvent(item_id=missing_user.id, action="reassigned", data={"from": 999_999}, at=stamp),
++    ])
++    db.commit()
++
++    ctx = Ctx(people["qcm"], D.QC_MANAGER)
++    rows = {r["id"]: r for r in S.restricted(db, ctx, S.parse_filters({}))["qc_errors"]}
++    assert (rows[None]["checked"], rows[None]["qc_errors"], rows[None]["error_items"]) == (2, 2, 1)
++    assert rows[None]["error_rate"] == 50.0
++    assert (rows[op]["checked"], rows[op]["error_items"]) == (1, 1)
++
++
++def test_response_time_stream_retains_original_denominator(db, people):
++    op = people["op"].id
++    manager = people["mgr"].id
++    stamp = dt.datetime(2026, 11, 9, 10)
++    for i, (days, legacy) in enumerate(((2, False), (4, True), (-1, True)), start=8):
++        item = _item(db, op, i, D.NEGATIVE, stamp, legacy=legacy)
++        item.sent_at, item.field_responded_at = stamp, stamp + dt.timedelta(days=days)
++        item.field_manager_id = manager
++    db.commit()
++
++    ctx = Ctx(people["qcm"], D.QC_MANAGER)
++    filters = S.parse_filters({})
++    assert S.response_times(db, ctx, filters) == {
++        "response_median": 3.0, "response_p75": 2.0, "response_n": 2, "response_legacy_share": 67,
++    }
++    assert S.response_times(db, ctx, filters, group="manager") == {manager: 3.0}
++
++
++def test_dashboard_jit_change_stays_within_its_postgresql_transaction(db, monkeypatch):
++    if db.get_bind().dialect.name != "postgresql":
++        pytest.skip("PostgreSQL session setting")
++    original = db.scalar(text("SHOW jit"))
++    show_jit = lambda session, *_args: session.scalar(text("SHOW jit"))
++    monkeypatch.setitem(SNAP._computers, "stats", show_jit)
++    monkeypatch.setitem(SNAP._computers, "reports", show_jit)
++
++    assert SNAP._compute_with(db, "stats", None, {}, ()) == "off"
++    assert db.scalar(text("SHOW jit")) == original
++    assert SNAP._compute_with(db, "reports", None, {}, ()) == original
++
++
+ def test_shared_plan_ledger_preview_edit_revoke(db, people):
+     op, op2, author = people["op"].id, people["op2"].id, people["qcm"]
+     day = dt.date(2026, 7, 1)
+diff --git a/tests/test_stats_scheduled_pg.py b/tests/test_stats_scheduled_pg.py
+new file mode 100644
+index 0000000..eaa3006
+--- /dev/null
++++ b/tests/test_stats_scheduled_pg.py
+@@ -0,0 +1,175 @@
++"""Focused schedule/atomic publication tests on an isolated PostgreSQL test database."""
++from concurrent.futures import ThreadPoolExecutor
++import datetime as dt
++from threading import Event
++
++import pytest
++from fastapi.testclient import TestClient
++from sqlalchemy import text
++
++from app import domain as D
++from app.db import SessionLocal
++from app.main import app
++from app.models import QcEvent, QcItem
++from app.security import Ctx
++from app.services import stats as S
++from app.services import stats_scheduler as Q
++from app.services import stats_snapshot_store as STORE
++from app.services import stats_snapshots as SNAP
++
++ORIGIN = {"Origin": "http://testserver"}
++TOKEN = "isolated-synthetic-schedule-secret-123"
++
++
++def test_tbilisi_slot_boundaries():
++    utc = dt.timezone.utc
++    for hour, minute, latest, upcoming in (
++        (4, 59, 18, 9), (5, 0, 9, 13), (9, 0, 13, 18),
++        (12, 0, 13, 18), (14, 0, 18, 9),
++    ):
++        now = dt.datetime(2026, 12, 10, hour, minute, tzinfo=utc)
++        before, after = Q.schedule(now)
++        assert (before.hour, after.hour) == (latest, upcoming)
++        assert before <= now < after
++        assert before.utcoffset() == dt.timedelta(hours=4)
++
++
++@pytest.fixture
++def scheduled(people, db, monkeypatch):
++    url = db.get_bind().url
++    if url.get_backend_name() != "postgresql":
++        pytest.skip("PG16 snapshot store")
++    assert url.host in {"localhost", "127.0.0.1", "::1"} and url.database.startswith("qcp_test")
++    assert db.scalar(text("SELECT current_setting('server_version_num')::int")) // 10000 == 16
++    assert not db.scalar(text("SELECT rolsuper FROM pg_roles WHERE rolname=current_user"))
++    for ddl in STORE.migration_sql():
++        db.execute(text(ddl))
++    for slot in STORE.SLOTS:
++        db.execute(text(f"TRUNCATE {', '.join(slot + '.' + table for table in STORE.REQUIRED)}"))
++    db.execute(text("DELETE FROM qcp_stats.refresh_state"))
++    db.execute(text("INSERT INTO qcp_stats.refresh_state (singleton) VALUES (true)"))
++    stamp = dt.datetime.now().replace(microsecond=0)
++    item = QcItem(protocol_number="9900150", cadcode="202.77.00.01.000.010", operator_id=people["op"].id,
++                  field_manager_id=people["mgr"].id, protocol_creator_id=people["sv"].id,
++                  zone="01", kind=D.SYSTEMATIC, state=D.CLOSED, verdict=D.POSITIVE,
++                  original_verdict=D.POSITIVE, checked_at=stamp, first_sent_at=stamp)
++    db.add(item)
++    db.flush()
++    db.add(QcEvent(item_id=item.id, action="sent", actor_id=people["op"].id,
++                   actor_role=D.QC_OPERATOR, comment="synthetic private note", data={"verdict": D.POSITIVE,
++                    "private_note": "synthetic private note"}))
++    db.commit()
++    monkeypatch.setenv("QCP_STATS_SCHEDULED", "1")
++    monkeypatch.setenv("QCP_STATS_SCHEDULE_TOKEN", TOKEN)
++    SNAP.clear()
++    return item
++
++
++def login(people, who, role):
++    client = TestClient(app, follow_redirects=False)
++    assert client.post("/login/demo", headers=ORIGIN,
++                       data={"role": role, "user_id": people[who].id}).status_code == 303
++    return client
++
++
++def pending(db):
++    db.execute(text("UPDATE qcp_stats.refresh_state SET manual_requested_at=clock_timestamp(), retry_at=NULL"))
++    db.commit()
++
++
++def test_default_survives_restart_and_stays_frozen(scheduled, people, db, monkeypatch):
++    admin = login(people, "admin", D.ADMIN)
++    assert admin.get("/api/stats").status_code == 503
++    assert Q.run_once() == "published"
++    assert Q.run_once() == "idle"
++    before = admin.get("/api/stats")
++    assert before.status_code == 200 and before.headers["x-stats-snapshot"] == "published"
++    assert before.json()["kpi"]["positive"] == 1
++    assert before.json()["source"] == "all" and before.json()["can_refresh"]
++    scheduled.verdict = D.NEGATIVE
++    db.commit()
++    SNAP.clear()
++    real = SNAP._computers["stats"]
++
++    def reject_default(db, ctx, filters, extra):
++        assert not SNAP._is_default(filters)
++        return real(db, ctx, filters, extra)
++
++    monkeypatch.setitem(SNAP._computers, "stats", reject_default)
++    with ThreadPoolExecutor(max_workers=3) as pool:
++        futures = [pool.submit(lambda: login(people, "admin", D.ADMIN).get("/api/stats")) for _ in range(3)]
++        results = [future.result(timeout=15) for future in futures]
++    assert all(r.status_code == 200 and r.json()["kpi"] == before.json()["kpi"] for r in results)
++    filtered = admin.get("/api/stats?protocol=9900150&verdict=positive")
++    assert filtered.status_code == 200 and filtered.json()["kpi"]["positive"] == 1
++    assert admin.get("/stats/export.xlsx?protocol=9900150").status_code == 200
++    with SessionLocal() as fresh:
++        assert STORE.state(fresh)["generation"] == 1
++        assert fresh.scalar(text("SELECT comment IS NULL AND NOT (data::jsonb ? 'private_note') "
++                                 "FROM qcp_stats_a.qc_events LIMIT 1"))
++
++
++@pytest.mark.parametrize(("old", "new", "role", "column"), [
++    ("op", "op2", D.QC_OPERATOR, "operator_id"),
++    ("mgr", "mgr2", D.FIELD_MANAGER, "field_manager_id"),
++    ("sv", "sv2", D.SURVEYOR, "protocol_creator_id"),
++])
++def test_published_filter_enforces_current_item_scope(scheduled, people, db, old, new, role, column):
++    assert Q.run_once() == "published"
++    first, second = Ctx(people[old], role), Ctx(people[new], role)
++    filters = S.parse_filters({"protocol": scheduled.protocol_number})
++    assert Q.get("stats", first, filters)[0]["kpi"]["checked"] == 1
++    setattr(scheduled, column, people[new].id)
++    db.commit()
++    assert Q.get("stats", first, filters)[0]["kpi"]["checked"] == 0
++    assert Q.get("stats", second, filters)[0]["kpi"]["checked"] == 1
++
++
++def test_worker_overlap_slot_pin_failure_and_auth(scheduled, people, db):
++    admin = login(people, "admin", D.ADMIN)
++    manager = login(people, "qcm", D.QC_MANAGER)
++    operator = login(people, "op", D.QC_OPERATOR)
++    assert operator.post("/api/stats/refresh", headers=ORIGIN).status_code == 403
++    assert not operator.get("/api/stats/refresh-state").json()["can_refresh"]
++    assert admin.post("/api/stats/refresh").status_code == 403
++    assert admin.post(Q.MACHINE_PATH).status_code == 401
++    assert admin.post(Q.MACHINE_PATH, headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 202
++    assert Q.run_once() == "published"
++    db.execute(text("UPDATE qcp_stats.refresh_state SET last_successful_refresh_at=clock_timestamp()-interval '1 minute'"))
++    db.commit()
++    assert manager.post("/api/stats/refresh", headers=ORIGIN).status_code == 202
++    started, release = Event(), Event()
++
++    def overlapping(db, slot, cutoff):
++        started.set()
++        assert release.wait(15)
++        Q._stage_defaults(db, slot, cutoff)
++
++    with SessionLocal() as old, ThreadPoolExecutor(max_workers=1) as executor:
++        assert STORE.pin(old)["slot"] == 0
++        job = executor.submit(Q.run_once, prepare=overlapping)
++        try:
++            assert started.wait(15)
++            assert admin.get("/api/stats").status_code == 200
++            assert admin.get("/api/stats/refresh-state").json()["refresh_in_progress"]
++            assert manager.post("/api/stats/refresh", headers=ORIGIN).status_code == 202
++            assert Q.run_once() == "busy"
++        finally:
++            release.set()
++        assert job.result(timeout=20) == "published"
++        pending(db)
++        assert Q.run_once() == "busy"
++        assert old.scalar(text("SELECT count(*) FROM qc_items")) == 1
++
++    def fail(*_args):
++        raise RuntimeError("simulated failure before publish")
++
++    assert Q.run_once(prepare=fail) == "failed"
++    after = admin.get("/api/stats")
++    assert after.status_code == 200 and after.json()["kpi"]["positive"] == 1
++    assert after.json()["refresh_failed"]
++    assert STORE.state(db)["generation"] == 2
++    pending(db)
++    assert Q.run_once() == "published"
++    assert not admin.get("/api/stats/refresh-state").json()["refresh_failed"]
++    assert Q.run_once() == "idle"
