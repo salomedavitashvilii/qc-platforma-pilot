@@ -30,6 +30,9 @@
   const kpi = (box, items) => { if (box) box.innerHTML = items.map(([k, v, s, c]) => `<div class="ins-kpi${c ? ' k-' + c : ''}"><span class="k">${esc(k)}</span><span class="v">${v}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`).join(''); };
   const empty = (el, t) => { const c = echarts.getInstanceByDom(el); if (c) c.dispose(); el.style.height = '120px'; el.innerHTML = `<p class="ins-empty">${esc(t)}</p>`; };
 
+  // ღერძის წარწერა: ECharts-ის width + overflow:'truncate' + containLabel ქართულ სახელს მარცხნიდან ჭრიდა (პირველი ასო);
+  // ამიტომ სახელი JS-ით მოკლდება ბოლოდან, სრული — tooltip-ში
+  const short = (s) => { s = String(s ?? ''); return s.length > 28 ? s.slice(0, 27) + '…' : s; };
   // ჰორიზონტალური სვეტები (ოპერატორი / მენეჯერი) — ერთი ან რამდენიმე სერია
   function hbars(el, names, series, o) {
     o = o || {};
@@ -40,10 +43,10 @@
     c.setOption({
       animationDuration: 250, textStyle: { fontFamily: FONT }, color: series.map((s) => s.color),
       legend: series.length > 1 ? { top: 0, left: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: C.muted, fontSize: 12 } } : undefined,
-      grid: { left: 8, right: 56, top: series.length > 1 ? 30 : 8, bottom: 6, containLabel: true },
+      grid: { left: 12, right: 56, top: series.length > 1 ? 30 : 8, bottom: 6, containLabel: true },
       tooltip: Object.assign({}, tip, { valueFormatter: o.pct ? (v) => pc(v) : (v) => fmt(v) }),
       xAxis: { type: 'value', max: o.max, axisLabel: { color: C.muted, formatter: o.pct ? '{value}%' : '{value}' }, splitLine: { lineStyle: { color: C.grid } } },
-      yAxis: { type: 'category', inverse: true, data: names, axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.ink, fontSize: 12, width: 170, overflow: 'truncate' } },
+      yAxis: { type: 'category', inverse: true, data: names, axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.ink, fontSize: 12, margin: 10, formatter: short } },
       series: series.map((s) => ({ name: s.name, type: 'bar', stack: o.stack ? 'a' : undefined, barMaxWidth: 18, data: s.data,
         itemStyle: { borderRadius: o.stack ? 0 : [0, 4, 4, 0] },
         label: { show: !o.stack || o.pct, position: o.stack ? 'inside' : 'right', color: o.stack ? '#fff' : C.muted, fontSize: 11,
@@ -195,6 +198,7 @@
     rsSec.querySelectorAll('[data-view-for]').forEach((s) => views(s, s.closest('.ins-pane'), `rs-${s.dataset.viewFor}`, 'chart'));
   }
   window.addEventListener('qcp:stats', (e) => { last = e.detail; draw(); });
+  if (window.QCP_STATS_LAST) { last = window.QCP_STATS_LAST; draw(); }   // ქეშიდან ჩატვირთვა ამ სკრიპტამდე დასრულდა
   let t = null;
   window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 120); });
   document.addEventListener('qcp:theme', () => { colors(); draw(); });

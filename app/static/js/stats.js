@@ -909,7 +909,86 @@
   }
 
   // Report tables and their downloads use the same server aggregation.
-  let repType = 'daily', repSeq = 0;
+  // შეჯამება (ნაგულისხმევი): კომპაქტური მაჩვენებლები + ოპერატორების / დინამიკის დიაგრამა; დეტალური ცხრილი — უცვლელი.
+  // მხოლოდ სერვერის ველები და მათი ჯამი (totals, values, total, active_day_avg, negative_pct, rechecked_total) — ახალი ფორმულა არ არის.
+  let repType = 'daily', repSeq = 0, repData = null;
+  const REP_VIEW_KEY = 'qcp-stats-rep-view:v1';
+  const repSec = document.getElementById('reports');
+  const shown = (el) => !!(el && el.getClientRects().length);
+  function repView(v) {
+    if (!repSec) return;
+    repSec.dataset.view = v === 'table' ? 'table' : 'sum';
+    repSec.querySelectorAll('#rep-view [data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === repSec.dataset.view)));
+  }
+  let repV = 'sum'; try { repV = localStorage.getItem(REP_VIEW_KEY) || 'sum'; } catch (e) { /* private mode */ }
+  repView(repV);
+  const repViewSeg = document.getElementById('rep-view');
+  if (repViewSeg) repViewSeg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    repView(b.dataset.v); try { localStorage.setItem(REP_VIEW_KEY, b.dataset.v); } catch (x) { /* private mode */ }
+    drawRep();
+  });
+  function repSummary() {
+    const box = document.getElementById('rep-kpis');
+    if (!box || !repData) return;
+    const { kind, data, rechecks } = repData;
+    const tot = (data.totals && data.totals.total) || 0;
+    const colTot = (data.totals && data.totals.columns) || [];
+    const active = data.rows.filter((r) => r.total);
+    const top = active.slice().sort((a, b) => b.total - a.total)[0];
+    let peak = -1; colTot.forEach((v, i) => { if (v > (peak < 0 ? 0 : colTot[peak])) peak = i; });
+    const rc = rechecks.reduce((a, r) => a + (r.rechecked_total || 0), 0);
+    const per = data.date_from && data.date_to ? `${dm(data.date_from)}.${data.date_from.slice(0, 4)} – ${dm(data.date_to)}.${data.date_to.slice(0, 4)}` : '';
+    const item = (k, v, s, c) => `<div class="ins-kpi${c ? ' k-' + c : ''}"><span class="k">${esc(k)}</span><span class="v">${v}</span>${s ? `<span class="s">${esc(s)}</span>` : ''}</div>`;
+    box.innerHTML = item('შემოწმებული სულ', fmt(tot), per, 'blue') +
+      item('აქტიური ოპერატორი', fmt(active.length), `${fmt(data.rows.length)}-დან`) +
+      (top ? item('ყველაზე მეტი', fmt(top.total), top.label) : '') +
+      (peak >= 0 ? item(kind === 'weekly' ? 'პიკური კვირა' : 'პიკური დღე', fmt(colTot[peak]), data.columns[peak].label) : '') +
+      (kind === 'daily' && rechecks.length ? item('დაბრუნებული პასუხი დამუშავდა', fmt(rc), `${fmt(rechecks.length)} ოპერატორი`, 'rec') : '');
+    const h = document.getElementById('rep-dyn-h');
+    if (h) h.textContent = kind === 'weekly' ? 'შემოწმებული კვირების მიხედვით' : 'შემოწმებული დღეების მიხედვით';
+  }
+  function drawRep() {
+    if (!repData || !repSec || repSec.hidden) return;
+    const { kind, data } = repData;
+    const opsEl = document.getElementById('ch-rep-ops'), dynEl = document.getElementById('ch-rep-dyn');
+    if (shown(opsEl)) {                                             // დამალულ / აკეცილ კონტეინერს არ ხატავს — გაშლისას resize ხატავს
+      const rows = data.rows.filter((r) => r.total).sort((a, b) => b.total - a.total);
+      opsEl.style.height = Math.max(200, rows.length * 28 + 50) + 'px';
+      const ch = chart('ch-rep-ops'); ch.resize();
+      ch.setOption(Object.assign(base(), {
+        animationDuration: 300,
+        grid: { left: 12, right: 48, top: 6, bottom: 6, containLabel: true },
+        tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (ps) => {
+          const r = rows[ps[0].dataIndex];
+          return `<b>${esc(r.label)}</b><br>შემოწმებული: <b>${fmt(r.total)}</b><br>აქტიური დღის საშუალო: <b>${fmt(r.active_day_avg)}</b>` +
+            (r.active_days ? ` (${fmt(r.active_days)} დღე)` : '') + `<br>უარყოფითი გადაწყვეტილებების %: <b>${pct(r.negative_pct)}</b>`;
+        } }),
+        xAxis: Object.assign(axisVal(), { type: 'value', minInterval: 1 }),
+        yAxis: Object.assign(axisCat(), { type: 'category', inverse: true, data: rows.map((r) => r.label), axisLabel: { color: C.ink, fontFamily: FONT, fontSize: 12, margin: 10, formatter: (v) => (v.length > 28 ? v.slice(0, 27) + '…' : v) } }),
+        series: [{ type: 'bar', name: 'შემოწმებული', barMaxWidth: 18, data: rows.map((r) => r.total), itemStyle: { color: C.series, borderRadius: [0, 4, 4, 0] },
+          label: { show: true, position: 'right', color: C.muted, fontSize: 11, formatter: (p) => fmt(p.value) } }],
+      }), true);
+      if (!rows.length) ch.setOption({ graphic: { type: 'text', left: 'center', top: 'middle', style: { text: 'არჩეულ პერიოდში შემოწმება არ არის.', fill: C.muted, fontSize: 13, fontFamily: FONT } } });
+    }
+    if (shown(dynEl)) {
+      const cols = data.columns, vals = (data.totals && data.totals.columns) || [];
+      dynEl.style.height = '260px';
+      const ch = chart('ch-rep-dyn'); ch.resize();
+      const many = cols.length > 31;
+      ch.setOption(Object.assign(base(), {
+        animationDuration: 300,
+        grid: { left: 8, right: 12, top: 12, bottom: many ? 40 : 8, containLabel: true },
+        tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => fmt(v) }),
+        xAxis: Object.assign(axisCat(), { type: 'category', data: cols.map((c) => c.label) }),
+        yAxis: Object.assign(axisVal(), { type: 'value', minInterval: 1 }),
+        dataZoom: many ? [{ type: 'slider', height: 16, bottom: 6, startValue: cols.length - 31, endValue: cols.length - 1, brushSelect: false }, { type: 'inside' }] : [],
+        series: [{ type: 'bar', name: 'შემოწმებული', barMaxWidth: kind === 'weekly' ? 34 : 22, data: vals, itemStyle: { color: C.series, borderRadius: [4, 4, 0, 0] } }],
+      }), true);
+    }
+  }
+  let repT = 0;
+  window.addEventListener('resize', () => { clearTimeout(repT); repT = setTimeout(drawRep, 120); });   // აკეცილი სექციის გაშლა → resize
   const repSeg = document.getElementById('rep-type');
   if (repSeg) repSeg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-rep]');
@@ -929,6 +1008,7 @@
     const kind = repType, request = ++repSeq, parent = loadSeq, query = params();
     const current = () => request === repSeq && parent === loadSeq;
     box.textContent = 'იტვირთება…';
+    repData = null;
     try {
       const { data } = await getJSON(`/api/stats/reports/${kind}`, query, true, current);
       if (!current()) return;
@@ -949,13 +1029,19 @@
           `<tr><th scope="row">${esc(r.label)}</th>${r.rechecked.map((v) => cell(fmt(v))).join('')}${cell(fmt(r.rechecked_total))}</tr>`).join('') +
         '</tbody></table>' : '';
       box.innerHTML = '<table class="data compact rep"><thead><tr><th>ოპერატორი</th>' + columns + headings +
-        '</tr></thead><tbody>' + rows + '</tbody></table>' + detail + `<p class="hint rep-note">${esc(data.definitions)} ` +
-        `<a href="/stats/reports/${kind}.xlsx?${esc(query.toString())}" download>Excel — იგივე ფილტრები</a></p>`;
+        '</tr></thead><tbody>' + rows + '</tbody></table>' + detail;
+      const note = document.getElementById('rep-note');
+      if (note) note.innerHTML = `${esc(data.definitions)} <a href="/stats/reports/${kind}.xlsx?${esc(query.toString())}" download>Excel — იგივე ფილტრები</a>`;
+      repData = { kind, data, rechecks };
+      repSummary();
+      drawRep();
     } catch (e) {
       if (!current()) return;
       if (e.status === 401) { wipeAll(e.status); return; }
       if (e.status === 403) { sec.hidden = true; SC.dropApi(`/api/stats/reports/${kind}`); }
       box.textContent = 'რეპორტი ვერ ჩაიტვირთა.';
+      const k = document.getElementById('rep-kpis'); if (k) k.innerHTML = '';
+      ['ch-rep-ops', 'ch-rep-dyn'].forEach(dropChart);
     }
   }
 
@@ -1184,6 +1270,7 @@
       ], r.false_fix_by_manager, { sort: 'returns' });
     }
     // stats-insights.js (შეჯამებები / დიაგრამები) — იგივე პასუხი, ახალი მოთხოვნის გარეშე
+    window.QCP_STATS_LAST = d;      // stats-insights.js შეიძლება მოგვიანებით ჩაიტვირთოს (ქეშიდან ჩატვირთვა — microtask-ში, მის listener-მდე)
     try { window.dispatchEvent(new CustomEvent('qcp:stats', { detail: d })); } catch (e) { /* ძველი ბრაუზერი */ }
   }
 

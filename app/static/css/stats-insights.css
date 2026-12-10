@@ -119,3 +119,12 @@ table.ins-dec tfoot th, table.ins-dec tfoot td { border-top: 2px solid var(--bor
 .stats-refreshing::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: stats-pulse 1.2s ease-in-out infinite; }
 @keyframes stats-pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .stats-refreshing::before { animation: none; } }
+
+/* ყოველდღიური / კვირეული პროდუქტიულობა: შეჯამება (ორი დიაგრამა) ↔ დეტალური ცხრილი */
+#reports[data-view="sum"] [data-only]:not([data-only="sum"]),
+#reports[data-view="table"] [data-only]:not([data-only="table"]) { display: none !important; }
+.rep-charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.rep-charts .card { margin: 0; }
+#reports .rep-note { padding: 8px 2px 0; margin: 0; }
+#reports .rep-note:empty { display: none; }
+@media (max-width: 900px) { .rep-charts { grid-template-columns: minmax(0, 1fr); } }

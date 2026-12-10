@@ -165,7 +165,14 @@
 </span></h2>
       <p class="hint" id="rep-sub">პერიოდი, ოპერატორი და სხვა ფილტრები — ზედა ზოლიდან. დღე — შემოწმების თარიღი (თბილისის დროით).</p>
     </div>
-    <div class="card"><div class="card-body flush table-wrap" id="rep-table"></div></div>
+    <div class="ins-bar"><span class="seg" id="rep-view" role="group" aria-label="ხედი"><button type="button" data-v="sum" aria-pressed="true">შეჯამება</button><button type="button" data-v="table" aria-pressed="false">დეტალური ცხრილი</button></span></div>
+    <div class="ins-kpis" id="rep-kpis"></div>
+    <div class="rep-charts" data-only="sum">
+      <div class="card chart-card"><div class="card-head chart-title"><h3>შემოწმებული ოპერატორების მიხედვით</h3></div><div class="chart" id="ch-rep-ops" role="img" aria-label="შემოწმებული ოქმები ოპერატორების მიხედვით"></div></div>
+      <div class="card chart-card"><div class="card-head chart-title"><h3 id="rep-dyn-h">შემოწმებული დღეების მიხედვით</h3></div><div class="chart" id="ch-rep-dyn" role="img" aria-label="შემოწმებული ოქმები პერიოდის მიხედვით"></div></div>
+    </div>
+    <div class="card" data-only="table"><div class="card-body flush table-wrap" id="rep-table"></div></div>
+    <p class="hint rep-note" id="rep-note"></p>
   </section>
 
   {# T-063 §5: შემოწმებული პასუხები — Backend checked_answers (მხოლოდ QC მენეჯერი / ადმინი; სხვა როლს ველი არ მოდის → ბლოკი არ ჩანს) #}
