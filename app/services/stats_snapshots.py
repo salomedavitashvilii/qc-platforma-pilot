@@ -519,7 +519,7 @@ def _bulk(state):
     if not isinstance(stmt, (Update, Delete, Insert)):
         return
     table = getattr(getattr(stmt, "table", None), "name", None)
-    hit = table in ACCESS_TABLES
+    hit = table in INVALIDATING_TABLES
     if table == "qc_items":
         if isinstance(stmt, Delete):
             hit = True
