@@ -128,3 +128,47 @@ table.ins-dec tfoot th, table.ins-dec tfoot td { border-top: 2px solid var(--bor
 #reports .rep-note { padding: 8px 2px 0; margin: 0; }
 #reports .rep-note:empty { display: none; }
 @media (max-width: 900px) { .rep-charts { grid-template-columns: minmax(0, 1fr); } }
+
+/* პერიოდის ნავიგაცია (‹ პერიოდი › · მიმდინარე) — სექციის საკუთარი, ზედა ფილტრებს არ ცვლის */
+.pnav { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.pnav .pn-label { min-width: 11ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
+.pnav .pn-label small { font-weight: 400; color: var(--muted); }
+.pnav .pn-btn { min-width: 32px; padding: 0 8px; font-size: 17px; line-height: 1; }
+.pnav .btn[disabled] { opacity: .45; cursor: default; }
+.pnav select { width: auto; min-height: 31px; padding-top: 0; padding-bottom: 0; }
+.pn-range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pn-range[hidden] { display: none; }
+.pn-range input { width: auto; min-height: 31px; }
+
+/* დეტალური ცხრილები: სითბური უჯრები (წილი = მნიშვნელობა ÷ ცხრილის მაქსიმუმი), მიმაგრებული პირველი სვეტი, ჯამის ზოლი */
+table.hm-t th[scope=row] { position: sticky; left: 0; z-index: 1; background: var(--card); }
+table.hm-t thead th { white-space: nowrap; }
+table.hm-t thead th small { display: block; font-weight: 400; color: var(--muted); }
+table.hm-t td.hm { background: color-mix(in srgb, var(--accent) calc(var(--a, 0) * 32%), transparent); }
+table.hm-t td.hm0 { color: var(--muted); }
+table.hm-t tfoot th, table.hm-t tfoot td { border-top: 1px solid var(--border-strong, var(--hairline)); font-weight: 650; }
+.tbar { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; }
+.tbar i { display: block; flex: none; height: 6px; width: calc(var(--w, 0) * 64px); border-radius: 3px; background: var(--accent); opacity: .7; }
+.chk-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }
+.chk-cap h3 { margin: 0; font-size: 14px; }
+@media (max-width: 640px) { .pnav { margin-left: 0; } .tbar i { display: none; } }
+
+/* QC ოპერატორები → დეტალური ცხრილი: ჯგუფები, ფიქსირებული სათაური და სახელის სვეტი, ფერადი გადაწყვეტილებები */
+#t-operators { max-height: min(72vh, 680px); overflow: auto; }
+table.op-t { border-collapse: separate; border-spacing: 0; }
+table.op-t thead th { position: sticky; top: 0; z-index: 2; background: var(--card); white-space: nowrap; vertical-align: bottom; line-height: 1.25; }
+table.op-t thead tr + tr th { top: 29px; }
+table.op-t thead .g-row th { height: 29px; }
+table.op-t thead th.g-h { text-align: center; font-size: 11.5px; font-weight: 650; letter-spacing: .01em; color: var(--text-2); border-bottom: 1px solid var(--hairline); }
+table.op-t th[scope=row], table.op-t thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; }
+table.op-t thead th:first-child { z-index: 3; }
+table.op-t .op-name { white-space: nowrap; font-weight: 600; }
+table.op-t .g-start { border-left: 1px solid var(--hairline); }
+table.op-t tbody tr:hover th, table.op-t tbody tr:hover td { background: var(--sunk); }
+.dv { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.dv small { font-size: 11px; font-weight: 600; }
+.dv-pos small { color: var(--pos-ink); }
+.dv-rec small { color: var(--rec-ink); }
+.dv-neg small { color: var(--neg-ink); }
+.op-mix { display: flex; width: 72px; margin: 3px 0 0 auto; }
+@media (max-width: 640px) { #t-operators { max-height: 70vh; } table.op-t .op-name { white-space: normal; min-width: 9em; display: inline-block; } }

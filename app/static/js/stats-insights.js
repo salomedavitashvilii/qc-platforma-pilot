@@ -9,7 +9,8 @@
   const ROLE = root.dataset.role || '';
   const KEY = `qcp-stats-ins:v1:${ROLE}`;
   let ui = {}; try { ui = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { ui = {}; }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ui)); } catch (e) { /* private mode */ } };
+  delete ui.decOff; delete ui.chkWeek;            // პერიოდის არჩევანი — მხოლოდ ამ ვიზიტზე; ყოველი გახსნა მიმდინარეთი იწყება
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, ui, { decOff: undefined, chkWeek: undefined }))); } catch (e) { /* private mode */ } };
   const $ = (id) => document.getElementById(id);
   const FONT = '"Noto Sans Georgian", "Segoe UI", system-ui, sans-serif';
   const fmt = (n) => (n === null || n === undefined || Number.isNaN(n)) ? '—' : (Number.isInteger(n) ? n.toLocaleString('en-US').replace(/,/g, ' ') : (Math.round(n * 10) / 10).toString());
@@ -54,6 +55,20 @@
     }, true);
   }
 
+  // პერიოდის ნავიგაცია (‹ › მიმდინარე) — მხოლოდ ამ სექციის ხედი; ზედა ფილტრებს არ ცვლის
+  function navSet(id, label, canPrev, canNext, isCur) {
+    const nav = $(id); if (!nav) return;
+    nav.hidden = !label;
+    nav.querySelector('.pn-label').innerHTML = label || '';
+    nav.querySelector('[data-pn=prev]').disabled = !canPrev;
+    nav.querySelector('[data-pn=next]').disabled = !canNext;
+    nav.querySelector('[data-pn=cur]').disabled = !!isCur;
+  }
+  function navOn(id, fn) { const nav = $(id); if (nav) nav.addEventListener('click', (e) => { const b = e.target.closest('[data-pn]'); if (b && !b.disabled) fn(b.dataset.pn); }); }
+  // სითბური უჯრა: ფერის სიმკვრივე = მნიშვნელობა ÷ ცხრილის მაქსიმუმი (მხოლოდ ვიზუალი; რიცხვი უცვლელია)
+  const hm = (v, max, txt) => `<td class="num hm${v ? '' : ' hm0'}"${v && max ? ` style="--a:${(v / max).toFixed(3)}"` : ''}>${txt === undefined ? fmt(v || 0) : txt}</td>`;
+  const tbar = (v, max) => `<td class="num r-sum"><span class="tbar"><i style="--w:${max ? (v / max).toFixed(3) : 0}"></i><b>${fmt(v || 0)}</b></span></td>`;
+
   // ── 1. QC ოპერატორები ───────────────────────────────────────────
   const OPM = {
     passed: ['გავლილი ოქმები', 'blue'], checked: ['შემოწმებული (სტატუსით)', 'blue'], positive: ['დადებითი', 'pos'], negative: ['უარყოფითი', 'neg'],
@@ -89,9 +104,28 @@
     if (by === 'day') return (d.trend_daily || []).map((t) => ({ ...t, label: dLabel(t.day), short: t.label }));
     return (d.trend_monthly || []).map((t) => ({ ...t, label: `${MON[Number(t.month.slice(5, 7)) - 1]} ${t.month.slice(0, 4)}`, short: t.label }));
   }
+  // ფანჯარა: დღე — კალენდარული თვე, კვირა — 13 კვირა (კვარტალი), თვე — კალენდარული წელი; 0 = ბოლო ფანჯარა
+  function decWindow(all, by) {
+    const groups = [];
+    if (by === 'week') { for (let e = all.length; e > 0; e -= 13) groups.unshift(all.slice(Math.max(0, e - 13), e)); }
+    else {
+      const key = (r) => (by === 'day' ? r.day.slice(0, 7) : r.month.slice(0, 4));
+      all.forEach((r) => { const g = groups[groups.length - 1]; if (g && key(g[0]) === key(r)) g.push(r); else groups.push([r]); });
+    }
+    const off = Math.min(Math.max(0, ui.decOff || 0), Math.max(0, groups.length - 1));
+    const rows = groups[groups.length - 1 - off] || [];
+    let label = '';
+    if (rows.length) {
+      if (by === 'day') label = `${MON[Number(rows[0].day.slice(5, 7)) - 1]} ${rows[0].day.slice(0, 4)}`;
+      else if (by === 'month') label = rows[0].month.slice(0, 4);
+      else label = `${dLabel(rows[0].week_start)} – ${dLabel(rows[rows.length - 1].week_end)}`;
+    }
+    navSet('dec-nav', label, off < groups.length - 1, off > 0, off === 0);
+    return rows;
+  }
   function drawDec(d) {
     const pane = root.querySelector('.ins-pane[data-pane="dec"]'); if (!pane) return;
-    const by = ui.decBy || 'week', rows = decSeries(d, by).filter((r) => r.checked || r.positive || r.negative || r.recommendation);
+    const by = ui.decBy || 'week', rows = decWindow(decSeries(d, by), by).filter((r) => r.checked || r.positive || r.negative || r.recommendation);
     const ck = sum(rows, 'checked'), ps = sum(rows, 'positive'), rc = sum(rows, 'recommendation'), ng = sum(rows, 'negative');
     const undated = d.decisions_undated || {};
     kpi($('dec-kpis'), [['შემოწმებული', fmt(ck), rows.length ? `${rows[0].label.split(' – ')[0]} – ${rows[rows.length - 1].label.split(' – ').pop()}` : '', 'blue'],
@@ -136,14 +170,38 @@
     kpi($('chk-kpis'), [['გადამოწმებული პასუხი', fmt(tot), ca.period ? `${esc(dLabel(ca.period.date_from || ''))} – ${esc(dLabel(ca.period.date_to || ''))}`.replace(/undefined/g, '') : '', 'blue'],
       ['უნიკალური ოქმები', fmt(ca.period?.unique_items), ''],
       ['სპეციალისტი', fmt(per.filter((r) => r.total).length), 'პერიოდში აქტიური'], ['კვირა', fmt(weeks.length), ''], top && top.total ? ['ყველაზე მეტი', fmt(top.total), esc(top.label)] : null].filter(Boolean));
+    // დღიური: არჩეული კვირა — სპეციალისტი × სამუშაო დღე (სითბური უჯრები) + კვირის ჯამი; ნავიგაცია პასუხში არსებულ კვირებზე
+    const box = $('chk-table');
+    if (box) {
+      let i = weeks.findIndex((w) => w.key === ui.chkWeek); if (i < 0) i = weeks.length - 1;
+      const w = weeks[i];
+      navSet('chk-nav', w ? `კვირა ${esc(w.label)}` : '', i > 0, i < weeks.length - 1, i === weeks.length - 1);
+      if (!w || !(per || []).length) box.innerHTML = '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>';
+      else {
+        const cols = w.columns || [], rows = (w.rows || []).slice().sort((a, b) => (b.total || 0) - (a.total || 0));
+        const max = Math.max(0, ...rows.map((r) => Math.max(0, ...(r.values || []).map((v) => v || 0))));
+        const maxT = Math.max(0, ...rows.map((r) => r.total || 0));
+        const off = '<td class="num muted chk-off" title="არჩეული პერიოდის გარეთ">—</td>';
+        const dayTot = cols.map((c, k) => rows.reduce((a, r) => a + ((r.values || [])[k] || 0), 0));
+        box.innerHTML = !rows.length ? '<p class="empty">ამ კვირაში შემოწმებული პასუხი არ არის.</p>' :
+          `<table class="data compact rep hm-t"><thead><tr><th>სპეციალისტი</th>${cols.map((c) => { const [wd, dd] = String(c.label).split(' '); return `<th class="num${c.in_range ? '' : ' chk-off'}">${esc(wd)}<small>${esc(dd || '')}</small></th>`; }).join('')}<th class="num">კვირის ჯამი</th></tr></thead><tbody>` +
+          rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cols.map((c, k) => { const v = (r.values || [])[k]; return c.in_range && v !== null && v !== undefined ? hm(v, max) : (c.in_range ? hm(0, max) : off); }).join('')}${tbar(r.total, maxT)}</tr>`).join('') +
+          `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${cols.map((c, k) => (c.in_range ? `<td class="num">${fmt(dayTot[k])}</td>` : off)).join('')}<td class="num r-sum"><b>${fmt(rows.reduce((a, r) => a + (r.total || 0), 0))}</b></td></tr></tfoot></table>` +
+          '<p class="hint rep-note">სვეტი — სამუშაო დღე (ორშ.–პარ.); ფერის სიმკვრივე — რაოდენობა ცხრილის მაქსიმუმთან შედარებით; „—“ — დღე არჩეული პერიოდის გარეთაა.</p>';
+      }
+    }
+    // კვირეული: სპეციალისტი × კვირა (სითბური უჯრები) + პერიოდის ჯამი
     const wk = $('chk-weekly');
-    if (wk && visible(wk)) {
+    if (wk) {
       const ws = weeks.slice();
       const val = (w, id) => { const r = (w.rows || []).find((x) => x.operator_id === id); return r ? (r.total || 0) : 0; };
+      const pr = per.slice().sort((a, b) => (b.total || 0) - (a.total || 0));
+      const max = Math.max(0, ...ws.map((w) => Math.max(0, ...(w.rows || []).map((r) => r.total || 0))));
+      const maxT = Math.max(0, ...pr.map((r) => r.total || 0));
       wk.innerHTML = !per.length ? '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>' :
-        `<table class="data compact ins-dec"><thead><tr><th>სპეციალისტი</th>${ws.map((w) => `<th class="num nowrap">${esc(w.label)}</th>`).join('')}<th class="num">პერიოდის ჯამი</th></tr></thead><tbody>` +
-        per.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${ws.map((w) => `<td class="num">${fmt(val(w, r.operator_id))}</td>`).join('')}<td class="num"><b>${fmt(r.total || 0)}</b></td></tr>`).join('') +
-        `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${ws.map((w) => `<td class="num">${fmt(sum(w.rows || [], 'total'))}</td>`).join('')}<td class="num"><b>${fmt(tot)}</b></td></tr></tfoot></table>`;
+        `<table class="data compact rep hm-t"><thead><tr><th>სპეციალისტი</th>${ws.map((w) => `<th class="num nowrap">${esc(w.label)}</th>`).join('')}<th class="num">პერიოდის ჯამი</th></tr></thead><tbody>` +
+        pr.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${ws.map((w) => hm(val(w, r.operator_id), max)).join('')}${tbar(r.total, maxT)}</tr>`).join('') +
+        `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${ws.map((w) => `<td class="num">${fmt(sum(w.rows || [], 'total'))}</td>`).join('')}<td class="num r-sum"><b>${fmt(tot)}</b></td></tr></tfoot></table>`;
     }
     const el = $('ch-chk');
     if (el && visible(el)) { const r = per.slice().sort((a, b) => (b.total || 0) - (a.total || 0)); hbars(el, r.map((x) => x.label), [{ name: 'გადამოწმებული პასუხი', color: C.blue, data: r.map((x) => x.total || 0) }]); }
@@ -189,10 +247,17 @@
     tabs('ops-tabs', opsSec, 'opsTab');
     views($('opv-view'), opsSec.querySelector('.ins-pane[data-pane="ops"]'), 'opsView', 'chart');
     views($('dec-view'), opsSec.querySelector('.ins-pane[data-pane="dec"]'), 'decView', 'chart');
-    const by = $('dec-by'); if (by) { press(by, ui.decBy || 'week'); by.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; ui.decBy = b.dataset.v; save(); press(by, b.dataset.v); draw(); }); }
+    const by = $('dec-by'); if (by) { press(by, ui.decBy || 'week'); by.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; ui.decBy = b.dataset.v; ui.decOff = 0; save(); press(by, b.dataset.v); draw(); }); }
     const mt = $('opv-metric'); if (mt) { if (ui.opsMetric && OPM[ui.opsMetric] || ['dist', 'mix'].includes(ui.opsMetric)) mt.value = ui.opsMetric; mt.addEventListener('change', () => { ui.opsMetric = mt.value; save(); draw(); }); }
   }
   if (chk) views($('chk-view'), chk, 'chkView', 'sum');
+  navOn('chk-nav', (a) => {
+    const ws = (last && last.checked_answers && last.checked_answers.weeks) || [];
+    let i = ws.findIndex((w) => w.key === ui.chkWeek); if (i < 0) i = ws.length - 1;
+    i = a === 'prev' ? i - 1 : a === 'next' ? i + 1 : ws.length - 1;
+    ui.chkWeek = (ws[Math.max(0, Math.min(ws.length - 1, i))] || {}).key; save(); draw();
+  });
+  navOn('dec-nav', (a) => { ui.decOff = a === 'prev' ? (ui.decOff || 0) + 1 : a === 'next' ? Math.max(0, (ui.decOff || 0) - 1) : 0; save(); draw(); });
   if (rsSec) {
     tabs('rs-tabs', rsSec, 'rsTab');
     rsSec.querySelectorAll('[data-view-for]').forEach((s) => views(s, s.closest('.ins-pane'), `rs-${s.dataset.viewFor}`, 'chart'));
