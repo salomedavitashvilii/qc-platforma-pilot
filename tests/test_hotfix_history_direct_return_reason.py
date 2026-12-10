@@ -132,3 +132,20 @@ def test_operator_request_reason_not_substituted_for_qc(db, people):
     ev = _ev(db, it)
     out = LP.events_for(D.ADMIN, [ev], db, it)
     assert out[0] is ev
+
+
+def test_qc_and_admin_see_full_reason_and_surveyor_note(db, people):
+    """PR #43 QA P2: surveyor_note-ით პირდაპირი დაბრუნება — QC / ადმინს სრული მიზეზიც და განმარტებაც; ველს — უცვლელად."""
+    NOTE = "ამზომველს — ცალკე განმარტება 7509"
+    it = _scenario(db, people, 9, True, surveyor_note=NOTE)
+    for key, role in (("admin", D.ADMIN), ("qcm", D.QC_MANAGER), ("op", D.QC_OPERATOR)):
+        c = login(people[key], role)
+        hist = _history_html(c.get(f"/items/{it.id}").text)
+        assert REASON in hist and NOTE in hist and LABEL not in hist, key
+        api = c.get(f"/api/items/{it.id}").json()["history"]
+        assert any(REASON in (h["comment"] or "") and NOTE in (h["comment"] or "") for h in api), key
+    for key, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
+        c = login(people[key], role)
+        hist = _history_html(c.get(f"/items/{it.id}").text)
+        assert NOTE in hist and REASON not in hist, key
+        assert REASON not in json.dumps(c.get(f"/api/items/{it.id}").json(), ensure_ascii=False), key

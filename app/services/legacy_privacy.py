@@ -184,7 +184,7 @@ def events_for(role, events, db=None, item=None):
         if db is None:
             return events
         # HOTFIX 2026-12-10: პირდაპირი „დაბრუნების“ მიზეზი QC / ადმინის ისტორიაშიც — სრული ტექსტით (ნიღბის გარეშე)
-        return [FieldEvent(e, lambda v: v, r) if (r := direct_return_reason(db, e)) else e for e in events]
+        return [FieldEvent(e, lambda v: v, r) if (r := qc_direct_return_text(db, e)) else e for e in events]
     events = list(events)
     if db is None:
         return [field_safe(e, lambda v: v) if is_legacy_event(e) else e for e in events]
@@ -263,12 +263,32 @@ def direct_return_reason(db, ev):
     განმარტების გარეშე: ფორმა წერს „მიზეზი ველს ჩაუვა, როგორც დაბრუნების შენიშვნა“, მოვლენაში კი (notes_v2) მხოლოდ
     ნეიტრალური წარწერაა → ისტორიაში ვაჩვენებთ ამ მიზეზს. ოპერატორის მოთხოვნის შიდა მიზეზი (direct = False) — არასოდეს.
     მხოლოდ ჩვენება — მოვლენა და მოთხოვნა ბაზაში უცვლელია. სხვა შემთხვევაში None."""
+    req = _direct_return_request(db, ev)
+    if req is None or (req.data or {}).get("surveyor_note"):
+        return None
+    return (req.reason or "").strip() or None
+
+
+def _direct_return_request(db, ev):
+    """პირდაპირი (direct), დამტკიცებული „დაბრუნების“ მოთხოვნა ამ მოვლენისთვის, ან None (ოპერატორის მოთხოვნა — None)."""
     d = ev.data if isinstance(ev.data, dict) else {}
     if ev.action != "decision_changed" or d.get("to") != "return" or not d.get("direct") or not d.get("request_id"):
         return None
     from ..models import DecisionChangeRequest
     req = db.get(DecisionChangeRequest, d["request_id"])
-    if (req is None or not req.direct or req.status != "approved" or req.to_decision != "return"
-            or (req.data or {}).get("surveyor_note")):
+    if req is None or not req.direct or req.status != "approved" or req.to_decision != "return":
         return None
-    return (req.reason or "").strip() or None
+    return req
+
+
+def qc_direct_return_text(db, ev):
+    """HOTFIX 2026-12-10 (PR #43, QA P2): QC / ადმინის ისტორიაში — დაბრუნების სრული მიზეზი ყოველთვის; თუ ამზომველისთვის
+    ცალკე განმარტებაც (surveyor_note) არის, ისიც მასთან ერთად. მხოლოდ ჩვენება; ოპერატორის მოთხოვნა — None."""
+    req = _direct_return_request(db, ev)
+    if req is None:
+        return None
+    reason = (req.reason or "").strip()
+    note = str((req.data or {}).get("surveyor_note") or "").strip()
+    if reason and note:
+        return f"{reason} · ამზომველისთვის: {note}"
+    return reason or None
