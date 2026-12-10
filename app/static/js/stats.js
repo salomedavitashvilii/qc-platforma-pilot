@@ -221,10 +221,14 @@
     const bySeg = document.getElementById('ops-by'); if (bySeg) bySeg.hidden = opsView === 'total';
     const meta = (d.metrics || {})[opsMetric] || { label: opsMetric, unit: '' };
     const isPct = meta.unit === '%';
+    const isPlan = opsMetric === 'plan_pct';                         // გეგმის შესრულება 100%-ს შეიძლება გადააჭარბოს
+    const cap = isPct && !isPlan ? 100 : null, faint = isPct && !isPlan;
     const ops = (d.operators || []).filter((o) => o.totals && (o.totals.passed || o.totals.checked || o.totals.rechecked));
     const sub = document.getElementById('ops-sub');
     if (sub) sub.textContent = `${meta.label} (${meta.unit})` + (d.date_from ? ` · ${d.date_from} — ${d.date_to}` : '') +
       (opsMetric === 'daily_avg' ? ' · შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა' : '') +
+      (opsMetric === 'adj_daily_avg' ? ' · შემოწმებული ÷ სამუშაო დღის ეკვივალენტი (გეგმის კორექტირებით)' : '') +
+      (isPlan ? ' · შემოწმებული ÷ გეგმა (ნორმა × ვალდებულება); „—“ — გეგმა 0' : '') +
       (opsMetric === 'negative_rate' ? ` · უარყოფითი ÷ შემოწმებული; ${d.reliable_min}-ზე ნაკლებ შემოწმებაზე — მცირე შერჩევა (ფერმკრთალი)` : '');
     const note = document.getElementById('ops-note');
     const un = d.unassigned && (d.unassigned.passed || d.unassigned.checked);
@@ -239,12 +243,12 @@
         grid: nameGrid(rows.map((o) => o.name), 11.5, { right: 48, top: 8 }),
         tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' },
           formatter: (ps) => { const o = rows[ps[0].dataIndex]; return `<b>${esc(o.name)}</b><br>${esc(meta.label)}: <b>${o.totals[opsMetric] === null ? '—' : fmt(o.totals[opsMetric])}${isPct ? '%' : ''}</b>` +
-            `<br><span style="color:${C.muted}">შემოწმებული: ${fmt(o.totals.checked)} · აქტიური დღე: ${fmt(o.totals.active_days)}</span>` + (isPct && !o.totals.reliable ? '<br>მცირე შერჩევა' : ''); } }),
+            `<br><span style="color:${C.muted}">შემოწმებული: ${fmt(o.totals.checked)} · აქტიური დღე: ${fmt(o.totals.active_days)}</span>` + (isPlan && o.totals.plan != null ? `<br><span style="color:${C.muted}">გეგმა: ${fmt(o.totals.plan)} ოქმი</span>` : '') + (faint && !o.totals.reliable ? '<br>მცირე შერჩევა' : ''); } }),
         graphic: rows.length ? [] : [emptyGraphic('არჩეულ ჭრილში ოპერატორის მონაცემი არ არის.')],
-        xAxis: Object.assign({ type: 'value', max: isPct ? 100 : null }, axisVal(isPct ? '%' : ''), { name: '' }),
+        xAxis: Object.assign({ type: 'value', max: cap }, axisVal(isPct ? '%' : ''), { name: '' }),
         yAxis: Object.assign({ type: 'category', inverse: true, data: rows.map((o) => o.name) }, axisCat()),
         series: [{ type: 'bar', barMaxWidth: 22, data: rows.map((o) => ({ value: o.totals[opsMetric],
-          itemStyle: { color: C.series, opacity: isPct && !o.totals.reliable ? 0.35 : 1, borderRadius: [0, 4, 4, 0] } })),
+          itemStyle: { color: C.series, opacity: faint && !o.totals.reliable ? 0.35 : 1, borderRadius: [0, 4, 4, 0] } })),
           label: { show: true, position: 'right', color: C.ink2, fontSize: 10.5, formatter: (q) => (q.value === null || q.value === undefined ? '—' : fmt(q.value) + (isPct ? '%' : '')) } }],
       }), true);
       return;
@@ -257,7 +261,7 @@
       tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => (v === null || v === undefined ? '—' : fmt(v) + (isPct ? '%' : '')) }),
       graphic: x.length && ops.length ? [] : [emptyGraphic('არჩეულ ჭრილში ოპერატორის მონაცემი არ არის.')],
       xAxis: Object.assign({ type: 'category', data: x }, axisCat()),
-      yAxis: Object.assign({ type: 'value', max: isPct ? 100 : null, minInterval: isPct ? 0 : 1 }, axisVal(isPct ? '%' : ''), { name: '' }),
+      yAxis: Object.assign({ type: 'value', max: cap, minInterval: isPct ? 0 : 1 }, axisVal(isPct ? '%' : ''), { name: '' }),
       series: ops.map((o) => ({ name: o.name, type: 'bar', barMaxWidth: 18, emphasis: { focus: 'series' }, data: (o.series || {})[opsMetric] || [] })),
     }), true);
   }
@@ -349,6 +353,9 @@
       return { data, at: Date.now(), cached: false };
     } finally { if (ac) inflight.delete(ac); }
   }
+
+  // stats-insights.js: სექციის საკუთარი პერიოდი — ზედა ფილტრები + იგივე სესიის ქეში (SC); მთლიანი სტატისტიკა არ ითვლება
+  window.QCP_STATS_API = { params: () => params(), get: (api, qs) => getJSON(api, qs, false, () => true) };
 
   // ── T-040: სერვერის snapshot (≤ 10 წთ) ────────────────────────────────
   //    computed_at — „YYYY-MM-DDTHH:MM:SS+04:00“, რიცხვების გამოთვლის დრო თბილისით. HH:MM სტრიქონიდან იკითხება —
@@ -559,6 +566,7 @@
     clearTimeout(retryT); clearTimeout(opsRetryT);
     if (auto !== true) { retryN = 0; opsRetryN = 0; setStatus(''); }   // მომხმარებლის ქმედება — მრიცხველი თავიდან
     if (auto !== true && force !== true && typeof REP === 'object') { REP.def = true; REP.off = 0; }   // ზედა ფილტრი → სექციის პერიოდი ნაგულისხმევზე
+    if (auto !== true && force !== true) { try { window.dispatchEvent(new Event('qcp:filters')); } catch (e) { /* ძველი ბრაუზერი */ } }   // stats-insights: სექციის პერიოდი → ნაგულისხმევი
     if (fresh) SC.dropData();
     const p = params();
     history.replaceState(null, '', `?${p}`);
@@ -1011,12 +1019,15 @@
     const top = active.slice().sort((a, b) => b.total - a.total)[0];
     let peak = -1; colTot.forEach((v, i) => { if (v > (peak < 0 ? 0 : colTot[peak])) peak = i; });
     const rc = rechecks.reduce((a, r) => a + (r.rechecked_total || 0), 0);
+    const plan = data.rows.reduce((a, r) => a + (r.plan || 0), 0);       // პერიოდის % = Σ შემოწმებული ÷ Σ გეგმა
+    const fact = data.rows.reduce((a, r) => a + (r.total || 0), 0);
     const per = data.date_from && data.date_to ? spanLbl(data.date_from, data.date_to) : '';
     const item = (k, v, s, c) => `<div class="ins-kpi${c ? ' k-' + c : ''}"><span class="k">${esc(k)}</span><span class="v">${v}</span>${s ? `<span class="s">${esc(s)}</span>` : ''}</div>`;
     box.innerHTML = item('შემოწმებული სულ', fmt(tot), per, 'blue') +
       item('აქტიური ოპერატორი', fmt(active.length), `${fmt(data.rows.length)}-დან`) +
       (top ? item('ყველაზე მეტი', fmt(top.total), top.label) : '') +
       (peak >= 0 ? item(kind === 'weekly' ? 'პიკური კვირა' : 'პიკური დღე', fmt(colTot[peak]), kind === 'weekly' ? data.columns[peak].label : dayLbl(data.columns[peak].key)) : '') +
+      (plan ? item('გეგმის შესრულება', pct(Math.round(1000 * fact / plan) / 10), `გეგმა ${fmt(Math.round(plan * 10) / 10)} ოქმი`, 'blue') : '') +
       (kind === 'daily' && rechecks.length ? item('დაბრუნებული პასუხი დამუშავდა', fmt(rc), `${fmt(rechecks.length)} ოპერატორი`, 'rec') : '');
     const h = document.getElementById('rep-dyn-h');
     if (h) h.textContent = kind === 'weekly' ? 'შემოწმებული კვირების მიხედვით' : 'შემოწმებული დღეების მიხედვით';
@@ -1035,7 +1046,8 @@
         tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (ps) => {
           const r = rows[ps[0].dataIndex];
           return `<b>${esc(r.label)}</b><br>შემოწმებული: <b>${fmt(r.total)}</b><br>აქტიური დღის საშუალო: <b>${fmt(r.active_day_avg)}</b>` +
-            (r.active_days ? ` (${fmt(r.active_days)} დღე)` : '') + `<br>უარყოფითი გადაწყვეტილებების %: <b>${pct(r.negative_pct)}</b>`;
+            (r.active_days ? ` (${fmt(r.active_days)} დღე)` : '') +
+            (r.plan ? `<br>გეგმის შესრულება: <b>${pct(r.plan_pct)}</b> (გეგმა ${fmt(r.plan)})` : '') + `<br>უარყოფითი გადაწყვეტილებების %: <b>${pct(r.negative_pct)}</b>`;
         } }),
         xAxis: Object.assign(axisVal(), { type: 'value', minInterval: 1 }),
         yAxis: Object.assign(axisCat(), { type: 'category', inverse: true, data: rows.map((r) => r.label), axisLabel: { color: C.ink, fontFamily: FONT, fontSize: 12, margin: 10, formatter: (v) => (v.length > 28 ? v.slice(0, 27) + '…' : v) } }),
@@ -1095,15 +1107,19 @@
         ? `${WD[new Date(c.key + 'T12:00:00').getDay()]}<small>${dm(c.key)}</small>` : esc(c.label));
       const columns = data.columns.map((c) => `<th class="num">${colHead(c)}</th>`).join('');
       const vmax = Math.max(0, ...data.rows.map((r) => Math.max(0, ...r.values.map((v) => v || 0))));
-      const hcell = (v, raw, max) => `<td class="num hm${raw ? '' : ' hm0'}"${raw && max ? ` style="--a:${(raw / max).toFixed(3)}"` : ''}>${v}</td>`;
-      const headings = '<th class="num">აქტიური დღის საშუალო</th><th class="num">სულ შემოწმებული</th><th class="num">უარყოფითი გადაწყვეტილებების %</th>';
+      const hcell = (v, raw, max, tip) => `<td class="num hm${raw ? '' : ' hm0'}"${raw && max ? ` style="--a:${(raw / max).toFixed(3)}"` : ''}${tip ? ` title="${esc(tip)}"` : ''}>${v}</td>`;
+      const planTip = (r, i) => (r.col_plan_pct && r.col_plan_pct[i] != null ? `გეგმის შესრულება: ${fmt(r.col_plan_pct[i])}%` : '');
+      const headings = '<th class="num">აქტიური დღის საშუალო</th><th class="num" title="შემოწმებული ÷ სამუშაო დღის ეკვივალენტი">კორექტ. საშუალო</th><th class="num">სულ შემოწმებული</th>' +
+        '<th class="num" title="დღის ნორმა × ვალდებულება">გეგმა</th><th class="num" title="შემოწმებული ÷ გეგმა">გეგმის შესრ. %</th><th class="num">უარყოფითი გადაწყვეტილებების %</th>';
+      const planCls = (v) => (v == null ? 'r-sum' : v >= 100 ? 'r-sum pl-ok' : v < 80 ? 'r-sum pl-low' : 'r-sum');
       const rows = data.rows.map((r) => {
         const status = data.statuses?.[r.operator_id] || {};
         const values = r.values.map((v, i) => kind === 'weekly'
           ? (!v && status[data.columns[i].key] ? esc(status[data.columns[i].key]) : fmt(r.week_avg[i]))
           : fmt(v));
-        return `<tr><th scope="row">${esc(r.label)}</th>` + values.map((v, i) => hcell(v, r.values[i], vmax)).join('') +
-          cell(fmt(r.active_day_avg), 'r-sum') + cell(fmt(r.total), 'r-sum') + cell(pct(r.negative_pct), 'r-sum') + '</tr>';
+        return `<tr><th scope="row">${esc(r.label)}</th>` + values.map((v, i) => hcell(v, r.values[i], vmax, planTip(r, i))).join('') +
+          cell(fmt(r.active_day_avg), 'r-sum') + cell(r.adj_day_avg == null ? '—' : fmt(r.adj_day_avg), 'r-sum') + cell(fmt(r.total), 'r-sum') +
+          cell(r.plan ? fmt(r.plan) : '—', 'r-sum') + cell(pct(r.plan_pct), planCls(r.plan_pct)) + cell(pct(r.negative_pct), 'r-sum') + '</tr>';
       }).join('');
       const rechecks = [...data.rows, ...(data.recheck_extra || [])].filter((r) => r.rechecked_total);
       const rmax = Math.max(0, ...rechecks.map((r) => Math.max(0, ...r.rechecked.map((v) => v || 0))));
@@ -1112,7 +1128,7 @@
           `<tr><th scope="row">${esc(r.label)}</th>${r.rechecked.map((v) => hcell(fmt(v), v, rmax)).join('')}${cell(`<b>${fmt(r.rechecked_total)}</b>`, 'r-sum')}</tr>`).join('') +
         `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${data.columns.map((c, i) => cell(fmt(rechecks.reduce((a, r) => a + (r.rechecked[i] || 0), 0)))).join('')}${cell(`<b>${fmt(rechecks.reduce((a, r) => a + (r.rechecked_total || 0), 0))}</b>`, 'r-sum')}</tr></tfoot></table>` : '';
       const ctot = (data.totals && data.totals.columns) || [];
-      const foot = kind === 'daily' ? `<tfoot><tr class="r-tot"><th scope="row">სულ</th>${ctot.map((v) => cell(fmt(v))).join('')}${cell('')}${cell(`<b>${fmt(data.totals.total)}</b>`, 'r-sum')}${cell('')}</tr></tfoot>` : '';
+      const foot = kind === 'daily' ? `<tfoot><tr class="r-tot"><th scope="row">სულ</th>${ctot.map((v) => cell(fmt(v))).join('')}${cell('')}${cell('')}${cell(`<b>${fmt(data.totals.total)}</b>`, 'r-sum')}${cell('')}${cell('')}${cell('')}</tr></tfoot>` : '';
       box.innerHTML = '<table class="data compact rep hm-t"><thead><tr><th>ოპერატორი</th>' + columns + headings +
         '</tr></thead><tbody>' + rows + '</tbody>' + foot + '</table>' + detail;
       const note = document.getElementById('rep-note');
@@ -1261,6 +1277,8 @@
         { key: 'name', label: 'ოპერატორი', fmt: (v) => `<span class="op-name">${esc(v)}</span>` },
         { key: 'passed', label: 'გავლილი', num: true, fmt: (v) => `<b>${n(v)}</b>`, g: true, title: 'გავლილი ოქმები' },
         { key: 'daily_avg', label: 'დღის საშ.', num: true, fmt: n, title: 'აქტიური დღის საშუალო' },
+        { key: 'adj_daily_avg', label: 'კორექტ. საშ.', num: true, fmt: (v) => (v == null ? '—' : n(v)), title: 'კორექტირებული დღიური საშუალო: შემოწმებული ÷ სამუშაო დღის ეკვივალენტი' },
+        { key: 'plan_pct', label: 'გეგმა %', num: true, fmt: (v, r) => (v == null ? '—' : `<span class="${v >= 100 ? 'pl-ok' : v < 80 ? 'pl-low' : ''}">${pct(v)}</span>`), title: 'გეგმის შესრულება: შემოწმებული ÷ (ნორმა × ვალდებულება)' },
         { key: 'sporadic', label: 'მ.შ. სპორ.', num: true, fmt: n, title: 'მ.შ. სპორადული' },
         { key: 'recheck_rechecked', label: 'სულ', num: true, fmt: (v) => `<b>${n(v)}</b>`, g: true, title: 'ველის პასუხის გადამოწმება' },
         { key: 'recheck_confirmed', label: 'დადასტ.', num: true, fmt: n, title: 'მ.შ. დადასტურდა' },
@@ -1275,7 +1293,7 @@
         { key: 'pending', label: 'გასავლელი', num: true, fmt: (v) => `<b>${n(v)}</b>`, g: true },
         { key: 'returned_to_check', label: 'დაბრ. შესამოწმ.', num: true, fmt: n, title: 'დაბრუნებული შესამოწმებელი (ახლა)' },
         { key: 'returned', label: 'QC-მ დააბრუნა', num: true, fmt: n },
-      ], d.operators, { sort: 'checked', cls: 'op-t', groups: [['პროდუქტიულობა', 3], ['გადამოწმებული პასუხები', 5], ['გადაწყვეტილებები', 5], ['მიმდინარე სამუშაო', 3]] });
+      ], d.operators, { sort: 'checked', cls: 'op-t', groups: [['პროდუქტიულობა', 5], ['გადამოწმებული პასუხები', 5], ['გადაწყვეტილებები', 5], ['მიმდინარე სამუშაო', 3]] });
     }
     if (d.managers) {
       renderManagerChart(d.managers, d.kpi ? d.kpi.defect_rate : null);

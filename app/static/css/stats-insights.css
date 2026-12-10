@@ -183,3 +183,9 @@ table.op-t tbody th[scope=row] { letter-spacing: normal; text-transform: none; f
   .pnav .pn-label small { display: none; }
   .pn-range { flex: 1 1 100%; }
 }
+/* გეგმის შესრულება (plan_fulfilment): ≥100% — მწვანე, <80% — წითელი; ცხრილის ფონი უცვლელია */
+.pl-ok { color: var(--pos-ink, var(--pos)); font-weight: 600; }
+.pl-low { color: var(--neg-ink, var(--neg)); font-weight: 600; }
+table.rep td.pl-ok, table.rep td.pl-low { font-weight: 600; }
+/* შემოწმებული პასუხები, დღიური: ახალი კვირის საზღვარი */
+table.hm-t th.wk-start, table.hm-t td.wk-start { border-left: 2px solid var(--border-strong, var(--hairline)); }

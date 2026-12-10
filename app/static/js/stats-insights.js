@@ -10,7 +10,7 @@
   const KEY = `qcp-stats-ins:v1:${ROLE}`;
   let ui = {}; try { ui = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { ui = {}; }
   delete ui.decOff; delete ui.chkWeek;            // პერიოდის არჩევანი — მხოლოდ ამ ვიზიტზე; ყოველი გახსნა მიმდინარეთი იწყება
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, ui, { decOff: undefined, chkWeek: undefined }))); } catch (e) { /* private mode */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, ui, { decOff: undefined }))); } catch (e) { /* private mode */ } };
   const $ = (id) => document.getElementById(id);
   const FONT = '"Noto Sans Georgian", "Segoe UI", system-ui, sans-serif';
   const fmt = (n) => (n === null || n === undefined || Number.isNaN(n)) ? '—' : (Number.isInteger(n) ? n.toLocaleString('en-US').replace(/,/g, ' ') : (Math.round(n * 10) / 10).toString());
@@ -51,7 +51,7 @@
       series: series.map((s) => ({ name: s.name, type: 'bar', stack: o.stack ? 'a' : undefined, barMaxWidth: 18, data: s.data,
         itemStyle: { borderRadius: o.stack ? 0 : [0, 4, 4, 0] },
         label: { show: !o.stack || o.pct, position: o.stack ? 'inside' : 'right', color: o.stack ? '#fff' : C.muted, fontSize: 11,
-          formatter: (p) => (o.stack ? (p.value >= 8 ? pc(p.value) : '') : (o.pct ? pc(p.value) : fmt(p.value))) } })),
+          formatter: (p) => (o.stack ? (p.value >= 8 ? pc(p.value) : '') : (p.value == null ? '—' : o.pct ? pc(p.value) : fmt(p.value))) } })),
     }, true);
   }
 
@@ -73,6 +73,7 @@
   const OPM = {
     passed: ['გავლილი ოქმები', 'blue'], checked: ['შემოწმებული (სტატუსით)', 'blue'], positive: ['დადებითი', 'pos'], negative: ['უარყოფითი', 'neg'],
     recommendation: ['რეკომენდაცია', 'rec'], defect_rate: ['უარყოფითი გადაწყვეტილებების %', 'neg'], pending: ['გასავლელი', 'blue'], daily_avg: ['აქტიური დღის საშუალო', 'blue'],
+    adj_daily_avg: ['კორექტირებული დღიური საშუალო', 'blue'], plan_pct: ['გეგმის შესრულება %', 'blue'],
   };
   function drawOps(d) {
     const el = $('ch-opv'); if (!el) return;
@@ -93,7 +94,8 @@
     }
     const [lbl, col] = OPM[m];
     rows.sort((a, b) => (b[m] || 0) - (a[m] || 0));
-    hbars(el, rows.map((r) => r.name), [{ name: lbl, color: C[col], data: rows.map((r) => r[m] ?? 0) }], { pct: m === 'defect_rate' });
+    const none = m === 'plan_pct' || m === 'adj_daily_avg';            // გეგმა 0 → „—“, არა 0
+    hbars(el, rows.map((r) => r.name), [{ name: lbl, color: C[col], data: rows.map((r) => r[m] ?? (none ? null : 0)) }], { pct: m === 'defect_rate' || m === 'plan_pct' });
   }
 
   // ── 2. გადაწყვეტილებების განაწილება ───────────────────────────────────
@@ -162,33 +164,74 @@
     }, true);
   }
 
+  const CHK = { def: true, unit: 'week', off: 0, from: '', to: '', data: null, err: '', seq: 0 };
+  const isoD = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  function chkRange() {
+    if (CHK.def) return null;
+    if (CHK.unit === 'range') return CHK.from && CHK.to ? [CHK.from <= CHK.to ? CHK.from : CHK.to, CHK.from <= CHK.to ? CHK.to : CHK.from] : null;
+    const t = new Date(); t.setHours(12, 0, 0, 0);
+    if (CHK.unit === 'month') { const a = new Date(t.getFullYear(), t.getMonth() - CHK.off, 1, 12); return [isoD(a), isoD(new Date(a.getFullYear(), a.getMonth() + 1, 0, 12))]; }
+    const mon = new Date(t); mon.setDate(t.getDate() - ((t.getDay() + 6) % 7) - 7 * CHK.off);
+    const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+    return [isoD(mon), isoD(sun)];
+  }
+  async function chkLoad() {
+    const api = window.QCP_STATS_API, r = chkRange(), seq = ++CHK.seq;
+    CHK.data = null; CHK.err = '';
+    if (CHK.def || !r || !api) { CHK.def = true; draw(); return; }
+    draw();                                                       // „იტვირთება…“
+    const q = api.params(); q.set('date_from', r[0]); q.set('date_to', r[1]);
+    try { const { data } = await api.get('/api/stats/checked-answers', q); if (seq !== CHK.seq) return; CHK.data = data; }
+    catch (e) { if (seq !== CHK.seq) return; CHK.err = e && e.status === 503 ? 'სერვერი დატვირთულია — სცადეთ ცოტა ხანში.' : 'პერიოდის მონაცემი ვერ ჩაიტვირთა.'; }
+    draw();
+  }
+  function chkNavPaint(ca) {
+    const nav = $('chk-nav'); if (!nav) return;
+    const unit = $('chk-unit'); if (unit) unit.value = CHK.unit;
+    const rg = nav.querySelector('.pn-range'); if (rg) rg.hidden = CHK.unit !== 'range';
+    const p = ca && ca.period, r = chkRange();
+    const a = p ? p.date_from : r && r[0], b = p ? p.date_to : r && r[1];
+    nav.querySelector('.pn-label').innerHTML = a && b ? `${esc(dLabel(a))} – ${esc(dLabel(b))}${CHK.def ? ' <small>(ნაგულისხმევი)</small>' : ''}` : '';
+    nav.querySelector('[data-pn=prev]').disabled = CHK.unit === 'range';
+    nav.querySelector('[data-pn=next]').disabled = CHK.def || CHK.unit === 'range' || CHK.off <= 0;
+    nav.querySelector('[data-pn=cur]').disabled = CHK.def;
+  }
+
   // ── 3. შემოწმებული პასუხები: შეჯამება + დიაგრამა; კვირეული ცხრილი (დღიური — stats.js #chk-table) ─────
   function drawChk(d) {
-    const ca = d.checked_answers; if (!ca) return;
+    if (!d.checked_answers) return;                     // როლს სექცია არ აქვს
+    const ca = CHK.def ? d.checked_answers : CHK.data;
+    chkNavPaint(ca);
+    if (!ca) {                                          // სექციის პერიოდი იტვირთება / ვერ ჩაიტვირთა
+      const msg = `<p class="empty">${esc(CHK.err || 'იტვირთება…')}</p>`;
+      kpi($('chk-kpis'), []); ['chk-table', 'chk-weekly'].forEach((id) => { const b = $(id); if (b) b.innerHTML = msg; });
+      const el = $('ch-chk'); if (el) empty(el, CHK.err || 'იტვირთება…');
+      return;
+    }
     const per = (ca.period && ca.period.rows) || [], weeks = ca.weeks || [];
     const tot = sum(per, 'total'), top = per.slice().sort((a, b) => (b.total || 0) - (a.total || 0))[0];
     kpi($('chk-kpis'), [['გადამოწმებული პასუხი', fmt(tot), ca.period ? `${esc(dLabel(ca.period.date_from || ''))} – ${esc(dLabel(ca.period.date_to || ''))}`.replace(/undefined/g, '') : '', 'blue'],
       ['უნიკალური ოქმები', fmt(ca.period?.unique_items), ''],
       ['სპეციალისტი', fmt(per.filter((r) => r.total).length), 'პერიოდში აქტიური'], ['კვირა', fmt(weeks.length), ''], top && top.total ? ['ყველაზე მეტი', fmt(top.total), esc(top.label)] : null].filter(Boolean));
-    // დღიური: არჩეული კვირა — სპეციალისტი × სამუშაო დღე (სითბური უჯრები) + კვირის ჯამი; ნავიგაცია პასუხში არსებულ კვირებზე
+    // დღიური: სექციის მთელი პერიოდი — სპეციალისტი × სამუშაო დღე (სითბური უჯრები), კვირის საზღვარი — ხაზით; ბოლოს პერიოდის ჯამი
     const box = $('chk-table');
     if (box) {
-      let i = weeks.findIndex((w) => w.key === ui.chkWeek); if (i < 0) i = weeks.length - 1;
-      const w = weeks[i];
-      navSet('chk-nav', w ? `კვირა ${esc(w.label)}` : '', i > 0, i < weeks.length - 1, i === weeks.length - 1);
-      if (!w || !(per || []).length) box.innerHTML = '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>';
-      else {
-        const cols = w.columns || [], rows = (w.rows || []).slice().sort((a, b) => (b.total || 0) - (a.total || 0));
-        const max = Math.max(0, ...rows.map((r) => Math.max(0, ...(r.values || []).map((v) => v || 0))));
-        const maxT = Math.max(0, ...rows.map((r) => r.total || 0));
-        const off = '<td class="num muted chk-off" title="არჩეული პერიოდის გარეთ">—</td>';
-        const dayTot = cols.map((c, k) => rows.reduce((a, r) => a + ((r.values || [])[k] || 0), 0));
-        box.innerHTML = !rows.length ? '<p class="empty">ამ კვირაში შემოწმებული პასუხი არ არის.</p>' :
-          `<table class="data compact rep hm-t"><thead><tr><th>სპეციალისტი</th>${cols.map((c) => { const [wd, dd] = String(c.label).split(' '); return `<th class="num${c.in_range ? '' : ' chk-off'}">${esc(wd)}<small>${esc(dd || '')}</small></th>`; }).join('')}<th class="num">კვირის ჯამი</th></tr></thead><tbody>` +
-          rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cols.map((c, k) => { const v = (r.values || [])[k]; return c.in_range && v !== null && v !== undefined ? hm(v, max) : (c.in_range ? hm(0, max) : off); }).join('')}${tbar(r.total, maxT)}</tr>`).join('') +
-          `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${cols.map((c, k) => (c.in_range ? `<td class="num">${fmt(dayTot[k])}</td>` : off)).join('')}<td class="num r-sum"><b>${fmt(rows.reduce((a, r) => a + (r.total || 0), 0))}</b></td></tr></tfoot></table>` +
-          '<p class="hint rep-note">სვეტი — სამუშაო დღე (ორშ.–პარ.); ფერის სიმკვრივე — რაოდენობა ცხრილის მაქსიმუმთან შედარებით; „—“ — დღე არჩეული პერიოდის გარეთაა.</p>';
-      }
+      const cols = [], val = new Map();
+      weeks.forEach((w) => (w.columns || []).forEach((c, k) => {
+        if (!c.in_range) return;
+        cols.push({ key: c.key, label: c.label, wk: k === 0 || !cols.length || cols[cols.length - 1].week !== w.key, week: w.key });
+        (w.rows || []).forEach((r) => { const v = (r.values || [])[k]; if (v) val.set(`${r.operator_id}|${c.key}`, v); });
+      }));
+      const rows = per.filter((r) => r.total).slice().sort((a, b) => (b.total || 0) - (a.total || 0));
+      const get = (r, c) => val.get(`${r.operator_id}|${c.key}`) || 0;
+      const max = Math.max(0, ...rows.map((r) => Math.max(0, ...cols.map((c) => get(r, c)))));
+      const maxT = Math.max(0, ...rows.map((r) => r.total || 0));
+      const ws = (c) => (c.wk ? ' wk-start' : '');
+      box.innerHTML = !rows.length || !cols.length ? '<p class="empty">არჩეულ პერიოდში შემოწმებული პასუხი არ არის.</p>' :
+        `<table class="data compact rep hm-t"><thead><tr><th>სპეციალისტი</th>${cols.map((c) => { const [wd, dd] = String(c.label).split(' '); return `<th class="num${ws(c)}">${esc(wd)}<small>${esc(dd || '')}</small></th>`; }).join('')}<th class="num">პერიოდის ჯამი</th></tr></thead><tbody>` +
+        rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cols.map((c) => hm(get(r, c), max).replace('<td class="num hm', `<td class="num${ws(c)} hm`)).join('')}${tbar(r.total, maxT)}</tr>`).join('') +
+        `</tbody><tfoot><tr class="r-tot"><th scope="row">სულ</th>${cols.map((c) => `<td class="num${ws(c)}">${fmt(rows.reduce((t, r) => t + get(r, c), 0))}</td>`).join('')}<td class="num r-sum"><b>${fmt(tot)}</b></td></tr></tfoot></table>` +
+        '<p class="hint rep-note">სვეტი — სამუშაო დღე (ორშ.–პარ.), ხაზი — ახალი კვირა; ფერის სიმკვრივე — რაოდენობა ცხრილის მაქსიმუმთან შედარებით.</p>';
     }
     // კვირეული: სპეციალისტი × კვირა (სითბური უჯრები) + პერიოდის ჯამი
     const wk = $('chk-weekly');
@@ -251,12 +294,30 @@
     const mt = $('opv-metric'); if (mt) { if (ui.opsMetric && OPM[ui.opsMetric] || ['dist', 'mix'].includes(ui.opsMetric)) mt.value = ui.opsMetric; mt.addEventListener('change', () => { ui.opsMetric = mt.value; save(); draw(); }); }
   }
   if (chk) views($('chk-view'), chk, 'chkView', 'sum');
-  navOn('chk-nav', (a) => {
-    const ws = (last && last.checked_answers && last.checked_answers.weeks) || [];
-    let i = ws.findIndex((w) => w.key === ui.chkWeek); if (i < 0) i = ws.length - 1;
-    i = a === 'prev' ? i - 1 : a === 'next' ? i + 1 : ws.length - 1;
-    ui.chkWeek = (ws[Math.max(0, Math.min(ws.length - 1, i))] || {}).key; save(); draw();
-  });
+  // შემოწმებული პასუხები — სექციის პერიოდი (კვირა / თვე / დიაპაზონი). def — ზედა ფილტრის პერიოდი /api/stats-ის პასუხიდან;
+  // სხვა პერიოდი — მხოლოდ /api/stats/checked-answers (გამოქვეყნებულ snapshot-ზე; მთლიანი სტატისტიკა თავიდან არ ითვლება)
+  const chkNav = $('chk-nav');
+  if (chkNav) {
+    chkNav.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pn]'); if (!b || b.disabled) return;
+      const a = b.dataset.pn;
+      if (a === 'cur') { CHK.def = true; CHK.off = 0; }
+      else if (a === 'apply') { CHK.from = $('chk-from').value; CHK.to = $('chk-to').value; if (!CHK.from || !CHK.to) return; CHK.def = false; }
+      else { CHK.off = CHK.def ? (a === 'prev' ? 1 : 0) : Math.max(0, CHK.off + (a === 'prev' ? 1 : -1)); CHK.def = false; }
+      chkLoad();
+    });
+    const unit = $('chk-unit');
+    if (unit) unit.addEventListener('change', () => {
+      CHK.unit = unit.value; CHK.off = 0;
+      if (CHK.unit === 'range') {                                // დიაპაზონი — მიმდინარე ჩვენებიდან; „ჩვენება“-ზე იტვირთება
+        const ca = CHK.def ? last && last.checked_answers : CHK.data;
+        if (ca && ca.period) { $('chk-from').value = ca.period.date_from; $('chk-to').value = ca.period.date_to; }
+        chkNavPaint(ca); return;
+      }
+      CHK.def = false; chkLoad();
+    });
+  }
+  window.addEventListener('qcp:filters', () => { CHK.def = true; CHK.off = 0; CHK.data = null; CHK.err = ''; CHK.seq++; });
   navOn('dec-nav', (a) => { ui.decOff = a === 'prev' ? (ui.decOff || 0) + 1 : a === 'next' ? Math.max(0, (ui.decOff || 0) - 1) : 0; save(); draw(); });
   if (rsSec) {
     tabs('rs-tabs', rsSec, 'rsTab');
