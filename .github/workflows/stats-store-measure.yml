@@ -1,0 +1,62 @@
+name: Statistics store footprint measurement
+
+on:
+  push:
+    branches: [ui/stats-store-measure]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qcp_ci_admin
+          POSTGRES_PASSWORD: ci-admin-not-secret
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --memory 256m
+          --health-cmd "pg_isready -U qcp_ci_admin -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: candidate
+    env:
+      CANDIDATE_SHA: c1a8fe8a976b61b64992d021d2895217dccd0279
+      PGPASSWORD: ci-app-not-secret
+      QCP_SESSION_SECRET: synthetic-scheduled-statistics-key-123
+      QCP_STATS_BENCH_DB_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats_sched_bench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c1a8fe8a976b61b64992d021d2895217dccd0279
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify candidate, database and seed 57,301 synthetic items
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          python -m pip install -q -r requirements.txt
+          python -c "import psycopg; c = psycopg.connect('host=127.0.0.1 dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret', autocommit=True); c.execute(\"CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' NOSUPERUSER NOCREATEDB NOCREATEROLE\"); c.execute('CREATE DATABASE qcp_test_stats_sched_bench OWNER qcp_app')"
+          export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/scheduled-data"
+          mkdir -p "$QCP_STATS_BENCH_DATA"
+          python -B ../ci/tools/qa/stats_scheduled_bench.py seed
+      - name: Cap PostgreSQL CPU and measure footprint, index use, reads, WAL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker update --cpus 0.1 "$PG_CONTAINER"
+          export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/scheduled-data"
+          python -B ../ci/tools/qa/stats_store_measure.py 2>&1 | tee "$RUNNER_TEMP/measure.log"
+          exit "${PIPESTATUS[0]}"
