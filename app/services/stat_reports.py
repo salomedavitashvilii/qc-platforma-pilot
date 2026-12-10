@@ -49,7 +49,13 @@ def _period(f, kind):
 
 
 def _columns(lo, hi, kind):
-    cols, cur = [], (lo - dt.timedelta(days=lo.weekday())) if kind == "weekly" else lo
+    """სვეტები lo..hi; MAX_COLUMNS-ზე გრძელ პერიოდში — ბოლო (უახლესი) MAX_COLUMNS სვეტი, hi-ით დამთავრებული.
+    ადრე ზღვარი პერიოდის დასაწყისიდან ითვლებოდა: 2026-05-01..2026-12-10 → მხოლოდ 01.05–28.08, უახლესი თვეები
+    ფაილიდან ქრებოდა. ძველი დღეები „სულ“-სა და საშუალოში ისევ ითვლება (build: since..hi)."""
+    step = dt.timedelta(days=7 if kind == "weekly" else 1)
+    first = (lo - dt.timedelta(days=lo.weekday())) if kind == "weekly" else lo
+    last = (hi - dt.timedelta(days=hi.weekday())) if kind == "weekly" else hi
+    cols, cur = [], max(first, last - step * (MAX_COLUMNS - 1))
     while cur <= hi and len(cols) < MAX_COLUMNS:
         if kind == "weekly":
             cols.append({"key": cur.isoformat(), "label": f"{cur:%d.%m}–{cur + dt.timedelta(days=6):%d.%m}"})
