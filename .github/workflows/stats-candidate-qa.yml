@@ -48,13 +48,14 @@ jobs:
       - name: Verify exact candidate and prepare loopback database
         run: |
           git apply --index ../ci/tools/qa/stats-scheduled-candidate.patch
-          test "$(git write-tree)" = "c8c7acfacc3101c3fbf69ded81a2240abd74befc"
+          test "$(git write-tree)" = "d5c1b405f32ac5d94d4d7e74473db9948018459a"
           python -m pip install -r requirements.txt
           python - <<'PY'
           import psycopg
           with psycopg.connect("host=127.0.0.1 dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret", autocommit=True) as conn:
               conn.execute("CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' NOSUPERUSER NOCREATEDB NOCREATEROLE")
               conn.execute("CREATE DATABASE qcp_test_stats_scheduled OWNER qcp_app")
+              conn.execute("CREATE DATABASE qcp_test_stats_sched_bench OWNER qcp_app")
           PY
       - name: Targeted atomicity, role, schedule and restart acceptance
         run: |
@@ -65,3 +66,49 @@ jobs:
           while IFS= read -r line; do printf '::notice title=Scheduled statistics tests::%s\n' "$line"; done \
             < <(grep -E '^(E[[:space:]]|FAILED|ERROR|.* passed|.* skipped)' "$RUNNER_TEMP/stats-scheduled-test.log" | cut -c1-450 | tail -45)
           exit "$test_exit"
+      - name: Seed representative PostgreSQL and cap CPU
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          export QCP_STATS_BENCH_DB_URL=postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats_sched_bench
+          export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/scheduled-data"
+          mkdir -p "$QCP_STATS_BENCH_DATA"
+          python -B ../ci/tools/qa/stats_scheduled_bench.py seed
+          python -m pip install -r requirements.txt --target "$RUNNER_TEMP/scheduled-deps"
+          docker pull python:3.12-slim
+          docker update --cpus 0.1 "$PG_CONTAINER"
+      - name: Measure four builds, WAL, disk, and overlapping operator send
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          QCP_STATS_BENCH_DB_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats_sched_bench
+          QCP_STATS_SCHEDULED: "1"
+        run: |
+          disk="$RUNNER_TEMP/scheduled-disk.csv"
+          sample_disk() {
+            docker exec "$PG_CONTAINER" sh -c 'du -sk "$PGDATA"; du -sk "$PGDATA/pg_wal"' \
+              | awk '{print $1}' | paste -sd, -
+          }
+          sample_disk > "$disk"
+          (
+            while sleep 8; do
+              sample_disk >> "$disk"
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          set +e
+          docker run --rm --network host --memory 512m --cpus 0.15 \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$RUNNER_TEMP:/qa" \
+            -w /workspace/candidate \
+            -e PGPASSWORD -e QCP_SESSION_SECRET -e QCP_STATS_BENCH_DB_URL -e QCP_STATS_SCHEDULED \
+            -e PYTHONPATH=/qa/scheduled-deps -e QCP_STATS_BENCH_DATA=/qa/scheduled-data \
+            python:3.12-slim python -B ../ci/tools/qa/stats_scheduled_bench.py measure \
+            2>&1 | tee "$RUNNER_TEMP/scheduled-bench.log"
+          bench_exit=${PIPESTATUS[0]}
+          kill "$monitor" 2>/dev/null || true
+          sample_disk >> "$disk"
+          awk -F, 'NF==2 {if (!n++) {base=$1; bw=$2} if($1>peak)peak=$1;if($2>pw)pw=$2;end=$1;ew=$2}
+            END {printf "::notice title=Scheduled disk::samples=%d pgdata_base_kib=%d pgdata_peak_kib=%d pgdata_end_kib=%d wal_base_kib=%d wal_peak_kib=%d wal_end_kib=%d\n",n,base,peak,end,bw,pw,ew}' "$disk"
+          while IFS= read -r line; do printf '::notice title=Scheduled metrics::%s\n' "$line"; done \
+            < <(grep -E '^(CYCLE|FINAL|AssertionError|[A-Za-z]+Error:|docker:)' "$RUNNER_TEMP/scheduled-bench.log")
+          exit "$bench_exit"

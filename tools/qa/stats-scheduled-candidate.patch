@@ -498,10 +498,10 @@ index 1b60630..4b3d4c4 100644
          d = per[op][work_day(ts, excel).isoformat()]
 diff --git a/app/services/stats_scheduler.py b/app/services/stats_scheduler.py
 new file mode 100644
-index 0000000..b02f8f1
+index 0000000..12f7bcc
 --- /dev/null
 +++ b/app/services/stats_scheduler.py
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,283 @@
 +"""Scheduled refresh and read admission for published statistics."""
 +import contextlib
 +import datetime as dt
@@ -589,7 +589,7 @@ index 0000000..b02f8f1
 +        if not STORE.configured(db):
 +            raise _unavailable()
 +        state = STORE.state(db)
-+        return _metadata(state, now, ctx, not STORE.writer_lock(db, shared=True))
++        return _metadata(state, now, ctx, STORE.writer_running(db))
 +
 +
 +def request_manual(ctx):
@@ -652,14 +652,14 @@ index 0000000..b02f8f1
 +                return "unavailable"
 +            if not STORE.writer_lock(db):
 +                return "busy"
-+            before = STORE.state(db)
++            # In REPEATABLE READ this also rejects a stale transaction that began
++            # just before the previous writer committed, before touching a slot.
++            before = STORE.state(db, lock=True)
 +            if before["retry_at"] and now < before["retry_at"]:
 +                return "backoff"
 +            scheduled_due = not before["covered_slot_at"] or before["covered_slot_at"] < due
 +            if not scheduled_due and before["manual_requested_at"] is None:
 +                return "idle"
-+            if not STORE.heavy_lock(db):
-+                return "busy"
 +            slot = 1 if before["slot"] == 0 else 0
 +            cutoff = db.scalar(text("SELECT transaction_timestamp()"))
 +            budget = int(os.environ.get("QCP_STATS_STORAGE_MIB", "96")) * 2**20
@@ -717,8 +717,9 @@ index 0000000..b02f8f1
 +        published = STORE.pin(db)
 +        if published is None:
 +            raise _unavailable()
-+        # One heavy calculation across instances. The light default path never acquires it.
-+        if not STORE.heavy_lock(db):
++        # Allow one exact filtered read beside the refresh, from the old immutable
++        # generation. The light default path needs neither computation nor this lock.
++        if not STORE.filter_lock(db):
 +            raise H._busy()
 +        db.execute(text("SET LOCAL jit = off"))
 +        with as_of(published["cutoff_at"]):
@@ -735,22 +736,23 @@ index 0000000..b02f8f1
 +            raise _unavailable()
 +        payload = _get_default(db, published, endpoint, ctx, f, extra)
 +        if payload is not None:
-+            meta = _metadata(published, now, ctx, not STORE.writer_lock(db, shared=True))
++            meta = _metadata(published, now, ctx, STORE.writer_running(db))
 +            return {**payload, **meta, "computed_at": published["last_successful_refresh_at"]}, "published"
 +        cacheable = SNAP.cacheable(ctx)
 +        k = ("scheduled", published["generation"], *SNAP.key(endpoint, ctx, f, extra))
 +        existing = SNAP.lookup(k) if cacheable else None
 +        if existing is not None:
-+            meta = _metadata(published, now, ctx, not STORE.writer_lock(db, shared=True))
++            meta = _metadata(published, now, ctx, STORE.writer_running(db))
 +            return {**existing["payload"], **meta, "computed_at": published["last_successful_refresh_at"]}, "hit"
 +        # The quick read transaction has ended before entering the heavy guard.
 +        cache_generation = SNAP.generation()
 +        with published_view(db) as published:
 +            k = ("scheduled", published["generation"], *SNAP.key(endpoint, ctx, f, extra))
 +            payload = SNAP._computers[endpoint](db, ctx, f, extra)
++            running = STORE.writer_running(db)
 +        if cacheable:
 +            SNAP.store(k, payload, cache_generation)
-+        meta = _metadata(published, now, ctx, False)
++        meta = _metadata(published, now, ctx, running)
 +        return {**payload, **meta, "computed_at": published["last_successful_refresh_at"]}, "published-filter"
 +
 +
@@ -785,10 +787,10 @@ index 0000000..b02f8f1
 +background = Background()
 diff --git a/app/services/stats_snapshot_store.py b/app/services/stats_snapshot_store.py
 new file mode 100644
-index 0000000..d99bea4
+index 0000000..c535636
 --- /dev/null
 +++ b/app/services/stats_snapshot_store.py
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,190 @@
 +"""Durable statistics facts and atomic publication on PostgreSQL."""
 +from sqlalchemy import text
 +
@@ -839,7 +841,8 @@ index 0000000..d99bea4
 +    ),
 +}
 +DECISIONS = "decision_change_requests"
-+REQUIRED = (*FACTS, DECISIONS, "default_payloads")
++HIDDEN = "qc_event_hidden"
++REQUIRED = (*FACTS, DECISIONS, HIDDEN, "default_payloads")
 +
 +
 +def migration_sql():
@@ -866,6 +869,7 @@ index 0000000..d99bea4
 +        yield f"""CREATE TABLE IF NOT EXISTS {schema}.{DECISIONS} (
 +            id integer, decision_event_id integer, to_decision varchar(24), item_id integer, status varchar(20)
 +        )"""
++        yield f"CREATE TABLE IF NOT EXISTS {schema}.{HIDDEN} (event_id integer PRIMARY KEY)"
 +        yield f"""CREATE TABLE IF NOT EXISTS {schema}.default_payloads (
 +            endpoint text NOT NULL, role text NOT NULL, body jsonb NOT NULL, PRIMARY KEY (endpoint, role)
 +        )"""
@@ -877,8 +881,9 @@ index 0000000..d99bea4
 +    )
 +
 +
-+def state(db):
-+    return db.execute(text(f"SELECT * FROM {CONTROL}.refresh_state WHERE singleton")).mappings().one()
++def state(db, *, lock=False):
++    suffix = " FOR UPDATE NOWAIT" if lock else ""
++    return db.execute(text(f"SELECT * FROM {CONTROL}.refresh_state WHERE singleton{suffix}")).mappings().one()
 +
 +
 +def writer_lock(db, *, shared=False):
@@ -886,8 +891,16 @@ index 0000000..d99bea4
 +    return db.scalar(text(f"SELECT {func}(:namespace, :key)"), {"namespace": LOCK_NS, "key": WRITER})
 +
 +
-+def heavy_lock(db):
++def filter_lock(db):
 +    return db.scalar(text("SELECT pg_try_advisory_xact_lock(:namespace, 3)"), {"namespace": LOCK_NS})
++
++
++def writer_running(db):
++    return db.scalar(text("""
++        SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted
++          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
++          AND classid = CAST(:namespace AS oid) AND objid = 0 AND objsubid = 2 AND mode = 'ExclusiveLock')
++    """), {"namespace": LOCK_NS})
 +
 +
 +def slot_lock(db, slot, *, shared):
@@ -903,6 +916,9 @@ index 0000000..d99bea4
 +    if not present:
 +        raise RuntimeError("Incomplete statistics snapshot schema")
 +    db.execute(text(f"SET LOCAL search_path TO pg_catalog, {schema}, public, pg_temp"))
++    # The ORM's existing hide rule must use the frozen visibility table without
++    # putting its presence into the process cache for ordinary public queries.
++    db.info["hid_tx"] = True
 +
 +
 +def pin(db):
@@ -933,7 +949,9 @@ index 0000000..d99bea4
 +        db.execute(text(f"""INSERT INTO {schema}.{DECISIONS}
 +            SELECT id, decision_event_id, to_decision, item_id, status
 +            FROM public.{DECISIONS} WHERE status = 'approved'"""))
-+    for name in (*FACTS, DECISIONS):
++    if db.scalar(text("SELECT to_regclass('public.qc_event_hidden') IS NOT NULL")):
++        db.execute(text(f"INSERT INTO {schema}.{HIDDEN} SELECT event_id FROM public.{HIDDEN}"))
++    for name in (*FACTS, DECISIONS, HIDDEN):
 +        db.execute(text(f"ANALYZE {schema}.{name}"))
 +
 +
@@ -1135,10 +1153,10 @@ index 04d83c7..79162cf 100644
      day = dt.date(2026, 7, 1)
 diff --git a/tests/test_stats_scheduled_pg.py b/tests/test_stats_scheduled_pg.py
 new file mode 100644
-index 0000000..eaa3006
+index 0000000..3a2a197
 --- /dev/null
 +++ b/tests/test_stats_scheduled_pg.py
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,176 @@
 +"""Focused schedule/atomic publication tests on an isolated PostgreSQL test database."""
 +from concurrent.futures import ThreadPoolExecutor
 +import datetime as dt
@@ -1292,6 +1310,7 @@ index 0000000..eaa3006
 +        try:
 +            assert started.wait(15)
 +            assert admin.get("/api/stats").status_code == 200
++            assert admin.get("/api/stats?protocol=9900150").json()["kpi"]["checked"] == 1
 +            assert admin.get("/api/stats/refresh-state").json()["refresh_in_progress"]
 +            assert manager.post("/api/stats/refresh", headers=ORIGIN).status_code == 202
 +            assert Q.run_once() == "busy"
