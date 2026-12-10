@@ -27,7 +27,6 @@ log = logging.getLogger("qcp.stats.schedule")
 MACHINE_PATH = "/internal/stats/scheduled-refresh"
 HOURS = (9, 13, 18)
 ROLES = (D.ADMIN, D.QC_MANAGER, D.COORDINATOR, D.HEAD_OF_SERVICE)
-RETRY = dt.timedelta(minutes=5)
 MANUAL_DEDUP = dt.timedelta(seconds=30)
 TICK = 60
 try:
@@ -135,7 +134,7 @@ def _stage_defaults(db, slot, cutoff):
 def run_once(now=None, *, prepare=_stage_defaults):
     """Build at most one due or manually requested generation, using one checkout."""
     now = now if now is not None else dt.datetime.now(TZ)
-    due, _ = schedule(now)
+    due, next_slot = schedule(now)
     try:
         with SessionLocal.begin() as db:
             if db.get_bind().dialect.name != "postgresql":
@@ -161,7 +160,7 @@ def run_once(now=None, *, prepare=_stage_defaults):
             budget = int(os.environ.get("QCP_STATS_STORAGE_MIB", "96")) * 2**20
             try:
                 with db.begin_nested():
-                    STORE.stage(db, slot)
+                    STORE.stage(db, slot, fresh=before["generation"] < 2)
                     prepare(db, slot, cutoff)
                     sizes = STORE.footprint(db)
                     if sum(heap + indexes for _, heap, indexes in sizes) > budget:
@@ -181,8 +180,8 @@ def run_once(now=None, *, prepare=_stage_defaults):
                 category = type(exc).__name__
                 db.execute(text("""
                     UPDATE qcp_stats.refresh_state SET failed_at=clock_timestamp(),
-                        retry_at=:retry, failure_category=:category WHERE singleton
-                """), {"retry": now + RETRY, "category": category})
+                        retry_at=:retry, failure_category=:category, manual_requested_at=NULL WHERE singleton
+                """), {"retry": next_slot, "category": category})
                 log.warning("Scheduled statistics refresh failed (%s)", category)
                 return "failed"
             return "published"

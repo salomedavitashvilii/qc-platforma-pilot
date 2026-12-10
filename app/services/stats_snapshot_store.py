@@ -14,42 +14,54 @@ ITEM_COLUMNS = (
     "protocol_number", "protocol_creator_id", "qc_error", "return_count", "sent_at",
     "state", "verdict", "zone",
 )
+# The attribution, code-decision, and recheck calculators are the only history
+# consumers in this snapshot. Retain the full ordering of their relevant events.
+EVENT_ACTIONS = (
+    "legacy_import", "reassigned", "sent", "clarification_resolved", "verdict_changed",
+    "verdict_change_approved", "qcm_field_right", "qcm_both_right", "qcm_stand",
+    "operator_dispute_field_right", "operator_dispute_stand", "qc_confirmed", "qc_returned",
+    "qc_closed_no_fix", "decision_changed",
+)
 FACTS = {
     "qc_items": (
         ", ".join(ITEM_COLUMNS)
         + ", json_build_object('sent_at_import_time', legacy_extra->'sent_at_import_time') AS legacy_extra",
         "WHERE state <> 'archived'",
-        ("(id)", "(operator_id)", "(checked_at)", "(first_sent_at)", "(field_manager_id)",
+        ("(operator_id)", "(checked_at)", "(first_sent_at)", "(field_manager_id)",
          "(protocol_creator_id)", "(protocol_number)", "(cadcode varchar_pattern_ops)"),
     ),
     "qc_events": (
         "id, item_id, at, actor_id, actor_role, action, "
-        "json_build_object('from', CASE WHEN action='reassigned' THEN data->'from' END, "
-        "'to', CASE WHEN action='decision_changed' THEN data->'to' END, "
-        "'verdict', data->'verdict', 'date_unknown', data->'date_unknown', "
-        "'code_decisions', CASE WHEN action IN ('qcm_stand','qcm_field_right','qcm_both_right') "
-        "THEN data->'code_decisions' END, 'decision_event_id', "
-        "CASE WHEN action='decision_changed' THEN data->'decision_event_id' END) AS data, "
+        "CASE WHEN action='legacy_import' THEN json_build_object('date_unknown', data->'date_unknown') "
+        "WHEN action='reassigned' THEN json_build_object('from', data->'from') "
+        "WHEN action='decision_changed' THEN json_build_object('to', data->'to', 'decision_event_id', data->'decision_event_id') "
+        "WHEN action IN ('qcm_stand','qcm_field_right','qcm_both_right') "
+        "THEN json_build_object('code_decisions', data->'code_decisions') "
+        "WHEN action IN ('sent','clarification_resolved','verdict_changed','verdict_change_approved') "
+        "THEN json_build_object('verdict', data->'verdict') END AS data, "
         "NULL::text AS comment, NULL::varchar(24) AS from_state, "
         "NULL::varchar(24) AS to_state, approx",
-        "",
-        ("(id)", "(item_id)", "(action, item_id)", "(at)"),
+        "WHERE action IN (" + ", ".join("'" + action + "'" for action in EVENT_ACTIONS) + ")",
+        ("(item_id)", "(action, item_id)", "(at)"),
     ),
-    "item_people": ("item_id, kind, user_id", "", ("(item_id, kind)", "(user_id, kind)")),
-    "qc_item_codes": ("item_id, code", "", ("(item_id)", "(code)")),
-    "qc_reviews": ("item_id, marks, source", "", ("(item_id)",)),
+    "item_people": ("id, item_id, kind, user_id", "", ("(item_id, kind)", "(user_id, kind)")),
+    "qc_item_codes": ("item_id, code", "", ("(code)",)),
+    "qc_reviews": ("item_id, marks, source", "", ()),
     "report_adjustments": (
-        "id, operator_id, day, kind, delta, obligation_pct, created_at, created_by_id, "
+        "id, operator_id, day, kind, delta, obligation_pct, created_at, NULL::integer AS created_by_id, "
         "revoked_at, revoked_by_id, NULL::text AS note",
         "WHERE revoked_at IS NULL", ("(operator_id, day)",),
     ),
     "defect_codes": (
-        "code, name, \"group\", severity, page, description, sort, active", "", ("(code)",),
+        "code, name, \"group\", severity, page, description, sort, active", "", (),
     ),
 }
 DECISIONS = "decision_change_requests"
 HIDDEN = "qc_event_hidden"
 REQUIRED = (*FACTS, DECISIONS, HIDDEN, "default_payloads")
+KEYS = {name: ("id",) for name in (*FACTS, DECISIONS)}
+KEYS.update(qc_item_codes=("item_id", "code"), qc_reviews=("item_id",),
+            defect_codes=("code",), qc_event_hidden=("event_id",))
 
 
 def migration_sql():
@@ -71,10 +83,11 @@ def migration_sql():
         yield f"CREATE SCHEMA IF NOT EXISTS {schema}"
         for name, (columns, _, indexes) in FACTS.items():
             yield f"CREATE TABLE IF NOT EXISTS {schema}.{name} AS SELECT {columns} FROM public.{name} WITH NO DATA"
+            yield f"CREATE UNIQUE INDEX IF NOT EXISTS pk_{name} ON {schema}.{name} ({', '.join(KEYS[name])})"
             for number, keys in enumerate(indexes):
                 yield f"CREATE INDEX IF NOT EXISTS ix_{name}_{number} ON {schema}.{name} {keys}"
         yield f"""CREATE TABLE IF NOT EXISTS {schema}.{DECISIONS} (
-            id integer, decision_event_id integer, to_decision varchar(24), item_id integer, status varchar(20)
+            id integer PRIMARY KEY, decision_event_id integer, to_decision varchar(24), item_id integer, status varchar(20)
         )"""
         yield f"CREATE TABLE IF NOT EXISTS {schema}.{HIDDEN} (event_id integer PRIMARY KEY)"
         yield f"""CREATE TABLE IF NOT EXISTS {schema}.default_payloads (
@@ -145,19 +158,61 @@ def pin(db):
     return None
 
 
-def stage(db, slot):
+def _synchronize(db, target, name, source, fresh):
+    if fresh:
+        db.execute(text(f"INSERT INTO {target} {source}"))
+        return
+    # Only dirty rows are rewritten in a reused slot. A read cannot pin an
+    # inactive slot while the writer holds its exclusive generation lock.
+    columns = db.execute(text("""
+        SELECT attname, atttypid = 'json'::regtype AS is_json
+        FROM pg_attribute WHERE attrelid=to_regclass(:target) AND attnum > 0 AND NOT attisdropped
+        ORDER BY attnum
+    """), {"target": target}).all()
+    quote = db.get_bind().dialect.identifier_preparer.quote
+    keys = KEYS[name]
+    key_sql = ", ".join(map(quote, keys))
+    match = " AND ".join(f"t.{quote(key)}=s.{quote(key)}" for key in keys)
+    names = ", ".join(quote(col) for col, _ in columns)
+    nonkeys = [(col, is_json) for col, is_json in columns if col not in keys]
+    assignments = ", ".join(f"{quote(col)}=excluded.{quote(col)}" for col, _ in nonkeys)
+    if nonkeys:
+        def row(alias):
+            return ", ".join(f"{alias}.{quote(col)}" + ("::jsonb" if is_json else "")
+                             for col, is_json in nonkeys)
+        changed = f" OR ROW({row('t')}) IS DISTINCT FROM ROW({row('s')})"
+        conflict = f"UPDATE SET {assignments}"
+    else:
+        changed, conflict = "", "NOTHING"
+    db.execute(text(f"""
+        WITH source AS MATERIALIZED ({source}),
+        written AS (
+            INSERT INTO {target} ({names})
+            SELECT s.* FROM source s LEFT JOIN {target} t ON {match}
+            WHERE t.{quote(keys[0])} IS NULL{changed}
+            ON CONFLICT ({key_sql}) DO {conflict}
+        )
+        DELETE FROM {target} t WHERE NOT EXISTS (SELECT 1 FROM source s WHERE {match})
+    """))
+
+
+def stage(db, slot, *, fresh):
     schema = SLOTS[slot]
     if not slot_lock(db, slot, shared=False):
         raise SnapshotBusy()
-    db.execute(text(f"TRUNCATE {', '.join(schema + '.' + name for name in REQUIRED)}"))
+    db.execute(text(f"TRUNCATE {schema}.default_payloads"))
     for name, (columns, where, _) in FACTS.items():
-        db.execute(text(f"INSERT INTO {schema}.{name} SELECT {columns} FROM public.{name} {where}"))
+        _synchronize(db, f"{schema}.{name}", name, f"SELECT {columns} FROM public.{name} {where}", fresh)
     if db.scalar(text("SELECT to_regclass('public.decision_change_requests') IS NOT NULL")):
-        db.execute(text(f"""INSERT INTO {schema}.{DECISIONS}
+        _synchronize(db, f"{schema}.{DECISIONS}", DECISIONS, f"""
             SELECT id, decision_event_id, to_decision, item_id, status
-            FROM public.{DECISIONS} WHERE status = 'approved'"""))
+            FROM public.{DECISIONS} WHERE status = 'approved'""", fresh)
+    elif not fresh:
+        db.execute(text(f"TRUNCATE {schema}.{DECISIONS}"))
     if db.scalar(text("SELECT to_regclass('public.qc_event_hidden') IS NOT NULL")):
-        db.execute(text(f"INSERT INTO {schema}.{HIDDEN} SELECT event_id FROM public.{HIDDEN}"))
+        _synchronize(db, f"{schema}.{HIDDEN}", HIDDEN, f"SELECT event_id FROM public.{HIDDEN}", fresh)
+    elif not fresh:
+        db.execute(text(f"TRUNCATE {schema}.{HIDDEN}"))
     for name in (*FACTS, DECISIONS, HIDDEN):
         db.execute(text(f"ANALYZE {schema}.{name}"))
 

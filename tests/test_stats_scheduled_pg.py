@@ -174,3 +174,32 @@ def test_worker_overlap_slot_pin_failure_and_auth(scheduled, people, db):
     assert Q.run_once() == "published"
     assert not admin.get("/api/stats/refresh-state").json()["refresh_failed"]
     assert Q.run_once() == "idle"
+
+
+def test_reused_slot_updates_inserts_and_removes_exact_facts(scheduled, people, db):
+    op = people["op"].id
+    replacement = QcItem(protocol_number="9900151", cadcode="202.77.00.01.000.011",
+                         operator_id=op, kind=D.SYSTEMATIC, state=D.CLOSED, verdict=D.POSITIVE,
+                         original_verdict=D.POSITIVE, checked_at=scheduled.checked_at)
+    db.add(replacement)
+    db.commit()
+    assert Q.run_once() == "published"
+    pending(db)
+    assert Q.run_once() == "published"
+    scheduled.state = D.ARCHIVED
+    replacement.verdict = D.NEGATIVE
+    added = QcItem(protocol_number="9900152", cadcode="202.77.00.01.000.012",
+                   operator_id=op, kind=D.SYSTEMATIC, state=D.CLOSED, verdict=D.POSITIVE,
+                   original_verdict=D.POSITIVE, checked_at=scheduled.checked_at)
+    db.add(added)
+    db.commit()
+    pending(db)
+    assert Q.run_once() == "published"
+    ctx = Ctx(people["admin"], D.ADMIN)
+    kpi = Q.get("stats", ctx, S.parse_filters({}))[0]["kpi"]
+    assert (kpi["checked"], kpi["negative"], kpi["positive"]) == (2, 1, 1)
+    with SessionLocal() as fresh:
+        assert STORE.pin(fresh)["generation"] == 3
+        assert fresh.execute(text("SELECT protocol_number FROM qc_items ORDER BY 1")).scalars().all() == [
+            "9900151", "9900152",
+        ]
