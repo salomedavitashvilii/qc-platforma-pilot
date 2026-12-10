@@ -29,11 +29,19 @@ def allowed(ctx) -> bool:
     return getattr(ctx, "role", None) in ROLES
 
 
+def _operators(f):
+    ops = [int(x) for x in (f.get("operators") or []) if str(x).isdigit()]
+    if str(f.get("operator") or "").isdigit():
+        ops.append(int(f["operator"]))
+    return ops
+
+
 def item_conditions(ctx, f, db):
     """Codex NO-GO (6af16b1, P2): ოქმის აქტიური ფილტრები (სახეობა / წყარო / მენეჯერი / ამზომველი / ზონა / ვერდიქტი /
     სტატუსი / კოდი / ჯგუფი / სიმძიმე / QC შეცდომა …) — stats.conditions-ით, იგივე წესით, რაც /stats-სა და რეპორტში.
     თარიღი და ოპერატორი აქ არ მონაწილეობს: დღე = მოქმედების დრო, ოპერატორი = მოქმედების ავტორი (build)."""
-    return S.event_item_conditions(db, ctx, f)
+    clean = {**f, "date_from": "", "date_to": "", "operator": "", "operators": [], "operator_by": ""}
+    return S.conditions(ctx, clean, checked_only=False, db=db)
 
 
 WEEKDAYS = ("ორშაბათი", "სამშაბათი", "ოთხშაბათი", "ხუთშაბათი", "პარასკევი")
@@ -52,25 +60,22 @@ def build(db, lo: dt.date, hi: dt.date, f=None, ctx=None) -> dict:
     შაბათი / კვირა — არც სვეტი, არც ჯამი. ctx-ით — ოქმის ფილტრებიც (item_conditions); დღე = მოქმედება, თბილისი."""
     f = f or {}
     if hi < lo:                     # Codex NO-GO (50f2fe0, P2): შებრუნებული / ცარიელი პერიოდი (მაგ. მხოლოდ შაბ–კვ) → ცარიელი
-        return {"weeks": [], "period": {"date_from": lo.isoformat(), "date_to": hi.isoformat(), "rows": [],
-                                        "total_events": 0, "unique_items": 0},
+        return {"weeks": [], "period": {"date_from": lo.isoformat(), "date_to": hi.isoformat(), "rows": []},
                 "columns": [], "rows": [], "date_from": lo.isoformat(), "date_to": hi.isoformat(), "empty": True}
     start, end = S._date(lo.isoformat()), S._date(hi.isoformat(), end=True)
-    q = (select(QcEvent.actor_id, QcEvent.at, QcEvent.item_id).join(QcItem, QcItem.id == QcEvent.item_id)
+    q = (select(QcEvent.actor_id, QcEvent.at).join(QcItem, QcItem.id == QcEvent.item_id)
          .where(QcEvent.action.in_(ACTIONS), QcEvent.actor_role == D.QC_OPERATOR, QcEvent.actor_id.is_not(None),
                 QcEvent.at >= start, QcEvent.at <= end, QcItem.state != D.ARCHIVED))
     if ctx is not None:
         q = q.where(item_conditions(ctx, f, db))
-    ops = S.operator_ids(f)
+    ops = _operators(f)
     if ops:
         q = q.where(QcEvent.actor_id.in_(ops))
     per = defaultdict(lambda: defaultdict(int))                   # actor → დღე → რაოდენობა (მხოლოდ ორშ–პარ)
-    per_day_items = defaultdict(lambda: defaultdict(set))
-    for actor, at, item_id in db.execute(q):
+    for actor, at in db.execute(q):
         day = S.tbilisi_date(at)
         if lo <= day <= hi and day.weekday() < 5:
             per[actor][day] += 1
-            per_day_items[actor][day].add(item_id)
     names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(list(per) or [-1]))).all())
     order = sorted(per, key=lambda x: (names.get(x) or "", x))
     weeks = []
@@ -82,21 +87,16 @@ def build(db, lo: dt.date, hi: dt.date, f=None, ctx=None) -> dict:
         rows = []
         for a in active:
             vals = [per[a][d] if ok else None for d, ok in zip(days, inr)]
-            items = [per_day_items[a].get(d, set()) for d in days]
             rows.append({"operator_id": a, "label": names.get(a, "—"), "values": vals,
-                         "total": sum(v for v in vals if v), "unique_values": [len(s) if ok else None for s, ok in zip(items, inr)],
-                         "unique_items": len(set().union(*items))})
+                         "total": sum(v for v in vals if v)})
         weeks.append({"key": mon.isoformat(), "label": f"{mon:%d.%m}–{days[-1]:%d.%m}",
                       "columns": [{"key": d.isoformat(), "label": f"{WEEKDAYS[k]} {d:%d.%m}", "in_range": ok}
                                   for k, (d, ok) in enumerate(zip(days, inr))],
                       "rows": rows})
         mon += dt.timedelta(days=7)
-    period = [{"operator_id": a, "label": names.get(a, "—"), "total": sum(per[a].values()),
-               "unique_items": len(set().union(*per_day_items[a].values()))} for a in order]
+    period = [{"operator_id": a, "label": names.get(a, "—"), "total": sum(per[a].values())} for a in order]
     last = weeks[-1] if weeks else {"columns": [], "rows": []}
-    unique_items = len({i for dates in per_day_items.values() for ids in dates.values() for i in ids})
-    return {"weeks": weeks, "period": {"date_from": lo.isoformat(), "date_to": hi.isoformat(), "rows": period,
-                                       "total_events": sum(r["total"] for r in period), "unique_items": unique_items},
+    return {"weeks": weeks, "period": {"date_from": lo.isoformat(), "date_to": hi.isoformat(), "rows": period},
             "columns": last["columns"], "rows": last["rows"], "date_from": lo.isoformat(), "date_to": hi.isoformat()}
 
 

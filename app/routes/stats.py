@@ -20,13 +20,11 @@ from ..security import cache_scope, current
 from ..services.heavy import heavy, stats_slot
 from ..services import code_decisions as CD
 from ..services import operator_stats as OS
-from ..services import report_adjustments as RA
 from ..services import stat_reports as SR
 from ..services import stats as S
 from ..services import stats_snapshots as SNAP
 from .common import render
 from .items import zone_names
-from .report_adjustments import PLAN_PAGE
 
 router = APIRouter()
 
@@ -51,19 +49,14 @@ def compute(db, ctx, f):
 def _compute(db, ctx, f):
     sec = [s for s in SECTIONS.get(ctx.role, ["kpi"])
            if s != "operators" or scope.can_see_operator_stats(ctx)]
-    out = {"role": ctx.role, "sections": sec, "source": f.get("source", S.SOURCE_ALL)}
+    out = {"role": ctx.role, "sections": sec}
     if "kpi" in sec:
         out["kpi"] = S.kpi(db, ctx, f)
     if "trend" in sec:
-        days = S.decision_days(db, ctx, f)
-        out["trend"] = S.trend(db, ctx, f, days=days)
-        out["trend_daily"] = S.trend(db, ctx, f, by="day", days=days)
-        out["trend_monthly"] = S.trend(db, ctx, f, by="month", days=days)
-        out["decisions_undated"] = S.undated_decisions(db, ctx, f)
+        out["trend"] = S.trend(db, ctx, f)
+        out["trend_daily"] = S.trend(db, ctx, f, by="day")   # დღიური ხედი (ნაგულისხმევი); გადართვა — ახალი მოთხოვნის გარეშე
     if "operators" in sec:
         out["operators"] = S.by_operator(db, ctx, f)
-        out["operators_range"] = {"date_from": S._day(f.get("date_from")), "date_to": S._day(f.get("date_to")),
-                                  "backlog_as_of": dt.datetime.now(S.TBILISI).date().isoformat()}
     if "managers" in sec:
         out["managers"] = S.by_manager(db, ctx, f)
         out["teams"] = S.teams(db, ctx, f, managers=out["managers"])     # მენეჯერი → ამზომველი (ოქმის მიხედვით)
@@ -105,7 +98,6 @@ def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db, scope=
                   restricted=scope.can_see_qc_error_stats(ctx),
                   false_fix=scope.can_see_false_fix_stats(ctx), today=dt.date.today(),
                   cache_scope=cache_scope(request, ctx),      # Session Cache-ის ნიშანი (security.cache_scope)
-                  plan_page_url=PLAN_PAGE if ctx.role in RA.MANAGERS else None,
                   report_allowed=SR.allowed(ctx))             # „რეპორტი“ — ერთიანი XLSX (full_report_xlsx)
 
 
@@ -273,12 +265,11 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db, scop
         sr = (SNAP.peek_payload(SNAP.key("operators", ctx, f, (by,))) if SNAP.cacheable(ctx) else None) \
             or OS.series(db, ctx, f, by)   # ადრე — heavy()-ის გარეთ
         w = wb.create_sheet("ოპერატორები (შედარება)")
-        columns = ("passed", "checked", "negative", "negative_rate", "defects", "rechecked", "daily_avg")
-        w.append(["ოპერატორი"] + [f'{OS.METRICS[m]["label"]} ({OS.METRICS[m]["unit"]})' for m in columns]
+        w.append(["ოპერატორი"] + [f'{OS.METRICS[m]["label"]} ({OS.METRICS[m]["unit"]})' for m in OS.METRICS]
                  + ["აქტიური დღეები"])
         for o in sr["operators"]:
             t = o["totals"]
-            w.append([o["name"]] + [t.get(m) for m in columns] + [t.get("active_days")])
+            w.append([o["name"]] + [t.get(m) for m in OS.METRICS] + [t.get("active_days")])
         w.append([])
         w.append([f'პერიოდი: {sr["date_from"]} — {sr["date_to"]} ({sr["calendar_days"]} კალენდარული დღე); '
                   f'წყარო: {sr["source"]}; ოპერატორი ვერ დადგინდა: {sr["unassigned"]["passed"]} გავლილი'])
