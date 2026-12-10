@@ -1,0 +1,77 @@
+name: Statistics candidate QA
+
+on:
+  push:
+    branches: [qa/stats-data-v2-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  remaining-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qcp_ci_admin
+          POSTGRES_PASSWORD: ci-admin-not-secret
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U qcp_ci_admin -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: candidate
+    env:
+      CANDIDATE_SHA: fbc9cd93c31f40f6221b8e40cfb734be58e46449
+      QCP_AGENT: "1"
+      QCP_DEMO_LOGIN: "1"
+      QCP_COOKIE_SECURE: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: fbc9cd93c31f40f6221b8e40cfb734be58e46449
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify candidate and install test dependencies
+        id: setup
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          printf 'REVIEWED_SHA=%s\n' "$CANDIDATE_SHA"
+          python -m pip install -r requirements.txt
+      - name: PostgreSQL 16 migration and concurrent submissions
+        env:
+          PGPASSWORD: ci-app-not-secret
+          QCP_TEST_FULL_PG: "1"
+          QCP_TEST_DATABASE_URL: postgresql+psycopg://qcp_app@localhost:5432/qcp_test_app
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect("host=localhost dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret", autocommit=True) as conn:
+              conn.execute("CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' NOSUPERUSER NOCREATEDB NOCREATEROLE")
+              conn.execute("CREATE DATABASE qcp_test_app OWNER qcp_app")
+          with psycopg.connect("host=localhost dbname=qcp_test_app user=qcp_app") as conn:
+              version, superuser = conn.execute(
+                  "SELECT current_setting('server_version_num')::int, rolsuper FROM pg_roles WHERE rolname=current_user"
+              ).fetchone()
+              assert 160000 <= version < 170000 and not superuser
+              print(f"PostgreSQL {version}, non-superuser")
+          PY
+          python -m pytest -q -rs -p no:cacheprovider tests/test_stats_obligation_pg.py
+      - name: Browser smoke on synthetic SQLite and two viewport sizes
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+          cp ../ci/tools/qa/stats_candidate_browser.py tests/_ci_stats_candidate_browser.py
+          python -m pytest -q -rs -p no:cacheprovider tests/_ci_stats_candidate_browser.py
