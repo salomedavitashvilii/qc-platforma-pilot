@@ -2,14 +2,14 @@ name: Statistics candidate QA
 
 on:
   push:
-    branches: [qa/stats-data-v2-ci]
+    branches: [qa/stats-data-v2-ci, ui/stats-ci-runner]
 
 permissions:
   contents: read
 
 jobs:
   remaining-qa:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Playwright 1.56 chromium: ubuntu-latest (26.04) unsupported
     timeout-minutes: 20
     services:
       postgres:
