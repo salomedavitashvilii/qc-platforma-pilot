@@ -26,7 +26,7 @@ jobs:
       run:
         working-directory: candidate
     env:
-      CANDIDATE_SHA: f34d6b9a93f8edadfecaeefe24e62cc4e71f6164
+      CANDIDATE_SHA: 919cf2f14319a2a61f0f939023337a80fc1122c3
       QCP_AGENT: "1"
       QCP_DEMO_LOGIN: "1"
       QCP_COOKIE_SECURE: "0"
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: f34d6b9a93f8edadfecaeefe24e62cc4e71f6164
+          ref: 919cf2f14319a2a61f0f939023337a80fc1122c3
           path: candidate
       - uses: actions/setup-python@v5
         with:
@@ -69,7 +69,10 @@ jobs:
           PY
           python -m pytest -q -rs -p no:cacheprovider tests/test_stats_obligation_pg.py
           python -c "import psycopg; c = psycopg.connect('host=localhost dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret', autocommit=True); c.execute('CREATE DATABASE qcp_test_app2 OWNER qcp_app')"
-          env -u QCP_AGENT -u QCP_DEMO_LOGIN QCP_TEST_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_app2 python -m pytest -q -rs -p no:cacheprovider tests/test_presence.py tests/test_send_requires_status.py tests/test_stats_snapshots.py
+          python -m pip install -q playwright==1.56.0
+          python -m playwright install --with-deps chromium
+          cp ../ci/tools/qa/stats_scheduled_browser.py tests/_ci_stats_scheduled_browser.py
+          QCP_TEST_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_app2 python -m pytest -q -rs -p no:cacheprovider tests/_ci_stats_scheduled_browser.py
       - name: Browser smoke on synthetic SQLite and two viewport sizes
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
