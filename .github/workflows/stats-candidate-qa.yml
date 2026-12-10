@@ -1,4 +1,4 @@
-name: Statistics candidate QA
+name: Statistics synthetic performance
 
 on:
   push:
@@ -8,9 +8,18 @@ permissions:
   contents: read
 
 jobs:
-  remaining-qa:
+  benchmark:
+    name: Stats benchmark ${{ matrix.variant }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: pre-stats
+            sha: b8f129387de25ac56084151ab67204a9189fc1b7
+          - variant: live
+            sha: d67ea6e09b49bc1774a0e850051fcff9348ca10e
     services:
       postgres:
         image: postgres:16
@@ -20,16 +29,16 @@ jobs:
           POSTGRES_DB: postgres
         ports: ["5432:5432"]
         options: >-
+          --memory 256m --cpus 0.1
           --health-cmd "pg_isready -U qcp_ci_admin -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     defaults:
       run:
         working-directory: candidate
     env:
-      CANDIDATE_SHA: ab05757c8d6277a1521c8f91e7890b8a1fe750e9
-      QCP_AGENT: "1"
-      QCP_DEMO_LOGIN: "1"
-      QCP_COOKIE_SECURE: "0"
+      CANDIDATE_SHA: ${{ matrix.sha }}
+      PGPASSWORD: ci-app-not-secret
+      QCP_STATS_BENCH_DB_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,43 +47,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ab05757c8d6277a1521c8f91e7890b8a1fe750e9
+          ref: ${{ matrix.sha }}
           path: candidate
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify candidate and install test dependencies
-        id: setup
+      - name: Verify source and prepare synthetic database
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-          printf 'REVIEWED_SHA=%s\n' "$CANDIDATE_SHA"
           python -m pip install -r requirements.txt
-      - name: PostgreSQL 16 authenticated QC send (three verdicts)
-        env:
-          PGPASSWORD: ci-app-not-secret
-          QCP_TEST_FULL_PG: "1"
-          QCP_TEST_DATABASE_URL: postgresql+psycopg://qcp_app@localhost:5432/qcp_test_app
-        run: |
           python - <<'PY'
           import psycopg
-          with psycopg.connect("host=localhost dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret", autocommit=True) as conn:
+          with psycopg.connect("host=127.0.0.1 dbname=postgres user=qcp_ci_admin password=ci-admin-not-secret", autocommit=True) as conn:
               conn.execute("CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' NOSUPERUSER NOCREATEDB NOCREATEROLE")
-              conn.execute("CREATE DATABASE qcp_test_app OWNER qcp_app")
-          with psycopg.connect("host=localhost dbname=qcp_test_app user=qcp_app") as conn:
-              version, superuser = conn.execute(
-                  "SELECT current_setting('server_version_num')::int, rolsuper FROM pg_roles WHERE rolname=current_user"
-              ).fetchone()
-              assert 160000 <= version < 170000 and not superuser
-              print(f"PostgreSQL {version}, non-superuser")
+              conn.execute("CREATE DATABASE qcp_test_stats OWNER qcp_app")
           PY
-          python -m pytest -q -rs -p no:cacheprovider --junitxml="$RUNNER_TEMP/pr44-qc-send.xml" tests/test_pr44_qc_send.py
-          python - <<'PY'
-          import os
-          from pathlib import Path
-          from xml.etree import ElementTree
-          cases = list(ElementTree.parse(Path(os.environ["RUNNER_TEMP"]) / "pr44-qc-send.xml").iter("testcase"))
-          assert len(cases) == 3 and not any(
-              child.tag in {"failure", "error", "skipped"} for case in cases for child in case
-          ), "Expected three passed PostgreSQL cases"
-          print("PASS: all three QC verdicts are committed on PostgreSQL 16")
-          PY
+      - name: Cold and warm authenticated statistics
+        run: |
+          export QCP_STATS_BENCH_DATA="$RUNNER_TEMP/stats-data"
+          mkdir -p "$QCP_STATS_BENCH_DATA"
+          set +e
+          python -B ../ci/tools/qa/stats_api_perf_bench.py --explain 2>&1 | tee "$RUNNER_TEMP/stats-bench.log"
+          bench_exit=${PIPESTATUS[0]}
+          while IFS= read -r line; do printf '::notice title=Statistics benchmark::%s\n' "$line"; done \
+            < <(grep -E '^(HOT_SQL|BENCH|Traceback|[A-Za-z]+Error:|AssertionError)' "$RUNNER_TEMP/stats-bench.log")
+          exit "$bench_exit"
