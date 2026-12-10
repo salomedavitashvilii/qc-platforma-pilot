@@ -140,6 +140,22 @@ def audit_stats(browser, role, width, height, theme, tag):
                 report["states"][f"{tag}-chk-month"] = {"label": page.locator("#chk-nav .pn-label").inner_text(),
                                                          "kpis": page.locator("#chk-kpis").inner_text()[:160]}
                 report["states"][f"{tag}-chk-month-charts"] = page.evaluate(CHART_STATE)
+            if page.locator("#chk-unit").is_visible():         # non-empty: the whole demo history as a range
+                page.select_option("#chk-unit", "range")
+                page.fill("#chk-from", "2025-01-01")
+                page.fill("#chk-to", "2026-12-31")
+                click(page, "#chk-nav [data-pn=apply]")
+                settle(page, 2000)
+                for v in ("day", "week", "sum"):
+                    click(page, f"#chk-view [data-v={v}]")
+                    settle(page, 600)
+                    page.locator("#chk-ans").screenshot(path=str(OUT / f"{tag}-chk-range-{v}.png"))
+                report["states"][f"{tag}-chk-range"] = {"label": page.locator("#chk-nav .pn-label").inner_text(),
+                                                         "kpis": page.locator("#chk-kpis").inner_text()[:200],
+                                                         "day": page.locator("#chk-table").inner_text()[:300]}
+                report["states"][f"{tag}-chk-range-charts"] = page.evaluate(CHART_STATE)
+                page.select_option("#chk-unit", "week")
+                settle(page, 1200)
             click(page, "#chk-nav [data-pn=cur]")
             settle(page, 800)
             new = reqs[n0:]
