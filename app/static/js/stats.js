@@ -930,6 +930,10 @@
   // სექციის პერიოდი: def — სერვერის ნაგულისხმევი (ზედა ფილტრის) პერიოდი, გამოქვეყნებული შედეგიდან;
   // კვირა / თვე (off — რამდენი ერთეულით უკან) ან დიაპაზონი. მოთხოვნა — მხოლოდ /api/stats/reports (არა მთლიანი სტატისტიკა).
   const REP = { def: true, unit: 'week', off: 0, from: '', to: '' };
+  const WDS = ['კვ', 'ორ', 'სა', 'ოთ', 'ხუ', 'პა', 'შა'];
+  const isIso = (k) => /^\d{4}-\d{2}-\d{2}$/.test(String(k || ''));
+  const dayLbl = (k) => (isIso(k) ? `${WDS[new Date(k + 'T12:00:00').getDay()]} ${dm(k)}` : String(k ?? ''));
+  const spanLbl = (a, b) => (a.slice(0, 4) === b.slice(0, 4) ? `${dm(a)} – ${dm(b)}.${b.slice(0, 4)}` : `${dm(a)}.${a.slice(0, 4)} – ${dm(b)}.${b.slice(0, 4)}`);
   const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   function repRange() {
     if (repType === 'weekly' && REP.unit === 'week') REP.unit = 'month';   // კვირეულ რეპორტში ერთეული — თვე ან დიაპაზონი
@@ -954,7 +958,7 @@
     if (unit) unit.value = REP.unit;
     const rg = repNav.querySelector('.pn-range'); if (rg) rg.hidden = REP.unit !== 'range';
     const lbl = repNav.querySelector('.pn-label');
-    if (lbl) lbl.innerHTML = data && data.date_from ? `${dm(data.date_from)}.${data.date_from.slice(0, 4)} – ${dm(data.date_to)}.${data.date_to.slice(0, 4)}` +
+    if (lbl) lbl.innerHTML = data && data.date_from ? spanLbl(data.date_from, data.date_to) +
       (REP.def ? ' <small>(ნაგულისხმევი)</small>' : '') : (lbl.innerHTML || '');
     repNav.querySelector('[data-pn=prev]').disabled = REP.unit === 'range';
     repNav.querySelector('[data-pn=next]').disabled = REP.def || REP.unit === 'range' || REP.off <= 0;
@@ -1007,12 +1011,12 @@
     const top = active.slice().sort((a, b) => b.total - a.total)[0];
     let peak = -1; colTot.forEach((v, i) => { if (v > (peak < 0 ? 0 : colTot[peak])) peak = i; });
     const rc = rechecks.reduce((a, r) => a + (r.rechecked_total || 0), 0);
-    const per = data.date_from && data.date_to ? `${dm(data.date_from)}.${data.date_from.slice(0, 4)} – ${dm(data.date_to)}.${data.date_to.slice(0, 4)}` : '';
+    const per = data.date_from && data.date_to ? spanLbl(data.date_from, data.date_to) : '';
     const item = (k, v, s, c) => `<div class="ins-kpi${c ? ' k-' + c : ''}"><span class="k">${esc(k)}</span><span class="v">${v}</span>${s ? `<span class="s">${esc(s)}</span>` : ''}</div>`;
     box.innerHTML = item('შემოწმებული სულ', fmt(tot), per, 'blue') +
       item('აქტიური ოპერატორი', fmt(active.length), `${fmt(data.rows.length)}-დან`) +
       (top ? item('ყველაზე მეტი', fmt(top.total), top.label) : '') +
-      (peak >= 0 ? item(kind === 'weekly' ? 'პიკური კვირა' : 'პიკური დღე', fmt(colTot[peak]), data.columns[peak].label) : '') +
+      (peak >= 0 ? item(kind === 'weekly' ? 'პიკური კვირა' : 'პიკური დღე', fmt(colTot[peak]), kind === 'weekly' ? data.columns[peak].label : dayLbl(data.columns[peak].key)) : '') +
       (kind === 'daily' && rechecks.length ? item('დაბრუნებული პასუხი დამუშავდა', fmt(rc), `${fmt(rechecks.length)} ოპერატორი`, 'rec') : '');
     const h = document.getElementById('rep-dyn-h');
     if (h) h.textContent = kind === 'weekly' ? 'შემოწმებული კვირების მიხედვით' : 'შემოწმებული დღეების მიხედვით';
@@ -1023,7 +1027,7 @@
     const opsEl = document.getElementById('ch-rep-ops'), dynEl = document.getElementById('ch-rep-dyn');
     if (shown(opsEl)) {                                             // დამალულ / აკეცილ კონტეინერს არ ხატავს — გაშლისას resize ხატავს
       const rows = data.rows.filter((r) => r.total).sort((a, b) => b.total - a.total);
-      opsEl.style.height = Math.max(200, rows.length * 28 + 50) + 'px';
+      opsEl.style.height = Math.max(260, rows.length * 28 + 50) + 'px';    // ორი ბარათი — ერთი სიმაღლით (მინ. 260)
       const ch = chart('ch-rep-ops'); ch.resize();
       ch.setOption(Object.assign(base(), {
         animationDuration: 300,
@@ -1049,7 +1053,7 @@
         animationDuration: 300,
         grid: { left: 8, right: 12, top: 12, bottom: many ? 40 : 8, containLabel: true },
         tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => fmt(v) }),
-        xAxis: Object.assign(axisCat(), { type: 'category', data: cols.map((c) => c.label) }),
+        xAxis: Object.assign(axisCat(), { type: 'category', data: cols.map((c) => (kind === 'weekly' ? c.label : dayLbl(c.key))) }),
         yAxis: Object.assign(axisVal(), { type: 'value', minInterval: 1 }),
         dataZoom: many ? [{ type: 'slider', height: 16, bottom: 6, startValue: cols.length - 31, endValue: cols.length - 1, brushSelect: false }, { type: 'inside' }] : [],
         series: [{ type: 'bar', name: 'შემოწმებული', barMaxWidth: kind === 'weekly' ? 34 : 22, data: vals, itemStyle: { color: C.series, borderRadius: [4, 4, 0, 0] } }],

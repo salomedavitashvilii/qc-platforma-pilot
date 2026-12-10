@@ -172,3 +172,14 @@ table.op-t tbody tr:hover th, table.op-t tbody tr:hover td { background: var(--s
 .dv-neg small { color: var(--neg-ink); }
 .op-mix { display: flex; width: 72px; margin: 3px 0 0 auto; }
 @media (max-width: 640px) { #t-operators { max-height: 70vh; } table.op-t .op-name { white-space: normal; min-width: 9em; display: inline-block; } }
+
+/* აუდიტი (2026-12-10): სახელი შუაში, თავის ტიპოგრაფია; მობილურზე — ერთეული ცალკე ხაზზე, ‹ პერიოდი › მიმდინარე — ერთად */
+table.op-t tbody th, table.op-t tbody td { vertical-align: middle; }
+table.op-t tbody th[scope=row] { letter-spacing: normal; text-transform: none; font-size: 13px; color: var(--text); }
+@media (max-width: 640px) {
+  .pnav { width: 100%; }
+  .pnav select { flex: 1 1 100%; }
+  .pnav .pn-label { flex: 1 1 auto; min-width: 0; }
+  .pnav .pn-label small { display: none; }
+  .pn-range { flex: 1 1 100%; }
+}
