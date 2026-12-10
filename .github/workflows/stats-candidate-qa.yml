@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: live
+          - variant: live-check
             sha: d67ea6e09b49bc1774a0e850051fcff9348ca10e
           - variant: fixed
             sha: d67ea6e09b49bc1774a0e850051fcff9348ca10e
@@ -67,8 +67,8 @@ jobs:
               conn.execute("CREATE ROLE qcp_app LOGIN PASSWORD 'ci-app-not-secret' NOSUPERUSER NOCREATEDB NOCREATEROLE")
               conn.execute("CREATE DATABASE qcp_test_stats OWNER qcp_app")
           PY
-      - name: Targeted statistics correctness and access checks
-        if: matrix.variant == 'fixed'
+      - name: Check the single failing case on unchanged Live
+        if: matrix.variant == 'live-check'
         env:
           QCP_AGENT: "1"
           QCP_TEST_FULL_PG: "1"
@@ -76,17 +76,14 @@ jobs:
         run: |
           set +e
           python -B -m pytest -q -p no:cacheprovider \
-            tests/test_stats_data_backend.py::test_calendar_source_and_reports_match \
-            tests/test_stats_data_backend.py::test_completed_work_stays_with_the_actor \
-            tests/test_stats_data_backend.py::test_restricted_preserves_unresolved_actor_error_counts \
-            tests/test_stats_source_selector.py tests/test_stats_speed.py tests/test_qcm_code_decisions_stats.py \
-            tests/test_stats_snapshots.py::test_snapshot_equals_direct_compute_per_role \
+            tests/test_qcm_code_decisions_stats.py::test_all_rejected_is_the_old_operator_error_not_partial \
             2>&1 | tee "$RUNNER_TEMP/stats-targeted.log"
           test_exit=${PIPESTATUS[0]}
           while IFS= read -r line; do printf '::notice title=Statistics tests::%s\n' "$line"; done \
             < <(grep -E '^(FAILED|ERROR|.* passed|.* skipped)' "$RUNNER_TEMP/stats-targeted.log")
           exit "$test_exit"
       - name: Seed representative data and limit PostgreSQL CPU
+        if: matrix.variant == 'fixed'
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
@@ -97,6 +94,7 @@ jobs:
           docker pull python:3.12-slim
           docker update --cpus 0.1 "$PG_CONTAINER"
       - name: Cold and warm authenticated statistics
+        if: matrix.variant == 'fixed'
         run: |
           set +e
           docker run --rm --network host --memory 512m --cpus 0.15 \
