@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from .. import domain as D
 from .. import scope
@@ -23,6 +24,7 @@ from ..services import operator_stats as OS
 from ..services import report_adjustments as RA
 from ..services import stat_reports as SR
 from ..services import stats as S
+from ..services import stats_scheduler as SCHEDULE
 from ..services import stats_snapshots as SNAP
 from .common import render
 from .items import zone_names
@@ -63,7 +65,7 @@ def _compute(db, ctx, f):
     if "operators" in sec:
         out["operators"] = S.by_operator(db, ctx, f)
         out["operators_range"] = {"date_from": S._day(f.get("date_from")), "date_to": S._day(f.get("date_to")),
-                                  "backlog_as_of": dt.datetime.now(S.TBILISI).date().isoformat()}
+                                  "backlog_as_of": S.stats_today().isoformat()}
     if "managers" in sec:
         out["managers"] = S.by_manager(db, ctx, f)
         out["teams"] = S.teams(db, ctx, f, managers=out["managers"])     # მენეჯერი → ამზომველი (ოქმის მიხედვით)
@@ -131,6 +133,11 @@ def _by(by) -> str:
 
 
 async def _snapshot(response: Response, endpoint, ctx, f, extra=()):
+    if SCHEDULE.enabled():
+        data, how = await run_in_threadpool(SCHEDULE.get, endpoint, ctx, f, extra)
+        response.headers["X-Stats-Snapshot"] = how
+        response.headers["Cache-Control"] = "no-store"
+        return data
     e, how = await SNAP.get(endpoint, ctx, f, extra)
     response.headers["X-Stats-Snapshot"] = how     # hit | miss | joined | bypass (დიაგნოსტიკა; მონაცემი არა)
     response.headers["Cache-Control"] = "no-store"
@@ -141,6 +148,26 @@ async def _snapshot(response: Response, endpoint, ctx, f, extra=()):
 async def stats_api(request: Request, response: Response, ctx=Depends(current)):
     f = S.parse_filters(request.query_params)
     return await _snapshot(response, "stats", ctx, f)
+
+
+@router.get("/api/stats/refresh-state")
+def stats_refresh_state(response: Response, ctx=Depends(current)):
+    response.headers["Cache-Control"] = "no-store"
+    return SCHEDULE.refresh_state(ctx)
+
+
+@router.post("/api/stats/refresh", status_code=202)
+def stats_refresh(response: Response, ctx=Depends(current)):
+    response.headers["Cache-Control"] = "no-store"
+    return SCHEDULE.request_manual(ctx)
+
+
+@router.post(SCHEDULE.MACHINE_PATH, status_code=202)
+def stats_scheduled_wake(request: Request, response: Response):
+    SCHEDULE.authenticate_wake(request)
+    SCHEDULE.background.wake.set()
+    response.headers["Cache-Control"] = "no-store"
+    return {"accepted": True}
 
 
 @router.get("/api/stats/operators")
@@ -171,6 +198,9 @@ async def report_api(kind: str, request: Request, response: Response, ctx=Depend
 def _cached_or(endpoint, ctx, f, extra, db, fn):
     """Excel: მზა snapshot მხოლოდ ზუსტად იმავე გასაღებზე (endpoint, მნახველი, ფილტრები, პარამეტრები, დღე) —
     ასლი; სხვა შემთხვევაში fn() — არსებული heavy() ქცევა, შედეგი ინახება (იგივე სემანტიკა)."""
+    if SCHEDULE.enabled():
+        with SCHEDULE.published_view(db):
+            return fn()
     if not SNAP.cacheable(ctx):                     # scope-ით შეზღუდული როლი — ყოველთვის პირდაპირ (როგორც ადრე)
         with heavy(db):
             return fn()
@@ -218,7 +248,8 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db, 
     q = request.query_params
     f = S.parse_filters(q)                      # „ფილტრები“ (2026-11-18): იგივე ფილტრები და უფლებები, რაც /stats-ში
     f["since"] = (q.get("since") or "").strip()
-    with heavy(db):
+    guard = SCHEDULE.published_view if SCHEDULE.enabled() else heavy
+    with guard(db):
         rep = SR.full_report(db, ctx, f, source=(q.get("source") or "").strip() or None)
     buf = io.BytesIO()
     SR.full_workbook(rep).save(buf)
@@ -232,7 +263,15 @@ def full_report_xlsx(request: Request, ctx=Depends(current), db=Depends(get_db, 
 @router.get("/stats/export.xlsx", dependencies=[Depends(stats_slot)])
 def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     f = S.parse_filters(request.query_params)
-    data = _cached_or("stats", ctx, f, (), db, lambda: compute(db, ctx, f))
+    by = _by(request.query_params.get("by") or "week")
+    comparison = None
+    if SCHEDULE.enabled():
+        with SCHEDULE.published_view(db):
+            data = compute(db, ctx, f)
+            if OS.allowed(ctx):
+                comparison = OS.series(db, ctx, f, by)
+    else:
+        data = _cached_or("stats", ctx, f, (), db, lambda: compute(db, ctx, f))
     wb = Workbook()
     ws = wb.active
     ws.title = "ჯამური"
@@ -269,9 +308,10 @@ def stats_export(request: Request, ctx=Depends(current), db=Depends(get_db, scop
         for i, c in enumerate([c for c in data["codes"] if c["count"]], 1):
             w.append([i, c["code"], c["name"], c["group"], c["severity"], c["count"], c["share"], c["recommendation"]])
     if OS.allowed(ctx):          # ოპერატორების შედარება — იგივე ფილტრები და იგივე რიცხვები, რაც /api/stats/operators
-        by = _by(request.query_params.get("by") or "week")
-        sr = (SNAP.peek_payload(SNAP.key("operators", ctx, f, (by,))) if SNAP.cacheable(ctx) else None) \
-            or OS.series(db, ctx, f, by)   # ადრე — heavy()-ის გარეთ
+        sr = comparison
+        if sr is None:
+            sr = (SNAP.peek_payload(SNAP.key("operators", ctx, f, (by,))) if SNAP.cacheable(ctx) else None) \
+                or OS.series(db, ctx, f, by)
         w = wb.create_sheet("ოპერატორები (შედარება)")
         columns = ("passed", "checked", "negative", "negative_rate", "defects", "rechecked", "daily_avg")
         w.append(["ოპერატორი"] + [f'{OS.METRICS[m]["label"]} ({OS.METRICS[m]["unit"]})' for m in columns]

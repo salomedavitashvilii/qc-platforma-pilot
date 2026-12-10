@@ -70,6 +70,7 @@ Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables 
 import contextlib  # noqa: E402
 
 from .services import stats_snapshots as _snap  # noqa: E402
+from .services import stats_scheduler as _stats_schedule  # noqa: E402
 
 _base_lifespan = app.router.lifespan_context
 
@@ -94,9 +95,11 @@ async def _lifespan(a):
     async with _base_lifespan(a) as state:
         _warm_presence()
         _snap.background.start()
+        _stats_schedule.background.start()
         try:
             yield state
         finally:
+            _stats_schedule.background.shutdown()
             _snap.background.shutdown()
 
 
@@ -129,7 +132,9 @@ async def csrf_guard(request: Request, call_next):
     """CSRF — ყველა მდგომარეობის შემცვლელ მოთხოვნაზე, მაშინაც, თუ route-მა same_origin() დაივიწყა."""
     if request.method in UNSAFE_METHODS:
         try:
-            if request.method == "POST" and request.url.path == PREQC_ENDPOINT:
+            if request.method == "POST" and request.scope["path"] == _stats_schedule.MACHINE_PATH:
+                _stats_schedule.authenticate_wake(request)
+            elif request.method == "POST" and request.url.path == PREQC_ENDPOINT:
                 preqc_authenticate(request)
             elif request.method == "PUT" and PREQC_MAP_PATH.fullmatch(request.scope["path"]):
                 # 🗺 machine-only (Bearer, no session cookie); switched off → as if the route did not exist

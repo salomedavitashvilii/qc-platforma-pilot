@@ -1,0 +1,32 @@
+name: Scheduled statistics wake
+
+on:
+  schedule:
+    - cron: '0 9,13,18 * * *'
+      timezone: 'Asia/Tbilisi'
+
+permissions: {}
+concurrency:
+  group: stats-scheduled-wake
+  cancel-in-progress: false
+
+jobs:
+  request:
+    if: vars.QCP_STATS_WAKE_ENABLED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      WAKE_ORIGIN: ${{ vars.QCP_STATS_WAKE_ORIGIN }}
+      WAKE_TOKEN: ${{ secrets.QCP_STATS_SCHEDULE_TOKEN }}
+    steps:
+      - name: Wake the service and notify the due-slot worker
+        shell: bash
+        run: |
+          if [[ ! "$WAKE_ORIGIN" =~ ^https://[A-Za-z0-9.-]+$ || ${#WAKE_TOKEN} -lt 32 ]]; then
+            echo "Invalid scheduled statistics wake configuration."
+            exit 1
+          fi
+          curl --proto '=https' --fail --silent --show-error --output /dev/null \
+            --max-time 85 --retry 3 --retry-connrefused --retry-delay 10 \
+            --request POST --header "Authorization: Bearer $WAKE_TOKEN" \
+            "$WAKE_ORIGIN/internal/stats/scheduled-refresh"

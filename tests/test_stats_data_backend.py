@@ -6,7 +6,7 @@ import io
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app import domain as D
@@ -19,6 +19,7 @@ from app.services import plan_adjustments as PA
 from app.services import report_adjustments as RA
 from app.services import stat_reports as SR
 from app.services import stats as S
+from app.services import stats_snapshots as SNAP
 
 
 def _item(db, operator, seq, verdict, stamp=None, legacy=False):
@@ -89,6 +90,59 @@ def test_completed_work_stays_with_the_actor(db, people, monkeypatch):
     assert (answers["total_events"], answers["unique_items"]) == (2, 1)
     assert S.restricted(db, ctx, f)["qc_errors"][0]["id"] == first
     assert SR.error_rates(db, ctx, f, stamp.date(), stamp.date()) == {first: (1, 1)}
+
+
+def test_restricted_preserves_unresolved_actor_error_counts(db, people):
+    op = people["op"].id
+    stamp = dt.datetime(2026, 11, 9, 10)
+    unresolved = _item(db, op, 5, D.NEGATIVE, stamp)
+    missing_user = _item(db, op, 6, D.NEGATIVE, stamp)
+    resolved = _item(db, op, 7, D.NEGATIVE, stamp)
+    for item in (unresolved, missing_user, resolved):
+        item.qc_error = True
+    db.add_all([
+        QcEvent(item_id=unresolved.id, action="sent", actor_role=D.QC_MANAGER,
+                data={"verdict": D.NEGATIVE}, at=stamp),
+        QcEvent(item_id=missing_user.id, action="reassigned", data={"from": 999_999}, at=stamp),
+    ])
+    db.commit()
+
+    ctx = Ctx(people["qcm"], D.QC_MANAGER)
+    rows = {r["id"]: r for r in S.restricted(db, ctx, S.parse_filters({}))["qc_errors"]}
+    assert (rows[None]["checked"], rows[None]["qc_errors"], rows[None]["error_items"]) == (2, 2, 1)
+    assert rows[None]["error_rate"] == 50.0
+    assert (rows[op]["checked"], rows[op]["error_items"]) == (1, 1)
+
+
+def test_response_time_stream_retains_original_denominator(db, people):
+    op = people["op"].id
+    manager = people["mgr"].id
+    stamp = dt.datetime(2026, 11, 9, 10)
+    for i, (days, legacy) in enumerate(((2, False), (4, True), (-1, True)), start=8):
+        item = _item(db, op, i, D.NEGATIVE, stamp, legacy=legacy)
+        item.sent_at, item.field_responded_at = stamp, stamp + dt.timedelta(days=days)
+        item.field_manager_id = manager
+    db.commit()
+
+    ctx = Ctx(people["qcm"], D.QC_MANAGER)
+    filters = S.parse_filters({})
+    assert S.response_times(db, ctx, filters) == {
+        "response_median": 3.0, "response_p75": 2.0, "response_n": 2, "response_legacy_share": 67,
+    }
+    assert S.response_times(db, ctx, filters, group="manager") == {manager: 3.0}
+
+
+def test_dashboard_jit_change_stays_within_its_postgresql_transaction(db, monkeypatch):
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("PostgreSQL session setting")
+    original = db.scalar(text("SHOW jit"))
+    show_jit = lambda session, *_args: session.scalar(text("SHOW jit"))
+    monkeypatch.setitem(SNAP._computers, "stats", show_jit)
+    monkeypatch.setitem(SNAP._computers, "reports", show_jit)
+
+    assert SNAP._compute_with(db, "stats", None, {}, ()) == "off"
+    assert db.scalar(text("SHOW jit")) == original
+    assert SNAP._compute_with(db, "reports", None, {}, ()) == original
 
 
 def test_shared_plan_ledger_preview_edit_revoke(db, people):

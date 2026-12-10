@@ -78,7 +78,7 @@ def _label(d: dt.date, by: str) -> str:
 
 
 def _range(f, by):
-    today = dt.datetime.now(S.TBILISI).date()
+    today = S.stats_today()
     lo, hi = S._day(f.get("date_from")), S._day(f.get("date_to"))
     hi = min(hi or today, today)
     if lo is None:
