@@ -802,7 +802,7 @@
   }
 
   // ── რეპორტები: გადაწყვეტილებების განაწილება (trend_daily-დან) · პროდუქტიულობა (trend_by_operator — როცა Backend დაამატებს)
-  let repType = 'decisions';
+  let repType = 'daily';                                          // 2026-12-10: განაწილება — „QC ოპერატორების“ სექციაში
   const repSeg = document.getElementById('rep-type');
   if (repSeg) repSeg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-rep]');
@@ -821,7 +821,7 @@
     if (!sec) return;
     const days = d.trend_daily || [];
     const byOp = Array.isArray(d.trend_by_operator) ? d.trend_by_operator : null;
-    sec.hidden = !d.trend;
+    sec.hidden = !d.trend || !byOp;                                // პროდუქტიულობა — მხოლოდ trend_by_operator-ის მქონე როლებს
     if (sec.hidden) return;
     sec.querySelectorAll('[data-rep=daily],[data-rep=weekly]').forEach((b) => { b.hidden = !byOp; });
     if (!byOp && repType !== 'decisions') repType = 'decisions';
@@ -1098,6 +1098,8 @@
         { key: 'returns', label: 'დაბრუნება სულ', num: true, fmt: n },
       ], r.false_fix_by_manager, { sort: 'returns' });
     }
+    // stats-insights.js (შეჯამებები / დიაგრამები) — იგივე პასუხი, ახალი მოთხოვნის გარეშე
+    try { window.dispatchEvent(new CustomEvent('qcp:stats', { detail: d })); } catch (e) { /* ძველი ბრაუზერი */ }
   }
 
   // ── განმარტებები: ერთი popover მთელ გვერდზე (info-btn → <template id="tip-…">) ─────────────────────

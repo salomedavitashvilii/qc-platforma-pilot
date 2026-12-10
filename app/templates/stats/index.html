@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}სტატისტიკა{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/stats-insights.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 {% from "_icons.html" import icon %}
 {# განმარტება: ერთი პატარა info-ღილაკი ბლოკის ზედა მარჯვენა კუთხეში. ტექსტი — ქვემოთ <template id="tip-…">-ში;
@@ -25,7 +26,7 @@
     {% if restricted %}<div class="field"><label class="label" for="rf-err">QC შეცდომა</label><select id="rf-err" name="qc_error"><option value="">— ყველა —</option><option value="yes">კი — დადასტურებული</option><option value="no">არა</option></select></div>{% endif %}
   </div>
   <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">{{ icon('arrow-down-to-line', 14) }} რეპორტი ფილტრებით</button><button class="btn btn-ghost btn-sm" type="reset">საწყისზე დაბრუნება</button></div>
-</form></details>{% endif %}{% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost" href="/stats/adjustments" title="შვებულება, ტექნიკური და სხვ. — რეპორტის მე-2 ფურცლისთვის">რეპორტის სტატუსები</a>{% endif %}</div>
+</form></details>{% endif %}{% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost" href="/stats/adjustments" title="შვებულება, ტექნიკური და სხვ. — რეპორტის მე-2 ფურცლისთვის">რეპორტის სტატუსები</a>{% endif %}{% if plan_page_url %}<a class="btn btn-ghost" href="{{ plan_page_url }}">გეგმის კორექტირება</a>{% endif %}</div>
 </div>
 
 <div class="card filterbar fpanel">
@@ -50,7 +51,7 @@
       <div class="field"><label for="s-from">დან</label><input id="s-from" type="date" name="date_from"></div>
       <div class="field"><label for="s-to">მდე</label><input id="s-to" type="date" name="date_to"></div>
       <div class="field"><label for="s-kind" title="ორივე = სისტემური და სპორადული ერთად">სახეობა</label><select id="s-kind" name="kind"><option value="">ორივე</option><option value="systematic">სისტემური</option><option value="sporadic">სპორადული</option></select></div>
-      <div class="field"><label for="s-source" title="ახალი — პლატფორმაში დამუშავებული; ისტორიული — ძველი Excel-იდან გადმოტანილი">ოქმები</label><select id="s-source" name="source"><option value="new">ახალი</option><option value="legacy">ისტორიული</option><option value="all">ყველა</option></select></div>
+      <div class="field"><label for="s-source" title="ახალი — პლატფორმაში დამუშავებული; ისტორიული — ძველი Excel-იდან გადმოტანილი">ოქმები</label><select id="s-source" name="source"><option value="all" selected>ყველა</option><option value="new">ახალი</option><option value="legacy">ისტორიული</option></select></div>
       {% if opts.operators|length > 1 %}
       <div class="field"><label for="s-op">QC ოპერატორი</label><select id="s-op" name="operator"><option value="">— ყველა —</option>{% for o in opts.operators %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
       {% endif %}
@@ -78,7 +79,7 @@
 
 {# T-040: 503 / Retry-After — ტექსტს static/js/stats.js წერს; ძველი გამოსახულება ქვემოთ რჩება #}
 <div class="notice warn stats-status" id="stats-status" role="status" hidden></div>
-<div id="stats-root" aria-live="polite" data-cache-scope="{{ cache_scope }}">
+<div id="stats-root" aria-live="polite" data-cache-scope="{{ cache_scope }}" data-role="{{ ctx.role }}">
   <div id="kpis" data-qcm-state="{{ D.labels(ctx.role).STATE_LABELS[D.AWAITING_QCM] }}"></div>
 
   <section class="sec" data-sec="trend">
@@ -98,15 +99,68 @@
     </div>
   </section>
 
+  {# QC ოპერატორები (2026-12-10): ერთ სექციაში — ოპერატორები (დიაგრამა / დეტალური ცხრილი 3) და გადაწყვეტილებების განაწილება.
+     ყოველი ნაწილი თავისი წყაროთი და წვდომით: ცხრილი 3 — data-sec="operators"; შედარება — /api/stats/operators (#ops-cmp);
+     განაწილება — trend_daily (ყველა როლი). ველის როლებს QC ოპერატორების ნაწილი HTML-შიც არ აქვს (T-031). #}
+  <section class="sec ins" id="ops-sec" aria-labelledby="ops-sec-h">
+    <div class="sec-head">
+      <h2 id="ops-sec-h">{% if ctx.role in D.FIELD_ROLES %}<span class="sec-num">განაწილება</span> გადაწყვეტილებების განაწილება{% else %}<span class="sec-num">ოპერატორები</span> QC ოპერატორები
+        <span class="sec-tools"><span class="seg" id="ops-tabs" role="tablist" aria-label="ხედი"><button type="button" role="tab" data-pane="ops" aria-pressed="true" aria-selected="true">QC ოპერატორები</button><button type="button" role="tab" data-pane="dec" aria-pressed="false" aria-selected="false">გადაწყვეტილებების განაწილება</button></span></span>{% endif %}</h2>
+    </div>
+    {% if ctx.role not in D.FIELD_ROLES %}
+    <div class="ins-pane" data-pane="ops">
+      <div class="ins-bar">
+        <span class="seg" id="opv-view" role="group" aria-label="ხედი"><button type="button" data-v="chart" aria-pressed="true">დიაგრამა</button><button type="button" data-v="table" aria-pressed="false">დეტალური ცხრილი</button></span>
+        <label class="ins-pick" data-only="chart"><span class="label">მაჩვენებელი</span><select id="opv-metric">
+          <option value="dist">გადაწყვეტილებების განაწილება (%)</option><option value="mix">გადაწყვეტილებები (რაოდენობა)</option>
+          <option value="passed">გავლილი ოქმები</option><option value="checked">შემოწმებული (სტატუსით)</option>
+          <option value="positive">დადებითი</option><option value="negative">უარყოფითი</option><option value="recommendation">რეკომენდაცია</option>
+          <option value="defect_rate">უარყოფითი გადაწყვეტილებების %</option><option value="pending">გასავლელი</option><option value="daily_avg">აქტიური დღის საშუალო</option></select></label>
+      </div>
+      <div class="ins-chart-view">
+        <div class="ins-kpis" id="opv-kpis"></div>
+        <div class="card chart-card"><div class="chart" id="ch-opv" role="img" aria-label="QC ოპერატორები — არჩეული მაჩვენებელი"></div></div>
+        {% if ctx.role in (D.QC_MANAGER, D.ADMIN, D.COORDINATOR, D.HEAD_OF_SERVICE) %}
+        <div class="ops-cmp ins-cmp" id="ops-cmp" hidden>
+<div class="ins-sub">
+      <h3 id="ops-h">შედარება — ჯამი / დინამიკა
+        <span class="sec-tools">
+          <span class="seg" id="ops-view" role="group" aria-label="ხედი"><button type="button" data-view="total" aria-pressed="true">ჯამი</button><button type="button" data-view="trend" aria-pressed="false">დინამიკა</button></span>
+          <span class="seg" id="ops-by" role="group" aria-label="დაჯგუფება"><button type="button" data-by="day" aria-pressed="false">დღე</button><button type="button" data-by="week" aria-pressed="true">კვირა</button><button type="button" data-by="month" aria-pressed="false">თვე</button></span>
+        </span></h3>
+      <div class="ops-metric-row"><label class="label" for="ops-metric">მეტრიკა</label><select id="ops-metric" class="ops-metric-sel"></select></div>
+      <p class="hint" id="ops-sub"></p>
+    </div>
+    <div class="card chart-card"><div class="chart" id="ch-ops" role="img" aria-label="QC ოპერატორების შედარება"></div><p class="chart-note" id="ops-note" hidden></p></div>
+          </div>
+        {% endif %}
+      </div>
+      <div class="ins-table-view" data-sec="operators">
+        <div class="card has-info">{{ info("operators", "ოპერატორების ცხრილი") }}<div class="card-body flush table-wrap" id="t-operators"></div></div>
+        <p class="hint">სათაურზე დაწკაპუნება ალაგებს.</p>
+      </div>
+    </div>
+    {% endif %}
+    <div class="ins-pane" data-pane="dec"{% if ctx.role not in D.FIELD_ROLES %} hidden{% endif %}>
+      <div class="ins-bar">
+        <span class="seg" id="dec-by" role="group" aria-label="დაჯგუფება"><button type="button" data-v="day" aria-pressed="false">დღე</button><button type="button" data-v="week" aria-pressed="true">კვირა</button><button type="button" data-v="month" aria-pressed="false">თვე</button></span>
+        <span class="seg" id="dec-view" role="group" aria-label="ხედი"><button type="button" data-v="chart" aria-pressed="true">დიაგრამა</button><button type="button" data-v="table" aria-pressed="false">ცხრილი</button></span>
+      </div>
+      <div class="ins-kpis" id="dec-kpis"></div>
+      <div class="card chart-card" data-only="chart"><div class="chart" id="ch-dec" role="img" aria-label="გადაწყვეტილებების განაწილება დროის მიხედვით"></div></div>
+      <div class="card" data-only="table"><div class="card-body flush table-wrap ins-scroll" id="dec-table"></div></div>
+      <p class="hint" id="dec-note">დღე — შემოწმების თარიღი (თბილისის დროით). წილი = რაოდენობა ÷ შემოწმებული იმავე პერიოდში.</p>
+    </div>
+  </section>
+
   {# რეპორტები (2026-11-17): ჩანს მხოლოდ ის ტიპი, რომლის მონაცემსაც /api/stats უკვე აბრუნებს — დანარჩენი Backend-ის
      კონტრაქტს ელოდება. ფილტრები — გვერდის ზედა ზოლი (პერიოდი, ოპერატორი, სახეობა …). #}
   <section class="sec reports" id="reports" hidden aria-labelledby="rep-h">
     <div class="sec-head">
-      <h2 id="rep-h"><span class="sec-num">რეპორტი</span> <span id="rep-title">გადაწყვეტილებების განაწილება</span>
+      <h2 id="rep-h"><span class="sec-num">რეპორტი</span> <span id="rep-title">ყოველდღიური პროდუქტიულობა</span>
         <span class="sec-tools"><span class="seg" id="rep-type" role="group" aria-label="რეპორტის ტიპი">
-          <button type="button" data-rep="daily" aria-pressed="false" hidden>ყოველდღიური პროდუქტიულობა</button>
-          <button type="button" data-rep="weekly" aria-pressed="false" hidden>კვირეული პროდუქტიულობა</button>
-          <button type="button" data-rep="decisions" aria-pressed="true">გადაწყვეტილებების განაწილება</button>
+          <button type="button" data-rep="daily" aria-pressed="true">დღიური</button>
+          <button type="button" data-rep="weekly" aria-pressed="false">კვირეული</button>
         </span>
 </span></h2>
       <p class="hint" id="rep-sub">პერიოდი, ოპერატორი და სხვა ფილტრები — ზედა ზოლიდან. დღე — შემოწმების თარიღი (თბილისის დროით).</p>
@@ -121,24 +175,11 @@
       <h2 id="chk-h"><span class="sec-num">ცხრილი</span> შემოწმებული პასუხების სტატისტიკა</h2>
       <p class="hint" id="chk-sub">QC ოპერატორის მიერ გადამოწმებული პასუხები: ველიდან დაბრუნებული პასუხი და „არ ვეთანხმები“-ზე გადაწყვეტილება. დღე — როცა ოპერატორმა იმოქმედა (თბილისის დროით); თითო კვირა ცალკე, ბოლოს — მთლიანი პერიოდი.</p>
     </div>
-    <div class="card"><div class="card-body flush table-wrap" id="chk-table"></div></div>
-  </section>
-  {% endif %}
-
-  {# ოპერატორების შედარება — GET /api/stats/operators (Backend: QC მენეჯერი, ადმინი, კოორდინატორი, სამსახურის უფროსი;
-     სხვა როლს 403 → ბლოკი არ ჩანს). მეტრიკის გადართვა — კლიენტზე, ერთი მოთხოვნით. #}
-  {% if ctx.role in (D.QC_MANAGER, D.ADMIN, D.COORDINATOR, D.HEAD_OF_SERVICE) %}
-  <section class="sec ops-cmp" id="ops-cmp" hidden aria-labelledby="ops-h">
-    <div class="sec-head">
-      <h2 id="ops-h"><span class="sec-num">შედარება</span> QC ოპერატორები
-        <span class="sec-tools">
-          <span class="seg" id="ops-view" role="group" aria-label="ხედი"><button type="button" data-view="total" aria-pressed="true">ჯამი</button><button type="button" data-view="trend" aria-pressed="false">დინამიკა</button></span>
-          <span class="seg" id="ops-by" role="group" aria-label="დაჯგუფება"><button type="button" data-by="day" aria-pressed="false">დღე</button><button type="button" data-by="week" aria-pressed="true">კვირა</button><button type="button" data-by="month" aria-pressed="false">თვე</button></span>
-        </span></h2>
-      <div class="ops-metric-row"><label class="label" for="ops-metric">მეტრიკა</label><select id="ops-metric" class="ops-metric-sel"></select></div>
-      <p class="hint" id="ops-sub"></p>
-    </div>
-    <div class="card chart-card"><div class="chart" id="ch-ops" role="img" aria-label="QC ოპერატორების შედარება"></div><p class="chart-note" id="ops-note" hidden></p></div>
+    <div class="ins-bar"><span class="seg" id="chk-view" role="group" aria-label="ხედი"><button type="button" data-v="sum" aria-pressed="true">შეჯამება</button><button type="button" data-v="day" aria-pressed="false">დღიური</button><button type="button" data-v="week" aria-pressed="false">კვირეული</button></span></div>
+    <div class="ins-kpis" id="chk-kpis"></div>
+    <div class="card chart-card" data-only="sum"><div class="chart" id="ch-chk" role="img" aria-label="შემოწმებული პასუხები ოპერატორების მიხედვით"></div></div>
+    <div class="card" data-only="day"><div class="card-body flush table-wrap" id="chk-table"></div></div>
+    <div class="card" data-only="week"><div class="card-body flush table-wrap ins-scroll" id="chk-weekly"></div></div>
   </section>
   {% endif %}
 
@@ -185,16 +226,6 @@
       <p class="tm-empty" id="tm-empty" hidden>ძებნის შედეგი არ არის.</p>
     </div>
   </section>
-
-  {% if ctx.role not in D.FIELD_ROLES %}{# ველს ეს სექცია არ აქვს — QC-ის როლი HTML-შიც არ ჩანს (T-031) #}
-  <section class="sec" data-sec="operators">
-    <div class="sec-head">
-      <h2><span class="sec-num">ცხრილი 3</span> QC ოპერატორები</h2>
-      <p>სათაურზე დაწკაპუნება ალაგებს.</p>
-    </div>
-    <div class="card has-info">{{ info("operators", "ოპერატორების ცხრილი") }}<div class="card-body flush table-wrap" id="t-operators"></div></div>
-  </section>
-  {% endif %}
 
   <section class="sec" data-sec="surveyors">
     <div class="sec-head">
@@ -244,19 +275,28 @@
   </section>
 
   {% if restricted or false_fix %}
-  <section class="sec" data-sec="restricted">
+  <section class="sec ins" data-sec="restricted" id="restricted-sec">
     <div class="sec-head">
-      <h2><span class="sec-num">შეზღუდული</span> შეზღუდული სტატისტიკა</h2>
+      <h2><span class="sec-num">შეზღუდული</span> შეზღუდული სტატისტიკა
+        <span class="sec-tools"><span class="seg" id="rs-tabs" role="tablist" aria-label="ჩანართი">{% if restricted %}<button type="button" role="tab" data-pane="err" aria-pressed="true" aria-selected="true">ოპერატორის შეცდომები</button>{% endif %}{% if false_fix %}<button type="button" role="tab" data-pane="ff" aria-pressed="{{ 'false' if restricted else 'true' }}" aria-selected="{{ 'false' if restricted else 'true' }}">ცრუ „შესწორდა“</button>{% endif %}</span></span></h2>
       <p>საერთო სტატისტიკაში არ შედის და მხოლოდ გარკვეულ როლებს უჩანს.</p>
     </div>
-    <div class="card card-tint card-restricted has-info">{{ info("restricted", "შეზღუდული სტატისტიკა") }}
-      <div class="card-body">
-        <div class="grid-2">
-          {% if restricted %}<div style="grid-column:1/-1"><h3 class="r-title">ოპერატორის შეცდომები — „ველი მართალია“ + QC მენეჯერის შეფასებები</h3><div class="table-wrap" id="t-qcerr"></div><p class="hint" id="legacy-flags"></p></div>{% endif %}
-          <div><h3 class="r-title">„შესწორდა“ — მაგრამ QC-მ გაუსწორებელი ნახა</h3><div class="table-wrap" id="t-falsefix"></div></div>
-        </div>
-      </div>
+    {% if restricted %}
+    <div class="ins-pane" data-pane="err">
+      <div class="ins-bar"><span class="seg" data-view-for="err" role="group" aria-label="ხედი"><button type="button" data-v="chart" aria-pressed="true">დიაგრამა</button><button type="button" data-v="table" aria-pressed="false">დეტალური ცხრილი</button></span></div>
+      <div class="ins-kpis" id="err-kpis"></div>
+      <div class="card chart-card" data-only="chart"><div class="chart" id="ch-err" role="img" aria-label="ოპერატორის შეცდომების % ოპერატორების მიხედვით"></div></div>
+      <div class="card card-tint card-restricted has-info" data-only="table">{{ info("restricted", "შეზღუდული სტატისტიკა") }}<div class="card-body"><div class="table-wrap" id="t-qcerr"></div><p class="hint" id="legacy-flags"></p></div></div>
     </div>
+    {% endif %}
+    {% if false_fix %}
+    <div class="ins-pane" data-pane="ff"{% if restricted %} hidden{% endif %}>
+      <div class="ins-bar"><span class="seg" data-view-for="ff" role="group" aria-label="ხედი"><button type="button" data-v="chart" aria-pressed="true">დიაგრამა</button><button type="button" data-v="table" aria-pressed="false">დეტალური ცხრილი</button></span></div>
+      <div class="ins-kpis" id="ff-kpis"></div>
+      <div class="card chart-card" data-only="chart"><div class="chart" id="ch-ff" role="img" aria-label="ცრუ „შესწორდა“ საველე მენეჯერების მიხედვით"></div></div>
+      <div class="card card-tint card-restricted" data-only="table"><div class="card-body"><div class="table-wrap" id="t-falsefix"></div></div></div>
+    </div>
+    {% endif %}
   </section>
   {% endif %}
 
@@ -323,4 +363,6 @@
 {% block scripts %}
 <script src="/static/vendor/echarts/echarts.min.js?v={{ ASSET_V }}"></script>
 <script src="/static/js/stats.js?v={{ ASSET_V }}"></script>
+<script src="/static/js/stats-insights.js?v={{ ASSET_V }}"></script>
+<script src="/static/js/stats-collapse.js?v={{ ASSET_V }}"></script>
 {% endblock %}
