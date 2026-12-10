@@ -69,6 +69,8 @@ def audit_stats(browser, role, width, height, theme, tag):
     assert res.status == 303, res.status
     page = ctx.new_page()
     page.on("pageerror", lambda e: report["errors"].append(f"{tag}: {e}"))
+    reqs = []
+    page.on("request", lambda r: reqs.append(r.url))
     page.goto(BASE + "/stats")
     page.wait_for_selector("#kpis .kpi", timeout=60000)
     settle(page, 1500)
@@ -94,10 +96,10 @@ def audit_stats(browser, role, width, height, theme, tag):
             if click(page, sel):
                 page.locator("#ops-sec").screenshot(path=str(OUT / f"{tag}-ops-{name}.png"))
         click(page, "#ops-tabs [data-pane=ops]")
-        for m in ("dist", "mix", "passed", "defect_rate", "daily_avg"):
+        for m in ("dist", "mix", "passed", "defect_rate", "daily_avg", "adj_daily_avg", "plan_pct"):
             page.select_option("#opv-metric", m)
             settle(page, 600)
-            if m in ("dist", "defect_rate"):
+            if m in ("dist", "defect_rate", "plan_pct"):
                 page.locator("#ops-sec").screenshot(path=str(OUT / f"{tag}-ops-metric-{m}.png"))
         click(page, "#opv-view [data-v=table]")
         page.locator("#ops-sec").screenshot(path=str(OUT / f"{tag}-ops-table.png"))
@@ -119,8 +121,35 @@ def audit_stats(browser, role, width, height, theme, tag):
         for v in ("sum", "day", "week"):
             if click(page, f"#chk-view [data-v={v}]"):
                 page.locator("#chk-ans").screenshot(path=str(OUT / f"{tag}-chk-{v}.png"))
+        # section period: only /api/stats/checked-answers, the top filters (URL) and /api/stats stay untouched
+        url0, n0 = page.url, len(reqs)
         if click(page, "#chk-view [data-v=day]") and click(page, "#chk-nav [data-pn=prev]"):
+            settle(page, 1500)
             page.locator("#chk-ans").screenshot(path=str(OUT / f"{tag}-chk-day-prev.png"))
+            report["states"][f"{tag}-chk-prev"] = {"label": page.locator("#chk-nav .pn-label").inner_text(),
+                                                    "table": page.locator("#chk-table").inner_text()[:160]}
+            if page.locator("#chk-unit").is_visible():
+                page.select_option("#chk-unit", "month")
+                settle(page, 1500)
+                page.locator("#chk-ans").screenshot(path=str(OUT / f"{tag}-chk-month-day.png"))
+                click(page, "#chk-view [data-v=week]")
+                page.locator("#chk-ans").screenshot(path=str(OUT / f"{tag}-chk-month-week.png"))
+                click(page, "#chk-view [data-v=sum]")
+                settle(page, 800)
+                page.locator("#chk-ans").screenshot(path=str(OUT / f"{tag}-chk-month-sum.png"))
+                report["states"][f"{tag}-chk-month"] = {"label": page.locator("#chk-nav .pn-label").inner_text(),
+                                                         "kpis": page.locator("#chk-kpis").inner_text()[:160]}
+                report["states"][f"{tag}-chk-month-charts"] = page.evaluate(CHART_STATE)
+            click(page, "#chk-nav [data-pn=cur]")
+            settle(page, 800)
+            new = reqs[n0:]
+            report["states"][f"{tag}-chk-requests"] = [u.replace(BASE, "") for u in new if "/api/" in u]
+            if page.url != url0:
+                report["errors"].append(f"{tag}: section period changed the page URL {url0} -> {page.url}")
+            if any("/api/stats?" in u for u in new):
+                report["errors"].append(f"{tag}: section period requested the full /api/stats")
+            if not any("/api/stats/checked-answers" in u for u in new):
+                report["errors"].append(f"{tag}: section period made no /api/stats/checked-answers request")
         click(page, "#chk-view [data-v=sum]")
         for pane in ("err", "ff"):
             if click(page, f"#rs-tabs [data-pane={pane}]"):
