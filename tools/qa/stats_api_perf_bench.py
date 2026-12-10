@@ -207,6 +207,8 @@ def measure(db, explain):
             try:
                 with db.engine.begin() as conn:
                     conn.exec_driver_sql("SET LOCAL statement_timeout = '30s'")
+                    if os.environ.get("QCP_STATS_BENCH_JIT_OFF") == "1":
+                        conn.exec_driver_sql("SET LOCAL jit = off")
                     plan = conn.exec_driver_sql("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + stmt, params).scalar()[0]
                 scans = []
                 stack = [plan["Plan"]]
@@ -261,4 +263,8 @@ if __name__ == "__main__":
         result = measure(database, args.explain)
         print("BENCH", json.dumps({"rows": args.rows, **result}, ensure_ascii=True), flush=True)
         assert result["cold"]["status"] == result["warm"]["status"] == 200
+        assert result["cold"]["sha256"] == result["warm"]["sha256"]
         assert result["warm"]["cache"] == "hit" and result["writes"]["send_committed"]
+        if "concurrent" in result:
+            assert all(row["status"] == 200 for row in result["concurrent"])
+            assert sorted(row["cache"] for row in result["concurrent"]) == ["joined", "miss", "miss"]

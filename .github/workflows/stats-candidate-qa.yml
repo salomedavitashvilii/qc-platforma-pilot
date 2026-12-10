@@ -56,7 +56,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           if [[ '${{ matrix.variant }}' == fixed ]]; then
             git apply --index ../ci/tools/qa/stats-perf-candidate.patch
-            test "$(git write-tree)" = "4f143ef79c02ce25f39b3367a152352013697b2d"
+            test "$(git write-tree)" = "f31dd92fbab4e5cf3fadf000ea6ff2f2fd6f2def"
           fi
           python -m pip install -r requirements.txt
           python - <<'PY'
@@ -76,6 +76,7 @@ jobs:
           python -B -m pytest -q -p no:cacheprovider \
             tests/test_stats_data_backend.py::test_response_time_stream_retains_original_denominator \
             tests/test_stats_data_backend.py::test_restricted_preserves_unresolved_actor_error_counts \
+            tests/test_stats_data_backend.py::test_dashboard_jit_change_stays_within_its_postgresql_transaction \
             2>&1 | tee "$RUNNER_TEMP/stats-targeted.log"
           test_exit=${PIPESTATUS[0]}
           while IFS= read -r line; do printf '::notice title=Statistics tests::%s\n' "$line"; done \
@@ -100,6 +101,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$RUNNER_TEMP:/qa" \
             -w /workspace/candidate \
             -e PGPASSWORD -e QCP_SESSION_SECRET -e QCP_STATS_BENCH_DB_URL \
+            -e QCP_STATS_BENCH_JIT_OFF=1 \
             -e PYTHONPATH=/qa/stats-deps -e QCP_STATS_BENCH_DATA=/qa/stats-data \
             python:3.12-slim python -B ../ci/tools/qa/stats_api_perf_bench.py --phase measure --explain \
             2>&1 | tee "$RUNNER_TEMP/stats-bench.log"

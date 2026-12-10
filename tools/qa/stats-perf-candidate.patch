@@ -153,11 +153,52 @@ index 1b60630..2011141 100644
          if op is None:
              continue
          d = per[op][work_day(ts, excel).isoformat()]
+diff --git a/app/services/stats_snapshots.py b/app/services/stats_snapshots.py
+index fca65c7..bcae1b0 100644
+--- a/app/services/stats_snapshots.py
++++ b/app/services/stats_snapshots.py
+@@ -32,7 +32,7 @@ import threading
+ import time
+ from collections import OrderedDict
+ 
+-from sqlalchemy import Delete, Insert, Update, event, inspect
++from sqlalchemy import Delete, Insert, Update, event, inspect, text
+ from sqlalchemy.orm import Session
+ 
+ from .. import scope
+@@ -252,6 +252,10 @@ def note_use(k, endpoint, ctx, f, extra):
+ 
+ def _compute_with(db, endpoint, ctx, f, extra):
+     with H.heavy(db):
++        if endpoint == "stats" and db.get_bind().dialect.name == "postgresql":
++            # On the small PostgreSQL instance, compiling these one-off aggregates
++            # took longer than executing them. Rollback restores the session setting.
++            db.execute(text("SET LOCAL jit = off"))
+         return _computers[endpoint](db, ctx, f, extra)
+ 
+ 
 diff --git a/tests/test_stats_data_backend.py b/tests/test_stats_data_backend.py
-index 04d83c7..045cf90 100644
+index 04d83c7..79162cf 100644
 --- a/tests/test_stats_data_backend.py
 +++ b/tests/test_stats_data_backend.py
-@@ -91,6 +91,46 @@ def test_completed_work_stays_with_the_actor(db, people, monkeypatch):
+@@ -6,7 +6,7 @@ import io
+ import pytest
+ from fastapi.testclient import TestClient
+ from openpyxl import load_workbook
+-from sqlalchemy import select
++from sqlalchemy import select, text
+ from sqlalchemy.exc import IntegrityError
+ 
+ from app import domain as D
+@@ -19,6 +19,7 @@ from app.services import plan_adjustments as PA
+ from app.services import report_adjustments as RA
+ from app.services import stat_reports as SR
+ from app.services import stats as S
++from app.services import stats_snapshots as SNAP
+ 
+ 
+ def _item(db, operator, seq, verdict, stamp=None, legacy=False):
+@@ -91,6 +92,59 @@ def test_completed_work_stays_with_the_actor(db, people, monkeypatch):
      assert SR.error_rates(db, ctx, f, stamp.date(), stamp.date()) == {first: (1, 1)}
  
  
@@ -199,6 +240,19 @@ index 04d83c7..045cf90 100644
 +        "response_median": 3.0, "response_p75": 2.0, "response_n": 2, "response_legacy_share": 67,
 +    }
 +    assert S.response_times(db, ctx, filters, group="manager") == {manager: 3.0}
++
++
++def test_dashboard_jit_change_stays_within_its_postgresql_transaction(db, monkeypatch):
++    if db.get_bind().dialect.name != "postgresql":
++        pytest.skip("PostgreSQL session setting")
++    original = db.scalar(text("SHOW jit"))
++    show_jit = lambda session, *_args: session.scalar(text("SHOW jit"))
++    monkeypatch.setitem(SNAP._computers, "stats", show_jit)
++    monkeypatch.setitem(SNAP._computers, "reports", show_jit)
++
++    assert SNAP._compute_with(db, "stats", None, {}, ()) == "off"
++    assert db.scalar(text("SHOW jit")) == original
++    assert SNAP._compute_with(db, "reports", None, {}, ()) == original
 +
 +
  def test_shared_plan_ledger_preview_edit_revoke(db, people):
