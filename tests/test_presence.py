@@ -98,7 +98,7 @@ def test_own_stale_row_ping_ok_and_not_sticky(db, people, it):
 def test_other_users_stale_rows_cleaned(db, people, it):
     from app.routes import api as A
     put(it.id, people["op"], D.QC_OPERATOR, 11)
-    A._LAST_CLEANUP[0] = 0.0                                       # 2026-11-24: წმენდა — წუთში ერთხელ (პირველზე — კი)
+    A._LAST_CLEANUP[0] = float("-inf")                                     # 2026-11-24: წმენდა — წუთში ერთხელ (პირველზე — კი)
     assert ping(client(people["qcm"], D.QC_MANAGER), it.id).status_code == 200
     assert [u for u, _, _ in rows(it.id)] == [people["qcm"].id]   # ძველი სხვისი — წაიშალა
     put(it.id, people["op"], D.QC_OPERATOR, 11)                   # წუთის შიგნით — მეორე ping წმენდას არ იმეორებს
