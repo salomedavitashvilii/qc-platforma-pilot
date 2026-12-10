@@ -50,6 +50,15 @@
     return charts[id];
   }
   window.addEventListener('resize', () => Object.values(charts).forEach((c) => c && c.resize()));
+  // სახელების ღერძი: ECharts-ის containLabel ქართულ წარწერას ზოგჯერ ნაკლებად ზომავს და პირველი ასო იჭრება
+  // (მაგ. „ადმინისტრატორი“). სიგანე იზომება იმავე შრიფტით canvas-ზე; grid.left = წარწერა + დაშორება.
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  function nameGrid(names, px, g) {
+    measureCtx.font = `${px || 11.5}px ${FONT}`;
+    const w = names.reduce((m, s) => Math.max(m, measureCtx.measureText(String(s ?? '')).width), 0);
+    return Object.assign({ right: 48, top: 8, bottom: 26 }, g, { left: Math.ceil(w * 1.06) + 24, containLabel: false });
+  }
+  window.QCP_NAME_GRID = nameGrid;
 
   const tip = () => ({
     backgroundColor: C.surface, borderColor: C.axis, borderWidth: 1, padding: [9, 12],
@@ -227,7 +236,7 @@
       const rows = ops.slice().sort((a, b) => (b.totals[opsMetric] || 0) - (a.totals[opsMetric] || 0));
       el.style.height = Math.max(200, rows.length * 30 + 60) + 'px'; ch.resize();
       ch.setOption(Object.assign(base(), {
-        grid: { left: 8, right: 48, top: 8, bottom: 8, containLabel: true },
+        grid: nameGrid(rows.map((o) => o.name), 11.5, { right: 48, top: 8 }),
         tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' },
           formatter: (ps) => { const o = rows[ps[0].dataIndex]; return `<b>${esc(o.name)}</b><br>${esc(meta.label)}: <b>${o.totals[opsMetric] === null ? '—' : fmt(o.totals[opsMetric])}${isPct ? '%' : ''}</b>` +
             `<br><span style="color:${C.muted}">შემოწმებული: ${fmt(o.totals.checked)} · აქტიური დღე: ${fmt(o.totals.active_days)}</span>` + (isPct && !o.totals.reliable ? '<br>მცირე შერჩევა' : ''); } }),
@@ -761,7 +770,7 @@
     const tc = data.reduce((a, r) => a + r.checked, 0), tn = data.reduce((a, r) => a + (r.negative || 0), 0);
     const avg = (baseline !== null && baseline !== undefined) ? p1(baseline) : (tc ? p1(100 * tn / tc) : 0);
     ch.setOption(Object.assign(base(), {
-      grid: { left: 8, right: 64, top: 26, bottom: 8, containLabel: true },
+      grid: nameGrid(data.map((d) => d.name), 11.5, { right: 64, top: 26 }),
       graphic: data.length ? [] : [emptyGraphic('არჩეულ ჭრილში შემოწმებული ოქმი არ არის.')],
       tooltip: Object.assign(tip(), { trigger: 'axis', confine: true, axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(42,85,217,.06)' } },
         formatter: (ps) => { const d = data[ps[0].dataIndex]; return `<b>${esc(d.name)}</b><br>შემოწმებული: <b>${fmt(d.checked)}</b><br>უარყოფითი: <b>${fmt(d.negative)}</b> (${pct(d.defect_rate)})<br>კრიტიკული: ${pct(d.critical_rate)} · გასწორდა: ${pct(d.corrected_rate)}<br><span style="color:${C.muted}">საშუალო: ${avg}%</span>`; } }),
@@ -1018,7 +1027,7 @@
       const ch = chart('ch-rep-ops'); ch.resize();
       ch.setOption(Object.assign(base(), {
         animationDuration: 300,
-        grid: { left: 12, right: 48, top: 6, bottom: 6, containLabel: true },
+        grid: nameGrid(rows.map((r) => (r.label.length > 28 ? r.label.slice(0, 27) + '…' : r.label)), 12, { right: 48, top: 6 }),
         tooltip: Object.assign(tip(), { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (ps) => {
           const r = rows[ps[0].dataIndex];
           return `<b>${esc(r.label)}</b><br>შემოწმებული: <b>${fmt(r.total)}</b><br>აქტიური დღის საშუალო: <b>${fmt(r.active_day_avg)}</b>` +

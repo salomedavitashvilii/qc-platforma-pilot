@@ -44,7 +44,7 @@
     c.setOption({
       animationDuration: 250, textStyle: { fontFamily: FONT }, color: series.map((s) => s.color),
       legend: series.length > 1 ? { top: 0, left: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: C.muted, fontSize: 12 } } : undefined,
-      grid: { left: 12, right: 56, top: series.length > 1 ? 30 : 8, bottom: 6, containLabel: true },
+      grid: (window.QCP_NAME_GRID || ((n, px, g) => Object.assign({ left: 12, bottom: 6, containLabel: true }, g)))(names.map(short), 12, { right: 56, top: series.length > 1 ? 30 : 8 }),
       tooltip: Object.assign({}, tip, { valueFormatter: o.pct ? (v) => pc(v) : (v) => fmt(v) }),
       xAxis: { type: 'value', max: o.max, axisLabel: { color: C.muted, formatter: o.pct ? '{value}%' : '{value}' }, splitLine: { lineStyle: { color: C.grid } } },
       yAxis: { type: 'category', inverse: true, data: names, axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.ink, fontSize: 12, margin: 10, formatter: short } },
