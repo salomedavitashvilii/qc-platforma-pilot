@@ -98,8 +98,7 @@ def test_full_report_period_with_published_snapshot(sched, db, people, monkeypat
         monkeypatch.setenv("QCP_STATS_SCHEDULED", "1")
         with capsys.disabled():
             for title, rows in kinds[kind].items():
-                print(f"
-### {kind}/{title}: snapshot sum={_nums(rows)} live sum={_nums(lv[title])} rows={len(rows)} cols={len(rows[0]) if rows else 0}")
+                print(f"### {kind}/{title}: snapshot sum={_nums(rows)} live sum={_nums(lv[title])} rows={len(rows)} cols={len(rows[0]) if rows else 0}")
                 for r in rows[:4]:
                     print("ROW", json.dumps(r[:8] + r[-4:], default=str, ensure_ascii=False)[:300])
 
