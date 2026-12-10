@@ -180,7 +180,11 @@ def field_safe(e, mask=lambda v: v):
 def events_for(role, events, db=None, item=None):
     """ველის როლს — ისტორიული მოვლენები ასლით, ოპერატორის ვინაობის გარეშე; დანარჩენს — უცვლელად."""
     if not hides(role):
-        return list(events)
+        events = list(events)
+        if db is None:
+            return events
+        # HOTFIX 2026-12-10: პირდაპირი „დაბრუნების“ მიზეზი QC / ადმინის ისტორიაშიც — სრული ტექსტით (ნიღბის გარეშე)
+        return [FieldEvent(e, lambda v: v, r) if (r := direct_return_reason(db, e)) else e for e in events]
     events = list(events)
     if db is None:
         return [field_safe(e, lambda v: v) if is_legacy_event(e) else e for e in events]

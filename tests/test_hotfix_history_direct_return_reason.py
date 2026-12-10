@@ -103,3 +103,32 @@ def test_operator_request_internal_reason_never_in_field_history(db, people):
         c = login(people[key], role)
         assert "შიდა მიზეზი 7501" not in c.get(f"/items/{it.id}").text, key
         assert "შიდა მიზეზი 7501" not in json.dumps(c.get(f"/api/items/{it.id}").json(), ensure_ascii=False), key
+
+
+@pytest.mark.parametrize("legacy", [True, False], ids=["legacy", "new"])
+def test_direct_return_reason_in_history_for_qc_and_admin(db, people, legacy):
+    """HOTFIX 2026-12-10: ადმინი / QC მენეჯერი / QC ოპერატორი — ისტორიის ბარათზე სრული მიზეზი, წარწერის ნაცვლად."""
+    it = _scenario(db, people, 6 if legacy else 7, legacy)
+    assert _ev(db, it).comment == LABEL                                 # ბაზა — უცვლელი
+    for key, role in (("admin", D.ADMIN), ("qcm", D.QC_MANAGER), ("op", D.QC_OPERATOR)):
+        c = login(people[key], role)
+        page = c.get(f"/items/{it.id}")
+        assert page.status_code == 200, key
+        hist = _history_html(page.text)
+        assert REASON in hist and LABEL not in hist, key
+        api = c.get(f"/api/items/{it.id}").json()["history"]
+        assert any(h["comment"] == REASON for h in api) and not any(h["comment"] == LABEL for h in api), key
+
+
+def test_operator_request_reason_not_substituted_for_qc(db, people):
+    """ოპერატორის მოთხოვნით შეცვლა (direct = False) — ჩანაცვლება არ ხდება (მხოლოდ პირდაპირი ფორმა)."""
+    it = make_item(db, people, protocol="7501008", cad="202.51.12.40.750.008")
+    _do(db, it, people["op"], D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment="ფოტო აკლია 7501")
+    _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_CORRECTED, comment="გასწორდა 7501")
+    _do(db, it, people["op"], D.QC_OPERATOR, "qc_confirm")
+    C.request(db, it, people["op"], D.QC_OPERATOR, "შიდა მიზეზი 7508", to=C.RETURN)
+    C.approve(db, C.pending(db, it.id).id, people["qcm"], D.QC_MANAGER)
+    db.commit()
+    ev = _ev(db, it)
+    out = LP.events_for(D.ADMIN, [ev], db, it)
+    assert out[0] is ev
