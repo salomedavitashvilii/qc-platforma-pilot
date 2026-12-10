@@ -455,7 +455,8 @@ background = Background()
 
 # ── წვდომის ცვლილების აღმოჩენა ──────────────────────────────────────────────────────────────────────────────
 
-ACCESS_TABLES = frozenset({"users", "user_roles", "teams", "team_members", "item_people", "manager_deputies"})
+INVALIDATING_TABLES = frozenset({"users", "user_roles", "teams", "team_members", "item_people", "manager_deputies",
+                                 "report_adjustments"})
 OWNER_COLUMNS = frozenset({"field_manager_id", "operator_id", "protocol_creator_id"})
 _FLAG = "_qcp_stats_snap_dirty"
 
@@ -464,16 +465,16 @@ def _table(obj):
     return getattr(getattr(obj, "__table__", None), "name", None)
 
 
-def _touches_access(session) -> bool:
+def _touches_snapshot(session) -> bool:
     for obj in session.new:
-        if _table(obj) in ACCESS_TABLES:
+        if _table(obj) in INVALIDATING_TABLES:
             return True
     for obj in session.deleted:
-        if _table(obj) in ACCESS_TABLES or _table(obj) == "qc_items":
+        if _table(obj) in INVALIDATING_TABLES or _table(obj) == "qc_items":
             return True
     for obj in session.dirty:
         t = _table(obj)
-        if t in ACCESS_TABLES:
+        if t in INVALIDATING_TABLES:
             return True
         if t == "qc_items":
             attrs = inspect(obj).attrs
@@ -484,7 +485,7 @@ def _touches_access(session) -> bool:
 
 @event.listens_for(Session, "after_flush")
 def _after_flush(session, _ctx):
-    if _touches_access(session):
+    if _touches_snapshot(session):
         session.info[_FLAG] = True
         invalidate()
 
