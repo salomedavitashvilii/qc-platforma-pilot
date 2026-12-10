@@ -143,7 +143,7 @@ def audit_stats(browser, role, width, height, theme, tag):
             click(page, "#chk-nav [data-pn=cur]")
             settle(page, 800)
             new = reqs[n0:]
-            report["states"][f"{tag}-chk-requests"] = [u.replace(BASE, "") for u in new if "/api/" in u]
+            report["states"][f"{tag}-chk-requests"] = {"api": [u.replace(BASE, "") for u in new if "/api/" in u]}
             if page.url != url0:
                 report["errors"].append(f"{tag}: section period changed the page URL {url0} -> {page.url}")
             if any("/api/stats?" in u for u in new):
