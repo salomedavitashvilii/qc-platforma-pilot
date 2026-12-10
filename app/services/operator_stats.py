@@ -40,6 +40,8 @@ METRICS = {
     "defects": {"label": "აღმოჩენილი ხარვეზები (კოდები)", "unit": "კოდი"},
     "rechecked": {"label": "დაბრუნებული პასუხების დამუშავება", "unit": "მოვლენა"},
     "daily_avg": {"label": "აქტიური დღის საშუალო", "unit": "ოქმი/დღე"},
+    "adj_daily_avg": {"label": "კორექტირებული დღიური საშუალო", "unit": "ოქმი/დღე"},
+    "plan_pct": {"label": "გეგმის შესრულება", "unit": "%"},
     "positive": {"label": "დადებითი გადაწყვეტილებები", "unit": "ოქმი"},
     "recommendation": {"label": "რეკომენდაციები", "unit": "ოქმი"},
     "positive_rate": {"label": "დადებითის წილი", "unit": "%"},
@@ -121,6 +123,7 @@ def _series(db, ctx, f, by="week") -> dict:
     pos = {k: n for n, k in enumerate(keys)}
     data = defaultdict(lambda: {m: [0] * len(keys) for m in COUNTS})
     active_days = defaultdict(set)                           # დღეები ≥1 შემოწმებით (checked_at)
+    daycnt = defaultdict(lambda: defaultdict(int))           # გეგმის შესრულება (services/plan_fulfilment)
     rechecked_items = defaultdict(lambda: defaultdict(set))
 
     def add(op, day, metric):
@@ -136,6 +139,7 @@ def _series(db, ctx, f, by="week") -> dict:
         day = S.work_day(ts, excel)
         add(op, day, "checked")
         active_days[op].add(day)
+        daycnt[op][day] += 1
         if verdict in D.FINAL_VERDICTS:
             add(op, day, verdict)
     for op, ts, excel in db.execute(select(checker, QcItem.checked_at, calendar)
@@ -161,6 +165,8 @@ def _series(db, ctx, f, by="week") -> dict:
     if missing:
         ops.update({u.id: u for u in db.scalars(select(User).where(User.id.in_(missing)))})
     total_days = (hi - lo).days + 1
+    from . import plan_fulfilment as PF
+    obl = PF.obligations(db, ids | set(data), lo, hi)
 
     def pack(op):
         d, active = data.get(op, zero), active_days.get(op, set())
@@ -178,6 +184,12 @@ def _series(db, ctx, f, by="week") -> dict:
         totals["reliable"] = totals["checked"] >= S.MIN_N
         totals["daily_avg"] = round(totals["checked"] / len(active), 1) if active else 0
         totals["active_days"] = len(active or ())
+        cnt, ob = daycnt.get(op, {}), obl.get(op, {})
+        per = PF.grouped(cnt, ob, key=lambda d: _bucket(d, by), keep=lambda d: lo <= d <= hi)
+        ser["plan_pct"] = [per.get(k, {}).get("plan_pct") for k in keys]
+        ser["adj_daily_avg"] = [per.get(k, {}).get("adj_day_avg") for k in keys]
+        whole = PF.summarize(cnt, ob, keep=lambda d: lo <= d <= hi)
+        totals["plan_pct"], totals["adj_daily_avg"], totals["plan"] = whole["plan_pct"], whole["adj_day_avg"], whole["plan"]
         return totals, ser
 
     zero = {m: [0] * len(keys) for m in COUNTS}
