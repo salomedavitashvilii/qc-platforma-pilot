@@ -37,6 +37,7 @@ jobs:
         working-directory: candidate
     env:
       CANDIDATE_SHA: ${{ matrix.sha }}
+      QCP_SESSION_SECRET: synthetic-stats-benchmark-test-key
       PGPASSWORD: ci-app-not-secret
       QCP_STATS_BENCH_DB_URL: postgresql+psycopg://qcp_app@127.0.0.1:5432/qcp_test_stats
     steps:
