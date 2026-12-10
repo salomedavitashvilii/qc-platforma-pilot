@@ -38,36 +38,12 @@ def operators(db):
 
 
 def _workdays(d1, d2):
-    days = (d1 + dt.timedelta(days=i) for i in range((d2 - d1).days + 1))
-    return [day for day in days if day.weekday() < 5]
-
-
-def lock_operators(db, operator_ids):
-    """Serialize updates by operator, with a common lock order for both status editors."""
-    db.scalars(select(User.id).where(User.id.in_(operator_ids)).order_by(User.id).with_for_update()).all()
-
-
-def group_id():
-    from sqlalchemy import case
-    return case((ReportAdjustment.delta != 0, ReportAdjustment.delta), else_=ReportAdjustment.id)
-
-
-def active_rows():
-    return select(ReportAdjustment).where(ReportAdjustment.revoked_at.is_(None),
-                                           ReportAdjustment.kind != D.ADJ_COUNT)
-
-
-def create_group(db, user, slots, kind, note, now, obligation_pct=None):
-    slots = iter(slots)
-    args = {"kind": kind, "note": note, "created_by_id": user.id, "created_at": now,
-            "obligation_pct": obligation_pct}
-    op, day = next(slots)
-    first = ReportAdjustment(operator_id=op, day=day, delta=0, **args)
-    db.add(first)
-    db.flush()
-    first.delta = first.id
-    db.add_all(ReportAdjustment(operator_id=op, day=day, delta=first.id, **args) for op, day in slots)
-    return first.id
+    d, out = d1, []
+    while d <= d2:
+        if d.weekday() < 5:
+            out.append(d)
+        d += dt.timedelta(days=1)
+    return out
 
 
 def add(db, user, role, operator_id, kind, d1, d2, note=None):
@@ -87,19 +63,25 @@ def add(db, user, role, operator_id, kind, d1, d2, note=None):
     days = _workdays(d1, d2)
     if not days:
         raise AdjustmentError("დიაპაზონში სამუშაო დღე (ორშ–პარ) არ არის.")
-    lock_operators(db, [operator_id])
     taken = set(db.scalars(select(ReportAdjustment.day).where(
         ReportAdjustment.operator_id == operator_id, ReportAdjustment.revoked_at.is_(None),
-        ReportAdjustment.kind != D.ADJ_COUNT, ReportAdjustment.day >= d1, ReportAdjustment.day <= d2)))
+        ReportAdjustment.kind.in_(KINDS), ReportAdjustment.day >= d1, ReportAdjustment.day <= d2)))
     new = [d for d in days if d not in taken]
     if not new:
         raise AdjustmentError("ამ დღეებზე ოპერატორს სტატუსი უკვე აქვს — ახალი ჩანაწერი არ შეიქმნა.")
     now = dt.datetime.now().replace(microsecond=0)
     note = (note or "").strip()[:NOTE_MAX] or None
-    group = create_group(db, user, ((operator_id, d) for d in new), kind, note, now)
+    first = ReportAdjustment(operator_id=operator_id, day=new[0], kind=kind, delta=0, note=note,
+                             created_by_id=user.id, created_at=now)
+    db.add(first)
+    db.flush()                                            # id → ჯგუფის ნომერი (უნიკალური, ერთ წამშიც)
+    first.delta = first.id
+    for d in new[1:]:
+        db.add(ReportAdjustment(operator_id=operator_id, day=d, kind=kind, delta=first.id, note=note,
+                                created_by_id=user.id, created_at=now))
     db.add(AuditLog(actor_id=user.id, action="report_adjustment_added", entity="user", entity_id=operator_id,
                     detail={"kind": kind, "from": d1.isoformat(), "to": d2.isoformat(), "created": len(new),
-                            "skipped": len(days) - len(new), "note": note, "group": group}))
+                            "skipped": len(days) - len(new), "note": note, "group": first.id}))
     db.flush()
     return len(new), len(days) - len(new)
 
@@ -109,11 +91,7 @@ def revoke(db, user, role, anchor_id):
     if role not in MANAGERS:
         raise AdjustmentError("გაუქმება შეუძლია QC მენეჯერს და ადმინს.")
     a = db.get(ReportAdjustment, anchor_id)
-    if a is None:
-        raise AdjustmentError("ჩანაწერი ვერ მოიძებნა ან უკვე გაუქმებულია.")
-    lock_operators(db, [a.operator_id])
-    db.refresh(a)
-    if a.revoked_at is not None or a.kind not in KINDS:
+    if a is None or a.revoked_at is not None or a.kind not in KINDS:
         raise AdjustmentError("ჩანაწერი ვერ მოიძებნა ან უკვე გაუქმებულია.")
     now = dt.datetime.now().replace(microsecond=0)
     if a.delta:                                           # ჯგუფი — მხოლოდ ამ შენახვის ჩანაწერები
@@ -134,7 +112,8 @@ def revoke(db, user, role, anchor_id):
 def groups(db, limit=200):
     """სიისთვის: ჯგუფი = ერთი შენახვა (delta = ჯგუფის id; ძველი delta = 0 — თითო ჩანაწერი). აქტიური ჯერ, ახალი თავში.
     `id` — ჯგუფის ჩანაწერი, რომლითაც გაუქმება ხდება (ჯგუფის ნომერი ან ძველი ჩანაწერის id)."""
-    gid = group_id()
+    from sqlalchemy import case
+    gid = case((ReportAdjustment.delta != 0, ReportAdjustment.delta), else_=ReportAdjustment.id)
     act = ReportAdjustment.revoked_at.is_(None)
     q = (select(ReportAdjustment.operator_id, ReportAdjustment.kind, func.max(ReportAdjustment.created_at),
                 func.max(ReportAdjustment.created_by_id), act.label("active"), gid.label("gid"),
