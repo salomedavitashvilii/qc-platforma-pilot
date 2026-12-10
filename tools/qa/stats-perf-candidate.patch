@@ -1,5 +1,5 @@
 diff --git a/app/services/stats.py b/app/services/stats.py
-index 1b60630..f04abbe 100644
+index 1b60630..2011141 100644
 --- a/app/services/stats.py
 +++ b/app/services/stats.py
 @@ -31,7 +31,7 @@ import statistics
@@ -52,23 +52,38 @@ index 1b60630..f04abbe 100644
      if group == "manager":
          per = defaultdict(list)
          for s_, r_, _l, m in rows:
-@@ -704,9 +705,12 @@ def response_times(db, ctx, f, group=None):
+@@ -704,17 +705,23 @@ def response_times(db, ctx, f, group=None):
              if d >= 0:
                  per[m].append(d)
          return {m: round(statistics.median(v), 1) for m, v in per.items() if v}
 -    vals = [(r_ - s_).total_seconds() / 86400 for s_, r_, _l, _m in rows]
 -    vals = [v for v in vals if v >= 0]
 -    legacy = sum(1 for _s, _r, l, _m in rows if l)
-+    vals, legacy = [], 0
++    vals, legacy, total = [], 0, 0
 +    for sent, responded, imported, _manager_id in rows:
 +        d = (responded - sent).total_seconds() / 86400
 +        if d >= 0:
 +            vals.append(d)
 +        legacy += bool(imported)
++        total += 1
      if not vals:
          return {"response_median": None, "response_p75": None, "response_n": 0,
                  "response_legacy_share": 0}
-@@ -728,13 +732,21 @@ def restricted(db, ctx, f):
+     vals.sort()
+-    return {"response_median": round(statistics.median(vals), 1),
+-            "response_p75": round(vals[int(0.75 * (len(vals) - 1))], 1),
+-            "response_n": len(vals),
+-            "response_legacy_share": round(100.0 * legacy / len(rows)) if rows else 0}
++    n = len(vals)
++    median = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
++    return {"response_median": round(median, 1),
++            "response_p75": round(vals[int(0.75 * (n - 1))], 1),
++            "response_n": n,
++            "response_legacy_share": round(100.0 * legacy / total)}
+ 
+ 
+ def restricted(db, ctx, f):
+@@ -728,13 +735,21 @@ def restricted(db, ctx, f):
      if scope.can_see_qc_error_stats(ctx):
          s_ = lambda c: func.sum(case((c, 1), else_=0))
          op = checked_operator()
@@ -96,7 +111,7 @@ index 1b60630..f04abbe 100644
                            .group_by(User.id, User.full_name)).all()
          per = {r.id: {**dict(r._mapping), **{m: 0 for m in D.REVIEW_MARKS}, "reviewed": 0, "qc_partial_errors": 0}
                 for r in rows}
-@@ -747,9 +759,10 @@ def restricted(db, ctx, f):
+@@ -747,9 +762,10 @@ def restricted(db, ctx, f):
                  if op_id in per:
                      per[op_id]["qc_partial_errors"] += 1
          rev_src = {"manual": 0, "legacy": 0}
@@ -110,7 +125,7 @@ index 1b60630..f04abbe 100644
              d = per.get(op_id)
              if d is None:
                  continue
-@@ -758,14 +771,8 @@ def restricted(db, ctx, f):
+@@ -758,14 +774,8 @@ def restricted(db, ctx, f):
              for m in marks or []:
                  if m in d:
                      d[m] += 1
@@ -125,7 +140,7 @@ index 1b60630..f04abbe 100644
              d["error_rate"] = round(100.0 * d["error_items"] / d["checked"], 1) if d["checked"] else None
          out["qc_errors"] = sorted(per.values(), key=lambda x: -x["errors_total"])
          out["review_sources"] = rev_src
-@@ -816,9 +823,9 @@ def trend_by_operator(db, ctx, f, max_days=366):
+@@ -816,9 +826,9 @@ def trend_by_operator(db, ctx, f, max_days=366):
      ff = {**f, "date_from": lo.isoformat(), "date_to": hi.isoformat()}
      per = defaultdict(lambda: defaultdict(lambda: {"checked": 0, "positive": 0, "negative": 0, "recommendation": 0}))
      op_expr = checked_operator()
@@ -139,10 +154,10 @@ index 1b60630..f04abbe 100644
              continue
          d = per[op][work_day(ts, excel).isoformat()]
 diff --git a/tests/test_stats_data_backend.py b/tests/test_stats_data_backend.py
-index 04d83c7..13c8f55 100644
+index 04d83c7..045cf90 100644
 --- a/tests/test_stats_data_backend.py
 +++ b/tests/test_stats_data_backend.py
-@@ -91,6 +91,28 @@ def test_completed_work_stays_with_the_actor(db, people, monkeypatch):
+@@ -91,6 +91,46 @@ def test_completed_work_stays_with_the_actor(db, people, monkeypatch):
      assert SR.error_rates(db, ctx, f, stamp.date(), stamp.date()) == {first: (1, 1)}
  
  
@@ -166,6 +181,24 @@ index 04d83c7..13c8f55 100644
 +    assert (rows[None]["checked"], rows[None]["qc_errors"], rows[None]["error_items"]) == (2, 2, 1)
 +    assert rows[None]["error_rate"] == 50.0
 +    assert (rows[op]["checked"], rows[op]["error_items"]) == (1, 1)
++
++
++def test_response_time_stream_retains_original_denominator(db, people):
++    op = people["op"].id
++    manager = people["mgr"].id
++    stamp = dt.datetime(2026, 11, 9, 10)
++    for i, (days, legacy) in enumerate(((2, False), (4, True), (-1, True)), start=8):
++        item = _item(db, op, i, D.NEGATIVE, stamp, legacy=legacy)
++        item.sent_at, item.field_responded_at = stamp, stamp + dt.timedelta(days=days)
++        item.field_manager_id = manager
++    db.commit()
++
++    ctx = Ctx(people["qcm"], D.QC_MANAGER)
++    filters = S.parse_filters({})
++    assert S.response_times(db, ctx, filters) == {
++        "response_median": 3.0, "response_p75": 2.0, "response_n": 2, "response_legacy_share": 67,
++    }
++    assert S.response_times(db, ctx, filters, group="manager") == {manager: 3.0}
 +
 +
  def test_shared_plan_ledger_preview_edit_revoke(db, people):
