@@ -46,6 +46,13 @@ from app.models import ItemPerson, QcItem, Setting, User, UserRole  # noqa: E402
 from app.security import Ctx  # noqa: E402
 from app.services.people import name_key  # noqa: E402
 
+# PostgreSQL: app.main-ის იმპორტისას create_all migration-only მშობელს (dist_api_tokens) ტოვებს, შვილს
+# (dist_pool_restore_grants) — არა → FK შეცდომა ცარიელ სატესტო ბაზაზე. სრული სქემა იქმნება მანამდე, მხოლოდ ლოკალურ qcp_test*-ზე.
+if _PG_DB:
+    assert _local_test_pg(engine.url.render_as_string(hide_password=False)) == _PG_DB, \
+        "tests run only on a local qcp_test* PostgreSQL database"
+    Base.metadata.create_all(engine)
+
 
 @pytest.fixture()
 def db():

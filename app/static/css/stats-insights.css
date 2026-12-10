@@ -1,0 +1,115 @@
+/* სტატისტიკა — ახალი კომპონენტები (2026-12-10): ჩანართები, ხედის გადამრთველები, კომპაქტური შეჯამება, აკეცვა.
+   მხოლოდ ახალი კლასები (.ins-*, .sec-tg, .sec-layout); ფილტრების, KPI ბარათების და უცვლელი სექციების სტილს არ ეხება. */
+
+/* ხედი: მასპინძლის data-view მალავს სხვა ხედის ელემენტებს */
+:is(.ins-pane, #chk-ans)[data-view="chart"] [data-only]:not([data-only="chart"]),
+:is(.ins-pane, #chk-ans)[data-view="table"] [data-only]:not([data-only="table"]),
+#chk-ans[data-view="sum"] [data-only]:not([data-only="sum"]),
+#chk-ans[data-view="day"] [data-only]:not([data-only="day"]),
+#chk-ans[data-view="week"] [data-only]:not([data-only="week"]),
+.ins-pane[data-view="table"] .ins-chart-view,
+.ins-pane[data-view="chart"] .ins-table-view { display: none !important; }
+
+.ins-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; }
+.ins-bar .seg { flex: none; }
+.ins-pick { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.ins-pick .label { margin: 0; white-space: nowrap; }
+.ins-pick select { min-width: 0; max-width: 300px; }
+
+/* კომპაქტური შეჯამება — ერთი ზოლი, არა დიდი ბარათები */
+.ins-kpis { display: flex; flex-wrap: wrap; gap: 0; margin: 0 0 10px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--card); overflow: hidden; }
+.ins-kpis:empty { display: none; }
+.ins-kpi { flex: 1 1 120px; display: grid; gap: 1px; padding: 8px 14px; border-left: 1px solid var(--hairline); min-width: 0; }
+.ins-kpi:first-child { border-left: 0; }
+.ins-kpi .k { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-kpi .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--text); }
+.ins-kpi .s { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-kpi.k-pos .v { color: var(--pos); }
+.ins-kpi.k-neg .v { color: var(--neg); }
+.ins-kpi.k-rec .v { color: var(--major); }
+.ins-kpi.k-blue .v { color: var(--accent); }
+.ins-kpi.k-pos { box-shadow: inset 0 3px 0 var(--pos); }
+.ins-kpi.k-neg { box-shadow: inset 0 3px 0 var(--neg); }
+.ins-kpi.k-rec { box-shadow: inset 0 3px 0 var(--major); }
+
+.ins-empty { margin: 0; padding: 40px 12px; text-align: center; color: var(--muted); }
+.ins-sub { margin: 14px 0 8px; }
+.ins-sub h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 6px; font-size: 15px; }
+.ins-sub h3 .sec-tools { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.ins-cmp { margin-top: 4px; }
+
+/* თარიღები ვერტიკალურად — კომპაქტური ცხრილი განაწილების ზოლით */
+.ins-scroll { max-height: 520px; overflow: auto; }
+.ins-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
+table.ins-dec th[scope="row"] { font-weight: 500; text-align: left; }
+table.ins-dec td .small { font-size: 11.5px; }
+table.ins-dec tfoot th, table.ins-dec tfoot td { border-top: 2px solid var(--border-strong); font-weight: 600; }
+.ins-dist { display: flex; width: 140px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--hairline); }
+.ins-dist i { display: block; width: var(--w); height: 100%; }
+
+/* ── აკეცვა / გაშლა (სექციის სათაური = ღილაკი; მდგომარეობა ინახება) ── */
+.sec-tg { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; padding: 2px 6px 2px 0; margin: 0; font: inherit;
+  color: inherit; cursor: pointer; text-align: left; border-radius: 8px; }
+.sec-tg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sec-tg .chev { width: 18px; height: 18px; flex: none; color: var(--muted); transition: transform .15s ease; }
+.sec.is-col .sec-tg .chev { transform: rotate(-90deg); }
+.sec-tg:hover .chev { color: var(--text); }
+#stats-root .sec.is-col > :not(.sec-head) { display: none !important; }
+#stats-root .sec.is-col .sec-head { margin-bottom: 0; }
+#stats-root .sec.is-col .sec-head > :not(h2), #stats-root .sec.is-col .sec-tools { display: none !important; }
+#stats-root .sec.is-col { margin-bottom: 8px; padding: 10px 14px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow), 0 0 0 1px var(--hairline); }
+#stats-root .sec.is-col .sec-head h2 { font-size: 15px; }
+.sec-layout { display: flex; justify-content: flex-end; gap: 4px; margin: -4px 0 8px; flex-wrap: wrap; }
+.sec-layout button { border: 0; background: none; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; padding: 3px 8px; border-radius: 7px; white-space: nowrap; }
+.sec-layout button:hover { color: var(--text); background: var(--card-2); }
+
+@media (max-width: 640px) {
+  .ins-pick { margin-left: 0; width: 100%; }
+  .ins-pick select { flex: 1; max-width: none; }
+  .ins-kpi { flex-basis: 45%; border-top: 1px solid var(--hairline); }
+  .ins-kpi .v { font-size: 18px; }
+  .ins-dist { width: 80px; }
+  .ins-sub h3 .sec-tools { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .sec-tg .chev { transition: none; } }
+
+/* ── გეგმის კორექტირება (stats/plan.html) ── */
+.pl-form { display: grid; grid-template-columns: minmax(240px, 1.4fr) minmax(250px, 1fr) minmax(160px, .8fr); gap: 10px 14px; align-items: start; }
+.pl-form .field { margin: 0; }
+.pl-form .pl-pct { grid-column: 1 / 3; }
+.pl-form .pl-note { grid-column: 3; }
+.pl-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.pl-actions .hint { margin: 0; }
+.pl-err { color: var(--neg-ink); }
+.pl-range { display: flex; align-items: center; gap: 6px; }
+.pl-range input { flex: 1; min-width: 0; }
+.pl-ms { position: relative; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--card); }
+.pl-ms:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.pl-ms input { flex: 1 1 140px; border: 0; box-shadow: none; outline: 0; background: transparent; min-height: 30px; padding: 2px 6px; }
+.pl-chips { display: contents; }
+.pl-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 9px; border-radius: 999px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--hairline); font-size: 13px; }
+.pl-chip button { border: 0; background: none; cursor: pointer; color: var(--muted); font: inherit; font-size: 15px; line-height: 1; width: 22px; height: 22px; border-radius: 50%; }
+.pl-chip button:hover { color: var(--text); background: var(--card); }
+.pl-ms-list { position: absolute; z-index: 20; left: -1px; right: -1px; top: calc(100% + 4px); max-height: 260px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--card); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow); }
+.pl-ms-list li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+.pl-ms-list li:hover, .pl-ms-list li:focus { background: var(--sunk); outline: 0; }
+.pl-ms-list .pl-none { color: var(--muted); cursor: default; }
+.pl-box { flex: none; width: 15px; height: 15px; border: 1.5px solid var(--border-strong); border-radius: 4px; }
+.pl-ms-list [aria-selected="true"] .pl-box { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--card); }
+.pl-pct-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pl-pct-in { display: inline-flex; align-items: center; gap: 4px; }
+.pl-pct-in input { width: 76px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pl-pct-hint { margin: 4px 0 0; }
+.pl-conf { margin-top: 10px; display: block; }
+.pl-conf-act { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.pl-hist-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pl-hist-head .pl-q { margin-left: auto; width: 240px; max-width: 100%; }
+.pl-hist td { vertical-align: top; }
+.pl-hist .pl-act { text-align: right; }
+.pl-off td { color: var(--muted); }
+.pl-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--sunk); font-size: 12px; color: var(--muted); }
+@media (max-width: 860px) {
+  .pl-form { grid-template-columns: minmax(0, 1fr); }
+  .pl-form .pl-pct, .pl-form .pl-note { grid-column: auto; }
+  .pl-hist-head .pl-q { margin-left: 0; width: 100%; }
+}
