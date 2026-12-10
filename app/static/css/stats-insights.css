@@ -113,3 +113,9 @@ table.ins-dec tfoot th, table.ins-dec tfoot td { border-top: 2px solid var(--bor
   .pl-form .pl-pct, .pl-form .pl-note { grid-column: auto; }
   .pl-hist-head .pl-q { margin-left: 0; width: 100%; }
 }
+
+/* გეგმური განახლება — მიმდინარეობის ინდიკატორი (stats.js → RS) */
+.stats-refreshing { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+.stats-refreshing::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: stats-pulse 1.2s ease-in-out infinite; }
+@keyframes stats-pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .stats-refreshing::before { animation: none; } }

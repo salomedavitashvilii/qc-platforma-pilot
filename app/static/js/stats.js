@@ -357,6 +357,7 @@
   }
   function showAsOf(at, cached, data) {
     const el = document.getElementById('stats-asof');
+    if (RS.applies(data)) { RS.apply(data); return; }               // გეგმური განახლება (09:00 / 13:00 / 18:00)
     if (!el || !at) return;
     const hm = computedHHMM(data);
     const tail = cached ? ' (შენახული)' : '';
@@ -376,6 +377,104 @@
     el.title = `სტატისტიკა სერვერზე ითვლება არაუმეტეს ${SNAP_MIN} წუთში ერთხელ. „განახლდა“ — რიცხვების გამოთვლის დრო; ` +
       'ახლად შემოწმებული ოქმი სტატისტიკაში მომდევნო განახლებისას გამოჩნდება.';
   }
+  // ── გეგმური განახლება (Backend-ის კონტრაქტი: handoff/statistics-v2/CODEX-SCHEDULED-SNAPSHOTS-CONTRACT.md) ─────────
+  //    /api/stats-ის დამატებითი ველები: last_successful_refresh_at, next_scheduled_refresh_at, refresh_in_progress,
+  //    refresh_failed, can_refresh. ველები არ არის (ძველი სერვერი) → ძველი ქცევა უცვლელია. განახლებისას ეკრანზე რჩება
+  //    ბოლო წარმატებული მონაცემი; მიმდინარეობისას იკითხება მხოლოდ მსუბუქი /api/stats/refresh-state და მონაცემი
+  //    თავიდან იტვირთება მხოლოდ მაშინ, როცა წარმატებული განახლების დრო შეიცვალა. ღილაკი — მხოლოდ can_refresh-ზე.
+  const RS = (() => {
+    const STATE = '/api/stats/refresh-state', POST = '/api/stats/refresh';
+    const POLL_MS = [5000, 10000, 15000, 30000], POLL_MAX_MS = 20 * 60 * 1000;
+    let st = null, pollT = 0, pollStart = 0, pollN = 0, busyPost = false;
+    const fmtP = (() => {
+      try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tbilisi', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); } catch (e) { return null; }
+    })();
+    function parts(iso) {                                           // თბილისის დრო, ბრაუზერის სარტყლისგან დამოუკიდებლად
+      const t = Date.parse(iso || '');
+      if (!Number.isFinite(t)) return null;
+      if (fmtP) { const o = {}; fmtP.formatToParts(new Date(t)).forEach((p) => { o[p.type] = p.value; }); return { d: `${o.day}.${o.month}`, ymd: `${o.year}-${o.month}-${o.day}`, hm: `${o.hour}:${o.minute}` }; }
+      const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
+      return m ? { d: `${m[3]}.${m[2]}`, ymd: `${m[1]}-${m[2]}-${m[3]}`, hm: `${m[4]}:${m[5]}` } : null;
+    }
+    function when(iso) {
+      const p = parts(iso); if (!p) return '';
+      const today = parts(new Date().toISOString());
+      return today && today.ymd === p.ymd ? `დღეს ${p.hm}` : `${p.d} ${p.hm}`;
+    }
+    const pick = (d) => ({ last: d.last_successful_refresh_at || null, next: d.next_scheduled_refresh_at || null,
+      running: d.refresh_in_progress === true, failed: d.refresh_failed === true, can: d.can_refresh === true });
+    function paint() {
+      const el = document.getElementById('stats-asof');
+      if (el) {
+        el.textContent = '';
+        const main = document.createElement('span');
+        main.textContent = st.running ? 'მიმდინარეობს განახლება…' : (st.last ? `განახლდა ${when(st.last)}` : 'სტატისტიკა ჯერ არ მომზადებულა');
+        if (st.running) main.className = 'stats-refreshing';
+        el.append(main);
+        if (st.next) { const h = document.createElement('span'); h.className = 'stats-asof-hint'; h.textContent = ` · შემდეგი განახლება ${when(st.next)}`; el.append(h); }
+        el.title = 'სტატისტიკა ახლდება გეგმით, დღეში სამჯერ (09:00, 13:00, 18:00, თბილისის დროით). „განახლდა“ — ბოლო წარმატებული ' +
+          'განახლების დრო; ამ დროის შემდეგ შემოწმებული ოქმი მომდევნო განახლებისას გამოჩნდება.';
+      }
+      if (refreshBtn) {
+        refreshBtn.hidden = !st.can;
+        refreshBtn.disabled = st.running || busyPost;
+        refreshBtn.setAttribute('aria-busy', String(st.running));
+        refreshBtn.title = 'სტატისტიკის განახლება ახლავე (ფონურად, რამდენიმე წუთი). განახლებისას ეკრანზე რჩება ბოლო მონაცემი.';
+      }
+      if (st.failed) setStatus(`ბოლო განახლება ვერ შესრულდა. ნაჩვენებია ${st.last ? when(st.last) + '-ის' : 'ბოლო ხელმისაწვდომი'} მონაცემი` +
+        (st.can ? ' — შეგიძლიათ სცადოთ „მონაცემების განახლება“.' : ' — განახლდება მომდევნო გეგმური დროისას.'));
+      else if (!st.running) setStatus('');
+    }
+    function stopPoll() { clearTimeout(pollT); pollT = 0; pollN = 0; }
+    function schedule() {
+      clearTimeout(pollT);
+      if (Date.now() - pollStart > POLL_MAX_MS) { pollT = 0; return; }  // ძალიან დიდხანს — ვჩერდებით (F5 / ღილაკი თავიდან იწყებს)
+      pollT = setTimeout(poll, POLL_MS[Math.min(pollN++, POLL_MS.length - 1)]);
+    }
+    async function poll() {
+      pollT = 0;
+      if (document.hidden) { schedule(); return; }
+      try {
+        const r = await fetch(STATE, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        if (r.status === 401 || r.status === 403) { stopPoll(); wipeAll(r.status); return; }
+        if (!r.ok) { schedule(); return; }
+        settle(pick(await r.json()));
+      } catch (e) { schedule(); }
+    }
+    function settle(n) {                                            // ახალი მდგომარეობა სერვერიდან
+      const before = st ? st.last : null;
+      st = n; paint();
+      if (n.running) { if (!pollT) { if (!pollStart) pollStart = Date.now(); schedule(); } return; }
+      stopPoll(); pollStart = 0;
+      if (n.last && n.last !== before) load(true);                  // ახალი წარმატებული განახლება — მონაცემი თავიდან
+    }
+    return {
+      get on() { return !!st; },
+      applies: (d) => !!d && typeof d === 'object' && 'last_successful_refresh_at' in d,
+      apply(d) {
+        const n = pick(d);
+        const had = st;
+        st = n; paint();
+        if (n.running) { if (!pollT) { pollStart = pollStart || Date.now(); schedule(); } }
+        else if (had && had.running) { stopPoll(); pollStart = 0; }
+      },
+      async request() {
+        if (!st || !st.can || st.running || busyPost) return;
+        busyPost = true; paint();
+        try {
+          const r = await fetch(POST, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+          if (r.status === 401 || r.status === 403) { if (r.status === 401) wipeAll(401); else { st.can = false; paint(); } return; }
+          let b = null; try { b = await r.json(); } catch (x) { /* ცარიელი */ }
+          if (!r.ok && r.status !== 202) { setStatus((b && typeof b.error === 'string' && b.error) || 'განახლება ვერ დაიწყო — სცადეთ ცოტა ხანში.'); return; }
+          pollStart = Date.now(); pollN = 0;
+          settle(b && typeof b === 'object' && 'refresh_in_progress' in b ? pick(b) : Object.assign({}, st, { running: true }));
+        } catch (e) {
+          setStatus('განახლება ვერ დაიწყო — კავშირის შეცდომა. სცადეთ ცოტა ხანში.');
+        } finally { busyPost = false; if (st) paint(); }
+      },
+    };
+  })();
+
   // ── T-040: 401 / 403 — ძველი მონაცემი ეკრანზე, მეხსიერებაში და Session Cache-ში აღარ რჩება ────────────────
   //    wipeOps — ოპერატორების შედარება (403 მხოლოდ მასზე: ამ როლს აღარ ეკუთვნის); wipeAll — სესია დასრულდა (401) ან
   //    სტატისტიკაზე წვდომა აღარ არის (403 /api/stats-ზე). მიმდინარე მოთხოვნები უქმდება, retry-ები ჩერდება, seq
@@ -421,6 +520,7 @@
   }
   const refreshBtn = document.getElementById('stats-refresh');
   if (refreshBtn) refreshBtn.addEventListener('click', async () => {
+    if (RS.on) { RS.request(); return; }                            // გეგმური რეჟიმი: სერვერზე რიგში, გამოთვლა — ფონურად
     refreshBtn.disabled = true;
     try { await load(true); } finally { refreshBtn.disabled = false; }
   });
