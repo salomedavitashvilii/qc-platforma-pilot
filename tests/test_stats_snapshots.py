@@ -533,3 +533,18 @@ def test_global_role_busy_and_bypass_busy_same_503(db, world, monkeypatch):
         r = login(world[who], role).get("/api/stats")
         assert r.status_code == 503 and r.headers["retry-after"] == str(H.RETRY_AFTER_S)
     slots.release()
+
+
+def test_bulk_orm_statements_do_not_raise_and_invalidate(db, people, monkeypatch):
+    """Production P0 (7ec1e89): `_bulk` used a renamed constant -> NameError on every ORM bulk statement
+    (presence_ping insert, status send updates). Bulk statements must run and access tables must invalidate."""
+    from sqlalchemy import update
+    from app.models import Presence, User
+    calls = []
+    monkeypatch.setattr(SNAP, "invalidate", lambda *a, **k: calls.append(1))
+    db.execute(update(User).where(User.id == people["op"].id).values(full_name=people["op"].full_name))
+    assert calls, "users bulk update must invalidate"
+    calls.clear()
+    db.execute(update(Presence).where(Presence.item_id == -1).values(role=D.QC_OPERATOR))
+    assert not calls
+    db.rollback()
