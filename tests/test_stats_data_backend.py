@@ -91,6 +91,28 @@ def test_completed_work_stays_with_the_actor(db, people, monkeypatch):
     assert SR.error_rates(db, ctx, f, stamp.date(), stamp.date()) == {first: (1, 1)}
 
 
+def test_restricted_preserves_unresolved_actor_error_counts(db, people):
+    op = people["op"].id
+    stamp = dt.datetime(2026, 11, 9, 10)
+    unresolved = _item(db, op, 5, D.NEGATIVE, stamp)
+    missing_user = _item(db, op, 6, D.NEGATIVE, stamp)
+    resolved = _item(db, op, 7, D.NEGATIVE, stamp)
+    for item in (unresolved, missing_user, resolved):
+        item.qc_error = True
+    db.add_all([
+        QcEvent(item_id=unresolved.id, action="sent", actor_role=D.QC_MANAGER,
+                data={"verdict": D.NEGATIVE}, at=stamp),
+        QcEvent(item_id=missing_user.id, action="reassigned", data={"from": 999_999}, at=stamp),
+    ])
+    db.commit()
+
+    ctx = Ctx(people["qcm"], D.QC_MANAGER)
+    rows = {r["id"]: r for r in S.restricted(db, ctx, S.parse_filters({}))["qc_errors"]}
+    assert (rows[None]["checked"], rows[None]["qc_errors"], rows[None]["error_items"]) == (2, 2, 1)
+    assert rows[None]["error_rate"] == 50.0
+    assert (rows[op]["checked"], rows[op]["error_items"]) == (1, 1)
+
+
 def test_shared_plan_ledger_preview_edit_revoke(db, people):
     op, op2, author = people["op"].id, people["op2"].id, people["qcm"]
     day = dt.date(2026, 7, 1)
