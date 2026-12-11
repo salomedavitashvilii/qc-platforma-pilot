@@ -1,0 +1,61 @@
+name: Daily plan visual audit
+
+on:
+  push:
+    branches: [ui/stats-visual-audit]
+    paths: [tools/qa/plan_visual_audit.py, .github/workflows/plan-visual-audit.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  visual:
+    runs-on: ubuntu-24.04  # Playwright 1.56 chromium; synthetic demo data only
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: 110c3050bd3af3b1c75b38ed23206280dcfd18f2
+      QCP_AGENT: "1"
+      QCP_DEMO_LOGIN: "1"
+      QCP_COOKIE_SECURE: "0"
+      QCP_PORT: "8300"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        working-directory: candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          python -m pip install -q -r requirements.txt playwright==1.56.0
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y -q fonts-noto-core >/dev/null || true
+      - name: Synthetic demo database (+ plan_shortfalls table) and server
+        working-directory: candidate
+        run: |
+          export QCP_DATA_DIR="$GITHUB_WORKSPACE/qc-demo-data"
+          python scripts/build_demo_db.py --out "$QCP_DATA_DIR" --today "$(TZ=Asia/Tbilisi date +%F)" --items 900
+          python -c "from app.db import engine; from app.models import PlanShortfall; PlanShortfall.__table__.create(engine, checkfirst=True); print('plan_shortfalls ready')"
+          nohup python scripts/run_local.py --no-browser > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS "http://127.0.0.1:8300/login" >/dev/null && break; sleep 1; done
+      - name: Visual audit
+        working-directory: candidate
+        run: |
+          BASE=http://127.0.0.1:8300 OUT="$RUNNER_TEMP/shots" DB="$GITHUB_WORKSPACE/qc-demo-data/platform.db" python ../ci/tools/qa/plan_visual_audit.py
+      - name: Server log
+        if: ${{ always() }}
+        run: tail -n 60 "$RUNNER_TEMP/server.log" || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: plan-visual
+          path: ${{ runner.temp }}/shots
+          retention-days: 3
