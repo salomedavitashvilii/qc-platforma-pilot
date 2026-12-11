@@ -662,8 +662,8 @@ def stale_check(browser):
         # 5b — ერთადერთი სიის განახლება ჩავარდა: ბოლო მიღებული სტრიქონები რჩება, ისტორია — ჩაწერის პასუხიდან
         HOLD.update(state=True, list=True)
         open_case(G); save(); wait_held({"state": 1, "list": 1}); closed()
+        HOLD.update(state=False, list=False)                         # 3ef07fd-ის retry (1 წმ-ში) აღარ დაიჭიროს
         give("state", 0, fail=True); give("list", 0, fail=True)
-        HOLD.update(state=False, list=False)
         u = ui()
         sync = page.evaluate("() => { const n = document.getElementById('p-sync'); return n && !n.hidden ? n.textContent : ''; }")
         if u["empty"] or not u["rows"] or not sync or u["count"] != c2 + 5:
