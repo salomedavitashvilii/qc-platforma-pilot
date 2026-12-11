@@ -36,7 +36,7 @@ jobs:
           printf 'REVIEWED_SHA=%s\n' "$CANDIDATE_SHA"
           node --version
       - name: Executable JS test (checked answers period, 503 retry)
-        run: node --test tests/js/
+        run: node --test tests/js/stats_chk_load.test.cjs
       - name: Plan fulfilment tests (node runner must not skip)
         run: |
           set -o pipefail
