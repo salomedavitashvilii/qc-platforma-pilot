@@ -23,12 +23,107 @@
   const sel = new Set();
 
   async function api(path, body) {
-    const r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin',
+    // GET — დროის ლიმიტით (timeout → შეცდომა სტატუსის გარეშე = დროებითი); POST-ს ლიმიტი არ აქვს და არასოდეს მეორდება
+    const signal = !body && typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(RETRY.timeout) : undefined;
+    const r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', signal,
       headers: Object.assign({ Accept: 'application/json' }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
     let j = null; try { j = await r.json(); } catch (e) { /* ცარიელი */ }
-    if (!r.ok) { const err = new Error((j && (j.error || j.detail)) || `შეცდომა (${r.status})`); err.status = r.status; throw err; }
+    if (!r.ok) {
+      const err = new Error((j && (j.error || j.detail)) || `შეცდომა (${r.status})`); err.status = r.status;
+      err.retryAfter = r.headers && r.headers.get ? r.headers.get('Retry-After') : null;
+      throw err;
+    }
     return j;
   }
+  // ── განახლების აღდგენა (Codex QA, Recovery Failure) ─────────────────────────────────────────────────────────────
+  // სამი კომპონენტი — ისტორია (GET API), სია (GET …/shortfalls), ბეჯი (GET …/shortfalls/count) — თითოეულს თავისი
+  // მდგომარეობა აქვს: ok (აქტუალურია) / err (ბოლო ცდა ჩავარდა) / tries / out (ცდები ამოიწურა). წარმატებული ჩაწერის შემდეგ
+  // სამივე „განუახლებელია“ (need), სანამ აქტუალური პასუხი არ მოვა. მეორდება მხოლოდ ჩავარდნილი GET და მხოლოდ დროებითი
+  // შეცდომისას (500/502/503/504, timeout, ქსელი): მაქსიმუმ RETRY.max ცდა, დაყოვნება 1 → 2 → 4 წმ (Retry-After — თუ მეტია,
+  // RETRY.cap-მდე). თითო კომპონენტზე ერთდროულად ერთი ჯაჭვი: ახალი need ძველს აუქმებს (seq) — რამდენიმე ჩაწერა retry-ებს არ
+  // ამრავლებს. მოძველებული ცდის პასუხს generation ბლოკავს (stGen / bGen / sfSeq). ამოწურვისას — ბოლო მონაცემი რჩება,
+  // #p-sync აჩვენებს ხარვეზს და „ხელახლა განახლება“ ღილაკს. POST / Save / replace არასოდეს მეორდება.
+  const RETRY = { max: 4, base: 1000, cap: 30000, timeout: 15000 };
+  const SYNC = { hist: { name: 'ისტორია' }, list: { name: 'შემთხვევების სია' }, badge: { name: 'მრიცხველი' } };
+  Object.values(SYNC).forEach((p) => Object.assign(p, { ok: true, err: null, tries: 0, out: false, seq: 0, timer: null, from: 0 }));
+  let bGen = 0, bDone = 0;                            // ბეჯის generation: სია და მრიცხველი ერთ რიგში
+  const transient = (e) => !e.status || [500, 502, 503, 504].includes(e.status);
+  function backoff(p, e) {                            // შემდეგი ცდის დაყოვნება (მწ) ან -1 — აღარ მეორდება
+    if (!transient(e) || p.tries >= RETRY.max) return -1;
+    let ra = 0;
+    const v = e.retryAfter;
+    if (v) ra = /^\d+$/.test(v.trim()) ? +v * 1000 : Math.max(0, Date.parse(v) - Date.now()) || 0;
+    return Math.min(RETRY.cap, Math.max(ra, RETRY.base * 2 ** (p.tries - 1)));
+  }
+  function syncOk(key) {                              // აქტუალურია: მიმდინარე ჯაჭვი და მისი ტაიმერი უქმდება
+    const p = SYNC[key];
+    if (key !== 'list') { p.seq += 1; clearTimeout(p.timer); p.timer = null; }
+    Object.assign(p, { ok: true, err: null, tries: 0, out: false });
+    syncShow();
+  }
+  function syncFail(key, e) {                         // აბრუნებს დაყოვნებას ან -1-ს (ამოიწურა / არადროებითი)
+    const p = SYNC[key];
+    p.ok = false; p.err = e;
+    const d = backoff(p, e);
+    p.out = d < 0;
+    syncShow();
+    return d;
+  }
+  const FETCH = {
+    async hist() {
+      const g = ++stGen;
+      const d = await api(API);
+      if (!d || !d.reasons) throw new Error('ისტორია ვერ წავიკითხე');   // ცარიელი / არასწორი პასუხი — დროებითი
+      putState(d, g);
+    },
+    async badge() {
+      const bg = ++bGen;
+      const c = await api(`${API}/shortfalls/count`);
+      if (!c) throw new Error('მრიცხველი ვერ წავიკითხე');
+      if (c.available && bg > bDone) { bDone = bg; sfBadge(c.pending); }
+    },
+  };
+  async function attempt(key, my) {
+    const p = SYNC[key];
+    if (my !== p.seq) return;                         // ჩანაცვლდა — უფრო ახალი ჯაჭვი მუშაობს
+    p.tries += 1;
+    try {
+      await FETCH[key]();
+      if (my === p.seq) syncOk(key);
+    } catch (e) {
+      if (my !== p.seq) return;
+      const d = syncFail(key, e);
+      if (d >= 0) p.timer = setTimeout(() => { p.timer = null; attempt(key, my); }, d);
+    }
+  }
+  function need(key) {                                // კომპონენტი უნდა განახლდეს: ახალი ჯაჭვი (ძველი — უქმდება)
+    const p = SYNC[key];
+    if (key === 'list') {
+      Object.assign(p, { ok: false, tries: 0, out: false });
+      sfFresh = loadSF(true);                         // სია — თავისი რიგით (sfRun / sfSeq), retry — sfList-ში
+      return sfFresh;
+    }
+    clearTimeout(p.timer); p.timer = null;
+    Object.assign(p, { ok: false, tries: 0, out: false, from: bGen });
+    return attempt(key, ++p.seq);
+  }
+  function syncShow() {
+    const bad = Object.keys(SYNC).filter((k) => !SYNC[k].ok && SYNC[k].err);
+    let n = $('#p-sync');
+    if (!n) {
+      if (!bad.length) return;
+      n = document.createElement('div'); n.id = 'p-sync'; n.className = 'notice warn'; n.setAttribute('role', 'status');
+      n.addEventListener('click', (e) => { if (e.target.closest('[data-sync]')) syncRetry(); });
+      root.insertBefore(n, root.firstChild);
+    }
+    n.hidden = !bad.length;
+    if (!bad.length) return;
+    const names = bad.map((k) => SYNC[k].name).join(', '), out = bad.every((k) => SYNC[k].out);
+    n.innerHTML = (out ? `ვერ განახლდა: ${esc(names)} — ნაჩვენებია ბოლო მიღებული მონაცემი.`
+      : `განახლება ვერ მოხერხდა (${esc(names)}) — ავტომატურად ვცდილობ ხელახლა.`) +
+      ' <button class="btn btn-ghost btn-sm" type="button" data-sync>ხელახლა განახლება</button>';
+  }
+  function syncRetry() { Object.keys(SYNC).forEach((k) => { if (!SYNC[k].ok) need(k); }); }   // ხელით: მხოლოდ განუახლებელი
   // ── გვერდის მდგომარეობა (ისტორია, მიზეზები): ერთიანი განახლება generation-ით (Codex QA, Stale Response Race) ──
   // ყოველ მოთხოვნას (GET ან ჩაწერის პასუხი) გაგზავნისას ეძლევა gen; მდგომარეობა იწერება მხოლოდ თუ gen > უკვე ჩაწერილი —
   // დაგვიანებული პასუხი უფრო ახალს ვერ გადაწერს. ყოველი წარმატებული ჩაწერის შემდეგ — სერვერის აქტუალური მდგომარეობის
@@ -39,10 +134,6 @@
     stDone = g; st = d; render();
     return true;
   }
-  async function loadState() {
-    const g = ++stGen;
-    try { putState(await api(API), g); } catch (e) { /* ჩავარდა — უფრო ახალი / წინა მდგომარეობა რჩება; შემდეგი განახლება */ }
-  }
   async function write(path, body) {                  // ჩაწერა: პასუხი — თავისი gen-ით; შემდეგ აქტუალური მდგომარეობა
     const g = ++stGen;
     const r = await api(path, body);
@@ -51,7 +142,7 @@
     return r;
   }
   let sfFresh = null;                                // ბოლო ჩაწერის შემდეგ დაწყებული სიის მოთხოვნა
-  function refreshAll() { loadState(); sfFresh = loadSF(true); }
+  function refreshAll() { need('hist'); need('badge'); need('list'); }   // ჩაწერის შემდეგ — სამივე სავალდებულოა
   const opName = (id) => ((st.operators || []).find((o) => o.id === id) || { name: `#${id}` }).name;
   const reason = (c) => (c === NO_ADJ ? 'კორექტირება არ ეკუთვნის' : ((st.reasons || []).find((r) => r.code === c) || {}).label || c);
   const obligation = (v) => v == null ? '—' : `${v}%`;
@@ -393,18 +484,24 @@
   }
   async function sfList(live) {
     let d;
-    try { d = await api(`${API}/shortfalls`); } catch (e) {
+    const bg = ++bGen, P = SYNC.list;
+    P.tries += 1;
+    try { d = await api(`${API}/shortfalls`); if (!d) throw new Error('სია ვერ წავიკითხე'); } catch (e) {
       if (!live()) return;                            // მოძველებული — უფრო ახალი მოთხოვნა უკვე მიმდინარეობს
       $('#sf-card').hidden = false;
-      if (SF.rows) $('#sf-meta').textContent = `სია ვერ განახლდა (${e.message}) — ნაჩვენებია ბოლო მიღებული მონაცემი; ცდა გაგრძელდება.`;
-      else $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`;   // მიღებული მონაცემი არ იკარგება
-      sfLater(loadSF, 60000); return;
+      if (!SF.rows) $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`;   // მიღებული მონაცემი არ იკარგება
+      const ms = syncFail('list', e);
+      if (ms >= 0) sfLater(loadSF, ms); else sfLater(sfCount, 300000);   // ამოიწურა — მხოლოდ ჩვეულებრივი მრიცხველი + ხელით
+      return;
     }
     if (!live()) return;
+    syncOk('list');
+    if (!SYNC.badge.ok && bg > SYNC.badge.from) syncOk('badge');   // სია ბეჯზე ახალია — მრიცხველის ცდა აღარ სჭირდება
     if (!d.available) { $('#sf-card').hidden = true; return; }
     $('#sf-card').hidden = false;
     SF.rows = d.rows || [];
-    sfSeen = d.pending; sfBadge(d.pending);
+    sfSeen = d.pending;
+    if (bg > bDone) { bDone = bg; sfBadge(d.pending); }
     const notes = [];
     if (d.phase === 'waiting') notes.push(`ისტორია (${dmy(d.start)}-იდან) ივსება ავტომატურად — დამუშავება მალე დაიწყება.`);
     else if (d.phase === 'backfilling') notes.push(`ისტორია ივსება ფონურად: დამუშავებულია ${dmy(d.start)} – ${dmy(d.through)} (სულ ${dmy(d.cutoff)}-მდე). სია განახლდება ავტომატურად.`);
