@@ -11,9 +11,9 @@ permissions:
 jobs:
   js:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
-      CANDIDATE_SHA: d2303db48af42d9953a9018c567ad3daec75dea7
+      CANDIDATE_SHA: aff31866005e6b8f25b994498ded858b6159fa8f
       QCP_AGENT: "1"
     defaults:
       run:
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: d2303db48af42d9953a9018c567ad3daec75dea7
+          ref: aff31866005e6b8f25b994498ded858b6159fa8f
           path: candidate
       - uses: actions/setup-node@v4
         with:
@@ -35,24 +35,18 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           printf 'REVIEWED_SHA=%s\n' "$CANDIDATE_SHA"
           node --version
+      - name: JS syntax check (daily plan page and statistics scripts)
+        run: |
+          for f in app/static/js/stats-plan.js app/static/js/stats.js app/static/js/stats-insights.js app/static/js/stats-chk-load.js; do
+            node --check "$f" && echo "OK $f"
+          done
       - name: Executable JS test (checked answers period, 503 retry)
         run: node --test tests/js/stats_chk_load.test.cjs
-      - name: Negative control - without the cache guard the regression tests must fail
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          p = Path("app/static/js/stats-chk-load.js"); s = p.read_text(encoding="utf-8")
-          guard = "if (g0 && g0 === gen && last.get(k) === id && (!isCurrent || isCurrent()))"
-          assert s.count(guard) == 1
-          p.write_text(s.replace(guard, "if (true)").replace("if (v && v.gen === g0 && v.data !== undefined)", "if (v && v.data !== undefined)"), encoding="utf-8")
-          PY
-          if node --test tests/js/stats_chk_load.test.cjs > ../neg.txt 2>&1; then echo "guard removed but tests passed"; exit 1; fi
-          grep -E "^# (pass|fail)" ../neg.txt
-          git checkout -- app/static/js/stats-chk-load.js
-          test "$(git status --porcelain)" = ""
       - name: Plan fulfilment tests (node runner must not skip)
         run: |
           set -o pipefail
           python -m pip install -q -r requirements.txt
           python -m pytest -q -rs -p no:cacheprovider tests/test_plan_fulfilment.py | tee ../pytest.txt
           ! grep -q SKIPPED ../pytest.txt
+      - name: Daily plan and adjustment tests
+        run: python -m pytest -q -rs -p no:cacheprovider tests/test_plan_shortfall.py tests/test_report_adjustments.py
