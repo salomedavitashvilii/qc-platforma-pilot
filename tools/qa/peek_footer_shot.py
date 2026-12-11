@@ -31,7 +31,8 @@ report = {"field_manager": FM_ID, "seeded_item": seeded, "errors": [], "shots": 
 GEO = """() => { const f = document.querySelector('.drawer-foot'), g = (s) => { const e = f && f.querySelector(s);
   if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), t: e.textContent.trim() }; };
   return { acts: !!(f && f.classList.contains('has-acts')), open: g('.qa-open'), nav: g('.drawer-nav'), ok: g('.qa-ok'), back: g('.qa-back'),
-           foot: f && Math.round(f.getBoundingClientRect().height), vw: innerWidth }; }"""
+           foot: f && Math.round(f.getBoundingClientRect().height), vw: innerWidth,
+           wrapped: f ? Array.from(f.querySelectorAll('.btn')).filter((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().height > 46).map((b) => b.textContent.trim()) : [] }; }"""
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
@@ -56,13 +57,17 @@ with sync_playwright() as pw:
                 report["shots"][tag] = geo
                 page.locator(".drawer").screenshot(path=str(OUT / f"drawer-{tag}.png"))
                 page.locator(".drawer-foot").screenshot(path=str(OUT / f"foot-{tag}.png"))
-                ok, back, op, nav = geo["ok"], geo["back"], geo["open"], geo["nav"]
-                if abs(ok["h"] - back["h"]) > 1:
-                    report["errors"].append(f"{tag}: confirm / return heights differ {ok['h']} / {back['h']}")
-                if dev == "desk" and (abs(ok["w"] - back["w"]) > 1 or ok["y"] != back["y"] or ok["h"] > 40):
-                    report["errors"].append(f"{tag}: confirm / return not one equal row {ok} {back}")
-                if not (op["y"] < ok["y"] and nav["y"] < ok["y"] and op["x"] < nav["x"]):
-                    report["errors"].append(f"{tag}: top row is not open-card left / nav right {op} {nav}")
+                ok, op, nav = geo["ok"], geo["open"], geo["nav"]
+                if geo["back"]:
+                    report["errors"].append(f"{tag}: return-to-surveyor still in the drawer")
+                if geo["wrapped"]:
+                    report["errors"].append(f"{tag}: label wraps / overflows: {geo['wrapped']}")
+                if not (op["x"] < ok["x"] < nav["x"]) or op["w"] <= ok["w"]:
+                    report["errors"].append(f"{tag}: order / size not open card > confirm > nav {op} {ok} {nav}")
+                if dev == "desk" and not (op["y"] == ok["y"] == nav["y"] and op["h"] == ok["h"] == nav["h"]):
+                    report["errors"].append(f"{tag}: not one equal-height row {op} {ok} {nav}")
+                order = page.evaluate("() => Array.from(document.querySelectorAll('.drawer-foot a, .drawer-foot button')).map((e) => e.className)")
+                report["shots"][tag]["dom_order"] = order
             except Exception as exc:  # noqa: BLE001
                 report["errors"].append(f"{tag}: {type(exc).__name__}: {exc}")
                 page.screenshot(path=str(OUT / f"fail-{tag}.png"))
