@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  CANDIDATE_SHA: bb3283887aa173412b7ec7f7e9ca07ca9a20e7f0
+  CANDIDATE_SHA: 56676dc0446dbb83e29b1f1c4b8e58e75fa51429
 
 jobs:
   js:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: bb3283887aa173412b7ec7f7e9ca07ca9a20e7f0
+          ref: 56676dc0446dbb83e29b1f1c4b8e58e75fa51429
           path: candidate
       - uses: actions/setup-node@v4
         with:
@@ -46,6 +46,8 @@ jobs:
         run: node --test tests/js/stats_chk_load.test.cjs
       - name: Executable JS test (daily plan badge / list polling - one request, one timer, no stale overwrite)
         run: node --test tests/js/stats_plan_badge.test.cjs
+      - name: Executable JS test (field quick view actions)
+        run: node --test tests/js/field_quick_actions.test.cjs
 
   bench:
     runs-on: ubuntu-24.04
@@ -67,7 +69,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: bb3283887aa173412b7ec7f7e9ca07ca9a20e7f0
+          ref: 56676dc0446dbb83e29b1f1c4b8e58e75fa51429
           path: candidate
       - name: Non-superuser role and fresh synthetic database
         run: |
