@@ -22,6 +22,7 @@ from sqlalchemy import select
 from .. import domain as D
 from ..models import QcItem, User, UserRole
 from . import operator_stats as OS
+from . import plan_fulfilment as PF
 from . import stats as S
 
 KINDS = ("daily", "weekly", "decisions")
@@ -49,7 +50,13 @@ def _period(f, kind):
 
 
 def _columns(lo, hi, kind):
-    cols, cur = [], (lo - dt.timedelta(days=lo.weekday())) if kind == "weekly" else lo
+    """სვეტები lo..hi; MAX_COLUMNS-ზე გრძელ პერიოდში — ბოლო (უახლესი) MAX_COLUMNS სვეტი, hi-ით დამთავრებული.
+    ადრე ზღვარი პერიოდის დასაწყისიდან ითვლებოდა: 2026-05-01..2026-12-10 → მხოლოდ 01.05–28.08, უახლესი თვეები
+    ფაილიდან ქრებოდა. ძველი დღეები „სულ“-სა და საშუალოში ისევ ითვლება (build: since..hi)."""
+    step = dt.timedelta(days=7 if kind == "weekly" else 1)
+    first = (lo - dt.timedelta(days=lo.weekday())) if kind == "weekly" else lo
+    last = (hi - dt.timedelta(days=hi.weekday())) if kind == "weekly" else hi
+    cols, cur = [], max(first, last - step * (MAX_COLUMNS - 1))
     while cur <= hi and len(cols) < MAX_COLUMNS:
         if kind == "weekly":
             cols.append({"key": cur.isoformat(), "label": f"{cur:%d.%m}–{cur + dt.timedelta(days=6):%d.%m}"})
@@ -113,6 +120,7 @@ def build(db, ctx, f, kind) -> dict:
                          operator_col=op_col)
     per = defaultdict(lambda: [0] * len(cols))
     total, neg, active = defaultdict(int), defaultdict(int), defaultdict(set)
+    daycnt = defaultdict(lambda: defaultdict(int))             # ოპერატორი → დღე → შემოწმებული (გეგმის შესრულებისთვის)
     col_days = defaultdict(lambda: defaultdict(set))           # ოპერატორი → სვეტი → აქტიური დღეები (კვირეულისთვის)
     for op, ts, is_neg, excel in db.execute(select(op_col, QcItem.checked_at, QcItem.verdict == D.NEGATIVE,
                                                    S.legacy_calendar(QcItem.checked_at))
@@ -121,12 +129,13 @@ def build(db, ctx, f, kind) -> dict:
         total[op] += 1
         neg[op] += 1 if is_neg else 0
         active[op].add(d)
+        daycnt[op][d] += 1
         if lo <= d <= hi and col_of(d) in pos and not (f.get("weekdays_only") and d.weekday() >= 5):
             per[op][pos[col_of(d)]] += 1                      # weekdays_only — ერთიანი რეპორტის კვირა (ორშ–პარ)
             col_days[op][pos[col_of(d)]].add(d)
     # ერთი ოპერატორი — მხოლოდ თუ სიაში (operators) რამდენიმე არ არის არჩეული; რამდენიმეზე `operator` = ბოლო მნიშვნელობაა
     only = int(f["operator"]) if str(f.get("operator") or "").isdigit() and not f.get("operators") else None
-    ids, ops = _operators(db, set(total), only)
+    ids, ops = _operators(db, set(total) | PF.operators_for(db, f, since, hi), only)   # გეგმა > 0, შემოწმებული 0
     if f.get("operators"):
         ids = [i for i in ids if i in set(f["operators"])]
     rows = []
@@ -141,12 +150,24 @@ def build(db, ctx, f, kind) -> dict:
                                   for k, v in enumerate(per[i])],
                      "week_avg_exact": [v / len(col_days[i][k]) if col_days[i].get(k) else 0
                                         for k, v in enumerate(per[i])]})
+    # გეგმის შესრულება (services/plan_fulfilment): პერიოდი since..hi — როგორც „სულ“ და საშუალო; სვეტზე — მისი დღეები
+    obl = PF.obligations(db, [r["operator_id"] for r in rows], since, hi)
+    wk, adj = f.get("weekdays_only"), not PF.item_filtered(f)     # ოქმის ფილტრი — დღე მხოლოდ კორექტირებით არა (P2-02)
+    for r in rows:
+        cnt, ob = daycnt.get(r["operator_id"], {}), obl.get(r["operator_id"], {})
+        r.update(PF.summarize(cnt, ob, adj_days=adj))
+        per = PF.grouped(cnt, ob, key=lambda d: col_of(d) if col_of(d) in pos else None,
+                         keep=lambda d: lo <= d <= hi and not (wk and d.weekday() >= 5), adj_days=adj)
+        r["col_plan_pct"] = [per.get(c["key"], {}).get("plan_pct") for c in cols]
     col_tot = [sum(r["values"][k] for r in rows) for k in range(len(cols))]
     if kind == "daily":                                       # დაბრუნებული პასუხების დამუშავება (2026-11-18)
         out["recheck_extra"] = _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since,
                                              allowed={only} if only is not None else
                                              (set(f["operators"]) if f.get("operators") else None))
-    out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows)},
+    plan_sum = sum(r["plan_exact"] for r in rows)            # ზუსტი გეგმით; დამრგვალება — მხოლოდ საჩვენებლად
+    fact = sum(r["total"] for r in rows)
+    out.update(rows=rows, totals={"columns": col_tot, "total": fact, "plan": round(plan_sum, 1),
+                                  "plan_pct": round(100.0 * fact / plan_sum, 1) if plan_sum else None},
                statuses=_statuses(db, ids, lo, hi) if kind == "weekly" else {},
                definitions="შემოწმებული = სტატუსი მიენიჭა (checked_at), თბილისის დროით — /stats-ის იგივე ჭრილი. "
                            "აქტიური დღის საშუალო = შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა. უარყოფითი გადაწყვეტილებების % = უარყოფითი ÷ "
@@ -198,6 +219,35 @@ def _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since, allowed=No
     return sorted(extra.values(), key=lambda r: r["label"])
 
 
+PLAN_SHEET = "გეგმის შესრულება"
+PLAN_NOTE = ("გეგმა = დღის ნორმა (2026-07-01-მდე 25, მერე 35) × ვალდებულება; შვებულება / ბიულეტინი / დეიოფი — 0%, სხვა "
+             "კორექტირება — მითითებული %, ნამუშევარი დღე კორექტირების გარეშე — 100%. დღე მუშაობისა და კორექტირების "
+             "გარეშე არ ითვლება; შაბათ-კვირა — მხოლოდ თუ იმუშავა. შესრულება = შემოწმებული ÷ გეგმა; კორექტირებული "
+             "საშუალო = შემოწმებული ÷ სამუშაო დღის ეკვივალენტი. „—“ — გეგმა 0.")
+
+
+def _plan_sheet(wb, rows, labels, since):
+    from openpyxl.styles import Alignment, Font
+    ws = wb.create_sheet(PLAN_SHEET)
+    ws.append(["სპეციალისტი"] + labels + [f"გეგმა ({since}-იდან)", "შესრულება %", "კორექტირებული დღიური საშუალო",
+                                          "სამუშაო დღის ეკვივალენტი"])
+    for r in rows:
+        vals = [(v / 100) if v is not None else "—" for v in r.get("col_plan_pct", [])]
+        ws.append([r["label"]] + vals + [r.get("plan"), (r["plan_pct"] / 100) if r.get("plan_pct") is not None else "—",
+                                         r.get("adj_day_avg") if r.get("adj_day_avg") is not None else "—",
+                                         r.get("equiv_days")])
+        for c in ws[ws.max_row][1:len(labels) + 1] + (ws.cell(ws.max_row, len(labels) + 3),):
+            c.number_format = "0.0%"
+    for c in ws[1]:
+        c.font = Font(bold=True)
+        c.alignment = Alignment(wrap_text=True, horizontal="center", vertical="center")
+    ws.column_dimensions["A"].width = 30
+    ws.freeze_panes = "B2"
+    ws.append([])
+    ws.append([PLAN_NOTE])
+    return ws
+
+
 def workbook(data):
     """რეპორტი → openpyxl Workbook (ნიმუშის განლაგება: სახელი | სვეტები | შეჯამება)."""
     from openpyxl import Workbook
@@ -216,13 +266,15 @@ def workbook(data):
                 ws.cell(ws.max_row, len(labels) + 3).number_format = "0.00%"
     else:
         extra = [f"აქტიური დღის საშუალო ({since}-იდან)", f"სულ შემოწმებული ოქმი ({since}-იდან)", "უარყოფითი გადაწყვეტილებების %",
-                 "აქტიური დღეები"]
+                 "აქტიური დღეები", "კორექტირებული დღიური საშუალო", "გეგმა (ოქმი)", "გეგმის შესრულება %"]
         ws.append(["სპეციალისტი"] + labels + extra)
         for r in data["rows"]:
             ws.append([r["label"]] + r["values"] + [r["active_day_avg"], r["total"],
                                                     (r["negative_pct"] / 100) if r["negative_pct"] is not None else None,
-                                                    r["active_days"]])
+                                                    r["active_days"], r.get("adj_day_avg"), r.get("plan"),
+                                                    (r["plan_pct"] / 100) if r.get("plan_pct") is not None else None])
             ws.cell(ws.max_row, len(labels) + 4).number_format = "0.0%"
+            ws.cell(ws.max_row, len(labels) + 8).number_format = "0.0%"
         ws.append(["სულ"] + data["totals"]["columns"] + [None, data["totals"]["total"]])
     recheck_head = None
     rrows = data["rows"] + data.get("recheck_extra", [])   # + დამმუშავებლები ძირითადი ცხრილის სტრიქონის გარეშე
@@ -246,6 +298,8 @@ def workbook(data):
             c.font, c.fill = Font(bold=True), head_fill
     ws.column_dimensions["A"].width = 30
     ws.freeze_panes = "B2"
+    if data["kind"] in ("daily", "weekly"):      # გეგმის შესრულება სვეტების მიხედვით (plan_fulfilment)
+        _plan_sheet(wb, data["rows"], labels, since)
     if data["kind"] == "weekly":                 # კვირის აქტიური დღის საშუალო (ნიმუშის B ცხრილის მსგავსი რიცხვები)
         w2 = wb.create_sheet("კვირის საშუალო")
         w2.append(["სპეციალისტი"] + labels)
@@ -286,7 +340,7 @@ CHECKED_SHEET = "შემოწმ. პასუხების სტატი
 
 
 def sheet_names(with_checked: bool) -> list:
-    return [FULL_SHEETS[0]] + ([CHECKED_SHEET] if with_checked else []) + list(FULL_SHEETS[1:])
+    return [FULL_SHEETS[0]] + ([CHECKED_SHEET] if with_checked else []) + list(FULL_SHEETS[1:]) + [PLAN_SHEET]
 NO_SOURCE = "წყარო არ არის"
 ALL_TIME = dt.date(2000, 1, 1)                    # „სულ“ — მთელი დრო (სალომე, 2026-11-18); საშუალო — REPORT_SINCE-იდან
 MONTHS_FROM = ("იანვრიდან", "თებერვლიდან", "მარტიდან", "აპრილიდან", "მაისიდან", "ივნისიდან", "ივლისიდან",
@@ -360,9 +414,15 @@ def full_report(db, ctx, f, source=None) -> dict:
     whole = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": tot_from.isoformat()}, "daily")
     tot = {r["operator_id"]: r["total"] for r in whole["rows"]}
     known = {r["operator_id"] for r in daily["rows"]}
-    for r in whole["rows"]:                       # ვინც მხოლოდ since-მდე მუშაობდა — სტრიქონი მაინც (ჯამი სრულია)
-        if r["operator_id"] not in known:
-            daily["rows"].append({**r, "active_day_avg": 0, "active_day_avg_exact": 0})
+    extra = [r for r in whole["rows"] if r["operator_id"] not in known]
+    adj = not PF.item_filtered(f)                 # იგივე ფილტრის წესი, რაც build-ში (P2-02)
+    obl = PF.obligations(db, [r["operator_id"] for r in extra], since, hi)
+    for r in extra:                               # ვინც მხოლოდ since-მდე მუშაობდა — სტრიქონი მაინც (ჯამი სრულია)
+        ob = obl.get(r["operator_id"], {})        # გეგმა — since..hi (იგივე, რაც საშუალოს სვეტში); since-მდე მუშაობა არ ითვლება
+        per = PF.grouped({}, ob, key=lambda d: d.isoformat(), keep=lambda d: lo <= d <= hi, adj_days=adj)
+        daily["rows"].append({**r, "active_day_avg": 0, "active_day_avg_exact": 0,
+                              **PF.summarize({}, ob, keep=lambda d: since <= d <= hi, adj_days=adj),
+                              "col_plan_pct": [per.get(c["key"], {}).get("plan_pct") for c in daily["columns"]]})
     show_err = scope_errors(ctx)
     rates = error_rates(db, ctx, f, tot_from, hi) if show_err else {}
     for r in daily["rows"]:
@@ -435,12 +495,16 @@ def full_workbook(rep):
     ws = wb.active
     ws.title = FULL_SHEETS[0]
     ws.append(["სპეციალისტი"] + [d["columns"][i]["label"] for i in idx]
-              + [f"{since.day} {MONTHS_FROM[since.month - 1]}", "სულ შემოწმებული ოქმი", "ხარვეზი %"])
+              + [f"{since.day} {MONTHS_FROM[since.month - 1]}", "სულ შემოწმებული ოქმი", "ხარვეზი %",
+                 "კორექტირებული საშუალო", "გეგმა (ოქმი)", "გეგმის შესრულება %"])
     for k, r in enumerate(d["rows"]):
         er = r.get("error_rate")
         ws.append([r["label"]] + [r["values"][i] for i in idx]
-                  + [r["active_day_avg_exact"], r["total_all"], er if er is not None else "—"])
+                  + [r["active_day_avg_exact"], r["total_all"], er if er is not None else "—",
+                     r.get("adj_day_avg") if r.get("adj_day_avg") is not None else "—", r.get("plan", 0),
+                     (r["plan_pct"] / 100) if r.get("plan_pct") is not None else "—"])
         row = ws.max_row
+        ws.cell(row, n + 7).number_format = "0.0%"
         ws.cell(row, n + 2).number_format = "0"
         ws.cell(row, n + 4).number_format = "0.0%"
         ws.cell(row, n + 2).fill = GREY
@@ -450,11 +514,13 @@ def full_workbook(rep):
     rows1 = ws.max_row
     ws.cell(1, n + 2).fill = GREY
     ws.cell(1, n + 3).fill = ws.cell(1, n + 4).fill = ORANGE
-    style(ws, n + 4, rows=rows1)
+    style(ws, n + 7, rows=rows1)
     ws.column_dimensions[L(n + 3)].width = 16
     ws.append([])
     for t in (d["definitions"],
-              f"„{ws.cell(1, n + 2).value}“ = აქტიური დღის საშუალო {rep['since']}-იდან; „სულ შემოწმებული ოქმი“ — "
+              f"„{ws.cell(1, n + 2).value}“ = აქტიური დღის საშუალო {rep['since']}-იდან; „კორექტირებული საშუალო“, "
+              f"„გეგმა (ოქმი)“ და „გეგმის შესრულება %“ — იგივე პერიოდი ({rep['since']}-იდან {rep['date_to']}-მდე); "
+              f"„სულ შემოწმებული ოქმი“ — "
               f"{(rep['total_from'] + '-იდან ') if rep.get('total_from') else 'მთელი დრო, '}{rep['date_to']}-მდე. "
               f"წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
               "„ხარვეზი %“ = დადასტურებული QC შეცდომის ოქმები ÷ ოპერატორის შემოწმებული ოქმები (იგივე პერიოდი და ფილტრები). "
@@ -516,4 +582,6 @@ def full_workbook(rep):
                f"დრო, {rep['date_to']}-მდე. წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება."])
     if c3["undated"]["checked"]:
         _write_undated(w3, c3["undated"])
+    wk = rep["weekly"]                                   # გეგმის შესრულება კვირების მიხედვით (plan_fulfilment)
+    _plan_sheet(wb, wk["rows"], [c["label"] for c in wk["columns"]], wk["since"])
     return wb

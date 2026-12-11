@@ -128,6 +128,14 @@ SNAP.register("operators", lambda db, ctx, f, extra: OS.series(db, ctx, f, extra
 SNAP.register("reports", lambda db, ctx, f, extra: SR.build(db, ctx, f, extra[0]))
 
 
+def _checked_answers(db, ctx, f, extra):
+    from ..services import checked_answers as CA
+    return CA.for_filters(db, f, ctx)
+
+
+SNAP.register("checked", _checked_answers)
+
+
 def _by(by) -> str:
     return by if by in OS.BY else "week"           # OS.series-ის იგივე ნორმალიზაცია — ერთი გასაღები
 
@@ -148,6 +156,18 @@ async def _snapshot(response: Response, endpoint, ctx, f, extra=()):
 async def stats_api(request: Request, response: Response, ctx=Depends(current)):
     f = S.parse_filters(request.query_params)
     return await _snapshot(response, "stats", ctx, f)
+
+
+@router.get("/api/stats/checked-answers")
+async def checked_answers_api(request: Request, response: Response, ctx=Depends(current)):
+    """შემოწმებული პასუხები სექციის საკუთარი პერიოდით (date_from / date_to + ზედა ფილტრები): მხოლოდ ეს გამოთვლა,
+    გამოქვეყნებულ snapshot-ზე (გეგმურ რეჟიმში) ან heavy-slot-ით — მთლიანი სტატისტიკა თავიდან არ ითვლება; შედეგი
+    ინახება გასაღებით (როლი, ფილტრები, პერიოდი). უფლება — იგივე, რაც /api/stats-ის checked_answers ველზე."""
+    from ..services import checked_answers as CA
+    if not CA.allowed(ctx):
+        raise HTTPException(403, "ამ სტატისტიკაზე წვდომა თქვენს როლს არ აქვს.")
+    f = S.parse_filters(request.query_params)
+    return await _snapshot(response, "checked", ctx, f)
 
 
 @router.get("/api/stats/refresh-state")

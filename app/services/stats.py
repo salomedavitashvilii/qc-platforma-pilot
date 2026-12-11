@@ -497,10 +497,13 @@ def by_operator(db, ctx, f):
                              func.sum(case((QcItem.return_count > 0, 1), else_=0)).label("returned"))
                       .where(dated).group_by(checked_by)).all()
     active = defaultdict(set)
+    daycnt = defaultdict(lambda: defaultdict(int))             # გეგმის შესრულებისთვის (services/plan_fulfilment)
     active_days = (select(checked_by, QcItem.checked_at, legacy_calendar(QcItem.checked_at))
                    .where(dated).execution_options(yield_per=1000))
     for op, ts, excel in db.execute(active_days):
-        active[op].add(work_day(ts, excel))
+        day = work_day(ts, excel)
+        active[op].add(day)
+        daycnt[op][day] += 1
     readiness = defaultdict(dict)
     for op, state, count in db.execute(select(QcItem.operator_id, QcItem.state, func.count(QcItem.id))
             .where(conditions(ctx, {**f, "date_from": "", "date_to": ""}, checked_only=False, db=db),
@@ -516,18 +519,25 @@ def by_operator(db, ctx, f):
     zero = {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0, "closed_no_fix": 0, "changed": 0}
     counted = {r.id: _row_dict(r) for r in rows}
     ids = set(counted) | set(rc) | set(readiness) | set(passed)
+    from . import plan_fulfilment as PF
+    plan_lo, plan_hi = _day(f.get("date_from")), min(_day(f.get("date_to")) or stats_today(), stats_today())
+    ids |= PF.operators_for(db, f, plan_lo, plan_hi)   # გეგმა > 0, შემოწმებული 0 — ჩანს ოქმის ფილტრის გარეშე (P2-02)
     if ctx.role == D.QC_OPERATOR:
         ids &= {ctx.user.id}
     names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids - {None}))).all())
     empty = {k: 0 for k in ("checked", "positive", "negative", "recommendation", "critical", "in_field", "awaiting_qc",
                              "awaiting_qcm", "corrected", "acknowledged", "closed_no_fix", "disputed", "sporadic",
                              "systematic", "returned", "defect_rate", "critical_rate", "corrected_rate")}
+    obl = PF.obligations(db, ids, plan_lo, plan_hi)
     out = []
     for uid in ids:
         d = {**empty, **counted.get(uid, {}), "id": uid, "name": names.get(uid, "ოპერატორი ვერ დადგინდა"),
              "passed": passed.get(uid, 0), "pending": readiness[uid].get(D.PENDING, 0),
              "returned_to_check": readiness[uid].get(D.AWAITING_QC, 0), "active_days": len(active[uid])}
         d["daily_avg"] = round(d["checked"] / d["active_days"], 1) if d["active_days"] else 0
+        pf = PF.summarize(daycnt.get(uid, {}), obl.get(uid, {}), adj_days=not PF.item_filtered(f))
+        d.update(plan=pf["plan"], plan_exact=pf["plan_exact"], plan_pct=pf["plan_pct"], adj_daily_avg=pf["adj_day_avg"],
+                 equiv_days=pf["equiv_days"])
         for v in D.FINAL_VERDICTS:
             d[v + "_rate"] = round(100.0 * d[v] / d["checked"], 1) if d["checked"] else None
         d.update({"recheck_" + k: v for k, v in {**zero, **rc.get(uid, {})}.items()})

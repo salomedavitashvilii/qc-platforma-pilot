@@ -115,7 +115,8 @@
           <option value="dist">გადაწყვეტილებების განაწილება (%)</option><option value="mix">გადაწყვეტილებები (რაოდენობა)</option>
           <option value="passed">გავლილი ოქმები</option><option value="checked">შემოწმებული (სტატუსით)</option>
           <option value="positive">დადებითი</option><option value="negative">უარყოფითი</option><option value="recommendation">რეკომენდაცია</option>
-          <option value="defect_rate">უარყოფითი გადაწყვეტილებების %</option><option value="pending">გასავლელი</option><option value="daily_avg">აქტიური დღის საშუალო</option></select></label>
+          <option value="defect_rate">უარყოფითი გადაწყვეტილებების %</option><option value="pending">გასავლელი</option><option value="daily_avg">აქტიური დღის საშუალო</option>
+          <option value="adj_daily_avg">კორექტირებული დღიური საშუალო</option><option value="plan_pct">გეგმის შესრულება %</option></select></label>
       </div>
       <div class="ins-chart-view">
         <div class="ins-kpis" id="opv-kpis"></div>
@@ -145,6 +146,7 @@
       <div class="ins-bar">
         <span class="seg" id="dec-by" role="group" aria-label="დაჯგუფება"><button type="button" data-v="day" aria-pressed="false">დღე</button><button type="button" data-v="week" aria-pressed="true">კვირა</button><button type="button" data-v="month" aria-pressed="false">თვე</button></span>
         <span class="seg" id="dec-view" role="group" aria-label="ხედი"><button type="button" data-v="chart" aria-pressed="true">დიაგრამა</button><button type="button" data-v="table" aria-pressed="false">ცხრილი</button></span>
+        <span class="pnav" id="dec-nav" role="group" aria-label="პერიოდი"><button type="button" class="btn btn-ghost btn-sm pn-btn" data-pn="prev" aria-label="წინა პერიოდი">‹</button><span class="pn-label" aria-live="polite"></span><button type="button" class="btn btn-ghost btn-sm pn-btn" data-pn="next" aria-label="შემდეგი პერიოდი">›</button><button type="button" class="btn btn-ghost btn-sm" data-pn="cur">მიმდინარე</button></span>
       </div>
       <div class="ins-kpis" id="dec-kpis"></div>
       <div class="card chart-card" data-only="chart"><div class="chart" id="ch-dec" role="img" aria-label="გადაწყვეტილებების განაწილება დროის მიხედვით"></div></div>
@@ -165,7 +167,16 @@
 </span></h2>
       <p class="hint" id="rep-sub">პერიოდი, ოპერატორი და სხვა ფილტრები — ზედა ზოლიდან. დღე — შემოწმების თარიღი (თბილისის დროით).</p>
     </div>
-    <div class="card"><div class="card-body flush table-wrap" id="rep-table"></div></div>
+    <div class="ins-bar"><span class="seg" id="rep-view" role="group" aria-label="ხედი"><button type="button" data-v="sum" aria-pressed="true">შეჯამება</button><button type="button" data-v="table" aria-pressed="false">დეტალური ცხრილი</button></span>
+      <span class="pnav" id="rep-nav" role="group" aria-label="პერიოდი"><select id="rep-unit" aria-label="პერიოდის ერთეული"><option value="week">კვირა</option><option value="month">თვე</option><option value="range">დიაპაზონი</option></select><button type="button" class="btn btn-ghost btn-sm pn-btn" data-pn="prev" aria-label="წინა პერიოდი">‹</button><span class="pn-label" aria-live="polite"></span><button type="button" class="btn btn-ghost btn-sm pn-btn" data-pn="next" aria-label="შემდეგი პერიოდი">›</button><button type="button" class="btn btn-ghost btn-sm" data-pn="cur">მიმდინარე</button>
+        <span class="pn-range" hidden><input type="date" id="rep-from" aria-label="დან"><input type="date" id="rep-to" aria-label="მდე"><button type="button" class="btn btn-secondary btn-sm" data-pn="apply">ჩვენება</button></span></span></div>
+    <div class="ins-kpis" id="rep-kpis"></div>
+    <div class="rep-charts" data-only="sum">
+      <div class="card chart-card"><div class="card-head chart-title"><h3>შემოწმებული ოპერატორების მიხედვით</h3></div><div class="chart" id="ch-rep-ops" role="img" aria-label="შემოწმებული ოქმები ოპერატორების მიხედვით"></div></div>
+      <div class="card chart-card"><div class="card-head chart-title"><h3 id="rep-dyn-h">შემოწმებული დღეების მიხედვით</h3></div><div class="chart" id="ch-rep-dyn" role="img" aria-label="შემოწმებული ოქმები პერიოდის მიხედვით"></div></div>
+    </div>
+    <div class="card" data-only="table"><div class="card-body flush table-wrap" id="rep-table"></div></div>
+    <p class="hint rep-note" id="rep-note"></p>
   </section>
 
   {# T-063 §5: შემოწმებული პასუხები — Backend checked_answers (მხოლოდ QC მენეჯერი / ადმინი; სხვა როლს ველი არ მოდის → ბლოკი არ ჩანს) #}
@@ -173,9 +184,10 @@
   <section class="sec" id="chk-ans" hidden aria-labelledby="chk-h">
     <div class="sec-head">
       <h2 id="chk-h"><span class="sec-num">ცხრილი</span> შემოწმებული პასუხების სტატისტიკა</h2>
-      <p class="hint" id="chk-sub">QC ოპერატორის მიერ გადამოწმებული პასუხები: ველიდან დაბრუნებული პასუხი და „არ ვეთანხმები“-ზე გადაწყვეტილება. დღე — როცა ოპერატორმა იმოქმედა (თბილისის დროით); თითო კვირა ცალკე, ბოლოს — მთლიანი პერიოდი.</p>
+      <p class="hint" id="chk-sub">QC ოპერატორის მიერ გადამოწმებული პასუხები: ველიდან დაბრუნებული პასუხი და „არ ვეთანხმები“-ზე გადაწყვეტილება. დღე — როცა ოპერატორმა იმოქმედა (თბილისის დროით). სექციის პერიოდი (კვირა / თვე / დიაპაზონი) ზედა ფილტრებსა და სხვა სექციებს არ ცვლის.</p>
     </div>
-    <div class="ins-bar"><span class="seg" id="chk-view" role="group" aria-label="ხედი"><button type="button" data-v="sum" aria-pressed="true">შეჯამება</button><button type="button" data-v="day" aria-pressed="false">დღიური</button><button type="button" data-v="week" aria-pressed="false">კვირეული</button></span></div>
+    <div class="ins-bar"><span class="seg" id="chk-view" role="group" aria-label="ხედი"><button type="button" data-v="sum" aria-pressed="true">შეჯამება</button><button type="button" data-v="day" aria-pressed="false">დღიური</button><button type="button" data-v="week" aria-pressed="false">კვირეული</button></span><span class="pnav" id="chk-nav" role="group" aria-label="სექციის პერიოდი"><select id="chk-unit" aria-label="პერიოდის ერთეული"><option value="week">კვირა</option><option value="month">თვე</option><option value="range">დიაპაზონი</option></select><button type="button" class="btn btn-ghost btn-sm pn-btn" data-pn="prev" aria-label="წინა პერიოდი">‹</button><span class="pn-label" aria-live="polite"></span><button type="button" class="btn btn-ghost btn-sm pn-btn" data-pn="next" aria-label="შემდეგი პერიოდი">›</button><button type="button" class="btn btn-ghost btn-sm" data-pn="cur">მიმდინარე</button>
+      <span class="pn-range" hidden><input type="date" id="chk-from" aria-label="დან"><input type="date" id="chk-to" aria-label="მდე"><button type="button" class="btn btn-secondary btn-sm" data-pn="apply">ჩვენება</button></span></span></div>
     <div class="ins-kpis" id="chk-kpis"></div>
     <div class="card chart-card" data-only="sum"><div class="chart" id="ch-chk" role="img" aria-label="შემოწმებული პასუხები ოპერატორების მიხედვით"></div></div>
     <div class="card" data-only="day"><div class="card-body flush table-wrap" id="chk-table"></div></div>
@@ -363,6 +375,7 @@
 {% block scripts %}
 <script src="/static/vendor/echarts/echarts.min.js?v={{ ASSET_V }}"></script>
 <script src="/static/js/stats.js?v={{ ASSET_V }}"></script>
+<script src="/static/js/stats-chk-load.js?v={{ ASSET_V }}"></script>
 <script src="/static/js/stats-insights.js?v={{ ASSET_V }}"></script>
 <script src="/static/js/stats-collapse.js?v={{ ASSET_V }}"></script>
 {% endblock %}
