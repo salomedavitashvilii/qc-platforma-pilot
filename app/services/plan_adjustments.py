@@ -10,7 +10,9 @@ from .. import domain as D
 from ..models import AuditLog, ReportAdjustment, User
 from . import report_adjustments as RA
 
-LABELS = {**{kind: D.REPORT_ADJ_KINDS[kind] for kind in RA.KINDS}, "field": "საველე სამუშაო"}
+NO_ADJUST = "no_adjust"           # „კორექტირება არ ეკუთვნის“ (plan_shortfall): მხოლოდ შემთხვევიდან, ვალდებულება 100%
+LABELS = {**{kind: D.REPORT_ADJ_KINDS[kind] for kind in RA.KINDS}, "field": "საველე სამუშაო",
+          NO_ADJUST: "კორექტირება არ ეკუთვნის"}
 ACTIONS = ("plan_adjustment_added", "plan_adjustment_edited", "plan_adjustment_revoked")
 
 
@@ -42,7 +44,9 @@ def state(db, role):
     names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids))).all())
     return {
         "demo": False, "can_edit": True, "standard_per_day": None,
-        "reasons": [{"code": k, "label": v, "default_pct": None} for k, v in LABELS.items()],
+        # შვებულება / ბიულეტენი / დეიოფი — ვალდებულება ყოველთვის 0% (PF.obligations-ის წესი; ფორმაშიც და Preview-შიც)
+        "reasons": [{"code": k, "label": v, "default_pct": 0 if k in D.PLAN_ZERO_KINDS else None,
+                     "zero": k in D.PLAN_ZERO_KINDS} for k, v in LABELS.items() if k != NO_ADJUST],
         "quick": [0, 25, 50, 75, 100],
         "operators": [{"id": i, "name": n, "active": a} for i, n, a in RA.operators(db)],
         "entries": [_entry(r, names) for r in rows],
@@ -63,12 +67,19 @@ def _payload(db, body):
         raise RA.AdjustmentError("მიუთითეთ სწორი თარიღები.") from None
     if not 0 <= (end - start).days < RA.MAX_DAYS:
         raise RA.AdjustmentError(f"აირჩიეთ თანმიმდევრული პერიოდი, მაქსიმუმ {RA.MAX_DAYS} დღე.")
-    days = RA._workdays(start, end)
+    case = _shortfall(db, body, ops, start, end)
+    days = [start] if case is not None else RA._workdays(start, end)   # შემთხვევა — ზუსტად ის დღე (შაბათ-კვირაც, თუ იმუშავა)
     if not days:
         raise RA.AdjustmentError("არჩეულ პერიოდში სამუშაო დღე (ორშ–პარ) არ არის.")
     kind, pct, comment = body.get("reason"), body.get("pct"), body.get("comment", "")
     if not isinstance(kind, str) or kind not in LABELS:
         raise RA.AdjustmentError("აირჩიეთ კორექტირების მიზეზი.")
+    if kind == NO_ADJUST:
+        if case is None:
+            raise RA.AdjustmentError("„კორექტირება არ ეკუთვნის“ — მხოლოდ გეგმის ვერშესრულების შემთხვევიდან.")
+        pct = 100                                                     # სტანდარტული გეგმა არ მცირდება
+    elif kind in D.PLAN_ZERO_KINDS:
+        pct = 0                                                       # შვებულება / ბიულეტენი / დეიოფი — ყოველთვის 0%
     if type(pct) is not int or not 0 <= pct <= 100:
         raise RA.AdjustmentError("ვალდებულება უნდა იყოს მთელი რიცხვი 0–100.")
     if not isinstance(comment, str) or len(comment.strip()) > RA.NOTE_MAX:
@@ -76,7 +87,28 @@ def _payload(db, body):
     edit_group = body.get("edit_group")
     if edit_group is not None and (type(edit_group) is not int or edit_group <= 0):
         raise RA.AdjustmentError("არასწორი ჯგუფი.")
-    return sorted(set(ops)), days, start, end, kind, pct, comment.strip() or None, edit_group, names
+    if case is not None and edit_group is not None:
+        # 🔐 შემთხვევა = ერთი თანამშრომელი × ერთი დღე: ჯგუფის რედაქტირება (მთელი ჯგუფის გაუქმება) აქ აკრძალულია —
+        # არსებული კორექტირება მხოლოდ ამ დღისთვის ჩანაცვლდება (conflict → replace), ჯგუფის სხვა წევრები უცვლელია
+        raise RA.AdjustmentError("შემთხვევის კორექტირება ჯგუფის რედაქტირებასთან ერთად შეუძლებელია.")
+    return sorted(set(ops)), days, start, end, kind, pct, comment.strip() or None, edit_group, names, case
+
+
+def _shortfall(db, body, ops, start, end):
+    """body.shortfall — გეგმის ვერშესრულების შემთხვევა (plan_shortfall): ერთი ოპერატორი, ზუსტად მისი დღე."""
+    sid = body.get("shortfall")
+    if sid is None:
+        return None
+    from ..models import PlanShortfall
+    from . import plan_shortfall as SF
+    if type(sid) is not int or not SF.present(db):
+        raise RA.AdjustmentError("შემთხვევა ვერ მოიძებნა.")
+    case = db.get(PlanShortfall, sid, populate_existing=True)
+    if case is None:                                      # ფონურმა დამუშავებამ მოხსნა (გეგმა შესრულდა)
+        raise Conflict("შემთხვევა შეიცვალა: გეგმა უკვე შესრულებულია ან მონაცემი განახლდა. განაახლეთ სია.")
+    if ops != [case.operator_id] or start != case.day or end != case.day:
+        raise RA.AdjustmentError("შემთხვევა ვერ მოიძებნა ან შეიცვალა. განაახლეთ გვერდი.")
+    return case
 
 
 def _group(db, group):
@@ -86,11 +118,19 @@ def _group(db, group):
 
 def _prepare(db, role, body, *, lock=False):
     _require(role)
-    ops, days, start, end, kind, pct, comment, edit, names = _payload(db, body)
+    ops, days, start, end, kind, pct, comment, edit, names, case = _payload(db, body)
     old = _group(db, edit)
     if lock:
         RA.lock_operators(db, set(ops) | {r.operator_id for r in old})
         old = _group(db, edit)
+        # შემთხვევის სტრიქონები — იგივე საკეტი, რასაც ფონური დამუშავება იღებს (plan_shortfall.lock_cases): ფაქტის
+        # შემოწმება და შენახვა ერთ ტრანზაქციაში, საკეტის ქვეშ. წაკითხვის შემდეგ შეიცვალა / მოიხსნა → 409.
+        from . import plan_shortfall as SF
+        locked = {r.id: r for r in SF.lock_cases(db, ops, start, end)}
+        if case is not None:
+            case = locked.get(case.id)
+            if case is None:
+                raise Conflict("შემთხვევა შეიცვალა: გეგმა უკვე შესრულებულია ან მონაცემი განახლდა. განაახლეთ სია.")
     if edit is not None and not old:
         raise Conflict("კორექტირება შეიცვალა ან უკვე გაუქმებულია.")
     slots = [(op, day) for op in ops for day in days]
@@ -102,13 +142,15 @@ def _prepare(db, role, body, *, lock=False):
     overlaps = [conflicts[s] for s in slots if s in conflicts]
     version = hashlib.sha256(json.dumps(
         [ops, start.isoformat(), end.isoformat(), kind, pct, comment, edit, sorted(old_ids),
-         [r.id for r in overlaps]], ensure_ascii=False).encode("utf-8")).hexdigest()
+         [r.id for r in overlaps],
+         # შემთხვევის ფაქტი Preview-ის ვერსიაშია: რაოდენობა შეიცვალა → ძველი Preview-ით შენახვა 409
+         [case.id, case.checked, case.norm] if case is not None else None], ensure_ascii=False).encode("utf-8")).hexdigest()
     preview = {
         "version": version, "operators": len(ops), "work_days": len(days),
         "weekend_skipped": (end - start).days + 1 - len(days), "entries": len(slots),
         "reason": kind, "reason_label": LABELS[kind], "pct": pct, "comment": comment,
         "date_from": days[0].isoformat(), "date_to": days[-1].isoformat(),
-        "standard_per_day": None, "edit_group": edit,
+        "standard_per_day": None, "edit_group": edit, "shortfall": case.id if case is not None else None,
         "conflicts": [{"operator_id": r.operator_id, "operator": names.get(r.operator_id),
                        "day": r.day.isoformat(), "existing": _entry(r, {}),
                        "existing_label": LABELS.get(r.kind, r.kind)} for r in overlaps],
@@ -144,6 +186,7 @@ def apply(db, user, role, body):
     db.add(AuditLog(actor_id=user.id, at=now, action=ACTIONS[1] if old else ACTIONS[0],
                     entity="report_adjustment", entity_id=group,
                     detail={**summary, "reason": pv["reason"], "pct": pv["pct"], "edited_group": pv["edit_group"],
+                            "shortfall": pv["shortfall"],
                             "revoked_ids": [r.id for r in old + replaced]}))
     db.flush()
     return summary

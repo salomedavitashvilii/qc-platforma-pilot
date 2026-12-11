@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}გეგმის კორექტირება{% endblock %}
+{% block title %}დღიური გეგმა{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/stats-insights.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 {# გეგმის ინდივიდუალური კორექტირება — მხოლოდ UI. მონაცემი და უფლება — სერვერიდან (Backend): GET {api} → can_edit, reasons,
@@ -7,11 +7,26 @@
 <div class="page-head">
   <div>
     <div class="small head-links"><a href="/stats">← სტატისტიკა</a></div>
-    <h1>გეგმის კორექტირება</h1>
-    <div class="sub">QC ოპერატორის გეგმის ვალდებულება (%) კონკრეტულ დღეებზე: შვებულება, ბიულეტენი, მივლინება და სხვა.<span id="p-std-wrap" hidden> სტანდარტული გეგმა — <b id="p-std"></b> ოქმი სამუშაო დღეზე.</span></div>
+    <h1>დღიური გეგმა</h1>
+    <div class="sub">გეგმის ვერშესრულების შემთხვევები და QC ოპერატორის გეგმის ვალდებულება (%) კონკრეტულ დღეებზე: შვებულება, ბიულეტენი, მივლინება და სხვა.<span id="p-std-wrap" hidden> სტანდარტული გეგმა — <b id="p-std"></b> ოქმი სამუშაო დღეზე.</span></div>
   </div>
 </div>
 <div id="plan-root" data-api="{{ plan_api_url or '/api/stats/plan' }}" data-today="{{ today.isoformat() if today else '' }}">
+{# გეგმის ვერშესრულება (services/plan_shortfall): GET {api}/shortfalls → {available, pending, rows[…], through, backfilled}.
+   QC მენეჯერისა და ადმინის საერთო სია; „კორექტირება“ ხსნის ქვემოთ არსებულ ფორმას (ოპერატორი და დღე — შემთხვევიდან). #}
+<div class="card sf-card" id="sf-card" hidden>
+  <div class="card-head pl-hist-head">
+    <h2>გეგმის ვერშესრულება <span class="cnt hot" id="sf-pending" hidden></span></h2>
+    <span class="seg" id="sf-view" role="group" aria-label="ხედი"><button type="button" data-v="pending" aria-pressed="true">განსახილველი</button><button type="button" data-v="reviewed" aria-pressed="false">განხილული</button><button type="button" data-v="all" aria-pressed="false">ყველა</button></span>
+    <div class="sf-filters">
+      <input id="sf-q" type="search" class="pl-q" placeholder="თანამშრომელი…" aria-label="თანამშრომლის ძებნა">
+      <span class="pl-range"><input id="sf-from" type="date" aria-label="თარიღი დან"><span aria-hidden="true">–</span><input id="sf-to" type="date" aria-label="თარიღი მდე"></span>
+      <button type="button" class="btn btn-ghost btn-sm" id="sf-recheck" title="არჩეული დღეების შემოწმებული ოქმები ხელახლა დაითვლება (მაგ. მოგვიანებით შეცვლილი მონაცემი). განხილული შემთხვევები არ იცვლება.">ხელახლა დათვლა</button>
+    </div>
+  </div>
+  <p class="sf-meta muted small" id="sf-meta"></p>
+  <div class="card-body flush table-wrap" id="sf-list"><div class="empty">იტვირთება…</div></div>
+</div>
 <div class="card pl-card" id="p-form-card" hidden>
   <div class="card-head"><h2 id="p-form-h">ახალი კორექტირება</h2><button class="btn btn-ghost btn-sm" type="button" id="p-cancel" hidden>რედაქტირების გაუქმება</button></div>
   <div class="card-body">
@@ -38,7 +53,8 @@
         <p class="hint pl-pct-hint">დღის გეგმის რა ნაწილი ეკისრება ოპერატორს: <b>100%</b> — სრული გეგმა, <b>50%</b> — ნახევარი, <b>0%</b> — ამ დღეს გეგმა არ ეკისრება.</p>
       </div>
       <div class="field pl-note"><label class="label" for="p-note">შენიშვნა <span class="muted small">(სურვილისამებრ)</span></label><input id="p-note" type="text" maxlength="300"></div>
-      <div class="pl-actions"><span class="hint" id="p-msg" role="status"></span><button class="btn btn-primary" type="submit" id="p-save">შენახვა</button></div>
+      <div class="notice sf-case" id="p-case" hidden></div>
+      <div class="pl-actions"><span class="hint" id="p-msg" role="status"></span><button class="btn btn-secondary" type="button" id="p-noadj" hidden title="შემთხვევა განხილულად მოინიშნება, სტანდარტული გეგმა არ მცირდება">კორექტირება არ ეკუთვნის</button><button class="btn btn-primary" type="submit" id="p-save">შენახვა</button></div>
     </form>
     <div class="notice warn pl-conf" id="p-conf" hidden></div>
   </div>

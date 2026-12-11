@@ -93,6 +93,12 @@ def _compute(db, ctx, f):
     return out
 
 
+def _plan_pending(db) -> int:
+    """„დღიური გეგმის“ მრიცხველი: განსახილველი შემთხვევები (ერთი COUNT; plan_shortfall). სრულ სტატისტიკას არ ითვლის."""
+    from ..services import plan_shortfall as SF
+    return SF.badge_count(db)
+
+
 @router.get("/stats")
 def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db, scope="function")):
     opts = S.filter_options(db, ctx)
@@ -108,6 +114,7 @@ def stats_page(request: Request, ctx=Depends(current), db=Depends(get_db, scope=
                   false_fix=scope.can_see_false_fix_stats(ctx), today=dt.date.today(),
                   cache_scope=cache_scope(request, ctx),      # Session Cache-ის ნიშანი (security.cache_scope)
                   plan_page_url=PLAN_PAGE if ctx.role in RA.MANAGERS else None,
+                  plan_pending=_plan_pending(db) if ctx.role in RA.MANAGERS else 0,   # „დღიური გეგმა“ — მრიცხველი
                   report_allowed=SR.allowed(ctx))             # „რეპორტი“ — ერთიანი XLSX (full_report_xlsx)
 
 
