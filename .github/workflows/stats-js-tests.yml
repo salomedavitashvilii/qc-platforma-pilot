@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  CANDIDATE_SHA: 8e599641ac2cd24752de95a1fba3e534f95a9255
+  CANDIDATE_SHA: 55b5b85584835dddace6eaefb8d780984d23ffa6
 
 jobs:
   js:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 8e599641ac2cd24752de95a1fba3e534f95a9255
+          ref: 55b5b85584835dddace6eaefb8d780984d23ffa6
           path: candidate
       - uses: actions/setup-node@v4
         with:
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 8e599641ac2cd24752de95a1fba3e534f95a9255
+          ref: 55b5b85584835dddace6eaefb8d780984d23ffa6
           path: candidate
       - name: Non-superuser role and fresh synthetic database
         run: |

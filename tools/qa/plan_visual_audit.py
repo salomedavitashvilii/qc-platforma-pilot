@@ -475,6 +475,214 @@ def replace_check(browser):
         ctx.close()
 
 
+def stale_check(browser):
+    """Codex QA (2026-12-11) — Stale Response Race. Responses are fetched from the server at once (route.fetch) but
+    delivered to the page later, in a chosen order — so a late response really carries older server state.
+    1 two successful Saves, responses reversed; 2 two overlapping list refreshes; 3 tab / filter change during a Save;
+    4 late old history + badge responses; 5 one refresh fails (500), the other succeeds (+ 5b: the only list refresh
+    fails — the last good rows stay); 6 after every scenario the UI (history groups, revoke ids, badge) equals the
+    server's actual data, read separately through the API."""
+    tag = "stale"
+    ctx, page = new_page(browser, 1440, 900, "light", tag)
+    api = BASE + "/api/stats/plan"
+    HOLD, held = {"apply": False, "state": False, "list": False}, []
+
+    def router(route):
+        rq = route.request
+        kind = {("POST", api): "apply", ("GET", api): "state", ("GET", api + "/shortfalls"): "list"}.get(
+            (rq.method, rq.url.split("?")[0]))
+        if kind and HOLD[kind]:
+            held.append((kind, route, route.fetch()))             # სერვერი ახლავე ამუშავებს — პასუხი გვერდს მოგვიანებით
+        else:
+            route.continue_()
+    page.route(lambda u: u.split("?")[0] in (api, api + "/shortfalls"), router)
+
+    def err(sc, text, extra=None):
+        report["errors"].append(f"{tag} {sc}: {text} {extra if extra is not None else ''}".strip())
+
+    def wait_held(kinds):                                          # kinds: {"state": 1, "list": 1, ...} — სულ მცირე
+        for _ in range(150):
+            if all(sum(1 for k, _, _ in held if k == kd) >= c for kd, c in kinds.items()):
+                return True
+            page.wait_for_timeout(100)
+        return False
+
+    def give(kind, which, fail=False):                            # which: 0 — უძველესი, -1 — უახლესი
+        items = [h for h in held if h[0] == kind]
+        if not items:
+            raise RuntimeError(f"nothing held: {kind}")
+        h = items[which]
+        held.remove(h)
+        if fail:
+            h[1].fulfill(status=500, json={"error": "stale-test failure"})
+        else:
+            h[1].fulfill(response=h[2])
+        page.wait_for_timeout(700)
+
+    def flush():
+        for k in HOLD:
+            HOLD[k] = False
+        while held:
+            give(held[-1][0], -1)
+
+    def ui():
+        return page.evaluate("""() => ({ count: parseInt(document.getElementById('p-count').textContent, 10),
+            rv: Array.from(document.querySelectorAll('#p-list [data-rv]')).map((b) => +b.dataset.rv).sort((a, b) => a - b),
+            badge: document.getElementById('sf-pending').textContent.trim(), all: document.getElementById('p-all').checked,
+            q: document.getElementById('p-q').value, meta: document.getElementById('sf-meta').textContent,
+            rows: document.querySelectorAll('#sf-list tbody [data-case]').length,
+            empty: !!document.querySelector('#sf-list .empty') })""")
+
+    def truth(sc):                                                 # 6 — UI = სერვერის აქტუალური მონაცემი
+        page.wait_for_timeout(1500)
+        if held:
+            err(sc, "responses still held", [k for k, _, _ in held])
+        gs = {}
+        for e in page.request.get(api).json()["entries"]:
+            gs.setdefault(e["group"], []).append(e)
+        act = sorted(g for g, it in gs.items() if any(not i.get("revoked_at") for i in it))
+        pend = page.request.get(api + "/shortfalls").json()["pending"]
+        u = ui()
+        want = len(gs) if u["all"] else len(act)
+        if u["q"] or u["count"] != want or u["rv"] != act or u["badge"] != str(pend):
+            err(sc, "UI differs from the server", {"ui": {k: u[k] for k in ("count", "badge", "q")}, "server_groups": want,
+                                                   "server_pending": pend, "rv_missing": sorted(set(act) - set(u["rv"])),
+                                                   "rv_extra": sorted(set(u["rv"]) - set(act))})
+        report["states"][f"stale-{sc}"] = {"groups": u["count"], "badge": u["badge"]}
+        return u
+
+    def rows():
+        return page.request.get(api + "/shortfalls").json()["rows"]
+
+    def open_case(row):
+        if page.evaluate("() => document.getElementById('sf-dlg').open"):
+            page.keyboard.press("Escape")
+        page.fill("#sf-q", row["name"])
+        page.fill("#sf-from", row["day"])
+        page.fill("#sf-to", row["day"])
+        page.locator('#sf-view [data-v="all"]').click()
+        page.wait_for_timeout(400)
+        page.locator(f'#sf-list tbody [data-case="{row["id"]}"]').click()
+        page.wait_for_selector("#sf-dlg[open]", timeout=5000)
+        page.select_option("#sf-dlg-reason", PICK[0])
+        page.fill("#sf-dlg-pct", "50")
+
+    def save():
+        page.locator("#sf-dlg-save").click()
+
+    def closed():
+        try:
+            page.wait_for_selector("#sf-dlg:not([open])", state="attached", timeout=20000)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    PICK = [None]
+    try:
+        if not open_plan(page, tag):
+            return
+        page.locator("#sf-list tbody [data-case]").first.click()
+        page.wait_for_selector("#sf-dlg[open]", timeout=5000)
+        reasons = page.eval_on_selector("#sf-dlg-reason", "s => Array.from(s.options).map((o) => o.value)")
+        PICK[0] = next((r for r in reasons if r and r != "no_adjust"), "no_adjust")
+        page.keyboard.press("Escape")
+        pend = [x for x in rows() if not x["review"]]
+        if len(pend) < 9:
+            err("setup", f"need 9 pending cases, have {len(pend)}")
+            return
+        A, B, C, D_, E, F, G, H = pend[:8]
+        n0 = truth("0")["count"]
+
+        # 1 — ორი წარმატებული Save, პასუხები შებრუნებული რიგით (A: ძველი პასუხი — B-ს გარეშე)
+        HOLD["apply"] = True
+        open_case(A); save()
+        if not wait_held({"apply": 1}):
+            err("1", "apply A was not sent")
+        page.keyboard.press("Escape")
+        open_case(B); save()
+        if not wait_held({"apply": 2}):
+            err("1", "apply B was not sent")
+        HOLD.update(apply=False, state=True, list=True)
+        give("apply", -1)                                            # B — ჯერ
+        c1 = ui()["count"]
+        give("apply", 0)                                             # A — მერე (შიგთავსში B არ არის)
+        c2 = ui()["count"]
+        if c1 != n0 + 2 or c2 != c1:
+            err("1", f"history count before {n0}, after B {c1}, after late A {c2} (expected {n0 + 2} both)")
+        wait_held({"state": 2, "list": 2})
+        give("state", -1); give("list", -1); give("state", 0); give("list", 0)   # 2 — ახალი სია ჯერ, ძველი მერე
+        HOLD.update(state=False, list=False); flush()
+        truth("1-2")
+
+        # 2 / 4 — ძველი ისტორიისა და ბეჯის დაგვიანებული პასუხები: C-ის განახლება (D-ს გარეშე) ბრუნდება D-ს შემდეგ
+        HOLD.update(state=True, list=True)
+        open_case(C); save()
+        if not wait_held({"state": 1, "list": 1}):
+            err("4", "refresh after C was not sent")
+        closed()
+        open_case(D_); save()
+        if not wait_held({"state": 2, "list": 2}):
+            err("4", "refresh after D was not sent")
+        closed()
+        u1 = ui()
+        give("state", -1); give("list", -1)
+        u2 = ui()
+        give("state", 0); give("list", 0)                            # მოძველებული (D-ს გარეშე)
+        u3 = ui()
+        HOLD.update(state=False, list=False); flush()
+        if not (u1["count"] == u2["count"] == u3["count"] == c2 + 2) or u3["badge"] != u2["badge"] or u3["rv"] != u2["rv"]:
+            err("4", "late old history / badge changed the UI", {"after_D": u1["count"], "fresh": u2["count"],
+                                                                 "late_old": u3["count"], "badge": [u2["badge"], u3["badge"]]})
+        truth("4")
+
+        # 5 — ერთი განახლება ჩავარდა (ძველი, 500), მეორე წარმატებული
+        HOLD.update(state=True, list=True)
+        open_case(E); save(); wait_held({"state": 1, "list": 1}); closed()
+        open_case(F); save(); wait_held({"state": 2, "list": 2}); closed()
+        give("state", -1); give("list", -1)
+        give("state", 0, fail=True); give("list", 0, fail=True)
+        HOLD.update(state=False, list=False); flush()
+        u = truth("5")
+        if u["empty"] or "ვერ განახლდა" in u["meta"]:
+            err("5", "a stale failed refresh reached the UI", {"meta": u["meta"], "empty": u["empty"]})
+        # 5b — ერთადერთი სიის განახლება ჩავარდა: ბოლო მიღებული სტრიქონები რჩება, ისტორია — ჩაწერის პასუხიდან
+        HOLD.update(state=True, list=True)
+        open_case(G); save(); wait_held({"state": 1, "list": 1}); closed()
+        give("state", 0, fail=True); give("list", 0, fail=True)
+        HOLD.update(state=False, list=False)
+        u = ui()
+        if u["empty"] or not u["rows"] or "ვერ განახლდა" not in u["meta"] or u["count"] != c2 + 5:
+            err("5b", "failed list refresh lost the last good data", {k: u[k] for k in ("rows", "empty", "meta", "count")})
+
+        # 3 — Save-ის მიმდინარეობისას ჩანართისა და ფილტრის შეცვლა (Modal დაიხურა, ჩაწერა გაგზავნილია)
+        HOLD["apply"] = True
+        open_case(H); save()
+        if not wait_held({"apply": 1}):
+            err("3", "apply H was not sent")
+        page.keyboard.press("Escape")
+        page.locator('#sf-view [data-v="pending"]').click()
+        page.fill("#sf-from", "")
+        page.wait_for_timeout(300)
+        before = page.locator(f'#sf-list tbody [data-case="{H["id"]}"]').count()
+        HOLD["apply"] = False; flush()
+        page.wait_for_timeout(1500)
+        st = page.evaluate("""() => ({ tab: (document.querySelector('#sf-view [aria-pressed="true"]') || { dataset: {} }).dataset.v || null,
+            q: document.getElementById('sf-q').value, from: document.getElementById('sf-from').value,
+            to: document.getElementById('sf-to').value })""")
+        after = page.locator(f'#sf-list tbody [data-case="{H["id"]}"]').count()
+        if st["tab"] != "pending" or st["q"] != H["name"] or st["from"] or st["to"] != H["day"]:
+            err("3", "tab / filter not kept after the save", st)
+        if after:
+            err("3", f"saved case still listed as pending (before {before}, after {after})")
+        truth("3")
+        if truth("6")["count"] != c2 + 6:
+            err("6", f"history groups {ui()['count']}, expected {c2 + 6}")
+    except Exception as exc:  # noqa: BLE001
+        report["errors"].append(f"{tag}: {type(exc).__name__}: {exc}")
+    finally:
+        ctx.close()
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
     try:
@@ -482,6 +690,7 @@ with sync_playwright() as pw:
             report["errors"].append("no active qc_manager or admin in the demo database")
         elif os.environ.get("ONLY") == "replace":                            # მიზნობრივი რეგრესია — სრული აუდიტის გარეშე
             replace_check(browser)
+            stale_check(browser)
         else:
             for (w, h, dev, themes) in ((1440, 900, "desk", ("light", "dark")), (834, 1112, "tab", ("light",)),
                                         (390, 844, "mob", ("light", "dark"))):
