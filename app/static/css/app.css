@@ -920,20 +920,23 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .drawer-foot { padding: 14px 22px; border-top: 1px solid var(--hairline); display: flex; gap: 8px; background: var(--card-2); align-items: center; flex-wrap: wrap; }
 .drawer-foot .hint { margin-left: auto; }
 .drawer-nav { display: inline-flex; gap: 2px; }
-/* სწრაფი ნახვის მოქმედებები (2026-12-11, სალომე): ორი კომპაქტური რიგი, სამსვეტიანი განლაგების გარეშე.
-   ზედა: „ბარათის გახსნა“ — მსუბუქი ტექსტური ბმული (მარცხნივ) · ↑ ↓ (მარჯვნივ); ქვედა: დადასტურება · დაბრუნება — თანაბარი.
-   DOM-ის (და Tab-ის) რიგი უცვლელია: დადასტურება → დაბრუნება → ბარათი → ↑ ↓ (ძირითადი მოქმედება — პირველი). */
-.drawer-foot.has-acts { display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "open nav" "ok back"; gap: 6px 10px; padding: 8px 16px 14px; }
-.drawer-foot.has-acts .qa-ok { grid-area: ok; }
-.drawer-foot.has-acts .qa-back { grid-area: back; }
-.drawer-foot.has-acts .qa-ok, .drawer-foot.has-acts .qa-back { min-height: 38px; font-size: 13px; min-width: 0; }
-.drawer-foot.has-acts .qa-open { grid-area: open; justify-self: start; background: none; border-color: transparent; box-shadow: none;
-  padding: 0 4px; margin-left: -4px; color: var(--accent); font-weight: 500; }
-.drawer-foot.has-acts .qa-open:hover { background: var(--card); color: var(--accent-hover); }
-.drawer-foot.has-acts .drawer-nav { grid-area: nav; justify-self: end; }
+/* სწრაფი ნახვის მოქმედებები (2026-12-11, სალომე): ერთი რიგი — „ბარათის გახსნა“ (primary, თავისუფალი ადგილი) ·
+   ✓ დადასტურება (secondary) · ↑ ↓; თანაბარი სიმაღლე, წარწერა — ერთ ხაზზე. DOM-ის (Tab-ის) რიგი = ვიზუალური. */
+.drawer-foot.has-acts { flex-wrap: nowrap; gap: 8px; padding: 12px 16px; align-items: stretch; }
+.drawer-foot.has-acts .btn { min-height: 38px; white-space: nowrap; }
+.drawer-foot.has-acts .qa-open { flex: 1 1 auto; min-width: 0; }
+.drawer-foot.has-acts .qa-ok { flex: 0 0 auto; }
+.drawer-foot.has-acts .drawer-nav { flex: 0 0 auto; gap: 4px; margin-left: 4px; }
+.drawer-foot.has-acts .drawer-nav .btn { width: 38px; padding: 0; }
 .drawer-foot.has-acts .hint { display: none; }
-@media (max-width: 560px) {
-  .drawer-foot.has-acts { grid-template-areas: "open nav" "ok ok" "back back"; }
+@media (max-width: 760px), (pointer: coarse) {
+  .drawer-foot.has-acts .btn { min-height: 44px; }
+  .drawer-foot.has-acts .drawer-nav .btn { width: 44px; }
+}
+@media (max-width: 400px) {
+  .drawer-foot.has-acts { flex-wrap: wrap; }
+  .drawer-foot.has-acts .qa-open { flex-basis: 100%; }
+  .drawer-foot.has-acts .qa-ok { flex: 1 1 auto; }
 }
 .skel { border-radius: 8px; height: 14px; margin: 10px 0; background: linear-gradient(90deg, var(--sunk) 0%, var(--card-2) 40%, var(--sunk) 80%); background-size: 300% 100%; animation: qcp-shimmer 1.4s infinite linear; }
 @keyframes qcp-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }

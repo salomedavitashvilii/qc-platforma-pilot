@@ -26,12 +26,6 @@
     if (b && !window.confirm(b.dataset.confirm)) { e.preventDefault(); }
   });
 
-  // სწრაფი ნახვიდან „ამზომველთან დაბრუნება“ (#c-m): სრულ ბარათზე ფოკუსი მენეჯრის კომენტარზე
-  if (location.hash === '#c-m') {
-    const cm = document.getElementById('c-m');
-    if (cm) { cm.focus({ preventScroll: true }); cm.scrollIntoView({ block: 'center' }); }
-  }
-
   // ── ჩეკბოქსი რთავს ღილაკს (data-arms="<ღილაკის id>"; HTMX-ით ჩატვირთულზეც) ──
   document.addEventListener('change', function (e) {
     const c = e.target.closest('input[type=checkbox][data-arms]');
@@ -409,21 +403,18 @@
     const foot = drawerEl.querySelector('.drawer-foot'), open = foot.querySelector('a.btn');
     const form = document.createElement('form');
     form.className = 'drawer-act'; form.id = 'd-mgr'; form.method = 'post'; form.action = src.getAttribute('action');
-    // 2026-12-11 (სალომე): კომენტარის ველი პანელში აღარ არის. დადასტურება — პანელიდან (კომენტარი არ სჭირდება);
-    // „ამზომველთან დაბრუნება“ — ბმული სრულ ბარათზე, დაბრუნების ფორმის კომენტარზე ფოკუსით (#c-m, სავალდებულო იქვე)
+    // 2026-12-11 (სალომე): პანელში — მხოლოდ დადასტურება (კომენტარის გარეშე); „ამზომველთან დაბრუნება“ — მხოლოდ სრულ ბარათზე.
+    // რიგი (ვიზუალური = Tab): „ბარათის გახსნა“ (primary) → ✓ დადასტურება (secondary) → ↑ ↓
     form.hidden = true;
     form.innerHTML = '<input type="hidden" name="version" value="' + esc((src.querySelector('input[name="version"]') || {}).value) + '">';
     drawerEl.insertBefore(form, foot);
-    const back = document.createElement('a');
-    back.className = 'btn btn-secondary btn-sm qa-back';
-    back.href = open.getAttribute('href') + '#c-m';
-    back.innerHTML = src.querySelector('button[value="manager_reject"]').innerHTML;
     const ok = src.querySelector('button[value="manager_approve"]').cloneNode(true);
-    ok.className = 'btn btn-primary btn-sm qa-ok';
+    ok.className = 'btn btn-secondary qa-ok';
     ok.setAttribute('form', 'd-mgr');
-    open.before(ok, back);
-    open.classList.replace('btn-primary', 'btn-ghost');
-    open.classList.add('btn-sm', 'qa-open');
+    ok.title = (ok.textContent || '').replace('✓', '').trim();       // სრული წარწერა (მაგ. „არ ვეთანხმები“ — დადასტურება)
+    ok.innerHTML = '<span aria-hidden="true">✓</span> დადასტურება';
+    open.after(ok);
+    open.classList.add('qa-open');
     foot.classList.add('has-acts');
     form.addEventListener('submit', function (e) {
       e.preventDefault();
