@@ -416,9 +416,10 @@
   // განხილულზე ამ დღის არსებული კორექტირება ჩანაცვლდება (Preview-ის conflicts → mode 'replace'), როგორც ძველ ფორმაში.
   // შენახვის შემდეგ სია თავიდან იტვირთება (loadSF) — ფილტრები, დახარისხება და გვერდი რჩება (renderSF გვერდს ზღუდავს).
   const ZERO_KINDS = ['vacation', 'sick_leave', 'sick', 'day_off'];
-  let MC = null, mBusy = false, mGone = false, mBack = null, mIdx = -1, mAllow = [];
-  // mAllow — კორექტირებები (id), რომელთა ჩანაცვლებაც მომხმარებელმა აშკარად დაადასტურა: გახსნისას — მხოლოდ ის, რაც ფანჯარაში
-  // ჩანს (row.review); სხვამ შუალედში განიხილა → replace ავტომატურად არ იგზავნება (Codex QA, 2026-12-11).
+  let MC = null, mBusy = false, mGone = false, mBack = null, mIdx = -1, mAck = null;
+  // mAck — იმ კორექტირების(ების) აქტუალური ვერსია (id, მიზეზი, %, შექმნის დრო), რომლის ჩანაცვლებაც მომხმარებელმა უკვე
+  // იხილა: ნებისმიერი არსებული კორექტირების ჩანაცვლება — მხოლოდ ცალკე „ჩანაცვლების დადასტურებით“; ვერსია შეიცვალა →
+  // ხელახალი დადასტურება (Codex QA, 2026-12-11). შენახვისას სერვერის 409 დაცვა უცვლელია.
   const dlg = () => $('#sf-dlg');
   const mMsg = (t, err) => { const m = $('#sf-dlg-msg'); m.textContent = t || ''; m.classList.toggle('pl-err', !!err); };
   const mNoAdj = () => $('#sf-dlg-reason').value === NO_ADJ;
@@ -459,7 +460,7 @@
     const d = dlg();
     if (typeof d.showModal !== 'function') { openCase(row); return; }   // ძველი ბრაუზერი — დიდი ფორმა
     MC = row; mBusy = false; mGone = false; mBack = btn || null; $('#sf-done').hidden = true;
-    mAllow = row.review && row.review.adjustment_id != null ? [row.review.adjustment_id] : [];
+    mAck = null;
     $('#sf-dlg-save').textContent = 'შენახვა';
     mIdx = Array.from(document.querySelectorAll('#sf-list [data-case]')).indexOf(btn);
     $('#sf-dlg-form').reset();
@@ -499,17 +500,22 @@
     mBusy = true; $('#sf-dlg-save').disabled = true; mMsg('ინახება…');
     try {
       const pv = await api(`${API}/preview`, body);
-      const ids = (pv.conflicts || []).map((c) => c.existing && c.existing.id);
-      if (ids.some((id) => !mAllow.includes(id))) {   // სხვამ განიხილა — ჩანაცვლება მხოლოდ აშკარა დადასტურებით
+      const conf = (pv.conflicts || []).map((c) => c.existing || {});
+      const sig = conf.length ? JSON.stringify(conf.map((x) => [x.id, x.reason, x.pct, x.created_at])) : null;
+      if (sig && sig !== mAck) {                     // არსებული კორექტირება — ჩანაცვლება მხოლოდ ამ ვერსიის აშკარა დადასტურებით
+        const seen = row.review && conf.length === 1 && conf[0].id === row.review.adjustment_id;
+        const again = mAck !== null;
         await loadSF();
         const now = (SF.rows || []).find((x) => x.id === row.id);
         if (now && MC) { MC = now; mFill(); mPreview(); }
-        mAllow = ids;
-        $('#sf-dlg-save').textContent = 'ჩანაცვლება';
-        mMsg('შემთხვევა უკვე განხილულია სხვა მომხმარებლის მიერ. მონაცემები განახლდა. მისი ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლება“.', true);
+        mAck = sig;
+        $('#sf-dlg-save').textContent = 'ჩანაცვლების დადასტურება';
+        mMsg(again ? 'კორექტირება ამასობაში ისევ შეიცვალა. მონაცემები განახლდა — საჭიროა ხელახალი დადასტურება.'
+          : seen ? 'ამ დღეს უკვე აქვს კორექტირება. მისი ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლების დადასტურება“, ან „გაუქმება“.'
+            : 'შემთხვევა უკვე განხილულია სხვა მომხმარებლის მიერ. მონაცემები განახლდა. ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლების დადასტურება“, ან „გაუქმება“.', true);
         return;
       }
-      const r = await api(API, Object.assign({}, body, { version: pv.version }, ids.length ? { mode: 'replace' } : {}));
+      const r = await api(API, Object.assign({}, body, { version: pv.version }, sig ? { mode: 'replace' } : {}));
       if (r && r.reasons) { st = r; render(); }       // ისტორია — ახალი ჩანაწერით
       const done = $('#sf-done');
       done.textContent = `შენახულია: ${row.name} · ${dmy(row.day)} — ${label}${noadj ? '' : ` · ${pct}%`}.`;
