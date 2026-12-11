@@ -242,7 +242,13 @@
   }
   function sfShell() {
     if ($('#sf-list .sf-t')) return;
-    $('#sf-list').innerHTML = '<table class="data cards sf-t"><thead><tr>' + SF_COLS.map((c) =>
+    // მობილური / პლანშეტი (≤ 1100px — ცხრილის სათაური იმალება): იგივე ფილტრები და დახარისხება გასაშლელ ბლოკში
+    const mob = '<details class="sf-mob"><summary>ფილტრები და დახარისხება</summary><div class="sf-mob-body">' +
+      '<label class="sf-mob-sort">დახარისხება <select id="sf-msort">' + SF_COLS.map((c) => `<option value="${c.k}">${c.t}</option>`).join('') +
+      '</select></label><button type="button" class="btn btn-ghost btn-sm" id="sf-mdir"></button>' +
+      SF_COLS.map((c) => `<label>${c.t}<input type="search" class="sf-f" data-f="${c.k}" value="${esc(SF.f[c.k] || '')}" placeholder="${c.n ? '>20, <5…' : 'ფილტრი…'}"></label>`).join('') +
+      '</div></details>';
+    $('#sf-list').innerHTML = mob + '<table class="data cards sf-t"><thead><tr>' + SF_COLS.map((c) =>
       `<th class="${c.n ? 'num' : ''}" data-col="${c.k}"><button type="button" class="sf-sort" data-sort="${c.k}">${c.t} <span class="sf-dir" aria-hidden="true"></span></button></th>`).join('') +
       '<th><span class="sr-only">მოქმედება</span></th></tr><tr class="sf-frow">' + SF_COLS.map((c) =>
       `<th><input type="search" class="sf-f" data-f="${c.k}" value="${esc(SF.f[c.k] || '')}" placeholder="${c.n ? '>20, <5…' : 'ფილტრი…'}" aria-label="${c.t} — ფილტრი"></th>`).join('') +
@@ -264,6 +270,9 @@
       th.setAttribute('aria-sort', on ? (d > 0 ? 'ascending' : 'descending') : 'none');
       th.querySelector('.sf-dir').textContent = on ? (d > 0 ? '▲' : '▼') : '';
     });
+    $('#sf-msort').value = SF.sort.k;
+    $('#sf-mdir').textContent = d > 0 ? '▲ ზრდადობით' : '▼ კლებადობით';
+    $('#sf-mdir').setAttribute('aria-label', d > 0 ? 'ზრდადობით — შეცვლა' : 'კლებადობით — შეცვლა');
     const pages = Math.max(1, Math.ceil(rows.length / SF.size));
     SF.page = Math.min(Math.max(1, SF.page), pages);
     const start = (SF.page - 1) * SF.size, part = rows.slice(start, start + SF.size);
@@ -287,9 +296,17 @@
     const s = e.target.closest('[data-sort]'), g = e.target.closest('[data-pg]');
     if (s) { SF.sort = { k: s.dataset.sort, dir: SF.sort.k === s.dataset.sort ? -SF.sort.dir : 1 }; SF.page = 1; renderSF(); }
     if (g) { SF.page += +g.dataset.pg; renderSF(); }
+    if (e.target.closest('#sf-mdir')) { SF.sort.dir = -SF.sort.dir; SF.page = 1; renderSF(); }
   });
-  $('#sf-list').addEventListener('input', (e) => { const f = e.target.closest('[data-f]'); if (f) { SF.f[f.dataset.f] = f.value; SF.page = 1; renderSF(); } });
-  $('#sf-list').addEventListener('change', (e) => { if (e.target.id === 'sf-size') { SF.size = +e.target.value; SF.page = 1; renderSF(); } });
+  $('#sf-list').addEventListener('input', (e) => { const f = e.target.closest('[data-f]'); if (f) {
+    SF.f[f.dataset.f] = f.value;                      // ცხრილის და მობილური ველები — სინქრონში
+    document.querySelectorAll(`#sf-list [data-f="${f.dataset.f}"]`).forEach((x) => { if (x !== f) x.value = f.value; });
+    SF.page = 1; renderSF();
+  } });
+  $('#sf-list').addEventListener('change', (e) => {
+    if (e.target.id === 'sf-size') { SF.size = +e.target.value; SF.page = 1; renderSF(); }
+    if (e.target.id === 'sf-msort') { SF.sort = { k: e.target.value, dir: SF.sort.dir }; SF.page = 1; renderSF(); }
+  });
   // ბეჯი და სია: ფონური შევსებისას — 20 წმ-ში ერთხელ; მერე 5 წთ-ში ერთხელ მხოლოდ მსუბუქი მრიცხველი (…/count), ხილულ ჩანართზე.
   // ერთი მოთხოვნა და ერთი ტაიმერი ერთდროულად (Codex QA P2): sfBusy — მიმდინარე მოთხოვნა {list, p}, sfTimer — ერთადერთი
   // ტაიმერი, sfSeq — ბოლო მოთხოვნის ნომერი. სრული სია მიმდინარე მრიცხველს ანაცვლებს (მრიცხველის დაგვიანებული პასუხი აღარაფერს
