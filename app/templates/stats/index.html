@@ -26,7 +26,7 @@
     {% if restricted %}<div class="field"><label class="label" for="rf-err">QC შეცდომა</label><select id="rf-err" name="qc_error"><option value="">— ყველა —</option><option value="yes">კი — დადასტურებული</option><option value="no">არა</option></select></div>{% endif %}
   </div>
   <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">{{ icon('arrow-down-to-line', 14) }} რეპორტი ფილტრებით</button><button class="btn btn-ghost btn-sm" type="reset">საწყისზე დაბრუნება</button></div>
-</form></details>{% endif %}{% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost" href="/stats/adjustments" title="შვებულება, ტექნიკური და სხვ. — რეპორტის მე-2 ფურცლისთვის">რეპორტის სტატუსები</a>{% endif %}{% if plan_page_url %}<a class="btn btn-ghost plan-btn" href="{{ plan_page_url }}" title="დღიური გეგმა: ვერშესრულების განსახილველი შემთხვევები და კორექტირება">დღიური გეგმა{% if plan_pending %}<span class="cnt hot" aria-label="{{ plan_pending }} განსახილველი შემთხვევა">{{ plan_pending|num }}</span>{% endif %}</a>{% endif %}</div>
+</form></details>{% endif %}{% if ctx.role in (D.QC_MANAGER, D.ADMIN) %}<a class="btn btn-ghost" href="/stats/adjustments" title="შვებულება, ტექნიკური და სხვ. — რეპორტის მე-2 ფურცლისთვის">რეპორტის სტატუსები</a>{% endif %}{% if plan_page_url %}<a class="btn btn-ghost plan-btn" href="{{ plan_page_url }}" data-count-api="/api/stats/plan/shortfalls/count" title="დღიური გეგმა: ვერშესრულების განსახილველი შემთხვევები და კორექტირება">დღიური გეგმა{% if plan_pending %}<span class="cnt hot" aria-label="{{ plan_pending }} განსახილველი შემთხვევა">{{ plan_pending|num }}</span>{% endif %}</a>{% endif %}</div>
 </div>
 
 <div class="card filterbar fpanel">
@@ -378,4 +378,5 @@
 <script src="/static/js/stats-chk-load.js?v={{ ASSET_V }}"></script>
 <script src="/static/js/stats-insights.js?v={{ ASSET_V }}"></script>
 <script src="/static/js/stats-collapse.js?v={{ ASSET_V }}"></script>
+{% if plan_page_url %}<script src="/static/js/stats-plan-badge.js?v={{ ASSET_V }}"></script>{% endif %}
 {% endblock %}

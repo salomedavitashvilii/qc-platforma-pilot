@@ -17,7 +17,7 @@
   const today = root.dataset.today || new Date().toISOString().slice(0, 10);
   let st = null, EDIT = false, editing = null, pctTouched = false, pendingPreview = null, CASE = null;
   const NO_ADJ = 'no_adjust';
-  const SF = { rows: [], view: 'pending', polls: 0 };
+  const SF = { rows: null, view: 'pending' };
   const fmt1 = (v) => (v == null ? '—' : String(Math.round(v * 10) / 10));
   const sel = new Set();
 
@@ -25,7 +25,7 @@
     const r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin',
       headers: Object.assign({ Accept: 'application/json' }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
     let j = null; try { j = await r.json(); } catch (e) { /* ცარიელი */ }
-    if (!r.ok) throw new Error((j && (j.error || j.detail)) || `შეცდომა (${r.status})`);
+    if (!r.ok) { const err = new Error((j && (j.error || j.detail)) || `შეცდომა (${r.status})`); err.status = r.status; throw err; }
     return j;
   }
   const opName = (id) => ((st.operators || []).find((o) => o.id === id) || { name: `#${id}` }).name;
@@ -93,6 +93,9 @@
   }
   function setPct(v, touched) { $('#p-pct').value = v === '' || v === undefined || v === null ? '' : Math.max(0, Math.min(100, Math.round(Number(v) || 0))); if (touched) pctTouched = true; syncQuick(); }
   const defPct = () => { const r = (st.reasons || []).find((x) => x.code === $('#p-reason').value); return r && r.default_pct !== undefined ? r.default_pct : ''; };
+  // შვებულება / ბიულეტენი / დეიოფი — ვალდებულება ყოველთვის 0% (სერვერიც ასე ინახავს): ველი დაბლოკილია, Preview — 0
+  const isZero = () => !!((st.reasons || []).find((x) => x.code === $('#p-reason').value) || {}).zero;
+  function syncZero() { const z = isZero(); if (z) setPct(0, false); $('#p-pct').disabled = z; document.querySelectorAll('#p-quick [data-q]').forEach((b) => { b.disabled = z; }); }
   function payload(noadj) {
     const b = { operators: Array.from(sel), date_from: $('#p-from').value, date_to: $('#p-to').value || $('#p-from').value,
       reason: noadj ? NO_ADJ : $('#p-reason').value, pct: noadj ? 100 : Number($('#p-pct').value), comment: $('#p-note').value.trim(), edit_group: editing };
@@ -113,7 +116,7 @@
     ['#p-from', '#p-to', '#p-ops-q'].forEach((s) => { $(s).disabled = false; });
     $('#p-noadj').hidden = true; $('#p-case').hidden = true;
     $('#p-form-h').textContent = 'ახალი კორექტირება'; $('#p-cancel').hidden = true; $('#p-conf').hidden = true;
-    setPct(defPct(), false);
+    setPct(defPct(), false); syncZero();
   }
   async function save(mode, noadj) {
     const body = payload(noadj), bad = invalid(body), key = JSON.stringify(body), wasCase = !!CASE;
@@ -145,13 +148,16 @@
       resetForm(); render();
       msg(noadj ? 'შემთხვევა განხილულია: კორექტირება არ ეკუთვნის.' : `შენახულია: ${r.created || 0} დღე${r.replaced ? ` · ჩანაცვლდა ${r.replaced}` : ''}${r.skipped ? ` · გამოტოვდა ${r.skipped}` : ''}`);
       if (wasCase) { loadSF(); $('#sf-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-    } catch (e) { msg(e.message, true); } finally { $('#p-save').disabled = false; }
+    } catch (e) {
+      if (e.status === 409 && wasCase) { await refreshCase(); msg(`${e.message} მონაცემები განახლდა — გადაამოწმეთ და შეინახეთ ხელახლა.`, true); }
+      else msg(e.message, true);
+    } finally { $('#p-save').disabled = false; }
   }
 
   function bindForm() {
     $('#p-reason').innerHTML = (st.reasons || []).map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`).join('');
     resetForm();
-    $('#p-reason').addEventListener('change', () => { if (!pctTouched) setPct(defPct(), false); });
+    $('#p-reason').addEventListener('change', () => { if (!pctTouched || $('#p-pct').disabled) setPct(defPct(), false); syncZero(); });
     $('#p-pct').addEventListener('input', () => { pctTouched = true; syncQuick(); });
     $('#p-quick').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b) setPct(b.dataset.q, true); });
     $('#p-form').addEventListener('submit', (e) => { e.preventDefault(); $('#p-conf').hidden = true; msg(''); save(null); });
@@ -185,10 +191,10 @@
     const ed = e.target.closest('[data-edit]'), rv = e.target.closest('[data-rv]');
     if (ed) {
       const g = groups().find((x) => String(x.id) === ed.dataset.edit); if (!g) return;
-      editing = g.id; sel.clear(); g.act.forEach((i) => sel.add(i.operator_id)); chips();
+      resetForm(); editing = g.id; g.act.forEach((i) => sel.add(i.operator_id)); chips();
       const days = g.act.map((i) => i.day).sort();
       $('#p-from').value = days[0]; $('#p-to').value = days[days.length - 1]; $('#p-reason').value = g.e0.reason;
-      setPct(g.e0.pct, true); $('#p-note').value = g.e0.comment || '';
+      setPct(g.e0.pct, true); syncZero(); $('#p-note').value = g.e0.comment || '';
       $('#p-form-h').textContent = 'კორექტირების რედაქტირება'; $('#p-cancel').hidden = false; msg('');
       $('#p-form-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
     }
@@ -215,12 +221,12 @@
     else setPct(defPct(), false);
     $('#p-form-h').textContent = rv ? 'შემთხვევის ხელახლა განხილვა' : 'შემთხვევის კორექტირება';
     $('#p-cancel').hidden = false; $('#p-noadj').hidden = false; msg('');
-    casePreview();
+    syncZero(); casePreview();
     $('#p-form-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function renderSF() {
     const q = $('#sf-q').value.trim().toLowerCase(), from = $('#sf-from').value, to = $('#sf-to').value;
-    const rows = SF.rows.filter((r) => (SF.view === 'all' || r.status === SF.view) && (!q || r.name.toLowerCase().includes(q)) &&
+    const rows = (SF.rows || []).filter((r) => (SF.view === 'all' || r.status === SF.view) && (!q || r.name.toLowerCase().includes(q)) &&
       (!from || r.day >= from) && (!to || r.day <= to));
     document.querySelectorAll('#sf-view [data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === SF.view)));
     if (!rows.length) {
@@ -237,18 +243,52 @@
           `<td class="nowrap pl-act">${EDIT ? `<button class="btn ${rv ? 'btn-ghost' : 'btn-secondary'} btn-sm" type="button" data-case="${r.id}">${rv ? 'შესწორება' : 'კორექტირება'}</button>` : ''}</td></tr>`;
       }).join('') + '</tbody></table>';
   }
+  // ბეჯი და სია: ფონური შევსებისას — 20 წმ-ში ერთხელ; მერე 5 წთ-ში ერთხელ მხოლოდ მსუბუქი მრიცხველი (…/count), ხილულ ჩანართზე
+  let sfTimer = null, sfSeen = null;
+  function sfBadge(n) { const b = $('#sf-pending'); b.textContent = n; b.hidden = !n; b.setAttribute('aria-label', `${n} განსახილველი შემთხვევა`); }
+  function sfLater(fn, ms) { clearTimeout(sfTimer); sfTimer = setTimeout(() => { sfTimer = null; if (document.hidden) return; fn(); }, ms); }
+  async function sfCount() {
+    try {
+      const c = await api(`${API}/shortfalls/count`);
+      if (!c.available || c.pending !== sfSeen || c.phase !== 'ready') { loadSF(); return; }
+    } catch (e) { /* შემდეგ ჯერზე */ }
+    sfLater(sfCount, 300000);
+  }
   async function loadSF() {
     let d;
-    try { d = await api(`${API}/shortfalls`); } catch (e) { $('#sf-card').hidden = false; $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    try { d = await api(`${API}/shortfalls`); } catch (e) { $('#sf-card').hidden = false; $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; sfLater(loadSF, 60000); return; }
     if (!d.available) { $('#sf-card').hidden = true; return; }
     $('#sf-card').hidden = false;
     SF.rows = d.rows || [];
-    const b = $('#sf-pending'); b.textContent = d.pending; b.hidden = !d.pending; b.setAttribute('aria-label', `${d.pending} განსახილველი შემთხვევა`);
-    $('#sf-meta').textContent = d.backfilled
-      ? `სია ავტომატურად ივსება ყოველდღე ${d.close_at || '21:00'}-ზე (თბილისის დრო). ბოლოს დამუშავებული დღე: ${dmy(d.through)}. ერთი თანამშრომელი × ერთი დღე = ერთი შემთხვევა.`
-      : `ისტორია (${dmy(d.start || '2026-05-01')}-იდან) ივსება ავტომატურად — რამდენიმე წუთში.`;
-    if (!d.backfilled && SF.polls++ < 20) setTimeout(loadSF, 20000);
+    sfSeen = d.pending; sfBadge(d.pending);
+    const notes = [];
+    if (d.phase === 'waiting') notes.push(`ისტორია (${dmy(d.start)}-იდან) ივსება ავტომატურად — დამუშავება მალე დაიწყება.`);
+    else if (d.phase === 'backfilling') notes.push(`ისტორია ივსება ფონურად: დამუშავებულია ${dmy(d.start)} – ${dmy(d.through)} (სულ ${dmy(d.cutoff)}-მდე). სია განახლდება ავტომატურად.`);
+    else notes.push(`სია ავტომატურად ივსება ყოველდღე ${d.close_at}-ზე (თბილისის დრო). ბოლოს დამუშავებული დღე: ${dmy(d.through)}. ერთი თანამშრომელი × ერთი დღე = ერთი შემთხვევა.`);
+    if (d.recheck) notes.push(`ხელახლა ითვლება ${d.recheck} დღე.`);
+    if (d.orphans) notes.push(`${d.orphans} შემთხვევა გამოტოვებულია: თანამშრომელი სისტემაში ვერ მოიძებნა.`);
+    if (d.error) notes.push('ბოლო ფონური დამუშავება შეწყდა — გაგრძელდება ავტომატურად.');
+    $('#sf-meta').textContent = notes.join(' ');
     renderSF();
+    if (d.phase !== 'ready' || d.recheck) sfLater(loadSF, 20000); else sfLater(sfCount, 300000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !sfTimer && SF.rows) sfCount(); });
+  $('#sf-recheck').addEventListener('click', async () => {
+    const from = $('#sf-from').value, to = $('#sf-to').value || from;
+    if (!from) { $('#sf-meta').textContent = 'ხელახლა დასათვლელად აირჩიეთ თარიღები (დან – მდე).'; return; }
+    try {
+      const r = await api(`${API}/shortfalls/recheck`, { date_from: from, date_to: to });
+      $('#sf-meta').textContent = `ხელახლა დასათვლელად რიგშია ${r.queued} დღე — სია განახლდება ავტომატურად.`;
+      sfLater(loadSF, 20000);
+    } catch (e) { $('#sf-meta').textContent = e.message; }
+  });
+  // 409 შემთხვევის შენახვისას: ფაქტი შეიცვალა ან შემთხვევა მოიხსნა → სია და ფორმა — განახლებული მონაცემით
+  async function refreshCase() {
+    const id = CASE && CASE.id;
+    await loadSF();
+    const row = (SF.rows || []).find((r) => r.id === id);
+    pendingPreview = null;
+    if (row) { CASE = row; casePreview(); } else resetForm();
   }
   $('#sf-view').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { SF.view = b.dataset.v; renderSF(); } });
   ['#sf-q', '#sf-from', '#sf-to'].forEach((s) => $(s).addEventListener('input', renderSF));

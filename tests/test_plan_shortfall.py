@@ -9,9 +9,10 @@ from openpyxl import load_workbook
 from sqlalchemy import func, select
 
 from app import domain as D
-from app.models import PlanShortfall, ReportAdjustment, Setting
+from app.models import AuditLog, PlanShortfall, QcEvent, ReportAdjustment, Setting, User, UserRole
 from app.services import plan_shortfall as SF
 from app.services.stats import TBILISI
+from app.services.people import name_key
 from tests.conftest import make_item
 from tests.test_preqc_access import login
 
@@ -84,7 +85,8 @@ def test_idempotent_no_duplicates_and_daily_run_is_incremental(db, people, monke
     real = SF.day_counts
     monkeypatch.setattr(SF, "day_counts", lambda db_, lo, hi: seen.append((lo, hi)) or real(db_, lo, hi))
     SF.run_due(db, _at(dt.date(2026, 7, 2), 21, 30))                  # დღიური — მხოლოდ through..cutoff, არა მთელი ისტორია
-    assert seen == [(JUL1, dt.date(2026, 7, 2))]
+    assert seen[0] == (JUL1, dt.date(2026, 7, 2))
+    assert all(lo >= JUL1 and (hi - lo).days < SF.CHUNK_DAYS for lo, hi in seen)   # + შეცვლილი დღე (JUL1) — მიზნობრივად
     assert db.scalar(select(func.count(Setting.key)).where(Setting.key == SF.STATE_KEY)) == 1
 
 
@@ -216,3 +218,177 @@ def test_missing_table_hides_feature(db, people, monkeypatch):
     assert qcm.get(f"{API}/shortfalls").json() == {"available": False, "pending": 0, "rows": [], "through": None,
                                                     "backfilled": False}
     assert "განსახილველი შემთხვევა" not in qcm.get("/stats").text
+
+
+# ── Codex QA (PR #49 @ aff3186): P1-02, P1-03, P1-04, P2 ─────────────────────────────────────────────────
+GHOST = 900001                                     # ოპერატორი, რომელიც users-ში არ არის (ისტორიული ჩანაწერი)
+
+
+def _ghost_items(db, people, day, k):
+    """ოქმები, რომელთა ოპერატორი users-ში არ არის: reassigned-ის data.from (FK არ აქვს) → checked_operator() = GHOST."""
+    for _ in range(k):
+        N[0] += 1
+        it = make_item(db, people, f"86{N[0]:06d}", f"g.{N[0]}")
+        it.verdict, it.state = D.POSITIVE, D.CLOSED
+        it.checked_at = it.first_sent_at = dt.datetime.combine(day, dt.time(10, 0))
+        db.flush()
+        db.add(QcEvent(item_id=it.id, action="reassigned", data={"from": GHOST}, at=it.checked_at))
+    db.commit()
+
+
+def test_p1_02_unknown_operator_is_recorded_not_fatal_and_retried(db, people):
+    _checked(db, people, JUL1, 10)                                     # ვალიდური — იმავე ნაწილში
+    _ghost_items(db, people, JUL1, 12)                                 # არავალიდური
+    SF.run_due(db, _at(JUL1, 21, 30))
+    assert _rows(db) == {(people["op"].id, JUL1): 10}                  # ნაწილი არ ჩავარდა, ვალიდური შეიქმნა
+    st = SF.state(db)
+    assert st["through"] == "2026-07-01" and st["orphans"] == {f"{GHOST}|2026-07-01": 12}
+    assert db.get(User, GHOST) is None                                 # თანამშრომელი არ გამოგონილა
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    assert qcm.get(f"{API}/shortfalls").json()["orphans"] == 1
+    u = User(id=GHOST, full_name="ოპერატორი სამი", name_key=name_key("ოპერატორი სამი"))
+    u.roles.append(UserRole(role=D.QC_OPERATOR))
+    db.add(u)
+    db.commit()
+    SF.run_due(db, _at(JUL1, 22, 0))                                   # ხელახალი დამუშავება — თანამშრომელი გაჩნდა
+    SF.run_due(db, _at(JUL1, 22, 10))
+    assert _rows(db) == {(people["op"].id, JUL1): 10, (GHOST, JUL1): 12}
+    assert SF.state(db)["orphans"] == {}
+
+
+def _active(db):
+    return {(a.operator_id, a.day): (a.kind, a.obligation_pct) for a in db.scalars(
+        select(ReportAdjustment).where(ReportAdjustment.revoked_at.is_(None)))}
+
+
+def test_p1_03_case_adjustment_touches_only_its_own_slot(db, people):
+    case = _shortfall(db, people, JUL1, 18)
+    qcm, adm = login(people["qcm"], D.QC_MANAGER), login(people["admin"], D.ADMIN)
+    op, op2, jul2 = people["op"].id, people["op2"].id, dt.date(2026, 7, 2)
+    grp = {"operators": [op, op2], "date_from": "2026-07-01", "date_to": "2026-07-02", "reason": "field", "pct": 50,
+           "comment": ""}                                              # ჯგუფი: 2 თანამშრომელი × 2 დღე
+    assert _apply(qcm, grp).status_code == 200
+    other = {"operators": [op], "date_from": "2026-07-03", "date_to": "2026-07-03", "reason": "technical", "pct": 25,
+             "comment": ""}                                            # იმავე თანამშრომლის სხვა დღე
+    assert _apply(qcm, other).status_code == 200
+    before = _active(db)
+    group = db.scalar(select(ReportAdjustment).where(ReportAdjustment.operator_id == op, ReportAdjustment.day == JUL1))
+    gid = group.delta or group.id
+    # ახალი განხილვა / ხელახალი რედაქტირება — მხოლოდ (op, JUL1)
+    assert _apply(adm, _body(case, people, reason="no_adjust")).status_code == 200
+    after = _active(db)
+    assert after[(op, JUL1)] == ("no_adjust", 100)
+    assert {k: v for k, v in after.items() if k != (op, JUL1)} == {k: v for k, v in before.items() if k != (op, JUL1)}
+    assert after[(op2, JUL1)] == after[(op2, jul2)] == after[(op, jul2)] == ("field", 50)   # ჯგუფის სხვა წევრები
+    assert _apply(qcm, _body(case, people, reason="field", pct=75)).status_code == 200
+    again = _active(db)
+    assert again[(op, JUL1)] == ("field", 75) and len(again) == len(after)
+    # ჯგუფის რედაქტირება შემთხვევიდან — აკრძალულია (მთელ ჯგუფს გააუქმებდა)
+    bad = {**_body(case, people), "edit_group": gid}
+    assert qcm.post(f"{API}/preview", json=bad, headers=SAME).status_code == 422
+    assert _active(db) == again
+    # აუდიტი: ყოველი ცვლილება ჩაწერილია, გაუქმებულია მხოლოდ თითო ჩანაწერი
+    log = db.scalars(select(AuditLog).where(AuditLog.action.in_(("plan_adjustment_added", "plan_adjustment_edited")))
+                     .order_by(AuditLog.id)).all()
+    assert len(log) == 4 and [len(x.detail["revoked_ids"]) for x in log[2:]] == [1, 1]
+    assert all(x.detail["shortfall"] == case.id for x in log[2:])
+    # ერთდროული განხილვა: მოძველებული Preview → 409
+    body = _body(case, people, reason="field", pct=50)
+    v1 = qcm.post(f"{API}/preview", json=body, headers=SAME).json()["version"]
+    assert _apply(adm, _body(case, people, reason="technical", pct=25)).status_code == 200
+    late = qcm.post(API, json={**body, "version": v1, "mode": "replace"}, headers=SAME)
+    assert late.status_code == 409 and _active(db)[(op, JUL1)] == ("technical", 25)
+
+
+def test_p1_04_get_never_computes_and_only_wakes_background(db, people, monkeypatch):
+    _shortfall(db, people, JUL1, 18)
+    monkeypatch.setattr(SF, "run_due", lambda *a, **k: (_ for _ in ()).throw(AssertionError("GET must not compute")))
+    monkeypatch.setattr(SF, "_lock_state", lambda *a, **k: (_ for _ in ()).throw(AssertionError("GET must not lock")))
+    woke = []
+    monkeypatch.setattr(SF.background, "poke", lambda: woke.append(1))
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    s = qcm.get(f"{API}/shortfalls").json()                           # cutoff > through (რეალური დრო) → მხოლოდ poke
+    assert s["available"] and s["phase"] == "ready" and woke
+    c = qcm.get(f"{API}/shortfalls/count").json()
+    assert c == {"available": True, "pending": 1, "phase": "ready"}
+    html = qcm.get("/stats").text
+    assert 'data-count-api="/api/stats/plan/shortfalls/count"' in html and "stats-plan-badge.js" in html
+    assert login(people["op"], D.QC_OPERATOR).get(f"{API}/shortfalls/count").status_code == 403
+
+
+def test_p1_04_single_filler_small_steps_and_safe_resume(db, people, monkeypatch):
+    _checked(db, people, dt.date(2026, 5, 4), 10)
+    _checked(db, people, JUN30, 10)
+    SF.run_due(db, _at(JUL1, 9, 0), max_chunks=1)                      # ერთი ნაბიჯი = CHUNK_DAYS დღე, commit
+    assert _through(db) == (SF.START + dt.timedelta(days=SF.CHUNK_DAYS - 1)).isoformat()
+    assert SF.state(db)["backfill_started_at"] and not SF.state(db)["backfilled_at"]
+    assert login(people["qcm"], D.QC_MANAGER).get(f"{API}/shortfalls").json()["phase"] == "backfilling"
+    real = SF.day_counts
+    monkeypatch.setattr(SF, "day_counts", lambda *a: (_ for _ in ()).throw(RuntimeError("db")))
+    with pytest.raises(RuntimeError):
+        SF.run_due(db, _at(JUL1, 9, 0))
+    db.rollback()
+    assert _through(db) == "2026-05-07"                                # შეცდომამ არაფერი ჩაწერა — გაგრძელდება იქიდან
+    monkeypatch.setattr(SF, "day_counts", real)
+    monkeypatch.setattr(SF, "_lock_state", lambda db_: None)            # სხვა შემავსებელი მუშაობს (SKIP LOCKED)
+    assert SF.run_due(db, _at(JUL1, 9, 0)) == 0 and _through(db) == "2026-05-07"
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    r = qcm.post(f"{API}/shortfalls/recheck", json={"date_from": "2026-05-04", "date_to": "2026-05-04"}, headers=SAME)
+    assert r.status_code == 409                                        # ლოდინის გარეშე
+    monkeypatch.undo()
+    SF.run_due(db, _at(JUL1, 9, 0))
+    assert _through(db) == "2026-06-30" and set(_rows(db)) == {(people["op"].id, dt.date(2026, 5, 4)),
+                                                                (people["op"].id, JUN30)}
+
+
+def test_p2_after_21_late_and_old_day_changes_are_rechecked_targeted(db, people, monkeypatch):
+    _checked(db, people, JUN30, 10)
+    _checked(db, people, JUL1, 10)
+    SF.run_due(db, _at(JUL1, 21, 30))
+    _checked(db, people, JUL1, 5)                                      # 22:30 — იმავე (დახურულ) დღეზე
+    SF.run_due(db, _at(JUL1, 22, 40))                                  # მომდევნო მსუბუქი ციკლი
+    assert _rows(db)[(people["op"].id, JUL1)] == 15
+    _checked(db, people, JUN30, 20)                                    # ძველ დღეს მოგვიანებით დაემატა → 30 ≥ 25
+    seen = []
+    real = SF.day_counts
+    monkeypatch.setattr(SF, "day_counts", lambda db_, lo, hi: seen.append((lo, hi)) or real(db_, lo, hi))
+    SF.run_due(db, _at(dt.date(2026, 7, 2), 21, 30))                  # შემდეგი დღე: სკანი → მხოლოდ შეცვლილი დღეები
+    assert (people["op"].id, JUN30) not in _rows(db)
+    assert all(lo >= JUN30 for lo, _ in seen) and any(lo <= JUN30 <= hi for lo, hi in seen[1:])
+    qcm = login(people["qcm"], D.QC_MANAGER)                           # ხელით: არჩეული პერიოდი
+    r = qcm.post(f"{API}/shortfalls/recheck", json={"date_from": "2026-06-01", "date_to": "2026-06-02"}, headers=SAME)
+    assert r.status_code == 200 and r.json()["queued"] == 2 and SF.state(db)["recheck"] == ["2026-06-01", "2026-06-02"]
+    assert qcm.post(f"{API}/shortfalls/recheck", json={"date_from": "2026-05-01", "date_to": "2026-08-01"},
+                    headers=SAME).status_code == 422                   # მაქსიმუმ 62 დღე
+    assert login(people["op"], D.QC_OPERATOR).post(f"{API}/shortfalls/recheck", json={"date_from": "2026-06-01"},
+                                                   headers=SAME).status_code == 403
+
+
+def test_p2_stale_preview_after_count_change_is_409(db, people):
+    case = _shortfall(db, people, JUL1, 18)
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    body = _body(case, people)
+    v = qcm.post(f"{API}/preview", json=body, headers=SAME).json()["version"]
+    _checked(db, people, JUL1, 2)
+    SF.run_due(db, _at(JUL1, 22, 30))                                  # ფაქტი: 18 → 20
+    r = qcm.post(API, json={**body, "version": v}, headers=SAME)
+    assert r.status_code == 409 and not _active(db)
+    s = qcm.get(f"{API}/shortfalls").json()["rows"][0]
+    assert s["checked"] == 20 and s["status"] == "pending"
+    assert _apply(qcm, body).status_code == 200                        # ახალი Preview-ით — კი
+    _checked(db, people, JUL1, 30)                                     # შეასრულა → განსახილველიდან ქრება; განხილული რჩება
+    SF.run_due(db, _at(JUL1, 23, 0))
+    assert _rows(db) == {(people["op"].id, JUL1): 20} and _active(db)[(people["op"].id, JUL1)] == ("field", 50)
+
+
+@pytest.mark.parametrize("kind", D.PLAN_ZERO_KINDS)
+def test_p2_vacation_sick_day_off_are_zero_in_preview_and_saved(db, people, kind):
+    case = _shortfall(db, people, JUL1, 18)
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    reasons = {r["code"]: r for r in qcm.get(API).json()["reasons"]}
+    assert reasons[kind]["zero"] is True and reasons[kind]["default_pct"] == 0 and reasons["field"]["zero"] is False
+    body = _body(case, people, reason=kind, pct=60)
+    assert qcm.post(f"{API}/preview", json=body, headers=SAME).json()["pct"] == 0
+    assert _apply(qcm, body).status_code == 200 and _active(db)[(people["op"].id, JUL1)] == (kind, 0)
+    rv = qcm.get(f"{API}/shortfalls").json()["rows"][0]["review"]
+    assert (rv["pct"], rv["adjusted_plan"], rv["adjusted_pct"]) == (0, 0.0, None)

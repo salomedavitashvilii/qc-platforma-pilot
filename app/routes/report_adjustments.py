@@ -98,22 +98,46 @@ def plan_state(response: Response, ctx=Depends(require(*RA.MANAGERS)), db=Depend
     return PA.state(db, ctx.role)
 
 
-@router.get(PLAN_API + "/shortfalls")
-def plan_shortfalls(response: Response, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
-    """გეგმის ვერშესრულების შემთხვევები (plan_shortfall) — QC მენეჯერისა და ადმინის საერთო სია. ისტორიული შევსება
-    ფონურია; უკვე შევსებულზე გამოტოვებული დღეები (სერვერს ეძინა) აქვე ივსება — მხოლოდ through..cutoff."""
-    response.headers["Cache-Control"] = "no-store"
-    if SF.present(db) and SF.enabled():
-        through = SF.state(db)["through"]
-        if through is None:
-            SF.background.poke()                      # პირველი შევსება — ფონურად (გვერდი არ ელოდება)
-        elif dt.date.fromisoformat(through) < SF.cutoff():
-            SF.run_due(db, max_chunks=2)
-    return SF.summary(db)
-
-
 def _plan_error(message, status):
     return JSONResponse({"error": message}, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@router.get(PLAN_API + "/shortfalls")
+def plan_shortfalls(response: Response, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
+    """გეგმის ვერშესრულების შემთხვევები (plan_shortfall) — QC მენეჯერისა და ადმინის საერთო სია. GET არაფერს ითვლის
+    და საკეტს არ ელოდება: დამუშავება მხოლოდ ფონურია (SF.background); საქმე თუ აქვს — მხოლოდ აღვიძებს."""
+    response.headers["Cache-Control"] = "no-store"
+    out = SF.summary(db)
+    if out["available"] and SF.enabled() and SF.behind(SF.state(db)):
+        SF.background.poke()
+    return out
+
+
+@router.get(PLAN_API + "/shortfalls/count")
+def plan_shortfalls_count(response: Response, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
+    """მრიცხველი („დღიური გეგმის“ ბეჯი, გახსნილ გვერდზე პერიოდული განახლება): ერთი COUNT + ფაზა; სია არა."""
+    response.headers["Cache-Control"] = "no-store"
+    return SF.badge(db)
+
+
+@router.post(PLAN_API + "/shortfalls/recheck")
+def plan_shortfalls_recheck(body=Depends(_plan_body), ctx=Depends(require(*RA.MANAGERS)),
+                            db=Depends(get_db, scope="function")):
+    """არჩეული (დახურული) დღეების მიზნობრივი ხელახლა დათვლა — რიგში; ითვლის ფონური ნაკადი. განხილულს არ ცვლის."""
+    if not SF.present(db):
+        return _plan_error("ფუნქცია ჯერ ჩართული არ არის.", 422)
+    try:
+        lo = dt.date.fromisoformat(body.get("date_from"))
+        hi = dt.date.fromisoformat(body.get("date_to") or body["date_from"])
+    except (TypeError, ValueError, KeyError):
+        return _plan_error("მიუთითეთ სწორი თარიღები.", 422)
+    if not 0 <= (hi - lo).days < SF.MAX_RECHECK_DAYS:
+        return _plan_error(f"აირჩიეთ პერიოდი, მაქსიმუმ {SF.MAX_RECHECK_DAYS} დღე.", 422)
+    n = SF.queue_recheck(db, lo, hi)
+    if n is None:
+        return _plan_error("დამუშავება ახლა მიმდინარეობს — სცადეთ ერთ წუთში.", 409)
+    SF.background.poke()
+    return JSONResponse({"ok": True, "queued": n}, headers={"Cache-Control": "no-store"})
 
 
 @router.post(PLAN_API + "/preview")

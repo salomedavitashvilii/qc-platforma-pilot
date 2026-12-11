@@ -44,7 +44,9 @@ def state(db, role):
     names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids))).all())
     return {
         "demo": False, "can_edit": True, "standard_per_day": None,
-        "reasons": [{"code": k, "label": v, "default_pct": None} for k, v in LABELS.items() if k != NO_ADJUST],
+        # შვებულება / ბიულეტენი / დეიოფი — ვალდებულება ყოველთვის 0% (PF.obligations-ის წესი; ფორმაშიც და Preview-შიც)
+        "reasons": [{"code": k, "label": v, "default_pct": 0 if k in D.PLAN_ZERO_KINDS else None,
+                     "zero": k in D.PLAN_ZERO_KINDS} for k, v in LABELS.items() if k != NO_ADJUST],
         "quick": [0, 25, 50, 75, 100],
         "operators": [{"id": i, "name": n, "active": a} for i, n, a in RA.operators(db)],
         "entries": [_entry(r, names) for r in rows],
@@ -76,6 +78,8 @@ def _payload(db, body):
         if case is None:
             raise RA.AdjustmentError("„კორექტირება არ ეკუთვნის“ — მხოლოდ გეგმის ვერშესრულების შემთხვევიდან.")
         pct = 100                                                     # სტანდარტული გეგმა არ მცირდება
+    elif kind in D.PLAN_ZERO_KINDS:
+        pct = 0                                                       # შვებულება / ბიულეტენი / დეიოფი — ყოველთვის 0%
     if type(pct) is not int or not 0 <= pct <= 100:
         raise RA.AdjustmentError("ვალდებულება უნდა იყოს მთელი რიცხვი 0–100.")
     if not isinstance(comment, str) or len(comment.strip()) > RA.NOTE_MAX:
@@ -83,6 +87,10 @@ def _payload(db, body):
     edit_group = body.get("edit_group")
     if edit_group is not None and (type(edit_group) is not int or edit_group <= 0):
         raise RA.AdjustmentError("არასწორი ჯგუფი.")
+    if case is not None and edit_group is not None:
+        # 🔐 შემთხვევა = ერთი თანამშრომელი × ერთი დღე: ჯგუფის რედაქტირება (მთელი ჯგუფის გაუქმება) აქ აკრძალულია —
+        # არსებული კორექტირება მხოლოდ ამ დღისთვის ჩანაცვლდება (conflict → replace), ჯგუფის სხვა წევრები უცვლელია
+        raise RA.AdjustmentError("შემთხვევის კორექტირება ჯგუფის რედაქტირებასთან ერთად შეუძლებელია.")
     return sorted(set(ops)), days, start, end, kind, pct, comment.strip() or None, edit_group, names, case
 
 
@@ -95,8 +103,10 @@ def _shortfall(db, body, ops, start, end):
     from . import plan_shortfall as SF
     if type(sid) is not int or not SF.present(db):
         raise RA.AdjustmentError("შემთხვევა ვერ მოიძებნა.")
-    case = db.get(PlanShortfall, sid)
-    if case is None or ops != [case.operator_id] or start != case.day or end != case.day:
+    case = db.get(PlanShortfall, sid, populate_existing=True)
+    if case is None:                                      # ფონურმა დამუშავებამ მოხსნა (გეგმა შესრულდა)
+        raise Conflict("შემთხვევა შეიცვალა: გეგმა უკვე შესრულებულია ან მონაცემი განახლდა. განაახლეთ სია.")
+    if ops != [case.operator_id] or start != case.day or end != case.day:
         raise RA.AdjustmentError("შემთხვევა ვერ მოიძებნა ან შეიცვალა. განაახლეთ გვერდი.")
     return case
 
@@ -124,7 +134,9 @@ def _prepare(db, role, body, *, lock=False):
     overlaps = [conflicts[s] for s in slots if s in conflicts]
     version = hashlib.sha256(json.dumps(
         [ops, start.isoformat(), end.isoformat(), kind, pct, comment, edit, sorted(old_ids),
-         [r.id for r in overlaps]], ensure_ascii=False).encode("utf-8")).hexdigest()
+         [r.id for r in overlaps],
+         # შემთხვევის ფაქტი Preview-ის ვერსიაშია: რაოდენობა შეიცვალა → ძველი Preview-ით შენახვა 409
+         [case.id, case.checked, case.norm] if case is not None else None], ensure_ascii=False).encode("utf-8")).hexdigest()
     preview = {
         "version": version, "operators": len(ops), "work_days": len(days),
         "weekend_skipped": (end - start).days + 1 - len(days), "entries": len(slots),
