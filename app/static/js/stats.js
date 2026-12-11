@@ -355,7 +355,7 @@
   }
 
   // stats-insights.js: სექციის საკუთარი პერიოდი — ზედა ფილტრები + იგივე სესიის ქეში (SC); მთლიანი სტატისტიკა არ ითვლება
-  window.QCP_STATS_API = { params: () => params(), get: (api, qs) => getJSON(api, qs, false, () => true) };
+  window.QCP_STATS_API = { params: () => params(), get: (api, qs, fresh) => getJSON(api, qs, !!fresh, () => true) };
 
   // ── T-040: სერვერის snapshot (≤ 10 წთ) ────────────────────────────────
   //    computed_at — „YYYY-MM-DDTHH:MM:SS+04:00“, რიცხვების გამოთვლის დრო თბილისით. HH:MM სტრიქონიდან იკითხება —
@@ -1019,15 +1019,18 @@
     const top = active.slice().sort((a, b) => b.total - a.total)[0];
     let peak = -1; colTot.forEach((v, i) => { if (v > (peak < 0 ? 0 : colTot[peak])) peak = i; });
     const rc = rechecks.reduce((a, r) => a + (r.rechecked_total || 0), 0);
-    const plan = data.rows.reduce((a, r) => a + (r.plan || 0), 0);       // პერიოდის % = Σ შემოწმებული ÷ Σ გეგმა
+    // პერიოდის % = Σ შემოწმებული ÷ Σ ზუსტი გეგმა — სერვერის totals (Excel-ის იგივე რიცხვი); დამრგვალება მხოლოდ ჩვენებისას
+    const T = data.totals || {};
+    const plan = T.plan != null ? T.plan : data.rows.reduce((a, r) => a + (r.plan_exact != null ? r.plan_exact : r.plan || 0), 0);
     const fact = data.rows.reduce((a, r) => a + (r.total || 0), 0);
+    const planPct = T.plan_pct !== undefined ? T.plan_pct : (plan ? Math.round(1000 * fact / plan) / 10 : null);
     const per = data.date_from && data.date_to ? spanLbl(data.date_from, data.date_to) : '';
     const item = (k, v, s, c) => `<div class="ins-kpi${c ? ' k-' + c : ''}"><span class="k">${esc(k)}</span><span class="v">${v}</span>${s ? `<span class="s">${esc(s)}</span>` : ''}</div>`;
     box.innerHTML = item('შემოწმებული სულ', fmt(tot), per, 'blue') +
       item('აქტიური ოპერატორი', fmt(active.length), `${fmt(data.rows.length)}-დან`) +
       (top ? item('ყველაზე მეტი', fmt(top.total), top.label) : '') +
       (peak >= 0 ? item(kind === 'weekly' ? 'პიკური კვირა' : 'პიკური დღე', fmt(colTot[peak]), kind === 'weekly' ? data.columns[peak].label : dayLbl(data.columns[peak].key)) : '') +
-      (plan ? item('გეგმის შესრულება', pct(Math.round(1000 * fact / plan) / 10), `გეგმა ${fmt(Math.round(plan * 10) / 10)} ოქმი`, 'blue') : '') +
+      (plan && planPct != null ? item('გეგმის შესრულება', pct(planPct), `გეგმა ${fmt(Math.round(plan * 10) / 10)} ოქმი`, 'blue') : '') +
       (kind === 'daily' && rechecks.length ? item('დაბრუნებული პასუხი დამუშავდა', fmt(rc), `${fmt(rechecks.length)} ოპერატორი`, 'rec') : '');
     const h = document.getElementById('rep-dyn-h');
     if (h) h.textContent = kind === 'weekly' ? 'შემოწმებული კვირების მიხედვით' : 'შემოწმებული დღეების მიხედვით';

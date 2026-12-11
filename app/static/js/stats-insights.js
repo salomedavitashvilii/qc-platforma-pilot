@@ -164,7 +164,9 @@
     }, true);
   }
 
-  const CHK = { def: true, unit: 'week', off: 0, from: '', to: '', data: null, err: '', seq: 0 };
+  const CHK = { def: true, unit: 'week', off: 0, from: '', to: '', data: null, err: '', seq: 0, gen: null };
+  // snapshot-ის თაობა: გეგმური რეჟიმი — ბოლო წარმატებული განახლება; ძველი რეჟიმი — გამოთვლის დრო
+  const chkGen = (d) => (d && (d.last_successful_refresh_at || d.computed_at)) || null;
   const isoD = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
   function chkRange() {
     if (CHK.def) return null;
@@ -175,14 +177,14 @@
     const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
     return [isoD(mon), isoD(sun)];
   }
-  async function chkLoad() {
+  async function chkLoad(fresh) {                                 // fresh — ახალი snapshot: ძველი რჩება ეკრანზე, ქეში არ გამოიყენება
     const api = window.QCP_STATS_API, r = chkRange(), seq = ++CHK.seq;
-    CHK.data = null; CHK.err = '';
-    if (CHK.def || !r || !api) { CHK.def = true; draw(); return; }
-    draw();                                                       // „იტვირთება…“
+    if (!fresh) { CHK.data = null; CHK.err = ''; }
+    if (CHK.def || !r || !api) { CHK.def = true; CHK.data = null; CHK.err = ''; draw(); return; }
+    if (!fresh) draw();                                           // „იტვირთება…“
     const q = api.params(); q.set('date_from', r[0]); q.set('date_to', r[1]);
-    try { const { data } = await api.get('/api/stats/checked-answers', q); if (seq !== CHK.seq) return; CHK.data = data; }
-    catch (e) { if (seq !== CHK.seq) return; CHK.err = e && e.status === 503 ? 'სერვერი დატვირთულია — სცადეთ ცოტა ხანში.' : 'პერიოდის მონაცემი ვერ ჩაიტვირთა.'; }
+    try { const { data } = await api.get('/api/stats/checked-answers', q, fresh); if (seq !== CHK.seq) return; CHK.data = data; CHK.err = ''; }
+    catch (e) { if (seq !== CHK.seq) return; CHK.data = null; CHK.err = e && e.status === 503 ? 'სერვერი დატვირთულია — სცადეთ ცოტა ხანში.' : 'პერიოდის მონაცემი ვერ ჩაიტვირთა.'; }
     draw();
   }
   function chkNavPaint(ca) {
@@ -329,8 +331,13 @@
     tabs('rs-tabs', rsSec, 'rsTab');
     rsSec.querySelectorAll('[data-view-for]').forEach((s) => views(s, s.closest('.ins-pane'), `rs-${s.dataset.viewFor}`, 'chart'));
   }
-  window.addEventListener('qcp:stats', (e) => { last = e.detail; draw(); });
-  if (window.QCP_STATS_LAST) { last = window.QCP_STATS_LAST; draw(); }   // ქეშიდან ჩატვირთვა ამ სკრიპტამდე დასრულდა
+  function onStats(d) {                                           // ახალი snapshot → არჩეული პერიოდიც (იგივე პერიოდით) თავიდან
+    const g = chkGen(d), prev = CHK.gen;
+    last = d; CHK.gen = g; draw();
+    if (prev && g && g !== prev && !CHK.def) chkLoad(true);
+  }
+  window.addEventListener('qcp:stats', (e) => onStats(e.detail));
+  if (window.QCP_STATS_LAST) onStats(window.QCP_STATS_LAST);   // ქეშიდან ჩატვირთვა ამ სკრიპტამდე დასრულდა
   let t = null;
   window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(draw, 120); });
   document.addEventListener('qcp:theme', () => { colors(); draw(); });

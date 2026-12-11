@@ -158,14 +158,14 @@ def _series(db, ctx, f, by="week") -> dict:
         rechecked_items[actor][_bucket(day, by)].add(item_id)
 
     ops = {u.id: u for u in db.scalars(select(User).join(UserRole).where(UserRole.role == D.QC_OPERATOR))}
-    ids = {i for i, u in ops.items() if u.active} | {i for i in data if i is not None}
+    from . import plan_fulfilment as PF
+    ids = {i for i, u in ops.items() if u.active} | {i for i in data if i is not None} | PF.planned_operators(db, lo, hi)
     if selected:
         ids &= selected
     missing = ids - set(ops)
     if missing:
         ops.update({u.id: u for u in db.scalars(select(User).where(User.id.in_(missing)))})
     total_days = (hi - lo).days + 1
-    from . import plan_fulfilment as PF
     obl = PF.obligations(db, ids | set(data), lo, hi)
 
     def pack(op):

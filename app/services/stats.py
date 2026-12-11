@@ -519,14 +519,18 @@ def by_operator(db, ctx, f):
     zero = {"rechecked": 0, "confirmed": 0, "returned": 0, "clarified": 0, "closed_no_fix": 0, "changed": 0}
     counted = {r.id: _row_dict(r) for r in rows}
     ids = set(counted) | set(rc) | set(readiness) | set(passed)
+    from . import plan_fulfilment as PF
+    plan_lo, plan_hi = _day(f.get("date_from")), min(_day(f.get("date_to")) or stats_today(), stats_today())
+    if not PF.item_filtered(f):                     # გეგმა > 0, შემოწმებული 0 — ოპერატორი მაინც ჩანს (რეპორტი / შედარება)
+        planned = PF.planned_operators(db, plan_lo, plan_hi)
+        ids |= planned & operator_ids(f) if operator_ids(f) else planned
     if ctx.role == D.QC_OPERATOR:
         ids &= {ctx.user.id}
     names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids - {None}))).all())
     empty = {k: 0 for k in ("checked", "positive", "negative", "recommendation", "critical", "in_field", "awaiting_qc",
                              "awaiting_qcm", "corrected", "acknowledged", "closed_no_fix", "disputed", "sporadic",
                              "systematic", "returned", "defect_rate", "critical_rate", "corrected_rate")}
-    from . import plan_fulfilment as PF
-    obl = PF.obligations(db, ids, _day(f.get("date_from")), min(_day(f.get("date_to")) or stats_today(), stats_today()))
+    obl = PF.obligations(db, ids, plan_lo, plan_hi)
     out = []
     for uid in ids:
         d = {**empty, **counted.get(uid, {}), "id": uid, "name": names.get(uid, "ოპერატორი ვერ დადგინდა"),
@@ -534,7 +538,8 @@ def by_operator(db, ctx, f):
              "returned_to_check": readiness[uid].get(D.AWAITING_QC, 0), "active_days": len(active[uid])}
         d["daily_avg"] = round(d["checked"] / d["active_days"], 1) if d["active_days"] else 0
         pf = PF.summarize(daycnt.get(uid, {}), obl.get(uid, {}))
-        d.update(plan=pf["plan"], plan_pct=pf["plan_pct"], adj_daily_avg=pf["adj_day_avg"], equiv_days=pf["equiv_days"])
+        d.update(plan=pf["plan"], plan_exact=pf["plan_exact"], plan_pct=pf["plan_pct"], adj_daily_avg=pf["adj_day_avg"],
+                 equiv_days=pf["equiv_days"])
         for v in D.FINAL_VERDICTS:
             d[v + "_rate"] = round(100.0 * d[v] / d["checked"], 1) if d["checked"] else None
         d.update({"recheck_" + k: v for k, v in {**zero, **rc.get(uid, {})}.items()})

@@ -135,7 +135,7 @@ def build(db, ctx, f, kind) -> dict:
             col_days[op][pos[col_of(d)]].add(d)
     # ერთი ოპერატორი — მხოლოდ თუ სიაში (operators) რამდენიმე არ არის არჩეული; რამდენიმეზე `operator` = ბოლო მნიშვნელობაა
     only = int(f["operator"]) if str(f.get("operator") or "").isdigit() and not f.get("operators") else None
-    ids, ops = _operators(db, set(total), only)
+    ids, ops = _operators(db, set(total) | PF.planned_operators(db, since, hi), only)   # გეგმა > 0, შემოწმებული 0
     if f.get("operators"):
         ids = [i for i in ids if i in set(f["operators"])]
     rows = []
@@ -164,7 +164,10 @@ def build(db, ctx, f, kind) -> dict:
         out["recheck_extra"] = _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since,
                                              allowed={only} if only is not None else
                                              (set(f["operators"]) if f.get("operators") else None))
-    out.update(rows=rows, totals={"columns": col_tot, "total": sum(r["total"] for r in rows)},
+    plan_sum = sum(r["plan_exact"] for r in rows)            # ზუსტი გეგმით; დამრგვალება — მხოლოდ საჩვენებლად
+    fact = sum(r["total"] for r in rows)
+    out.update(rows=rows, totals={"columns": col_tot, "total": fact, "plan": round(plan_sum, 1),
+                                  "plan_pct": round(100.0 * fact / plan_sum, 1) if plan_sum else None},
                statuses=_statuses(db, ids, lo, hi) if kind == "weekly" else {},
                definitions="შემოწმებული = სტატუსი მიენიჭა (checked_at), თბილისის დროით — /stats-ის იგივე ჭრილი. "
                            "აქტიური დღის საშუალო = შემოწმებული ÷ დღეები, როცა ≥1 ოქმი შემოწმდა. უარყოფითი გადაწყვეტილებების % = უარყოფითი ÷ "
@@ -411,9 +414,14 @@ def full_report(db, ctx, f, source=None) -> dict:
     whole = build(db, ctx, {**base, "date_from": lo.isoformat(), "since": tot_from.isoformat()}, "daily")
     tot = {r["operator_id"]: r["total"] for r in whole["rows"]}
     known = {r["operator_id"] for r in daily["rows"]}
-    for r in whole["rows"]:                       # ვინც მხოლოდ since-მდე მუშაობდა — სტრიქონი მაინც (ჯამი სრულია)
-        if r["operator_id"] not in known:
-            daily["rows"].append({**r, "active_day_avg": 0, "active_day_avg_exact": 0})
+    extra = [r for r in whole["rows"] if r["operator_id"] not in known]
+    obl = PF.obligations(db, [r["operator_id"] for r in extra], since, hi)
+    for r in extra:                               # ვინც მხოლოდ since-მდე მუშაობდა — სტრიქონი მაინც (ჯამი სრულია)
+        ob = obl.get(r["operator_id"], {})        # გეგმა — since..hi (იგივე, რაც საშუალოს სვეტში); since-მდე მუშაობა არ ითვლება
+        per = PF.grouped({}, ob, key=lambda d: d.isoformat(), keep=lambda d: lo <= d <= hi)
+        daily["rows"].append({**r, "active_day_avg": 0, "active_day_avg_exact": 0,
+                              **PF.summarize({}, ob, keep=lambda d: since <= d <= hi),
+                              "col_plan_pct": [per.get(c["key"], {}).get("plan_pct") for c in daily["columns"]]})
     show_err = scope_errors(ctx)
     rates = error_rates(db, ctx, f, tot_from, hi) if show_err else {}
     for r in daily["rows"]:
@@ -509,7 +517,9 @@ def full_workbook(rep):
     ws.column_dimensions[L(n + 3)].width = 16
     ws.append([])
     for t in (d["definitions"],
-              f"„{ws.cell(1, n + 2).value}“ = აქტიური დღის საშუალო {rep['since']}-იდან; „სულ შემოწმებული ოქმი“ — "
+              f"„{ws.cell(1, n + 2).value}“ = აქტიური დღის საშუალო {rep['since']}-იდან; „კორექტირებული საშუალო“, "
+              f"„გეგმა (ოქმი)“ და „გეგმის შესრულება %“ — იგივე პერიოდი ({rep['since']}-იდან {rep['date_to']}-მდე); "
+              f"„სულ შემოწმებული ოქმი“ — "
               f"{(rep['total_from'] + '-იდან ') if rep.get('total_from') else 'მთელი დრო, '}{rep['date_to']}-მდე. "
               f"წყარო: {rep['source']}. არქივირებული ოქმი არ ითვლება.",
               "„ხარვეზი %“ = დადასტურებული QC შეცდომის ოქმები ÷ ოპერატორის შემოწმებული ოქმები (იგივე პერიოდი და ფილტრები). "

@@ -8,6 +8,7 @@
     კორექტირების გარეშე ნამუშევარი დღე → 100%. ერთ დღეს რამდენიმე ჩანაწერი → ბოლო (id). D.ADJ_COUNT (რაოდენობის
     შესწორება) ვალდებულება არ არის.
   • დღის გეგმა = ნორმა × ვალდებულება. შესრულება % = Σ შემოწმებული ÷ Σ გეგმა × 100 (Σ გეგმა = 0 → None).
+    ჯამი და % — ზუსტი გეგმით (plan_exact); დამრგვალება მხოლოდ საჩვენებლად (plan).
     კორექტირებული დღიური საშუალო = Σ შემოწმებული ÷ Σ ვალდებულება (სამუშაო დღის ეკვივალენტი; 0 → None).
     0%-იანი დღე გეგმასა და ეკვივალენტს არ ზრდის; შემოწმებული ოქმების რაოდენობა არ იცვლება.
   კორექტირება იკითხება report_adjustments-დან (გაუქმებულის გარდა) — snapshot-ში იგივე ცხრილის ასლიდან, ანუ ცვლილება
@@ -29,14 +30,15 @@ def norm(day: dt.date) -> int:
 
 
 def obligations(db, op_ids, lo=None, hi=None) -> dict:
-    """{operator_id: {day: ვალდებულება 0..1}} — მხოლოდ კორექტირებული დღეები."""
-    ids = [i for i in op_ids if i is not None]
-    if not ids:
-        return {}
+    """{operator_id: {day: ვალდებულება 0..1}} — მხოლოდ კორექტირებული დღეები. op_ids=None — ყველა ოპერატორი."""
     q = (select(ReportAdjustment.operator_id, ReportAdjustment.day, ReportAdjustment.kind, ReportAdjustment.obligation_pct)
-         .where(ReportAdjustment.revoked_at.is_(None), ReportAdjustment.kind != D.ADJ_COUNT,
-                ReportAdjustment.operator_id.in_(ids))
+         .where(ReportAdjustment.revoked_at.is_(None), ReportAdjustment.kind != D.ADJ_COUNT)
          .order_by(ReportAdjustment.id))
+    if op_ids is not None:
+        ids = [i for i in op_ids if i is not None]
+        if not ids:
+            return {}
+        q = q.where(ReportAdjustment.operator_id.in_(ids))
     if lo is not None:
         q = q.where(ReportAdjustment.day >= lo)
     if hi is not None:
@@ -48,6 +50,24 @@ def obligations(db, op_ids, lo=None, hi=None) -> dict:
     return out
 
 
+def planned_operators(db, lo=None, hi=None) -> set:
+    """ოპერატორები, რომლებსაც lo..hi-ში ორშ–პარ დღეს დადებითი ვალდებულება აქვთ — გეგმა > 0 შემოწმებული ოქმის გარეშეც.
+    ასეთი ოპერატორი ჩანს ძირითად სტატისტიკაში, რეპორტსა და შედარებაში (გეგმის შესრულება 0%)."""
+    return {op for op, days in obligations(db, None, lo, hi).items()
+            if op is not None and any(share > 0 and d.weekday() < 5 for d, share in days.items())}
+
+
+ITEM_FILTERS = ("kind", "manager", "surveyor", "zone", "verdict", "state", "cad", "protocol", "code", "group",
+                "severity", "qc_error")
+
+
+def item_filtered(f) -> bool:
+    """ოქმის ნიშნით ფილტრი (ზონა, ვერდიქტი, მენეჯერი…, ისტორიული წყარო): კორექტირება ოქმს არ ეკუთვნის — ასეთ ფილტრზე
+    ძირითადი ცხრილი ისევ მხოლოდ შესაბამისი ოქმების მქონე ოპერატორებს აჩვენებს."""
+    from . import stats as S
+    return any(f.get(k) for k in ITEM_FILTERS) or f.get("source") == S.SOURCE_LEGACY
+
+
 def summarize(counts, obl, keep=None) -> dict:
     """counts — {day: შემოწმებული}, obl — {day: 0..1}; keep(day) — სვეტის / პერიოდის შეზღუდვა."""
     days = {d for d, c in counts.items() if c} | {d for d in obl if d.weekday() < 5}
@@ -56,7 +76,7 @@ def summarize(counts, obl, keep=None) -> dict:
     checked = sum(counts.get(d, 0) for d in days)
     plan = sum(norm(d) * obl.get(d, 1.0) for d in days)
     equiv = sum(obl.get(d, 1.0) for d in days)
-    return {"plan": round(plan, 1), "plan_pct": round(100.0 * checked / plan, 1) if plan else None,
+    return {"plan": round(plan, 1), "plan_exact": plan, "plan_pct": round(100.0 * checked / plan, 1) if plan else None,
             "equiv_days": round(equiv, 2), "adj_day_avg": round(checked / equiv, 1) if equiv else None}
 
 
