@@ -654,8 +654,12 @@ def stale_check(browser):
         give("state", 0, fail=True); give("list", 0, fail=True)
         HOLD.update(state=False, list=False)
         u = ui()
-        if u["empty"] or not u["rows"] or "ვერ განახლდა" not in u["meta"] or u["count"] != c2 + 5:
-            err("5b", "failed list refresh lost the last good data", {k: u[k] for k in ("rows", "empty", "meta", "count")})
+        sync = page.evaluate("() => { const n = document.getElementById('p-sync'); return n && !n.hidden ? n.textContent : ''; }")
+        if u["empty"] or not u["rows"] or not sync or u["count"] != c2 + 5:
+            err("5b", "failed list refresh lost the last good data / no notice",
+                {**{k: u[k] for k in ("rows", "empty", "count")}, "notice": sync})
+        page.wait_for_timeout(3000)                                  # 3ef07fd: სია ავტომატურად აღდგება (retry)
+        truth("5b")
 
         # 3 — Save-ის მიმდინარეობისას ჩანართისა და ფილტრის შეცვლა (Modal დაიხურა, ჩაწერა გაგზავნილია)
         HOLD["apply"] = True
