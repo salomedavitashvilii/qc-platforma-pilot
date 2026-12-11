@@ -207,6 +207,17 @@ def lock_cases(db, ops, lo, hi):
                       .order_by(PlanShortfall.id).with_for_update().execution_options(populate_existing=True)).all()
 
 
+def _lock_days(db, days):
+    """საკეტების ერთიანი იერარქია (deadlock-ის პრევენცია, Codex round 4):
+      1) settings-ის სტრიქონი (მხოლოდ ფონური) / users (მხოლოდ სტატუსის შენახვა, id ↑) — ერთმანეთს არ კვეთს;
+      2) plan_shortfalls — ერთ ტრანზაქციაში ერთი SELECT … FOR UPDATE, ORDER BY id ↑ (არა თარიღით და არა ნაწილ-ნაწილ);
+      3) report_adjustments — ჩაწერა მხოლოდ სტატუსის გზაზე (ფონური არ კეტავს).
+    ფონური ნაბიჯის რამდენიმე დიაპაზონი წინასწარ ერთად იკეტება; შემდეგი _apply-ის FOR UPDATE უკვე აღებულს ხელახლა იღებს."""
+    if days:
+        db.scalars(select(PlanShortfall.id).where(PlanShortfall.day.in_(sorted(set(days))))
+                   .order_by(PlanShortfall.id).with_for_update()).all()
+
+
 def _apply(db, lo, hi, recheck_from, now, v):
     """lo..hi: ახალი შემთხვევები; recheck_from..hi — განსახილველის რიცხვის განახლება / გაქრობა. idempotent.
     არსებული სტრიქონები ჯერ იბლოკება (FOR UPDATE, lock ≤ 2 წმ), reviewed იკითხება მხოლოდ ამის შემდეგ — პარალელურად
@@ -266,6 +277,7 @@ def _step(db, v, target, stamp, first):
     if v.get("recheck"):                                          # მიზნობრივი ხელახლა დათვლა (ძველი დღეები)
         queue = sorted(set(v["recheck"]))
         part, v["recheck"] = queue[:CHUNK_DAYS], queue[CHUNK_DAYS:]
+        _lock_days(db, [dt.date.fromisoformat(d) for d in part])   # ყველა დიაპაზონი — ერთი საკეტი, id-ის ზრდადობით
         return sum(_apply(db, lo, hi, lo, stamp, v) for lo, hi in _ranges(dt.date.fromisoformat(d) for d in part)), "recheck"
     if v.get("scan_for") != target.isoformat():                   # დღეში ერთხელ: რომელ ძველ დღეზე შეიცვალა ოქმი
         since = dt.datetime.fromisoformat(v.get("scan_at") or v["backfilled_at"]) - SCAN_OVERLAP

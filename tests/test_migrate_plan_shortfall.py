@@ -127,8 +127,10 @@ def test_pr48_index_correct_structure_ok(tmp_path):
      "{ix}: predicate has unexpected obligation_pct is null"),
     ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id, day) WHERE revoked_at IS NULL AND kind <> 'COUNT'",
      "{ix}: predicate missing kind <> 'count'"),                       # Codex round 3: literal-ის რეგისტრი
+    ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id, day) WHERE revoked_at IS NULL AND kind <> 'count::text'",
+     "{ix}: predicate missing kind <> 'count'"),                       # Codex round 4: literal-ის შიგთავსი უცვლელია
 ], ids=["not-unique", "columns-reversed", "columns-short", "no-predicate", "predicate-no-kind",
-        "predicate-no-revoked", "predicate-extra", "predicate-literal-case"])
+        "predicate-no-revoked", "predicate-extra", "predicate-literal-case", "predicate-literal-cast-text"])
 def test_pr48_index_wrong_structure_stops_without_write(tmp_path, ddl, expected):
     eng = _tmp_engine(tmp_path)
     _replace_pr48_index(eng, ddl.format(ix=M.PR48_INDEX))
@@ -144,6 +146,9 @@ def test_pred_parts_accepts_postgres_canonical_form():
     assert M.pred_parts("revoked_at IS NULL") != want
     assert M.pred_parts(None) is None and M.pred_parts("  ") is None
     assert M.pred_parts("revoked_at IS NULL AND kind <> 'COUNT'") != want             # literal — რეგისტრი უცვლელი
+    assert M.pred_parts("revoked_at IS NULL AND kind <> 'count::text'") != want       # literal-ში cast არ იშლება
+    assert M.pred_parts("revoked_at IS NULL AND kind <> 'count AND x'") != want       # literal-ში AND არ იყოფა
+    assert M.pred_parts("revoked_at IS NULL AND kind <> 'count") != want              # დაუხურავი — fail-closed
 
 
 def _create_plan_table(eng, swap=None):

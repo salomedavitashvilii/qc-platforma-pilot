@@ -83,18 +83,33 @@ _SQLITE_INDEX = re.compile(
 
 
 def pred_parts(pred) -> frozenset[str] | None:
-    """WHERE-ის ნორმალიზაცია შესადარებლად: პატარა ასოები, cast-ების (::text, ::character varying), ფრჩხილების და
-    იდენტიფიკატორის ბრჭყალების გარეშე, `!=` → `<>`; შედეგი — AND-ით გაყოფილი ნაწილების სიმრავლე. None — პრედიკატი არ არის.
+    """WHERE-ის შედარება (fail-closed): string literal-ის შინაარსი არასოდეს იცვლება — ნორმალიზაცია (რეგისტრი, cast-ები
+    `::text`, ფრჩხილები, იდენტიფიკატორის ბრჭყალები, `!=` → `<>`, ჰარები, AND-ით დაყოფა) მხოლოდ literal-ის გარეთ.
+    'count::text' ≠ 'count', 'COUNT' ≠ 'count'. დაუხურავი ბრჭყალი → შედარება ვერ მოხერხდება (არასოდეს ემთხვევა).
     PostgreSQL-ის კანონიკური `((revoked_at IS NULL) AND ((kind)::text <> 'count'::text))` = `revoked_at IS NULL AND kind <> 'count'`."""
     if pred is None or not str(pred).strip():
         return None
-    # რეგისტრი იცვლება მხოლოდ literal-ის გარეთ: 'COUNT' ≠ 'count' (Codex round 3)
-    s = "".join(part if i % 2 else part.lower() for i, part in enumerate(re.split(r"('(?:[^']|'')*')", str(pred))))
-    s = _CAST.sub("", s)
-    s = s.replace('"', "").replace("(", " ").replace(")", " ").replace("!=", "<>")
-    s = re.sub(r"\s*<>\s*", " <> ", s)
-    s = " ".join(s.split())
-    return frozenset(p.strip() for p in re.split(r"\s+and\s+", s) if p.strip())
+    segs = re.split(r"('(?:[^']|'')*')", str(pred))
+    if any("'" in seg for seg in segs[0::2]):                   # დაუხურავი / უცნაური literal — fail-closed
+        return frozenset({"<unparsed> " + str(pred)})
+    out = []
+    for i, seg in enumerate(segs):
+        if i % 2:
+            out.append(seg)                                     # literal — უცვლელად
+            continue
+        seg = _CAST.sub("", seg.lower())
+        seg = seg.replace('"', "").replace("(", " ").replace(")", " ").replace("!=", "<>")
+        seg = re.sub(r"\s*<>\s*", " <> ", seg)
+        seg = re.sub(r"\s+and\s+", " <AND> ", f" {seg} ")
+        out.append(" ".join(seg.split()) and f" {' '.join(seg.split())} ")
+    parts = "".join(out).split("<AND>")
+    return frozenset(" ".join(p.split()) if "'" not in p else _squash(p) for p in parts if p.strip())
+
+
+def _squash(part: str) -> str:
+    """ჰარების გასწორება მხოლოდ literal-ის გარეთ."""
+    segs = re.split(r"('(?:[^']|'')*')", part)
+    return "".join(seg if i % 2 else re.sub(r"\s+", " ", seg) for i, seg in enumerate(segs)).strip()
 
 
 def _expected(meta):

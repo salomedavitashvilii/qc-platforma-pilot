@@ -444,6 +444,60 @@ def test_concurrent_report_status_is_never_deleted_by_background(db, people):
     assert _active(db)[(people["op"].id, JUL1)][0] == "vacation"
 
 
+def test_concurrent_lock_order_ids_vs_dates_no_deadlock(db, people):
+    """Codex round 4: id-ების რიგი ≠ თარიღების რიგი (ძველ დღეს უფრო დიდი id). მენეჯერი id ↑ კეტავს (პატარა id უკვე
+    აქვს), ფონური ორ დიაპაზონს (ძველი დღე → ახალი) ამუშავებს. ერთიანი რიგით ფონური ელოდება და არაფერს ფლობს →
+    მენეჯერი მეორე საკეტსაც იღებს, deadlock არ ხდება, განხილული შემთხვევა არ იშლება, მონაცემი არ იკარგება."""
+    import threading
+    import time
+    from sqlalchemy import text as sql_text
+    from app.db import SessionLocal
+    from app.services import report_adjustments as RA
+    _pg(db)
+    jun29, op = dt.date(2026, 6, 29), people["op"].id
+    _checked(db, people, JUL1, 18)
+    SF.run_due(db, _at(JUL1, 21, 30))                                  # JUL1 — პატარა id
+    _checked(db, people, jun29, 10)
+    assert SF.queue_recheck(db, jun29, jun29) == 1
+    SF.run_due(db, _at(JUL1, 22, 0))                                   # JUN29 — დიდი id (ძველი დღე)
+    low = db.scalar(select(PlanShortfall.id).where(PlanShortfall.day == JUL1))
+    high = db.scalar(select(PlanShortfall.id).where(PlanShortfall.day == jun29))
+    assert low < high
+    _checked(db, people, jun29, 30)                                    # ფონური JUN29-ს მოხსნიდა (40 ≥ 25)
+    assert SF.queue_recheck(db, jun29, jun29) == 1 and SF.queue_recheck(db, JUL1, JUL1) == 1
+    db.rollback()
+    mgr, out = SessionLocal(), {}
+    mgr.execute(sql_text("SET LOCAL lock_timeout = '5s'"))
+    mgr.execute(select(PlanShortfall.id).where(PlanShortfall.id == low).with_for_update())   # მენეჯერი: id ↑, პირველი
+
+    def background():
+        bg = SessionLocal()
+        try:
+            SF.run_due(bg, _at(JUL1, 22, 10))
+        except Exception as exc:                                       # noqa: BLE001
+            out["bg"] = exc
+            bg.rollback()
+        finally:
+            bg.close()
+    t = threading.Thread(target=background)
+    t.start()
+    try:
+        time.sleep(0.5)                                                # ფონური უკვე ელოდება (ძველი კოდი: high უკვე მისია)
+        mgr.execute(select(PlanShortfall.id).where(PlanShortfall.id == high).with_for_update())  # deadlock აქ იქნებოდა
+        RA.add(mgr, mgr.get(User, people["qcm"].id), D.QC_MANAGER, op, "vacation", jun29, jun29)
+        mgr.commit()
+    except Exception as exc:                                           # noqa: BLE001
+        out["mgr"] = exc
+        mgr.rollback()
+    finally:
+        t.join(15)
+        mgr.close()
+    assert not out, out
+    db.expire_all()
+    assert _rows(db) == {(op, JUL1): 18, (op, jun29): 10}             # განხილული არ წაშლილა, JUL1 უცვლელი
+    assert _active(db)[(op, jun29)][0] == "vacation" and SF.state(db)["recheck"] == []
+
+
 def test_concurrent_recheck_request_during_background_step_is_preserved(db, people):
     """ფონური ნაბიჯი მდგომარეობის სტრიქონს ფლობს → ხელით გადათვლის მოთხოვნა არ ელოდება (409 / None); ნაბიჯის შემდეგ
     მოთხოვნა რიგში ჩადგება და ფონური ციკლი მას არ გადაწერს."""
