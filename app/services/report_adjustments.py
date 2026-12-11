@@ -45,6 +45,13 @@ def _workdays(d1, d2):
 def lock_operators(db, operator_ids):
     """Serialize updates by operator, with a common lock order for both status editors."""
     db.scalars(select(User.id).where(User.id.in_(operator_ids)).order_by(User.id).with_for_update()).all()
+    # „დღიური გეგმის“ შემთხვევები — იგივე საკეტი, რასაც ფონური დამუშავება იღებს: სტატუსის ყველა გზა (რეპორტის
+    # სტატუსები, დღიური გეგმა, გაუქმება) ამ ფუნქციას იძახებს, ამიტომ ფონური პროცესი განხილვას საკეტის შემდეგ ხედავს.
+    from . import plan_shortfall as SF
+    if SF.present(db):
+        from ..models import PlanShortfall
+        db.scalars(select(PlanShortfall.id).where(PlanShortfall.operator_id.in_(list(operator_ids)))
+                   .order_by(PlanShortfall.id).with_for_update()).all()
 
 
 def group_id():

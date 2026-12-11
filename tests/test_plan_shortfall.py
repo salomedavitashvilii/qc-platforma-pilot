@@ -408,6 +408,42 @@ def test_concurrent_review_is_never_deleted_by_background(db, people):
     assert _active(db)[(people["op"].id, JUL1)] == ("field", 50)
 
 
+def test_concurrent_report_status_is_never_deleted_by_background(db, people):
+    """Codex round 3: „რეპორტის სტატუსები“ (report_adjustments.add) — იგივე დაცვა: სტატუსი commit-მდე საკეტს ფლობს,
+    ფონური ელოდება, მერე განხილვას ხედავს → შემთხვევა რჩება, სტატუსი აქტიურია."""
+    import threading
+    from app.db import SessionLocal
+    from app.services import report_adjustments as RA
+    _pg(db)
+    _shortfall(db, people, JUL1, 18)
+    db.rollback()
+    _checked(db, people, JUL1, 30)
+    mgr, held, out = SessionLocal(), threading.Event(), {}
+    _hold_commit(mgr, held)
+
+    def status():
+        try:
+            out["r"] = RA.add(mgr, mgr.get(User, people["qcm"].id), D.QC_MANAGER, people["op"].id, "vacation", JUL1, JUL1)
+            mgr.commit()
+        except Exception as exc:                                       # noqa: BLE001
+            out["err"] = exc
+            mgr.rollback()
+    t = threading.Thread(target=status)
+    t.start()
+    bg = SessionLocal()
+    try:
+        assert held.wait(10)
+        SF.run_due(bg, _at(JUL1, 23, 0))
+    finally:
+        t.join(10)
+        bg.close()
+        mgr.close()
+    assert "err" not in out, out.get("err")
+    db.expire_all()
+    assert _rows(db) == {(people["op"].id, JUL1): 18}
+    assert _active(db)[(people["op"].id, JUL1)][0] == "vacation"
+
+
 def test_concurrent_recheck_request_during_background_step_is_preserved(db, people):
     """ფონური ნაბიჯი მდგომარეობის სტრიქონს ფლობს → ხელით გადათვლის მოთხოვნა არ ელოდება (409 / None); ნაბიჯის შემდეგ
     მოთხოვნა რიგში ჩადგება და ფონური ციკლი მას არ გადაწერს."""

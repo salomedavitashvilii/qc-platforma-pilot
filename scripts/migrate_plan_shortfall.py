@@ -88,7 +88,9 @@ def pred_parts(pred) -> frozenset[str] | None:
     PostgreSQL-ის კანონიკური `((revoked_at IS NULL) AND ((kind)::text <> 'count'::text))` = `revoked_at IS NULL AND kind <> 'count'`."""
     if pred is None or not str(pred).strip():
         return None
-    s = _CAST.sub("", str(pred).lower())
+    # რეგისტრი იცვლება მხოლოდ literal-ის გარეთ: 'COUNT' ≠ 'count' (Codex round 3)
+    s = "".join(part if i % 2 else part.lower() for i, part in enumerate(re.split(r"('(?:[^']|'')*')", str(pred))))
+    s = _CAST.sub("", s)
     s = s.replace('"', "").replace("(", " ").replace(")", " ").replace("!=", "<>")
     s = re.sub(r"\s*<>\s*", " <> ", s)
     s = " ".join(s.split())
@@ -205,6 +207,10 @@ def preflight(conn, expect_db=None) -> list[str]:
         cols = {c["name"] for c in insp.get_columns(TABLE)}
         if cols != set(meta.tables[TABLE].columns.keys()):
             problems.append(f"{TABLE} exists with unexpected columns: {', '.join(sorted(cols))}")
+        # მოდელს FK არ აქვს (უცნობი ოპერატორის შემთხვევა ინახება): ძველი FK users-ზე → შეუთავსებელია (Codex round 3)
+        for fk in insp.get_foreign_keys(TABLE):
+            problems.append(f"{TABLE}: incompatible foreign key {fk.get('name') or ''} "
+                            f"({', '.join(fk['constrained_columns'])}) -> {fk['referred_table']}")
     missing_msg = {PR48_INDEX: f"report_adjustments: missing index {PR48_INDEX} (PR #48 migration)",
                UQ: f"{TABLE}: missing unique {UQ} (operator_id, day)",
                IX: f"{TABLE}: missing index {IX} (day)"}

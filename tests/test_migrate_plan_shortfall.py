@@ -125,8 +125,10 @@ def test_pr48_index_correct_structure_ok(tmp_path):
     ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id, day) "
      "WHERE revoked_at IS NULL AND kind <> 'count' AND obligation_pct IS NULL",
      "{ix}: predicate has unexpected obligation_pct is null"),
+    ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id, day) WHERE revoked_at IS NULL AND kind <> 'COUNT'",
+     "{ix}: predicate missing kind <> 'count'"),                       # Codex round 3: literal-ის რეგისტრი
 ], ids=["not-unique", "columns-reversed", "columns-short", "no-predicate", "predicate-no-kind",
-        "predicate-no-revoked", "predicate-extra"])
+        "predicate-no-revoked", "predicate-extra", "predicate-literal-case"])
 def test_pr48_index_wrong_structure_stops_without_write(tmp_path, ddl, expected):
     eng = _tmp_engine(tmp_path)
     _replace_pr48_index(eng, ddl.format(ix=M.PR48_INDEX))
@@ -141,6 +143,7 @@ def test_pred_parts_accepts_postgres_canonical_form():
     assert M.pred_parts('("revoked_at" IS NULL) AND ("kind" != \'count\')') == want
     assert M.pred_parts("revoked_at IS NULL") != want
     assert M.pred_parts(None) is None and M.pred_parts("  ") is None
+    assert M.pred_parts("revoked_at IS NULL AND kind <> 'COUNT'") != want             # literal — რეგისტრი უცვლელი
 
 
 def _create_plan_table(eng, swap=None):
@@ -159,7 +162,9 @@ def _create_plan_table(eng, swap=None):
     (("CREATE INDEX IF NOT EXISTS {ix} ON plan_shortfalls (day)",
       "CREATE UNIQUE INDEX IF NOT EXISTS {ix} ON plan_shortfalls (day)"), "{ix}: unexpectedly unique"),
     (("ON plan_shortfalls (day)", "ON plan_shortfalls (day) WHERE norm > 0"), "{ix}: unexpected predicate"),
-], ids=["uq-columns-reversed", "ix-wrong-column", "ix-unique", "ix-partial"])
+    (("PRIMARY KEY (id),", "PRIMARY KEY (id), FOREIGN KEY(operator_id) REFERENCES users (id),"),
+     "plan_shortfalls: incompatible foreign key"),                     # Codex round 3: ძველი FK users-ზე
+], ids=["uq-columns-reversed", "ix-wrong-column", "ix-unique", "ix-partial", "old-users-fk"])
 def test_existing_plan_table_wrong_index_structure_stops_unchanged(tmp_path, swap, expected):
     eng = _tmp_engine(tmp_path)
     swap = tuple(s.format(ix=M.IX) for s in swap)

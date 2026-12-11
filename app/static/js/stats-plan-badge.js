@@ -5,14 +5,14 @@
     • inflight — მიმდინარე მოთხოვნა: ჩანართზე დაბრუნება / ხელახლა გამოძახება მას უერთდება, მეორე მოთხოვნა არ იგზავნება;
     • timer — ერთადერთი ტაიმერი: ახლის დაყენებამდე ძველი ყოველთვის უქმდება; ფარულ ჩანართზე ტაიმერი არ დგება;
     • seq — ბოლო მოთხოვნის ნომერი: პასუხი იწერება მხოლოდ მაშინ, თუ ის ბოლოა. თუ მოთხოვნას მთელი პერიოდი (5 წთ)
-      პასუხი არ მოსვლია, ტაიმერი ახალს იწყებს, ძველის დაგვიანებული პასუხი კი აღარაფერს წერს.
+      პასუხი არ მოსვლია, ძველი უქმდება (AbortController) და მხოლოდ მერე იწყება ახალი.
    ტესტი: tests/js/stats_plan_badge.test.cjs (node --test). */
 (function () {
   'use strict';
   const btn = document.querySelector('a.plan-btn[data-count-api]');
   if (!btn) return;
   const url = btn.dataset.countApi, EVERY = 300000;
-  let inflight = null, timer = null, seq = 0;
+  let inflight = null, timer = null, seq = 0, ctl = null;
   function show(n) {
     let b = btn.querySelector('.cnt');
     if (!n) { if (b) b.remove(); return; }
@@ -27,15 +27,19 @@
   function refresh(stuck) {
     if (document.hidden) return Promise.resolve();    // ფარულ ჩანართზე — არა; დაბრუნებისას visibilitychange
     if (inflight && !stuck) { if (!timer) later(); return inflight; }   // უკვე მიმდინარეობს — იგივე მოთხოვნა
-    const my = ++seq;                                 // stuck: ძველი მიტოვებულია — მისი პასუხი აღარ ჩაიწერება
+    if (ctl) ctl.abort();                             // გაჭედილი მოთხოვნა უქმდება — აქტიური ყოველთვის მაქსიმუმ ერთია
+    const my = ++seq;
+    ctl = typeof AbortController === 'function' ? new AbortController() : null;
     later();                                          // სათადარიგო: თუ პასუხი არ მოვა, შემდეგი ტიკი ახალს დაიწყებს
-    const p = fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    const p = fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' },
+                           signal: ctl ? ctl.signal : undefined })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (my === seq && d && d.available) show(d.pending); })
       .catch(() => { /* ქსელი — შემდეგ ჯერზე */ })
       .then(() => {
         if (my !== seq) return;                       // დაგვიანებული პასუხი — ახალი მოთხოვნა უკვე მიმდინარეობს
         inflight = null;
+        ctl = null;
         later();                                      // შემდეგი — პასუხიდან 5 წთ-ში (შეცდომისასაც — ერთხელ)
       });
     inflight = p;

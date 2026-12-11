@@ -42,11 +42,21 @@ function fakeTimers() {
 
 function fakeFetch() {
   const calls = [];
+  let active = 0, maxActive = 0;
   const fetch = (url, opts) => new Promise((resolve, reject) => {
-    calls.push({ url, method: (opts && opts.method) || 'GET', resolve, reject });
+    const call = { url, method: (opts && opts.method) || 'GET', aborted: false, done: false };
+    active += 1; maxActive = Math.max(maxActive, active);
+    const end = () => { if (!call.done) { call.done = true; active -= 1; } };
+    call.resolve = (v) => { end(); resolve(v); };
+    call.reject = (e) => { end(); reject(e); };
+    const sig = opts && opts.signal;
+    if (sig) sig.addEventListener('abort', () => { call.aborted = true; call.reject(new Error('AbortError')); });
+    calls.push(call);
   });
   return {
     calls,
+    active: () => active,
+    maxActive: () => maxActive,
     fetch,
     to: (url) => calls.filter((c) => c.url === url && c.method === 'GET'),
     async reply(call, data, status = 200) {
@@ -92,7 +102,8 @@ function badge({ hidden = false, initial = null, button = true } = {}) {
   if (initial != null) { const c = span(); c.className = 'cnt hot'; c.textContent = String(initial); btn.appendChild(c); }
   doc.querySelector = (s) => (button && s === 'a.plan-btn[data-count-api]' ? btn : null);
   doc.createElement = () => span();
-  const ctx = vm.createContext({ document: doc, fetch: f.fetch, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout });
+  const ctx = vm.createContext({ document: doc, fetch: f.fetch, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
+                                 AbortController });
   vm.runInContext(BADGE_SRC, ctx, { filename: 'stats-plan-badge.js' });
   const cnt = () => btn.querySelector('.cnt');
   return { t, f, doc, btn, cnt, text: () => (cnt() ? cnt().textContent : null) };
@@ -158,6 +169,9 @@ test('badge (b): slow request A, then B → B shown; late A does not overwrite B
   assert.equal(h.f.calls.length, 2);
   assert.equal(h.t.live.size, 1);
   const [A, B] = h.f.calls;
+  assert.ok(A.aborted, 'გაჭედილი A გაუქმდა (Codex round 3)');
+  assert.equal(h.f.active(), 1, 'აქტიური მხოლოდ B');
+  assert.equal(h.f.maxActive(), 1, 'ერთდროულად აქტიური მოთხოვნა არასოდეს ყოფილა ორი');
   await h.f.reply(B, { available: true, pending: 5, phase: 'ready' });
   assert.equal(h.text(), '5');
   const after = [...h.t.live.keys()];
@@ -279,7 +293,8 @@ function plan() {
   doc.querySelector = (s) => node(s);
   doc.querySelectorAll = () => [];
   doc.createElement = () => node(`new-${els.size}`);
-  const ctx = vm.createContext({ document: doc, fetch: f.fetch, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout });
+  const ctx = vm.createContext({ document: doc, fetch: f.fetch, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
+                                 AbortController });
   vm.runInContext(PLAN_SRC, ctx, { filename: 'stats-plan.js' });
   return {
     t, f, doc, el: node,
