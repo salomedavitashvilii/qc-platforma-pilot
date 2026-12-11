@@ -122,3 +122,85 @@ test('first load 503 without data shows a retry notice, then the data', async ()
   assert.equal(h.cl.state.data, d);
   assert.equal(h.cl.state.err, '');
 });
+
+// ── ქეშის აქტუალურობა (Codex QA, PR #48 @ a32d573): sectionApi + create ერთად, sessionStorage-ის ნაცვლად Map ─────────
+function cacheHarness() {
+  const store = new Map(), fetches = [], drops = [];
+  const filters = 'source=all';
+  const core = {
+    params: () => new URLSearchParams(filters),
+    fetch: (api, qs) => new Promise((res, rej) => fetches.push({ api, qs: String(qs), res, rej })),
+    cache: {
+      get: (api, qs) => (store.has(`${api}?${qs}`) ? { at: 0, data: store.get(`${api}?${qs}`) } : null),
+      set: (api, qs, data) => { store.set(`${api}?${qs}`, data); },
+      drop: (api) => { drops.push(api); for (const k of [...store.keys()]) if (k.startsWith(`${api}?`)) store.delete(k); },
+    },
+  };
+  const SA = L.sectionApi(core);
+  const cl = L.create({
+    get: (p, r, fresh, cur) => { const q = SA.params(); q.set('date_from', r[0]); q.set('date_to', r[1]); return SA.get(p, q, fresh, cur).then((x) => x.data); },
+    changed: () => {},
+    setTimeout: () => 0, clearTimeout: () => {},
+  });
+  const cached = (r) => store.get(`${L.PATH}?source=all&date_from=${r[0]}&date_to=${r[1]}`);
+  return { SA, cl, fetches, store, drops, cached };
+}
+
+test('late old-snapshot response is not cached; reselecting the period serves only current data', async () => {
+  const h = cacheHarness();
+  h.SA.noteGen('G1');
+  h.cl.load(R1, false); await flush();                                 // 1. ძველი მოთხოვნა იწყება (G1)
+  assert.equal(h.fetches.length, 1);
+  const old = h.fetches[0];
+  assert.equal(h.SA.noteGen('G2'), true);                              // 2. ახალი snapshot გამოქვეყნდა
+  h.cl.load(R1, true); await flush();                                  //    იგივე პერიოდი, ქეშის გარეშე
+  h.fetches[1].res({ v: 'G2-R1' }); await flush();                     // 3. ახალი მონაცემი მოვიდა
+  assert.deepEqual(h.cl.state.data, { v: 'G2-R1' });
+  assert.deepEqual(h.cached(R1), { gen: 'G2', data: { v: 'G2-R1' } });
+  old.res({ v: 'G1-R1-late' }); await flush();                         // 4. ძველი მოთხოვნის დაგვიანებული პასუხი
+  assert.deepEqual(h.cl.state.data, { v: 'G2-R1' }, 'ეკრანზე არ ჩანს');
+  assert.deepEqual(h.cached(R1), { gen: 'G2', data: { v: 'G2-R1' } }, 'ქეშში არ ჩაიწერა');
+  h.cl.load(R2, false); await flush(); h.fetches[2].res({ v: 'G2-R2' }); await flush();
+  h.cl.load(R1, false); await flush();                                 // 5. იგივე პერიოდის ხელახლა არჩევა
+  assert.equal(h.fetches.length, 3, 'ქეშიდან — ახალი მოთხოვნის გარეშე');
+  assert.deepEqual(h.cl.state.data, { v: 'G2-R1' }, '6. ქეშიდან მხოლოდ აქტუალური მონაცემი');
+});
+
+test('late response of an abandoned period from the old snapshot is not cached (no newer request for that key)', async () => {
+  const h = cacheHarness();
+  h.SA.noteGen('G1');
+  h.cl.load(R1, false); await flush();                                 // R1 — G1-ზე, პასუხი ჯერ არ მოსულა
+  h.cl.load(R2, false); await flush();                                 // მომხმარებელი R2-ზე გადავიდა
+  h.SA.noteGen('G2');
+  h.cl.load(R2, true); await flush(); h.fetches[2].res({ v: 'G2-R2' }); await flush();
+  h.fetches[0].res({ v: 'G1-R1-late' }); await flush();                // R1-ის დაგვიანებული პასუხი (ძველი ვერსია)
+  assert.equal(h.cached(R1), undefined, 'ძველი ვერსიის / არააქტუალური პასუხი ქეშში არ იწერება');
+  h.cl.load(R1, false); await flush();                                 // R1 თავიდან → სერვერიდან (ახალი ვერსია)
+  assert.equal(h.fetches.length, 4);
+  h.fetches[3].res({ v: 'G2-R1' }); await flush();
+  assert.deepEqual(h.cl.state.data, { v: 'G2-R1' });
+});
+
+test('entries of the previous snapshot version are never served after a new version', async () => {
+  const h = cacheHarness();
+  h.SA.noteGen('G1');
+  h.cl.load(R1, false); await flush(); h.fetches[0].res({ v: 'G1-R1' }); await flush();
+  assert.deepEqual(h.cached(R1), { gen: 'G1', data: { v: 'G1-R1' } });
+  h.SA.noteGen('G2');
+  assert.deepEqual(h.drops, [L.PATH], 'ძველი ვერსიის ჩანაწერები იშლება');
+  h.store.set(`${L.PATH}?source=all&date_from=${R1[0]}&date_to=${R1[1]}`, { gen: 'G1', data: { v: 'stale' } });   // მაინც დარჩა
+  h.cl.load(R1, false); await flush();
+  assert.equal(h.fetches.length, 2, 'G1-ის ჩანაწერი G2-ზე არ გამოიყენება');
+  h.fetches[1].res({ v: 'G2-R1' }); await flush();
+  assert.deepEqual(h.cl.state.data, { v: 'G2-R1' });
+});
+
+test('filters are part of the cache key; 503 / retry path is unchanged with sectionApi', async () => {
+  const h = cacheHarness();
+  h.SA.noteGen('G1');
+  h.cl.load(R1, false); await flush();
+  assert.match(h.fetches[0].qs, /^source=all&date_from=2026-11-02&date_to=2026-11-08$/);
+  h.fetches[0].rej(e503('5', 5)); await flush();
+  assert.equal(h.cl.state.retrying, true);
+  assert.equal(h.cached(R1), undefined, '503 ქეშში არ იწერება');
+});

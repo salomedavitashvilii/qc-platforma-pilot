@@ -232,10 +232,12 @@ def test_p2_03_full_report_plan_columns_use_only_their_period(db, people):
 
 def test_p2_04_section_period_wiring():
     """ახალი snapshot → checked-answers-ის არჩეული პერიოდი თავიდან (stats-chk-load.js; ქცევა — tests/js, node --test)."""
-    assert "get: (api, qs, fresh) => getJSON(api, qs, !!fresh, () => true)" in JS_STATS
+    assert "fetch: (api, qs) => getJSON(api, qs, true, () => false)" in JS_STATS    # ჩაწერა — მხოლოდ sectionApi-ში
+    assert "() => true)" not in JS_STATS.split("window.QCP_STATS_CORE")[1].split("\n\n")[0]
     assert "e.retryAfterHeader = r.headers.get('Retry-After');" in JS_STATS
     assert "d.last_successful_refresh_at || d.computed_at" in JS_INS
     assert "if (prev && g && g !== prev && !CHK.def) chkLoad(true);" in JS_INS
+    assert "window.QCP_CHK_LOADER.sectionApi(window.QCP_STATS_CORE)" in JS_INS and "SA.noteGen(g)" in JS_INS
     assert "window.QCP_CHK_LOADER.create(" in JS_INS and "CL.load(r, fresh);" in JS_INS and "CL.reset()" in JS_INS
     assert "CHK.seq" not in JS_INS and "CHK.data =" not in JS_INS                # ერთი წყარო — CL.state
     html = (ROOT / "app" / "templates" / "stats" / "index.html").read_text(encoding="utf-8")

@@ -355,8 +355,11 @@
     } finally { if (ac) inflight.delete(ac); }
   }
 
-  // stats-insights.js: სექციის საკუთარი პერიოდი — ზედა ფილტრები + იგივე სესიის ქეში (SC); მთლიანი სტატისტიკა არ ითვლება
-  window.QCP_STATS_API = { params: () => params(), get: (api, qs, fresh) => getJSON(api, qs, !!fresh, () => true) };
+  // stats-insights.js: სექციის საკუთარი პერიოდი — ზედა ფილტრები + იგივე სესიის ქეში (SC); მთლიანი სტატისტიკა არ ითვლება.
+  // ქეშში ჩაწერას აქ არ ვაკეთებთ (isCurrent → false): აქტუალურობას და snapshot-ის ვერსიას ამოწმებს
+  // stats-chk-load.js → sectionApi (P2-04)
+  window.QCP_STATS_CORE = { params: () => params(), fetch: (api, qs) => getJSON(api, qs, true, () => false).then((x) => x.data),
+    cache: { get: (api, qs) => SC.get(api, qs), set: (api, qs, data) => SC.set(api, qs, data), drop: (api) => SC.dropApi(api) } };
 
   // ── T-040: სერვერის snapshot (≤ 10 წთ) ────────────────────────────────
   //    computed_at — „YYYY-MM-DDTHH:MM:SS+04:00“, რიცხვების გამოთვლის დრო თბილისით. HH:MM სტრიქონიდან იკითხება —

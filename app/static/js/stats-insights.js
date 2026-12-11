@@ -165,8 +165,9 @@
   }
 
   // მონაცემი / შეცდომა / 503-ის ავტომატური ცდა — stats-chk-load.js (CL); აქ — მხოლოდ არჩეული პერიოდი
-  const CL = window.QCP_CHK_LOADER && window.QCP_CHK_LOADER.create({
-    get: (path, r, fresh) => { const api = window.QCP_STATS_API, q = api.params(); q.set('date_from', r[0]); q.set('date_to', r[1]); return api.get(path, q, fresh).then((x) => x.data); },
+  const SA = window.QCP_CHK_LOADER && window.QCP_STATS_CORE ? window.QCP_CHK_LOADER.sectionApi(window.QCP_STATS_CORE) : null;
+  const CL = SA && window.QCP_CHK_LOADER.create({
+    get: (path, r, fresh, cur) => { const q = SA.params(); q.set('date_from', r[0]); q.set('date_to', r[1]); return SA.get(path, q, fresh, cur).then((x) => x.data); },
     changed: () => draw(),
   });
   const CHK = { def: true, unit: 'week', off: 0, from: '', to: '', gen: null,
@@ -185,7 +186,7 @@
   }
   function chkLoad(fresh) {                                       // fresh — ახალი snapshot: ძველი რჩება ეკრანზე, ქეში არ გამოიყენება
     const r = chkRange();
-    if (CHK.def || !r || !window.QCP_STATS_API || !CL) { CHK.def = true; if (CL) CL.reset(); draw(); return; }
+    if (CHK.def || !r || !CL) { CHK.def = true; if (CL) CL.reset(); draw(); return; }
     CL.load(r, fresh);                                            // ძველი პერიოდის ცდა უქმდება (stats-chk-load.js)
     if (!fresh) draw();                                           // „იტვირთება…“
   }
@@ -335,6 +336,7 @@
   }
   function onStats(d) {                                           // ახალი snapshot → არჩეული პერიოდიც (იგივე პერიოდით) თავიდან
     const g = chkGen(d), prev = CHK.gen;
+    if (SA) SA.noteGen(g);                                        // ახალი ვერსია — ძველი ვერსიის ქეში აღარ გამოიყენება
     last = d; CHK.gen = g; draw();
     if (prev && g && g !== prev && !CHK.def) chkLoad(true);
   }
