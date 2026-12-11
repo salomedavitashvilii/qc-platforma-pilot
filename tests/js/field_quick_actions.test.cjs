@@ -218,24 +218,16 @@ test('arrow navigation follows current item IDs and the gap left by a removed it
   assert.equal(h.requests.at(-1).url, '/items/3');
 });
 
-test('quick actions match the footer order, approve without a comment and link back to the full card', async () => {
+test('quick actions match the footer order (open card, then confirm), no return in the drawer, confirm without a comment', async () => {
   const h = scene();
   await h.openCard(1);
   const pane = h.panel();
-  const [approve, back, open] = pane.actionOrder;
-  assert.equal(approve.value, 'manager_approve');
-  assert.equal(back.href, '/items/1?back=%2Ffield%3Ftab%3Ddisagree#c-m');
+  const [open, approve, ...rest] = pane.actionOrder;
   assert.equal(open.getAttribute('href'), '/items/1?back=%2Ffield%3Ftab%3Ddisagree');
+  assert.equal(approve.value, 'manager_approve');
+  assert.deepEqual(rest, [], 'ამზომველთან დაბრუნება — მხოლოდ სრულ ბარათზე');
+  assert.ok(!pane.actions.some((b) => b.value === 'manager_reject' || String(b.href || '').includes('#c-m')));
   assert.equal(h.requests.filter((r) => r.method === 'POST').length, 0);
   h.save();
   assert.deepEqual(h.request('/items/1/action', 'POST').body, { version: '3', action: 'manager_approve' });
-
-  const focusCode = app.slice(app.indexOf('  if (location.hash'), app.indexOf('  // ── ჩეკბოქსი'));
-  const calls = [];
-  const comment = { focus: (o) => calls.push(o.preventScroll), scrollIntoView: (o) => calls.push(o.block) };
-  vm.runInNewContext(focusCode, {
-    location: { hash: new URL(back.href, page).hash },
-    document: { getElementById: (id) => id === 'c-m' ? comment : null },
-  });
-  assert.deepEqual(calls, [true, 'center']);
 });
