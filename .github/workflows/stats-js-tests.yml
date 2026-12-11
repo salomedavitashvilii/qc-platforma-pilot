@@ -77,7 +77,7 @@ jobs:
           PY
       - name: Container like Render (python 3.12), dependencies installed without limits
         run: |
-          docker run -d --name bench --network host -v "$PWD/candidate:/w" -w /w python:3.12-slim sleep infinity
+          docker run -d --name bench --network host -v "$PWD/candidate:/srv/qc/candidate" -w /srv/qc/candidate python:3.12-slim sleep infinity
           docker exec bench python -m pip install -q -r requirements.txt
       - name: Seed synthetic data (no limits)
         run: docker exec -e PGPASSWORD -e QCP_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_bench bench python scripts/bench_plan_shortfall.py --phase seed
