@@ -255,14 +255,46 @@ def save_check(browser):
 
 
 def replace_check(browser):
-    """Codex QA (2026-12-11): any existing adjustment is replaced only after a separate, explicit confirmation bound to
-    its current version. Scenarios: A — editing an already reviewed case; B — another manager reviews after the modal
-    opened; C — another manager changes it again before the confirmation (→ confirmation asked again)."""
-    tag = "replace-desk-light"
+    """Codex QA (2026-12-11) — Modal state machine. The page's own HTTP requests are recorded (and held when needed);
+    an apply with mode=replace is allowed ONLY right after a click on „ჩანაცვლების დადასტურება“ for the current
+    version. 8 scenarios: 1 existing adjustment; 2 reviewed by another manager meanwhile; 3 changed again before the
+    confirmation; 4 old save finishing after a new modal opened; 5 overlapping previews; 6 fast double click;
+    7 close + reopen during an in-flight request; 8 late preview response started before the confirmation."""
+    tag = "replace"
     ctx, page = new_page(browser, 1440, 900, "light", tag)
     api = BASE + "/api/stats/plan"
     hdr = {"Origin": BASE}
-    CONFIRM = "ჩანაცვლების დადასტურება"
+    CONFIRM, SAVE = "ჩანაცვლების დადასტურება", "შენახვა"
+    log, held, HOLD = [], [], {"preview": False, "apply": False}
+    allowed = [0]                                  # დადასტურების დაჭერების რაოდენობა (replace-ის ზედა ზღვარი)
+
+    def on_request(r):
+        if r.method == "POST" and r.url.split("?")[0] in (api, api + "/preview"):
+            log.append(("preview" if r.url.split("?")[0].endswith("/preview") else "apply", r.post_data_json or {}))
+    page.on("request", on_request)
+
+    def router(route):
+        kind = "preview" if route.request.url.split("?")[0].endswith("/preview") else "apply"
+        if route.request.method == "POST" and HOLD[kind]:
+            held.append(route)
+        else:
+            route.continue_()
+    page.route(lambda u: u.split("?")[0] in (api, api + "/preview"), router)
+
+    def release():
+        while held:
+            held.pop(0).continue_()
+        page.wait_for_timeout(1500)
+
+    def wait_held(n=1):
+        for _ in range(100):
+            if len(held) >= n:
+                return True
+            page.wait_for_timeout(100)
+        return False
+
+    def n(kind, replace=None):
+        return sum(1 for k, b in log if k == kind and (replace is None or (b.get("mode") == "replace") == replace))
 
     def rows():
         return page.request.get(api + "/shortfalls").json()["rows"]
@@ -271,7 +303,7 @@ def replace_check(browser):
         r = next((x for x in rows() if x["id"] == cid), None)
         return r and r["review"]
 
-    def other(row, pct):                       # „სხვა მენეჯერი“ — პირდაპირ API-ით
+    def other(row, pct):                           # „სხვა მენეჯერი“ — ცალკე API კონტექსტით (გვერდის მოთხოვნებში არ ჩანს)
         body = {"operators": [row["operator_id"]], "date_from": row["day"], "date_to": row["day"], "reason": PICK[0],
                 "pct": pct, "comment": f"other {pct}", "shortfall": row["id"]}
         pv = page.request.post(api + "/preview", data=body, headers=hdr).json()
@@ -282,42 +314,52 @@ def replace_check(browser):
             raise RuntimeError(f"other-manager setup failed: {ok.status} {rv}")
         return rv
 
+    def modal():
+        return page.evaluate("""() => { const d = document.getElementById('sf-dlg'), b = document.getElementById('sf-dlg-save');
+            return { open: d.open, label: b.textContent.trim(), disabled: b.disabled,
+                     msg: document.getElementById('sf-dlg-msg').textContent, name: document.getElementById('sf-dlg-name').textContent }; }""")
+
     def open_case(row):
+        if modal()["open"]:
+            page.keyboard.press("Escape")
         page.fill("#sf-q", row["name"])
         page.fill("#sf-from", row["day"])
         page.fill("#sf-to", row["day"])
         page.locator('#sf-view [data-v="all"]').click()
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(400)
         page.locator(f'#sf-list tbody [data-case="{row["id"]}"]').click()
         page.wait_for_selector("#sf-dlg[open]", timeout=5000)
         page.select_option("#sf-dlg-reason", PICK[0])
         page.fill("#sf-dlg-pct", "50")
 
-    def save_expect_confirm(sc, want_id, text):
+    def click(label_expected=None):
+        m = modal()
+        if m["label"] == CONFIRM and not m["disabled"]:
+            allowed[0] += 1
         page.locator("#sf-dlg-save").click()
-        page.wait_for_timeout(2500)
-        msg = page.locator("#sf-dlg-msg").inner_text()
-        still = page.evaluate("() => document.getElementById('sf-dlg').open")
-        label = page.locator("#sf-dlg-save").inner_text().strip()
-        cur = review_of(CID[0])
-        if not still or label != CONFIRM or text not in msg:
-            report["errors"].append(f"{tag} {sc}: no explicit-confirmation state: open={still} label={label!r} msg={msg!r}")
-        if not cur or cur["adjustment_id"] != want_id:
-            report["errors"].append(f"{tag} {sc}: existing adjustment replaced without confirmation: {cur}")
-        shot(page, f"{tag}-{sc}-confirm", full=False)
 
-    def confirm_expect_done(sc, old_id):
-        page.locator("#sf-dlg-save").click()
+    def err(sc, text, extra=None):
+        report["errors"].append(f"{tag} {sc}: {text} {extra if extra is not None else ''}".strip())
+
+    def expect_confirm(sc, cid, want_id):
+        page.wait_for_timeout(2000)
+        m, cur = modal(), review_of(cid)
+        if not m["open"] or m["label"] != CONFIRM or m["disabled"]:
+            err(sc, "expected confirmation state", m)
+        if not cur or cur["adjustment_id"] != want_id:
+            err(sc, "existing adjustment replaced without confirmation", cur)
+
+    def expect_closed_applied(sc, cid, old_id):
         try:
             page.wait_for_selector("#sf-dlg:not([open])", state="attached", timeout=20000)
         except Exception:  # noqa: BLE001
-            report["errors"].append(f"{tag} {sc}: confirmed replace did not close: {page.locator('#sf-dlg-msg').inner_text()!r}")
+            err(sc, "did not close", modal())
             return
-        cur = review_of(CID[0])
+        cur = review_of(cid)
         if not cur or cur["adjustment_id"] == old_id or cur["pct"] != 50:
-            report["errors"].append(f"{tag} {sc}: confirmed replace not applied: {cur}")
+            err(sc, "save not applied", cur)
 
-    PICK, CID = [None], [None]
+    PICK = [None]
     try:
         if not open_plan(page, tag):
             return
@@ -327,25 +369,70 @@ def replace_check(browser):
         PICK[0] = next((r for r in reasons if r and r != "no_adjust"), "no_adjust")
         page.keyboard.press("Escape")
         pend = [x for x in rows() if not x["review"]]
-        if len(pend) < 2:
-            report["errors"].append(f"{tag}: need two pending cases, have {len(pend)}")
+        if len(pend) < 8:
+            err("setup", f"need 8 pending cases, have {len(pend)}")
             return
-        # A — უკვე განხილული შემთხვევის რედაქტირება: პირველი „შენახვა“ replace-ს არ აგზავნის
-        a = pend[0]; CID[0] = a["id"]
-        rv = other(a, 75)
-        page.reload(); open_plan(page, tag)
-        open_case(a)
-        save_expect_confirm("A", rv["adjustment_id"], CONFIRM)
-        confirm_expect_done("A", rv["adjustment_id"])
-        # B — Modal-ის გახსნის შემდეგ სხვამ განიხილა; C — დადასტურებამდე სხვამ ისევ შეცვალა
-        b = pend[1]; CID[0] = b["id"]
-        page.reload(); open_plan(page, tag)
-        open_case(b)
-        rv1 = other(b, 75)
-        save_expect_confirm("B", rv1["adjustment_id"], "სხვა მომხმარებლის")
-        rv2 = other(b, 60)
-        save_expect_confirm("C", rv2["adjustment_id"], "ისევ შეიცვალა")
-        confirm_expect_done("C", rv2["adjustment_id"])
+        A, B, C, D_, E, F, G, H = pend[:8]
+
+        # 1 — უკვე არსებული კორექტირება
+        rv = other(A, 75)
+        open_case(A); click(); expect_confirm("1", A["id"], rv["adjustment_id"])
+        click(); expect_closed_applied("1", A["id"], rv["adjustment_id"])
+        # 2 — Modal-ის გახსნის შემდეგ სხვამ განიხილა; 3 — დადასტურებამდე ისევ შეცვალა
+        open_case(B); rv1 = other(B, 75); click(); expect_confirm("2", B["id"], rv1["adjustment_id"])
+        rv2 = other(B, 60); click(); expect_confirm("3", B["id"], rv2["adjustment_id"])
+        if "ისევ შეიცვალა" not in modal()["msg"]:
+            err("3", "no re-confirmation message", modal())
+        click(); expect_closed_applied("3", B["id"], rv2["adjustment_id"])
+        # 4 / 7 — ძველი შენახვა სრულდება ახალი Modal-ის გახსნის შემდეგ (იგივე და სხვა შემთხვევა)
+        open_case(C); HOLD["apply"] = True; click()
+        if not wait_held():
+            err("4", "apply was not sent")
+        page.keyboard.press("Escape")
+        open_case(C)                                                     # 7: ხელახლა გახსნა მიმდინარე მოთხოვნის დროს
+        HOLD["apply"] = False; release()
+        m = modal()
+        if not m["open"] or m["label"] != SAVE or m["disabled"] or m["msg"]:
+            err("4/7", "old save changed the new modal", m)
+        before = n("apply", True)
+        click(); expect_confirm("7", C["id"], review_of(C["id"])["adjustment_id"])   # ძველმა შენახვამ განიხილა → დადასტურება
+        if n("apply", True) != before:
+            err("7", "replace sent without confirmation after reopen")
+        page.keyboard.press("Escape")
+        open_case(D_); HOLD["apply"] = True; click(); wait_held()
+        page.keyboard.press("Escape"); open_case(E)                      # 4: სხვა შემთხვევის ახალი Modal
+        HOLD["apply"] = False; release()
+        m = modal()
+        if not m["open"] or m["label"] != SAVE or m["disabled"] or m["msg"] or m["name"] != E["name"]:
+            err("4", "old save (other case) changed the new modal", m)
+        # 5 — გადაფარული Preview: ძველი სესიის Preview + ახალი სესიის Preview, შუალედში სხვამ განიხილა
+        HOLD["preview"] = True; click(); wait_held(1)
+        page.keyboard.press("Escape"); open_case(E); click(); wait_held(2)
+        rvE = other(E, 75)
+        HOLD["preview"] = False; release()
+        expect_confirm("5", E["id"], rvE["adjustment_id"])
+        page.keyboard.press("Escape")
+        # 6 — სწრაფი ორმაგი დაჭერა (ჩვეულებრივი შენახვა): ერთი Preview, ერთი შენახვა, replace არა
+        p0, a0 = n("preview"), n("apply")
+        open_case(F); page.locator("#sf-dlg-save").dblclick()
+        expect_closed_applied("6", F["id"], None)
+        if n("preview") - p0 != 1 or n("apply") - a0 != 1:
+            err("6", f"double click sent {n('preview') - p0} previews / {n('apply') - a0} applies")
+        # 8 — დადასტურებამდე დაწყებული Preview-ის დაგვიანებული პასუხი (ვერსია ამასობაში შეიცვალა)
+        rvH = other(H, 75)
+        open_case(H); click(); expect_confirm("8", H["id"], rvH["adjustment_id"])
+        HOLD["preview"] = True; click(); wait_held()
+        page.locator("#sf-dlg-save").click(force=True)                   # busy (disabled) — იგნორირდება
+        rvH2 = other(H, 60)
+        HOLD["preview"] = False; release()
+        expect_confirm("8", H["id"], rvH2["adjustment_id"])
+        page.keyboard.press("Escape")
+
+        # საერთო: replace — მხოლოდ დადასტურების დაჭერის შემდეგ (1 და 3 — თითო)
+        reps = n("apply", True)
+        if reps != 2 or reps > allowed[0]:
+            err("all", f"replace requests {reps}, confirmation clicks {allowed[0]}, expected exactly 2", log)
+        report["states"]["replace-log"] = [k + (":replace" if b.get("mode") == "replace" else "") for k, b in log]
     except Exception as exc:  # noqa: BLE001
         report["errors"].append(f"{tag}: {type(exc).__name__}: {exc}")
     finally:
