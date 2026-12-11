@@ -1,0 +1,44 @@
+name: Statistics JS and plan tests
+
+on:
+  push:
+    branches: [ui/stats-visual-audit]
+    paths: [.github/workflows/stats-js-tests.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CANDIDATE_SHA: a32d5731461fa4ede322c4950869df85bae5bd8f
+      QCP_AGENT: "1"
+    defaults:
+      run:
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: a32d5731461fa4ede322c4950869df85bae5bd8f
+          path: candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          printf 'REVIEWED_SHA=%s\n' "$CANDIDATE_SHA"
+          node --version
+      - name: Executable JS test (checked answers period, 503 retry)
+        run: node --test tests/js/
+      - name: Plan fulfilment tests (node runner must not skip)
+        run: |
+          python -m pip install -q -r requirements.txt
+          python -m pytest -q -rs -p no:cacheprovider tests/test_plan_fulfilment.py | tee ../pytest.txt
+          ! grep -q SKIPPED ../pytest.txt
