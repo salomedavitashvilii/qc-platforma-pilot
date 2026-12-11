@@ -70,9 +70,10 @@
     return d;
   }
   const FETCH = {
-    async hist() {
+    async hist(my) {
       const g = ++stGen;
       const d = await api(API);
+      if (my !== SYNC.hist.seq) return;               // New refresh started while this history request was in flight.
       if (!d || !d.reasons) throw new Error('ისტორია ვერ წავიკითხე');   // ცარიელი / არასწორი პასუხი — დროებითი
       putState(d, g);
     },
@@ -88,7 +89,7 @@
     if (my !== p.seq) return;                         // ჩანაცვლდა — უფრო ახალი ჯაჭვი მუშაობს
     p.tries += 1;
     try {
-      await FETCH[key]();
+      await FETCH[key](my);
       if (my === p.seq) syncOk(key);
     } catch (e) {
       if (my !== p.seq) return;
