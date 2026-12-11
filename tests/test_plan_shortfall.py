@@ -302,8 +302,9 @@ def _move(db, items, to):
 
 def _items_on(db, day, op):
     from app.models import QcItem
-    return db.scalars(select(QcItem).where(QcItem.operator_id == op, func.date(QcItem.checked_at) == day.isoformat())
-                      .order_by(QcItem.id)).all()
+    lo = dt.datetime.combine(day, dt.time.min)
+    return db.scalars(select(QcItem).where(QcItem.operator_id == op, QcItem.checked_at >= lo,
+                                           QcItem.checked_at < lo + dt.timedelta(days=1)).order_by(QcItem.id)).all()
 
 
 def test_p2_protocol_date_change_rechecks_old_and_new_day_and_cleared_date(db, people):
@@ -364,6 +365,7 @@ def test_concurrent_background_update_during_save_with_old_preview_is_409(db, pe
     finally:
         t.join(10)
         bg.close()
+    db.expire_all()                                                    # ტესტის სესიის identity map — ბაზიდან
     assert r.status_code == 409 and not _active(db)
     assert _rows(db) == {(people["op"].id, JUL1): 20}
 
@@ -401,6 +403,7 @@ def test_concurrent_review_is_never_deleted_by_background(db, people):
         bg.close()
         mgr.close()
     assert "err" not in out, out.get("err")
+    db.expire_all()
     assert _rows(db) == {(people["op"].id, JUL1): 18}                  # არ წაშლილა, რიცხვი — განხილვისას არსებული
     assert _active(db)[(people["op"].id, JUL1)] == ("field", 50)
 
