@@ -114,6 +114,27 @@ table.ins-dec tfoot th, table.ins-dec tfoot td { border-top: 2px solid var(--bor
   .pl-hist-head .pl-q { margin-left: 0; width: 100%; }
 }
 
+/* „დღიური გეგმა“ (2026-12-11): ღილაკის მრიცხველი — იგივე .cnt.hot, რაც მენიუში (app.css); ვერშესრულების სია და შემთხვევა */
+.btn .cnt, .sf-card h2 .cnt { font-size: 11.5px; padding: 0 7px; border-radius: 999px; line-height: 20px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.btn .cnt { margin-left: 6px; }
+.btn .cnt.hot, .sf-card h2 .cnt.hot { background: var(--crit); color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--crit) 18%, transparent); }
+:root[data-theme="dark"] .btn .cnt.hot, :root[data-theme="dark"] .sf-card h2 .cnt.hot { color: var(--inverse); }
+.sf-card h2 { display: inline-flex; align-items: center; gap: 8px; }
+.sf-filters { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sf-filters .pl-q { margin-left: 0; width: 200px; }
+.sf-filters .pl-range input { width: 9.5em; }
+.sf-meta { margin: 0; padding: 6px 16px 8px; }
+.sf-t td { vertical-align: top; }
+.sf-t .pl-act { text-align: right; }
+.tag.sf-pend { background: var(--warn-soft); color: var(--warn-ink); }
+.sf-case { grid-column: 1 / -1; display: block; margin: 0; }
+.sf-prev { margin-top: 4px; }
+@media (max-width: 860px) {
+  .sf-filters { margin-left: 0; width: 100%; }
+  .sf-filters .pl-q, .sf-filters .pl-range { width: 100%; }
+  .sf-filters .pl-range input { width: auto; }
+}
+
 /* გეგმური განახლება — მიმდინარეობის ინდიკატორი (stats.js → RS) */
 .stats-refreshing { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
 .stats-refreshing::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: stats-pulse 1.2s ease-in-out infinite; }

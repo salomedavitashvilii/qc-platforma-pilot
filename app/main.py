@@ -61,8 +61,9 @@ from .services.distribution_api import TABLES as _DIST_API_TABLES  # noqa: E402 
 from .services.pool import TABLES as _POOL_TABLES  # noqa: E402  (scripts/migrate_dist_pool.py)
 from .services.item_revert import TABLES as _REVERT_TABLES  # noqa: E402  (scripts/migrate_item_revert.py, T-072)
 from .services.mail import TABLES as _MAIL_TABLES  # noqa: E402  (scripts/migrate_mail.py, T-073)
+from .services.plan_shortfall import TABLES as _SHORTFALL_TABLES  # noqa: E402  (scripts/migrate_plan_shortfall.py)
 _MIGRATION_ONLY = (_ARCHIVE_TABLES + _DECISION_TABLES + _DEPUTY_TABLES + _BLOCK_ORDER_TABLES + _DIST_API_TABLES
-                   + _POOL_TABLES + _REVERT_TABLES + _MAIL_TABLES)
+                   + _POOL_TABLES + _REVERT_TABLES + _MAIL_TABLES + _SHORTFALL_TABLES)
 Base.metadata.create_all(engine, tables=[t for t in Base.metadata.sorted_tables if t.name not in _MIGRATION_ONLY])
 
 # 📊 T-040: სტატისტიკის snapshot-ების ფონური განახლება — სერვერის სიცოცხლის განმავლობაში (lifespan); გაჩერებისას
@@ -71,6 +72,7 @@ import contextlib  # noqa: E402
 
 from .services import stats_snapshots as _snap  # noqa: E402
 from .services import stats_scheduler as _stats_schedule  # noqa: E402
+from .services import plan_shortfall as _plan_shortfall  # noqa: E402  (21:00 — გეგმის ვერშესრულების გამოვლენა)
 
 _base_lifespan = app.router.lifespan_context
 
@@ -96,9 +98,11 @@ async def _lifespan(a):
         _warm_presence()
         _snap.background.start()
         _stats_schedule.background.start()
+        _plan_shortfall.background.start()
         try:
             yield state
         finally:
+            _plan_shortfall.background.shutdown()
             _stats_schedule.background.shutdown()
             _snap.background.shutdown()
 

@@ -1,7 +1,10 @@
 /* გეგმის კორექტირება — UI (2026-12-10). მონაცემი და უფლება მხოლოდ სერვერიდან (data-api, ნაგულისხმევი /api/stats/plan):
    GET → { can_edit, standard_per_day?, reasons[{code,label,default_pct}], operators[{id,name,active}], entries[…] }
    POST /preview → { version, conflicts }; POST → state + {group, created, replaced, skipped};
-   POST /revoke {group, active_ids} → state. */
+   POST /revoke {group, active_ids} → state.
+   გეგმის ვერშესრულება (2026-12-11): GET {API}/shortfalls → {available, pending, rows[{id, operator_id, name, day, checked, norm,
+   remaining, pct, status, review}], through, backfilled}. „კორექტირება“ — იგივე ფორმა, body.shortfall = შემთხვევის id
+   (ოპერატორი და დღე ფიქსირებულია); „კორექტირება არ ეკუთვნის“ — reason no_adjust (სერვერზე ვალდებულება 100%). */
 (function () {
   'use strict';
   const root = document.getElementById('plan-root');
@@ -12,7 +15,10 @@
   const dmy = (s) => (s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : '');
   const when = (s) => (s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)} ${s.slice(11, 16)}` : '');
   const today = root.dataset.today || new Date().toISOString().slice(0, 10);
-  let st = null, EDIT = false, editing = null, pctTouched = false, pendingPreview = null;
+  let st = null, EDIT = false, editing = null, pctTouched = false, pendingPreview = null, CASE = null;
+  const NO_ADJ = 'no_adjust';
+  const SF = { rows: [], view: 'pending', polls: 0 };
+  const fmt1 = (v) => (v == null ? '—' : String(Math.round(v * 10) / 10));
   const sel = new Set();
 
   async function api(path, body) {
@@ -23,7 +29,7 @@
     return j;
   }
   const opName = (id) => ((st.operators || []).find((o) => o.id === id) || { name: `#${id}` }).name;
-  const reason = (c) => ((st.reasons || []).find((r) => r.code === c) || {}).label || c;
+  const reason = (c) => (c === NO_ADJ ? 'კორექტირება არ ეკუთვნის' : ((st.reasons || []).find((r) => r.code === c) || {}).label || c);
   const obligation = (v) => v == null ? '—' : `${v}%`;
   const msg = (t, err) => { const m = $('#p-msg'); m.textContent = t || ''; m.classList.toggle('pl-err', !!err); };
 
@@ -53,14 +59,14 @@
           `<td data-label="მიზეზი">${esc(reason(e.reason))}</td><td data-label="%" class="num"><b>${obligation(e.pct)}</b></td>` +
           `<td data-label="შენიშვნა">${esc(e.comment || '')}</td>` +
           `<td data-label="შეიტანა" class="small">${esc(e.created_by || '')}<div class="muted">${when(e.created_at)}</div>${rvd}</td>` +
-          `<td class="nowrap pl-act">${EDIT && on ? `<button class="btn btn-ghost btn-sm" type="button" data-edit="${g.id}">რედაქტირება</button><button class="btn btn-ghost btn-sm" type="button" data-rv="${g.id}">გაუქმება</button>` : ''}</td></tr>`;
+          `<td class="nowrap pl-act">${EDIT && on ? `${e.reason === NO_ADJ ? '' : `<button class="btn btn-ghost btn-sm" type="button" data-edit="${g.id}">რედაქტირება</button>`}<button class="btn btn-ghost btn-sm" type="button" data-rv="${g.id}">გაუქმება</button>` : ''}</td></tr>`;
       }).join('') + '</tbody></table>';
   }
 
   // ── ოპერატორების ძებნადი მრავალჯერადი არჩევა (chip-ები) ─────────────────────────
   const qIn = () => $('#p-ops-q'), list = () => $('#p-ops-list');
   function chips() {
-    $('#p-chips').innerHTML = Array.from(sel).map((id) => `<span class="pl-chip">${esc(opName(id))}<button type="button" data-rm="${id}" aria-label="მოშორება: ${esc(opName(id))}">×</button></span>`).join('');
+    $('#p-chips').innerHTML = Array.from(sel).map((id) => `<span class="pl-chip">${esc(opName(id))}${CASE ? '' : `<button type="button" data-rm="${id}" aria-label="მოშორება: ${esc(opName(id))}">×</button>`}</span>`).join('');
   }
   function drawList() {
     const q = qIn().value.trim().toLowerCase();
@@ -72,29 +78,45 @@
   function toggleOp(id) { if (sel.has(id)) sel.delete(id); else sel.add(id); chips(); drawList(); }
 
   // ── ფორმა ───────────────────────────────────────────────────────
-  function syncQuick() { const v = Number($('#p-pct').value); document.querySelectorAll('#p-quick [data-q]').forEach((b) => b.setAttribute('aria-pressed', String($('#p-pct').value !== '' && Number(b.dataset.q) === v))); }
+  function syncQuick() { const v = Number($('#p-pct').value); document.querySelectorAll('#p-quick [data-q]').forEach((b) => b.setAttribute('aria-pressed', String($('#p-pct').value !== '' && Number(b.dataset.q) === v))); casePreview(); }
+  // შემთხვევა ფორმაში: ფაქტი, სტანდარტული გეგმა და — შენახვამდე — კორექტირებული გეგმა / შესრულება (ნორმა × ვალდებულება)
+  function casePreview() {
+    const box = $('#p-case'); if (!box) return;
+    if (!CASE) { box.hidden = true; return; }
+    const raw = $('#p-pct').value, pct = raw === '' ? null : Math.max(0, Math.min(100, Number(raw)));
+    const plan = pct == null ? null : CASE.norm * pct / 100;
+    const done = plan ? 100 * CASE.checked / plan : null;
+    box.innerHTML = `<b>${esc(CASE.name)}</b> · ${dmy(CASE.day)} · შემოწმებული <b>${CASE.checked}</b> · სტანდარტული გეგმა <b>${CASE.norm}</b> (${fmt1(CASE.pct)}%)` +
+      `<div class="sf-prev">კორექტირებით: გეგმა <b>${plan == null ? '—' : fmt1(plan)}</b> · შესრულება <b class="${done == null ? '' : done >= 100 ? 'pl-ok' : done < 80 ? 'pl-low' : ''}">${done == null ? (plan === 0 ? '— (გეგმა 0)' : '—') : fmt1(done) + '%'}</b></div>` +
+      (CASE.review ? `<div class="muted small">განხილულია: ${esc(CASE.review.label)} ${CASE.review.pct}% · ${esc(CASE.review.by || '')} ${when(CASE.review.at)} — შენახვა ჩაანაცვლებს ამ დღის კორექტირებას</div>` : '');
+    box.hidden = false;
+  }
   function setPct(v, touched) { $('#p-pct').value = v === '' || v === undefined || v === null ? '' : Math.max(0, Math.min(100, Math.round(Number(v) || 0))); if (touched) pctTouched = true; syncQuick(); }
   const defPct = () => { const r = (st.reasons || []).find((x) => x.code === $('#p-reason').value); return r && r.default_pct !== undefined ? r.default_pct : ''; };
-  function payload() {
-    return { operators: Array.from(sel), date_from: $('#p-from').value, date_to: $('#p-to').value || $('#p-from').value,
-      reason: $('#p-reason').value, pct: Number($('#p-pct').value), comment: $('#p-note').value.trim(), edit_group: editing };
+  function payload(noadj) {
+    const b = { operators: Array.from(sel), date_from: $('#p-from').value, date_to: $('#p-to').value || $('#p-from').value,
+      reason: noadj ? NO_ADJ : $('#p-reason').value, pct: noadj ? 100 : Number($('#p-pct').value), comment: $('#p-note').value.trim(), edit_group: editing };
+    if (CASE) b.shortfall = CASE.id;
+    return b;
   }
   function invalid(b) {
     if (!b.operators.length) return 'აირჩიეთ მინიმუმ ერთი ოპერატორი.';
     if (!b.date_from) return 'მიუთითეთ პერიოდი.';
     if (b.date_to < b.date_from) return '„მდე“ თარიღი „დან“-ზე ადრეა.';
     if (!b.reason) return 'აირჩიეთ მიზეზი.';
-    if ($('#p-pct').value === '' || b.pct < 0 || b.pct > 100) return 'ვალდებულება — 0-დან 100%-მდე.';
+    if (b.reason !== NO_ADJ && ($('#p-pct').value === '' || b.pct < 0 || b.pct > 100)) return 'ვალდებულება — 0-დან 100%-მდე.';
     return '';
   }
   function resetForm() {
-    editing = null; pendingPreview = null; pctTouched = false; sel.clear(); chips(); $('#p-form').reset();
+    editing = null; pendingPreview = null; pctTouched = false; CASE = null; sel.clear(); chips(); $('#p-form').reset();
     $('#p-from').value = today; $('#p-to').value = today;
+    ['#p-from', '#p-to', '#p-ops-q'].forEach((s) => { $(s).disabled = false; });
+    $('#p-noadj').hidden = true; $('#p-case').hidden = true;
     $('#p-form-h').textContent = 'ახალი კორექტირება'; $('#p-cancel').hidden = true; $('#p-conf').hidden = true;
     setPct(defPct(), false);
   }
-  async function save(mode) {
-    const body = payload(), bad = invalid(body), key = JSON.stringify(body);
+  async function save(mode, noadj) {
+    const body = payload(noadj), bad = invalid(body), key = JSON.stringify(body), wasCase = !!CASE;
     if (bad) { msg(bad, true); return; }
     $('#p-save').disabled = true;
     try {
@@ -110,7 +132,7 @@
         version = pv.version;
         const conf = pv.conflicts || [];
         if (conf.length) {
-          pendingPreview = { key, version };
+          pendingPreview = { key, version, noadj: !!noadj };
           const box = $('#p-conf');
           box.innerHTML = `<b>${conf.length} დღეს უკვე აქვს კორექტირება:</b> ${esc(conf.slice(0, 3).map((c) => `${c.operator} ${dmy(c.day)} — ${c.existing_label || ''} ${obligation(c.existing?.pct)}`).join('; '))}${conf.length > 3 ? ' …' : ''}` +
             '<div class="pl-conf-act"><button class="btn btn-primary btn-sm" type="button" data-mode="replace">ჩანაცვლება</button><button class="btn btn-secondary btn-sm" type="button" data-mode="skip">მხოლოდ თავისუფალი დღეები</button><button class="btn btn-ghost btn-sm" type="button" data-mode="">გაუქმება</button></div>';
@@ -121,7 +143,8 @@
       const r = await api(API, { ...body, version, mode: mode || undefined });
       st = r;
       resetForm(); render();
-      msg(`შენახულია: ${r.created || 0} დღე${r.replaced ? ` · ჩანაცვლდა ${r.replaced}` : ''}${r.skipped ? ` · გამოტოვდა ${r.skipped}` : ''}`);
+      msg(noadj ? 'შემთხვევა განხილულია: კორექტირება არ ეკუთვნის.' : `შენახულია: ${r.created || 0} დღე${r.replaced ? ` · ჩანაცვლდა ${r.replaced}` : ''}${r.skipped ? ` · გამოტოვდა ${r.skipped}` : ''}`);
+      if (wasCase) { loadSF(); $('#sf-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     } catch (e) { msg(e.message, true); } finally { $('#p-save').disabled = false; }
   }
 
@@ -132,7 +155,8 @@
     $('#p-pct').addEventListener('input', () => { pctTouched = true; syncQuick(); });
     $('#p-quick').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b) setPct(b.dataset.q, true); });
     $('#p-form').addEventListener('submit', (e) => { e.preventDefault(); $('#p-conf').hidden = true; msg(''); save(null); });
-    $('#p-conf').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (!b) return; $('#p-conf').hidden = true; if (b.dataset.mode) save(b.dataset.mode); });
+    $('#p-conf').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (!b) return; $('#p-conf').hidden = true; if (b.dataset.mode) save(b.dataset.mode, pendingPreview && pendingPreview.noadj); });
+    $('#p-noadj').addEventListener('click', () => { $('#p-conf').hidden = true; msg(''); save(null, true); });
     $('#p-cancel').addEventListener('click', () => { resetForm(); msg(''); });
     const q = qIn();
     q.addEventListener('focus', () => openList(true));
@@ -179,6 +203,57 @@
     }
   });
 
+  // ── გეგმის ვერშესრულება: სია (განსახილველი / განხილული / ყველა), ძებნა, თარიღები ─────────────────────
+  function openCase(row) {
+    if (!EDIT || !row) return;
+    resetForm();
+    CASE = row; sel.add(row.operator_id); chips();
+    $('#p-from').value = row.day; $('#p-to').value = row.day;
+    ['#p-from', '#p-to', '#p-ops-q'].forEach((s) => { $(s).disabled = true; });
+    const rv = row.review;
+    if (rv && rv.reason !== NO_ADJ && (st.reasons || []).some((r) => r.code === rv.reason)) { $('#p-reason').value = rv.reason; setPct(rv.pct, true); $('#p-note').value = rv.comment || ''; }
+    else setPct(defPct(), false);
+    $('#p-form-h').textContent = rv ? 'შემთხვევის ხელახლა განხილვა' : 'შემთხვევის კორექტირება';
+    $('#p-cancel').hidden = false; $('#p-noadj').hidden = false; msg('');
+    casePreview();
+    $('#p-form-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function renderSF() {
+    const q = $('#sf-q').value.trim().toLowerCase(), from = $('#sf-from').value, to = $('#sf-to').value;
+    const rows = SF.rows.filter((r) => (SF.view === 'all' || r.status === SF.view) && (!q || r.name.toLowerCase().includes(q)) &&
+      (!from || r.day >= from) && (!to || r.day <= to));
+    document.querySelectorAll('#sf-view [data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === SF.view)));
+    if (!rows.length) {
+      $('#sf-list').innerHTML = `<div class="empty">${SF.view === 'pending' && !q && !from && !to ? 'განსახილველი შემთხვევა არ არის.' : 'შემთხვევა ვერ მოიძებნა.'}</div>`;
+      return;
+    }
+    $('#sf-list').innerHTML = '<table class="data cards sf-t"><thead><tr><th>თანამშრომელი</th><th>თარიღი</th><th class="num">შემოწმებული</th><th class="num">გეგმა</th><th class="num">დარჩა</th><th class="num">შესრულება</th><th>სტატუსი</th><th><span class="sr-only">მოქმედება</span></th></tr></thead><tbody>' +
+      rows.map((r) => {
+        const rv = r.review;
+        const status = rv ? `<span class="tag">განხილული</span><div class="muted small">${esc(rv.label)}${rv.reason === NO_ADJ ? '' : ` · ${rv.pct}%`}${rv.adjusted_pct != null && rv.reason !== NO_ADJ ? ` → ${fmt1(rv.adjusted_pct)}%` : ''}</div>` : '<span class="tag sf-pend">განსახილველი</span>';
+        return `<tr><td data-label="თანამშრომელი"><b>${esc(r.name)}</b></td><td data-label="თარიღი" class="nowrap">${dmy(r.day)}</td>` +
+          `<td data-label="შემოწმებული" class="num">${r.checked}</td><td data-label="გეგმა" class="num">${r.norm}</td><td data-label="დარჩა" class="num">${r.remaining}</td>` +
+          `<td data-label="შესრულება" class="num"><span class="${r.pct < 80 ? 'pl-low' : ''}">${fmt1(r.pct)}%</span></td><td data-label="სტატუსი">${status}</td>` +
+          `<td class="nowrap pl-act">${EDIT ? `<button class="btn ${rv ? 'btn-ghost' : 'btn-secondary'} btn-sm" type="button" data-case="${r.id}">${rv ? 'შესწორება' : 'კორექტირება'}</button>` : ''}</td></tr>`;
+      }).join('') + '</tbody></table>';
+  }
+  async function loadSF() {
+    let d;
+    try { d = await api(`${API}/shortfalls`); } catch (e) { $('#sf-card').hidden = false; $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    if (!d.available) { $('#sf-card').hidden = true; return; }
+    $('#sf-card').hidden = false;
+    SF.rows = d.rows || [];
+    const b = $('#sf-pending'); b.textContent = d.pending; b.hidden = !d.pending; b.setAttribute('aria-label', `${d.pending} განსახილველი შემთხვევა`);
+    $('#sf-meta').textContent = d.backfilled
+      ? `სია ავტომატურად ივსება ყოველდღე ${d.close_at || '21:00'}-ზე (თბილისის დრო). ბოლოს დამუშავებული დღე: ${dmy(d.through)}. ერთი თანამშრომელი × ერთი დღე = ერთი შემთხვევა.`
+      : `ისტორია (${dmy(d.start || '2026-05-01')}-იდან) ივსება ავტომატურად — რამდენიმე წუთში.`;
+    if (!d.backfilled && SF.polls++ < 20) setTimeout(loadSF, 20000);
+    renderSF();
+  }
+  $('#sf-view').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { SF.view = b.dataset.v; renderSF(); } });
+  ['#sf-q', '#sf-from', '#sf-to'].forEach((s) => $(s).addEventListener('input', renderSF));
+  $('#sf-list').addEventListener('click', (e) => { const b = e.target.closest('[data-case]'); if (b) openCase(SF.rows.find((r) => String(r.id) === b.dataset.case)); });
+
   (async function init() {
     try {
       st = await api(API);
@@ -186,5 +261,6 @@
       if (EDIT) { $('#p-form-card').hidden = false; bindForm(); }
       render();
     } catch (e) { $('#p-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    loadSF();
   })();
 })();

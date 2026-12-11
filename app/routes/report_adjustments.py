@@ -18,6 +18,7 @@ from ..db import get_db
 from ..security import require, same_origin
 from ..services import report_adjustments as RA
 from ..services import plan_adjustments as PA
+from ..services import plan_shortfall as SF
 from .common import redirect, render
 
 router = APIRouter()
@@ -95,6 +96,20 @@ async def _plan_body(request: Request):
 def plan_state(response: Response, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
     response.headers["Cache-Control"] = "no-store"
     return PA.state(db, ctx.role)
+
+
+@router.get(PLAN_API + "/shortfalls")
+def plan_shortfalls(response: Response, ctx=Depends(require(*RA.MANAGERS)), db=Depends(get_db, scope="function")):
+    """გეგმის ვერშესრულების შემთხვევები (plan_shortfall) — QC მენეჯერისა და ადმინის საერთო სია. ისტორიული შევსება
+    ფონურია; უკვე შევსებულზე გამოტოვებული დღეები (სერვერს ეძინა) აქვე ივსება — მხოლოდ through..cutoff."""
+    response.headers["Cache-Control"] = "no-store"
+    if SF.present(db) and SF.enabled():
+        through = SF.state(db)["through"]
+        if through is None:
+            SF.background.poke()                      # პირველი შევსება — ფონურად (გვერდი არ ელოდება)
+        elif dt.date.fromisoformat(through) < SF.cutoff():
+            SF.run_due(db, max_chunks=2)
+    return SF.summary(db)
 
 
 def _plan_error(message, status):

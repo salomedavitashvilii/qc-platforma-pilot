@@ -810,6 +810,26 @@ class ReportAdjustment(Base):
     revoked_by: Mapped[User | None] = relationship(foreign_keys=[revoked_by_id])
 
 
+class PlanShortfall(Base):
+    """
+    დღიური გეგმის ვერშესრულება (2026-12-11): ოპერატორმა იმუშავა (≥ 2 შემოწმებული ოქმი), მაგრამ სტანდარტულ ნორმას
+    ვერ მიაღწია (services/plan_shortfall). ერთი ოპერატორი × ერთი დღე = ერთი ჩანაწერი (unique). განხილვა აქ არ ინახება:
+    შემთხვევა „განხილულია“, თუ იმავე ოპერატორს / დღეს report_adjustments-ში აქტიური კორექტირება აქვს (აუდიტი იქ).
+    მხოლოდ migration-ით იქმნება (scripts/migrate_plan_shortfall.py).
+    """
+    __tablename__ = "plan_shortfalls"
+    __table_args__ = (UniqueConstraint("operator_id", "day", name="uq_plan_shortfall_operator_day"),
+                      Index("ix_plan_shortfall_day", "day"))
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    operator_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    day: Mapped[dt.date] = mapped_column(Date)
+    checked: Mapped[int] = mapped_column(Integer)                     # შემოწმებული ოქმი (გამოვლენის / გადამოწმების დროს)
+    norm: Mapped[int] = mapped_column(Integer)                        # სტანდარტული დღიური ნორმა (25 / 35)
+    detected_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+
 # ══════════════════════════════════════════════════════════════════════
 #  ერთჯერადი ფორმის token — კომენტარის დუბლიკატისგან დაცვა (T-019, B-11)
 # ══════════════════════════════════════════════════════════════════════
