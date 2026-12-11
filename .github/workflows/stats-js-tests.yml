@@ -80,9 +80,9 @@ jobs:
           docker run -d --name bench --network host -v "$PWD/candidate:/srv/qc/candidate" -w /srv/qc/candidate python:3.12-slim sleep infinity
           docker exec bench python -m pip install -q -r requirements.txt
       - name: Seed synthetic data (no limits)
-        run: docker exec -e PGPASSWORD -e QCP_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_bench bench python scripts/bench_plan_shortfall.py --phase seed
+        run: docker exec -e PGPASSWORD -e QCP_SESSION_SECRET="$(openssl rand -hex 32)" -e QCP_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_bench bench python scripts/bench_plan_shortfall.py --phase seed
       - name: Measure backfill at 0.1 CPU / 256 MB (Render plan)
         run: |
           docker update --cpus 0.1 --memory 256m --memory-swap 256m bench
-          docker exec -e PGPASSWORD -e QCP_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_bench bench python scripts/bench_plan_shortfall.py --phase measure
+          docker exec -e PGPASSWORD -e QCP_SESSION_SECRET="$(openssl rand -hex 32)" -e QCP_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_bench bench python scripts/bench_plan_shortfall.py --phase measure
           docker stats --no-stream bench
