@@ -39,6 +39,7 @@ jobs:
         run: node --test tests/js/
       - name: Plan fulfilment tests (node runner must not skip)
         run: |
+          set -o pipefail
           python -m pip install -q -r requirements.txt
           python -m pytest -q -rs -p no:cacheprovider tests/test_plan_fulfilment.py | tee ../pytest.txt
           ! grep -q SKIPPED ../pytest.txt
