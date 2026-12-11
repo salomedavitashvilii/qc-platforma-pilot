@@ -418,11 +418,10 @@
     back.className = 'btn btn-secondary btn-sm qa-back';
     back.href = open.getAttribute('href') + '#c-m';
     back.innerHTML = src.querySelector('button[value="manager_reject"]').innerHTML;
-    open.after(back);
     const ok = src.querySelector('button[value="manager_approve"]').cloneNode(true);
     ok.className = 'btn btn-primary btn-sm qa-ok';
     ok.setAttribute('form', 'd-mgr');
-    open.after(ok);
+    open.before(ok, back);
     open.classList.replace('btn-primary', 'btn-ghost');
     open.classList.add('btn-sm', 'qa-open');
     foot.classList.add('has-acts');

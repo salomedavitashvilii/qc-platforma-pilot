@@ -922,7 +922,7 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .drawer-nav { display: inline-flex; gap: 2px; }
 /* სწრაფი ნახვის მოქმედებები: დადასტურება · დაბრუნება · ბარათის გახსნა — თანაბარი სვეტები; ↑ ↓ — ცალკე ჯგუფი */
 .drawer-foot.has-acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; padding: 12px 16px; }
-.drawer-foot.has-acts .btn:not([data-dmove]) { justify-content: center; text-align: center; white-space: normal; line-height: 1.2; min-width: 0; }
+.drawer-foot.has-acts .btn:not([data-dmove]) { justify-content: center; text-align: center; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; min-width: 0; }
 .drawer-foot.has-acts .qa-ok { order: 1; }
 .drawer-foot.has-acts .qa-back { order: 2; }
 .drawer-foot.has-acts .qa-open { order: 3; }
