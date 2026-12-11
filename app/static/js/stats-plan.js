@@ -425,7 +425,9 @@
   //   • busy — ღილაკი გამორთულია და მეორე დაჭერა იგნორირდება. სერვერის 409 დაცვა უცვლელია.
   let MC = null, mBack = null, mIdx = -1, SEQ = 0;
   const M = { sid: 0, op: 0, state: 'closed', ack: null };
-  const live = (sid, op) => M.sid === sid && M.op === op && M.state !== 'closed';
+  // ცოცხალია: იგივე სესია და ოპერაცია, არ გაუქმებულა და dialog.open (close event-ის მოლოდინის გარეშე — Codex QA, Cancellation Race)
+  const live = (sid, op) => M.sid === sid && M.op === op && M.state !== 'closed' && dlg().open === true;
+  function mCancel() { M.state = 'closed'; M.op = ++SEQ; M.ack = null; }   // ერთიანი გაუქმება — დახურვის ყველა გზისთვის, მაშინვე
   function mState(next) {
     M.state = next;
     const b = $('#sf-dlg-save');
@@ -487,7 +489,7 @@
     d.showModal();
     (pin.disabled ? rs : pin).focus();
   }
-  function closeDlg() { const d = dlg(); if (d.open) d.close(); }
+  function closeDlg() { mCancel(); const d = dlg(); if (d.open) d.close(); }   // ღილაკი „გაუქმება“, X, პროგრამული დახურვა
   function sfFocus(id) {                              // ფოკუსი — იგივე შემთხვევის ღილაკზე; თუ სიიდან გავიდა — იმავე ადგილას მყოფზე
     const bs = Array.from(document.querySelectorAll('#sf-list [data-case]'));
     const b = bs.find((x) => x.dataset.case === String(id)) || (mBack && mBack.isConnected ? mBack : null) || (mIdx >= 0 && bs.length ? bs[Math.min(mIdx, bs.length - 1)] : null);
@@ -535,6 +537,7 @@
               : 'შემთხვევა უკვე განხილულია სხვა მომხმარებლის მიერ. მონაცემები განახლდა. ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლების დადასტურება“, ან „გაუქმება“.', true);
         return;
       }
+      if (!live(sid, op)) return;                     // ბოლო შემოწმება — ჩაწერის მოთხოვნამდე await აღარ არის
       const r = await api(API, Object.assign({}, v.body, { version: pv.version }, sig ? { mode: 'replace' } : {}));
       if (r && r.reasons) { st = r; render(); }       // ისტორია — ახალი ჩანაწერით (გვერდის მდგომარეობა, არა Modal-ის)
       if (!live(sid, op)) { loadSF(); return; }       // Modal უკვე დაიხურა / ახალი გაიხსნა — მხოლოდ სია ახლდება
@@ -560,7 +563,12 @@
     mReasons();
     $('#sf-dlg-form').addEventListener('submit', (e) => { e.preventDefault(); mAct(); });
     d.addEventListener('click', (e) => { if (e.target.closest('[data-dlg-close]')) closeDlg(); });
-    d.addEventListener('close', () => { const id = MC && MC.id; M.state = 'closed'; M.op = ++SEQ; M.ack = null; MC = null; mMsg(''); sfFocus(id); });
+    d.addEventListener('cancel', () => mCancel());   // Esc — გაუქმება მაშინვე, close event-მდე
+    d.addEventListener('close', () => {              // დაგვიანებული close event ახლად გახსნილ Modal-ს არ ეხება
+      if (d.open) return;
+      mCancel();
+      const id = MC && MC.id; MC = null; mMsg(''); sfFocus(id);
+    });
     $('#sf-dlg-pct').addEventListener('input', () => { mMsg(''); mPreview(); });
     $('#sf-dlg-quick').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b && !b.disabled) { $('#sf-dlg-pct').value = b.dataset.q; mMsg(''); mPreview(); } });
     $('#sf-dlg-reason').addEventListener('change', () => { mMsg(''); mSyncReason(); });
