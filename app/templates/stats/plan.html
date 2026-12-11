@@ -13,7 +13,8 @@
 </div>
 <div id="plan-root" data-api="{{ plan_api_url or '/api/stats/plan' }}" data-today="{{ today.isoformat() if today else '' }}">
 {# გეგმის ვერშესრულება (services/plan_shortfall): GET {api}/shortfalls → {available, pending, rows[…], through, backfilled}.
-   QC მენეჯერისა და ადმინის საერთო სია; „კორექტირება“ ხსნის ქვემოთ არსებულ ფორმას (ოპერატორი და დღე — შემთხვევიდან). #}
+   QC მენეჯერისა და ადმინის საერთო სია; „კორექტირება“ / „შესწორება“ ხსნის კომპაქტურ ფანჯარას (#sf-dlg; ოპერატორი და დღე —
+   შემთხვევიდან). ძველ ბრაუზერში (<dialog>-ის გარეშე) — ქვემოთ არსებულ ფორმას. #}
 <div class="card sf-card" id="sf-card" hidden>
   <div class="card-head pl-hist-head">
     <h2>გეგმის ვერშესრულება <span class="cnt hot" id="sf-pending" hidden></span></h2>
@@ -21,15 +22,53 @@
     <div class="sf-filters">
       <input id="sf-q" type="search" class="pl-q" placeholder="თანამშრომელი…" aria-label="თანამშრომლის ძებნა">
       <span class="pl-range"><input id="sf-from" type="date" aria-label="თარიღი დან"><span aria-hidden="true">–</span><input id="sf-to" type="date" aria-label="თარიღი მდე"></span>
+      <button type="button" class="btn btn-ghost btn-sm sf-clear" id="sf-clear" data-clear disabled>ფილტრების გასუფთავება</button>
       <button type="button" class="btn btn-ghost btn-sm" id="sf-recheck" title="არჩეული დღეების შემოწმებული ოქმები ხელახლა დაითვლება (მაგ. მოგვიანებით შეცვლილი მონაცემი). განხილული შემთხვევები არ იცვლება.">ხელახლა დათვლა</button>
     </div>
   </div>
   <p class="sf-meta muted small" id="sf-meta"></p>
+  <p class="sf-done small" id="sf-done" role="status" hidden></p>
   <div class="card-body flush table-wrap" id="sf-list"><div class="empty">იტვირთება…</div></div>
 </div>
+{# შემთხვევის კორექტირება — კომპაქტური ფანჯარა (ნატიური <dialog>: Esc ხურავს, ფოკუსი ბრუნდება მწკრივის ღილაკზე).
+   მიზეზებში შვებულება / ბიულეტენი / დეიოფი არ არის (მხოლოდ აქ); „კორექტირება არ ეკუთვნის“ — ვალდებულება 100%. #}
+<dialog class="sf-dlg" id="sf-dlg" aria-labelledby="sf-dlg-h">
+  <form class="sf-dlg-box" id="sf-dlg-form" autocomplete="off" novalidate>
+    <div class="sf-dlg-head">
+      <h2 id="sf-dlg-h">შემთხვევის კორექტირება</h2>
+      <button type="button" class="icon-btn sf-dlg-x" data-dlg-close aria-label="დახურვა" title="დახურვა"><span aria-hidden="true">×</span></button>
+    </div>
+    <div class="sf-dlg-body">
+      <dl class="sf-dlg-info">
+        <div><dt>თანამშრომელი</dt><dd id="sf-dlg-name"></dd></div>
+        <div><dt>თარიღი</dt><dd id="sf-dlg-day"></dd></div>
+        <div><dt>შემოწმებული ოქმი</dt><dd id="sf-dlg-checked"></dd></div>
+        <div><dt>სტანდარტული გეგმა</dt><dd id="sf-dlg-norm"></dd></div>
+      </dl>
+      <p class="sf-dlg-was muted small" id="sf-dlg-was" hidden></p>
+      <div class="field">
+        <label class="label" for="sf-dlg-pct">ვალდებულება, %</label>
+        <div class="pl-pct-row">
+          <span class="pl-pct-in"><input id="sf-dlg-pct" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="0–100"><span aria-hidden="true">%</span></span>
+          <span class="seg" id="sf-dlg-quick" role="group" aria-label="სწრაფი არჩევანი"><button type="button" data-q="25" aria-pressed="false">25</button><button type="button" data-q="50" aria-pressed="false">50</button><button type="button" data-q="75" aria-pressed="false">75</button><button type="button" data-q="100" aria-pressed="false">100</button></span>
+        </div>
+      </div>
+      <div class="field"><label class="label" for="sf-dlg-reason">მიზეზი</label><select id="sf-dlg-reason"></select></div>
+      <div class="field"><label class="label" for="sf-dlg-note">კომენტარი <span class="muted small">(სურვილისამებრ)</span></label><input id="sf-dlg-note" type="text" maxlength="300"></div>
+      <div class="sf-dlg-prev" id="sf-dlg-prev" aria-live="polite"></div>
+      <p class="hint sf-dlg-msg" id="sf-dlg-msg" role="status"></p>
+    </div>
+    <div class="sf-dlg-foot">
+      <button type="button" class="btn btn-ghost" data-dlg-close>გაუქმება</button>
+      <button type="submit" class="btn btn-primary" id="sf-dlg-save">შენახვა</button>
+    </div>
+  </form>
+</dialog>
 <div class="card pl-card" id="p-form-card" hidden>
-  <div class="card-head"><h2 id="p-form-h">ახალი კორექტირება</h2><button class="btn btn-ghost btn-sm" type="button" id="p-cancel" hidden>რედაქტირების გაუქმება</button></div>
+<details class="pl-manual" id="p-manual">
+  <summary class="pl-manual-sum"><span class="pl-manual-t"><span class="pl-manual-h">ხელით კორექტირება</span><span class="muted small">ერთი ან რამდენიმე ოპერატორი, პერიოდი — შვებულება, ბიულეტენი, მივლინება და სხვა</span></span><span class="pl-manual-chev" aria-hidden="true"></span></summary>
   <div class="card-body">
+    <div class="pl-manual-bar"><h3 id="p-form-h">ახალი კორექტირება</h3><button class="btn btn-ghost btn-sm" type="button" id="p-cancel" hidden>რედაქტირების გაუქმება</button></div>
     <form class="pl-form" id="p-form" autocomplete="off" novalidate>
       <div class="field pl-ops">
         <label class="label" for="p-ops-q">QC ოპერატორ(ებ)ი</label>
@@ -58,6 +97,7 @@
     </form>
     <div class="notice warn pl-conf" id="p-conf" hidden></div>
   </div>
+</details>
 </div>
 <div class="card">
   <div class="card-head pl-hist-head"><h2>ისტორია</h2><span class="muted small" id="p-count"></span>

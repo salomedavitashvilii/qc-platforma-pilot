@@ -280,7 +280,9 @@ function plan() {
         setAttribute(k, v) { this.attrs[k] = String(v); },
         addEventListener(type, fn) { (this.on[type] = this.on[type] || []).push(fn); },
         classList: { toggle() {}, add() {}, remove() {} },
-        scrollIntoView() {},
+        scrollIntoView() {}, focus() {}, reset() {},
+        showModal() { this.open = true; },
+        close() { this.open = false; (this.on.close || []).forEach((fn) => fn({ target: this })); },
         closest() { return null; },
       });
     }
@@ -290,7 +292,8 @@ function plan() {
   root.dataset.api = '/api/stats/plan';
   root.dataset.today = '2026-12-11';
   doc.getElementById = (id) => (id === 'plan-root' ? root : null);
-  doc.querySelector = (s) => node(s);
+  root.insertBefore = (n) => { els.set("#" + n.id, n); };
+  doc.querySelector = (s) => (s === "#p-sync" ? els.get(s) || null : node(s));
   doc.querySelectorAll = () => [];
   doc.createElement = () => node(`new-${els.size}`);
   const ctx = vm.createContext({ document: doc, fetch: f.fetch, setTimeout: t.setTimeout, clearTimeout: t.clearTimeout,
@@ -301,6 +304,7 @@ function plan() {
     badge: () => String(node('#sf-pending').textContent),
     click(s) { (node(s).on.click || []).forEach((fn) => fn({ target: node(s) })); },   // პასუხს ტესტი ცალკე აბრუნებს
     posts: () => f.calls.filter((c) => c.method === 'POST'),
+    fire(s, type, target = node(s)) { (node(s).on[type] || []).forEach((fn) => fn({ target, preventDefault() {} })); },
   };
 }
 async function boot(h) {
@@ -386,4 +390,51 @@ test('plan page: loadSF while a list load is in flight joins it and runs exactly
   assert.equal(h.f.to(LIST_API).length, 2);
   assert.deepEqual(h.t.ms(), [20000]);
   assert.ok(h.t.max() <= 1, `ერთდროულად მაქსიმუმ ერთი ტაიმერი (იყო ${h.t.max()})`);
+});
+
+test('plan page: an in-flight history retry cannot roll back a newer successful save', async () => {
+  const h = plan();
+  const api = '/api/stats/plan';
+  const day = '2026-12-07';
+  const operators = [1, 2].map((id) => ({ id, name: 'Synthetic ' + id }));
+  const reasons = [{ code: 'field', label: 'Field' }];
+  const rows = operators.map(({ id, name }) => ({
+    id, operator_id: id, name, day, checked: 21, norm: 35, remaining: 14, pct: 60, status: 'pending',
+  }));
+  const state = (count) => ({
+    can_edit: true, operators, reasons, entries: operators.slice(0, count).map(({ id }) => ({
+      id, group: id, operator_id: id, day, reason: 'field', pct: 60, created_at: day,
+    })),
+  });
+  const submit = async (id) => {
+    h.fire('#sf-list', 'click', { closest: (s) => s === '[data-case]' ? { dataset: { case: String(id) } } : null });
+    h.el('#sf-dlg-reason').value = 'field';
+    h.el('#sf-dlg-pct').value = '60';
+    h.fire('#sf-dlg-form', 'submit');
+    const preview = h.posts().at(-1);
+    assert.equal(preview.url, api + '/preview');
+    await h.f.reply(preview, { version: String(id), conflicts: [] });
+    const save = h.posts().at(-1);
+    assert.equal(save.url, api);
+    return save;
+  };
+
+  await h.f.reply(h.f.to(api)[0], state(0));
+  await h.f.reply(h.f.to(LIST_API)[0], ready(2, { rows }));
+  await h.f.reply(await submit(1), state(1));
+  await h.f.reply(h.f.to(api).at(-1), { error: 'temporary' }, 503);
+  const secondSave = await submit(2);
+  assert.equal(await h.t.fire(), 1000);
+  const oldRetry = h.f.to(api).at(-1);
+
+  await h.f.reply(secondSave, state(2));
+  const fresh = h.f.to(api).at(-1);
+  assert.notEqual(fresh, oldRetry);
+  assert.equal(h.el('#p-count').textContent, '2 ჩანაწერი');
+
+  await h.f.reply(oldRetry, state(1));
+  assert.equal(h.el('#p-count').textContent, '2 ჩანაწერი');
+  await h.f.reply(fresh, state(2));
+  assert.equal(h.el('#p-count').textContent, '2 ჩანაწერი');
+  assert.equal(h.posts().filter((p) => p.url === api).length, 2);
 });

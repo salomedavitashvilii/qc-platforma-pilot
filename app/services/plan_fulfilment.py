@@ -95,7 +95,8 @@ def summarize(counts, obl, keep=None, adj_days=True) -> dict:
     plan = sum(norm(d) * obl.get(d, 1.0) for d in days)
     equiv = sum(obl.get(d, 1.0) for d in days)
     return {"plan": round(plan, 1), "plan_exact": plan, "plan_pct": round(100.0 * checked / plan, 1) if plan else None,
-            "equiv_days": round(equiv, 2), "adj_day_avg": round(checked / equiv, 1) if equiv else None}
+            "equiv_days": round(equiv, 2), "adj_day_avg": round(checked / equiv, 1) if equiv else None,
+            "adj_day_avg_exact": checked / equiv if equiv else None}
 
 
 def grouped(counts, obl, key, keep=None, adj_days=True) -> dict:
