@@ -416,10 +416,22 @@
   // განხილულზე ამ დღის არსებული კორექტირება ჩანაცვლდება (Preview-ის conflicts → mode 'replace'), როგორც ძველ ფორმაში.
   // შენახვის შემდეგ სია თავიდან იტვირთება (loadSF) — ფილტრები, დახარისხება და გვერდი რჩება (renderSF გვერდს ზღუდავს).
   const ZERO_KINDS = ['vacation', 'sick_leave', 'sick', 'day_off'];
-  let MC = null, mBusy = false, mGone = false, mBack = null, mIdx = -1, mAck = null;
-  // mAck — იმ კორექტირების(ების) აქტუალური ვერსია (id, მიზეზი, %, შექმნის დრო), რომლის ჩანაცვლებაც მომხმარებელმა უკვე
-  // იხილა: ნებისმიერი არსებული კორექტირების ჩანაცვლება — მხოლოდ ცალკე „ჩანაცვლების დადასტურებით“; ვერსია შეიცვალა →
-  // ხელახალი დადასტურება (Codex QA, 2026-12-11). შენახვისას სერვერის 409 დაცვა უცვლელია.
+  // ── Modal-ის state machine (Codex QA, 2026-12-11) ──────────────────────────────────────────────────────────────
+  // M.sid — Modal-ის სესია (ყოველ გახსნაზე ახალი); M.op — მიმდინარე ასინქრონული ოპერაცია. ყოველი await-ის შემდეგ live(sid, op)
+  // მოწმდება: ძველი სესიის / ოპერაციის პასუხი და მისი finally ახალ Modal-ს ვერ ეხება (დახურვა = ყველა ოპერაციის გავლენის გაუქმება).
+  // მდგომარეობები: idle → (save) busy → idle | confirm | gone;  confirm → (confirm) busy → done | confirm (ვერსია შეიცვალა).
+  //   • save — replace-ს არასოდეს აგზავნის: არსებული კორექტირება → confirm (მისი აქტუალური ვერსია M.ack-ში);
+  //   • confirm — replace მხოლოდ მაშინ, თუ ახალი Preview-ს კონფლიქტი ზუსტად M.ack-ია; სხვაგვარად — ხელახალი დადასტურება;
+  //   • busy — ღილაკი გამორთულია და მეორე დაჭერა იგნორირდება. სერვერის 409 დაცვა უცვლელია.
+  let MC = null, mBack = null, mIdx = -1, SEQ = 0;
+  const M = { sid: 0, op: 0, state: 'closed', ack: null };
+  const live = (sid, op) => M.sid === sid && M.op === op && M.state !== 'closed';
+  function mState(next) {
+    M.state = next;
+    const b = $('#sf-dlg-save');
+    b.disabled = next === 'busy' || next === 'gone';
+    b.textContent = next === 'confirm' || (next === 'busy' && M.ack) ? 'ჩანაცვლების დადასტურება' : 'შენახვა';
+  }
   const dlg = () => $('#sf-dlg');
   const mMsg = (t, err) => { const m = $('#sf-dlg-msg'); m.textContent = t || ''; m.classList.toggle('pl-err', !!err); };
   const mNoAdj = () => $('#sf-dlg-reason').value === NO_ADJ;
@@ -459,9 +471,8 @@
     if (!EDIT || !row) return;
     const d = dlg();
     if (typeof d.showModal !== 'function') { openCase(row); return; }   // ძველი ბრაუზერი — დიდი ფორმა
-    MC = row; mBusy = false; mGone = false; mBack = btn || null; $('#sf-done').hidden = true;
-    mAck = null;
-    $('#sf-dlg-save').textContent = 'შენახვა';
+    MC = row; mBack = btn || null; $('#sf-done').hidden = true;
+    M.sid = ++SEQ; M.op = ++SEQ; M.ack = null;           // ახალი სესია — ძველი ოპერაციები აღარ მოქმედებს
     mIdx = Array.from(document.querySelectorAll('#sf-list [data-case]')).indexOf(btn);
     $('#sf-dlg-form').reset();
     const pin = $('#sf-dlg-pct'), rs = $('#sf-dlg-reason'), rv = row.review;
@@ -472,69 +483,84 @@
       $('#sf-dlg-note').value = rv.comment || '';
     }
     mFill(); mMsg(''); mSyncReason();
-    $('#sf-dlg-save').disabled = false;
+    mState('idle');
     d.showModal();
     (pin.disabled ? rs : pin).focus();
   }
-  function closeDlg() { const d = dlg(); if (!mBusy && d.open) d.close(); }
+  function closeDlg() { const d = dlg(); if (d.open) d.close(); }
   function sfFocus(id) {                              // ფოკუსი — იგივე შემთხვევის ღილაკზე; თუ სიიდან გავიდა — იმავე ადგილას მყოფზე
     const bs = Array.from(document.querySelectorAll('#sf-list [data-case]'));
     const b = bs.find((x) => x.dataset.case === String(id)) || (mBack && mBack.isConnected ? mBack : null) || (mIdx >= 0 && bs.length ? bs[Math.min(mIdx, bs.length - 1)] : null);
     if (b) b.focus(); else { const v = $('#sf-view [aria-pressed="true"]'); if (v) v.focus(); }
   }
-  async function mRefresh(m) {                        // 409: ფაქტი შეიცვალა ან შემთხვევა მოიხსნა — სია და ფანჯარა ახალი მონაცემით
-    const id = MC && MC.id;
-    await loadSF();
-    const row = (SF.rows || []).find((r) => r.id === id);
-    if (row && MC) { MC = row; mFill(); mPreview(); mMsg(`${m} მონაცემები განახლდა — გადაამოწმეთ და შეინახეთ ხელახლა.`, true); }
-    else { mGone = true; mMsg(`${m} შემთხვევა სიაში აღარ არის — დახურეთ ფანჯარა.`, true); }
-  }
-  async function mSave() {
-    if (mBusy || mGone || !MC) return;
+  function mBody() {
     const row = MC, code = $('#sf-dlg-reason').value, noadj = code === NO_ADJ, raw = $('#sf-dlg-pct').value, pct = noadj ? 100 : Number(raw);
-    if (!code) { mMsg('აირჩიეთ მიზეზი.', true); $('#sf-dlg-reason').focus(); return; }
-    if (!noadj && (raw === '' || !Number.isInteger(pct) || pct < 0 || pct > 100)) { mMsg('ვალდებულება — მთელი რიცხვი 0-დან 100-მდე.', true); $('#sf-dlg-pct').focus(); return; }
-    const body = { operators: [row.operator_id], date_from: row.day, date_to: row.day, reason: code, pct,
-      comment: $('#sf-dlg-note').value.trim(), shortfall: row.id };
-    const label = reason(code);
-    mBusy = true; $('#sf-dlg-save').disabled = true; mMsg('ინახება…');
+    if (!code) { mMsg('აირჩიეთ მიზეზი.', true); $('#sf-dlg-reason').focus(); return null; }
+    if (!noadj && (raw === '' || !Number.isInteger(pct) || pct < 0 || pct > 100)) { mMsg('ვალდებულება — მთელი რიცხვი 0-დან 100-მდე.', true); $('#sf-dlg-pct').focus(); return null; }
+    return { row, code, noadj, pct, body: { operators: [row.operator_id], date_from: row.day, date_to: row.day, reason: code, pct,
+      comment: $('#sf-dlg-note').value.trim(), shortfall: row.id } };
+  }
+  const sigOf = (pv) => {                             // კონფლიქტური კორექტირების აქტუალური ვერსია
+    const c = (pv.conflicts || []).map((x) => x.existing || {});
+    return c.length ? JSON.stringify(c.map((x) => [x.id, x.reason, x.pct, x.created_at])) : null;
+  };
+  async function mRows(sid, op, id) {                 // სია ახლდება; Modal — მხოლოდ თუ სესია / ოპერაცია ისევ მიმდინარეა
+    await loadSF();
+    if (!live(sid, op)) return false;
+    const row = (SF.rows || []).find((r) => r.id === id);
+    if (!row) return false;
+    MC = row; mFill(); mPreview();
+    return true;
+  }
+  async function mAct() {                             // ერთადერთი შესასვლელი (submit): მოქმედება — დაჭერის მომენტის მდგომარეობით
+    if (M.state !== 'idle' && M.state !== 'confirm') return;          // busy / gone / closed — დაჭერა იგნორირდება
+    const confirm = M.state === 'confirm', ack = M.ack;
+    const v = mBody();
+    if (!v) return;
+    const sid = M.sid, op = M.op = ++SEQ;
+    mState('busy'); mMsg('ინახება…');
     try {
-      const pv = await api(`${API}/preview`, body);
-      const conf = (pv.conflicts || []).map((c) => c.existing || {});
-      const sig = conf.length ? JSON.stringify(conf.map((x) => [x.id, x.reason, x.pct, x.created_at])) : null;
-      if (sig && sig !== mAck) {                     // არსებული კორექტირება — ჩანაცვლება მხოლოდ ამ ვერსიის აშკარა დადასტურებით
-        const seen = row.review && conf.length === 1 && conf[0].id === row.review.adjustment_id;
-        const again = mAck !== null;
-        await loadSF();
-        const now = (SF.rows || []).find((x) => x.id === row.id);
-        if (now && MC) { MC = now; mFill(); mPreview(); }
-        mAck = sig;
-        $('#sf-dlg-save').textContent = 'ჩანაცვლების დადასტურება';
-        mMsg(again ? 'კორექტირება ამასობაში ისევ შეიცვალა. მონაცემები განახლდა — საჭიროა ხელახალი დადასტურება.'
-          : seen ? 'ამ დღეს უკვე აქვს კორექტირება. მისი ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლების დადასტურება“, ან „გაუქმება“.'
-            : 'შემთხვევა უკვე განხილულია სხვა მომხმარებლის მიერ. მონაცემები განახლდა. ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლების დადასტურება“, ან „გაუქმება“.', true);
+      const pv = await api(`${API}/preview`, v.body);
+      if (!live(sid, op)) return;
+      const sig = sigOf(pv);
+      if (sig && !(confirm && sig === ack)) {         // replace — მხოლოდ დადასტურებული, უცვლელი ვერსიისთვის
+        const seen = v.row.review && (pv.conflicts || []).length === 1 && pv.conflicts[0].existing.id === v.row.review.adjustment_id;
+        const ok = await mRows(sid, op, v.row.id);
+        if (!live(sid, op)) return;
+        M.ack = sig;
+        mState(ok ? 'confirm' : 'gone');
+        mMsg(!ok ? 'შემთხვევა სიაში აღარ არის — დახურეთ ფანჯარა.'
+          : confirm ? 'კორექტირება ამასობაში ისევ შეიცვალა. მონაცემები განახლდა — საჭიროა ხელახალი დადასტურება.'
+            : seen ? 'ამ დღეს უკვე აქვს კორექტირება. მისი ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლების დადასტურება“, ან „გაუქმება“.'
+              : 'შემთხვევა უკვე განხილულია სხვა მომხმარებლის მიერ. მონაცემები განახლდა. ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლების დადასტურება“, ან „გაუქმება“.', true);
         return;
       }
-      const r = await api(API, Object.assign({}, body, { version: pv.version }, sig ? { mode: 'replace' } : {}));
-      if (r && r.reasons) { st = r; render(); }       // ისტორია — ახალი ჩანაწერით
+      const r = await api(API, Object.assign({}, v.body, { version: pv.version }, sig ? { mode: 'replace' } : {}));
+      if (r && r.reasons) { st = r; render(); }       // ისტორია — ახალი ჩანაწერით (გვერდის მდგომარეობა, არა Modal-ის)
+      if (!live(sid, op)) { loadSF(); return; }       // Modal უკვე დაიხურა / ახალი გაიხსნა — მხოლოდ სია ახლდება
       const done = $('#sf-done');
-      done.textContent = `შენახულია: ${row.name} · ${dmy(row.day)} — ${label}${noadj ? '' : ` · ${pct}%`}.`;
+      done.textContent = `შენახულია: ${v.row.name} · ${dmy(v.row.day)} — ${reason(v.code)}${v.noadj ? '' : ` · ${v.pct}%`}.`;
       done.hidden = false;
-      mBusy = false; closeDlg();
+      closeDlg();
       await loadSF();                                 // შემთხვევა „განხილულში“ გადადის, ბეჯი ახლდება; ფილტრები / გვერდი რჩება
-      sfFocus(row.id);
+      if (M.sid === sid) sfFocus(v.row.id);
     } catch (e) {
-      if (e.status === 409) await mRefresh(e.message);
-      else mMsg(e.message, true);
-    } finally { mBusy = false; $('#sf-dlg-save').disabled = mGone; }
+      if (!live(sid, op)) return;
+      if (e.status === 409) {                         // სერვერის დაცვა: ფაქტი / ვერსია შეიცვალა
+        const ok = await mRows(sid, op, v.row.id);
+        if (!live(sid, op)) return;
+        M.ack = null;
+        mState(ok ? 'idle' : 'gone');
+        mMsg(ok ? `${e.message} მონაცემები განახლდა — გადაამოწმეთ და შეინახეთ ხელახლა.` : `${e.message} შემთხვევა სიაში აღარ არის — დახურეთ ფანჯარა.`, true);
+      } else { mState(confirm ? 'confirm' : 'idle'); mMsg(e.message, true); }
+    }
   }
   function bindDlg() {
     const d = dlg();
     mReasons();
-    $('#sf-dlg-form').addEventListener('submit', (e) => { e.preventDefault(); mSave(); });
+    $('#sf-dlg-form').addEventListener('submit', (e) => { e.preventDefault(); mAct(); });
     d.addEventListener('click', (e) => { if (e.target.closest('[data-dlg-close]')) closeDlg(); });
-    d.addEventListener('cancel', (e) => { if (mBusy) e.preventDefault(); });   // Esc — შენახვის დროს არა
-    d.addEventListener('close', () => { const id = MC && MC.id; MC = null; mMsg(''); sfFocus(id); });
+    d.addEventListener('close', () => { const id = MC && MC.id; M.state = 'closed'; M.op = ++SEQ; M.ack = null; MC = null; mMsg(''); sfFocus(id); });
     $('#sf-dlg-pct').addEventListener('input', () => { mMsg(''); mPreview(); });
     $('#sf-dlg-quick').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b && !b.disabled) { $('#sf-dlg-pct').value = b.dataset.q; mMsg(''); mPreview(); } });
     $('#sf-dlg-reason').addEventListener('change', () => { mMsg(''); mSyncReason(); });
