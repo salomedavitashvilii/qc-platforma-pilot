@@ -164,7 +164,13 @@
     }, true);
   }
 
-  const CHK = { def: true, unit: 'week', off: 0, from: '', to: '', data: null, err: '', seq: 0, gen: null };
+  // მონაცემი / შეცდომა / 503-ის ავტომატური ცდა — stats-chk-load.js (CL); აქ — მხოლოდ არჩეული პერიოდი
+  const CL = window.QCP_CHK_LOADER && window.QCP_CHK_LOADER.create({
+    get: (path, r, fresh) => { const api = window.QCP_STATS_API, q = api.params(); q.set('date_from', r[0]); q.set('date_to', r[1]); return api.get(path, q, fresh).then((x) => x.data); },
+    changed: () => draw(),
+  });
+  const CHK = { def: true, unit: 'week', off: 0, from: '', to: '', gen: null,
+    get data() { return CL ? CL.state.data : null; }, get err() { return CL ? CL.state.err : ''; } };
   // snapshot-ის თაობა: გეგმური რეჟიმი — ბოლო წარმატებული განახლება; ძველი რეჟიმი — გამოთვლის დრო
   const chkGen = (d) => (d && (d.last_successful_refresh_at || d.computed_at)) || null;
   const isoD = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
@@ -177,15 +183,11 @@
     const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
     return [isoD(mon), isoD(sun)];
   }
-  async function chkLoad(fresh) {                                 // fresh — ახალი snapshot: ძველი რჩება ეკრანზე, ქეში არ გამოიყენება
-    const api = window.QCP_STATS_API, r = chkRange(), seq = ++CHK.seq;
-    if (!fresh) { CHK.data = null; CHK.err = ''; }
-    if (CHK.def || !r || !api) { CHK.def = true; CHK.data = null; CHK.err = ''; draw(); return; }
+  function chkLoad(fresh) {                                       // fresh — ახალი snapshot: ძველი რჩება ეკრანზე, ქეში არ გამოიყენება
+    const r = chkRange();
+    if (CHK.def || !r || !window.QCP_STATS_API || !CL) { CHK.def = true; if (CL) CL.reset(); draw(); return; }
+    CL.load(r, fresh);                                            // ძველი პერიოდის ცდა უქმდება (stats-chk-load.js)
     if (!fresh) draw();                                           // „იტვირთება…“
-    const q = api.params(); q.set('date_from', r[0]); q.set('date_to', r[1]);
-    try { const { data } = await api.get('/api/stats/checked-answers', q, fresh); if (seq !== CHK.seq) return; CHK.data = data; CHK.err = ''; }
-    catch (e) { if (seq !== CHK.seq) return; CHK.data = null; CHK.err = e && e.status === 503 ? 'სერვერი დატვირთულია — სცადეთ ცოტა ხანში.' : 'პერიოდის მონაცემი ვერ ჩაიტვირთა.'; }
-    draw();
   }
   function chkNavPaint(ca) {
     const nav = $('chk-nav'); if (!nav) return;
@@ -325,7 +327,7 @@
       CHK.def = false; chkLoad();
     });
   }
-  window.addEventListener('qcp:filters', () => { CHK.def = true; CHK.off = 0; CHK.data = null; CHK.err = ''; CHK.seq++; });
+  window.addEventListener('qcp:filters', () => { CHK.def = true; CHK.off = 0; if (CL) CL.reset(); });
   navOn('dec-nav', (a) => { ui.decOff = a === 'prev' ? (ui.decOff || 0) + 1 : a === 'next' ? Math.max(0, (ui.decOff || 0) - 1) : 0; save(); draw(); });
   if (rsSec) {
     tabs('rs-tabs', rsSec, 'rsTab');

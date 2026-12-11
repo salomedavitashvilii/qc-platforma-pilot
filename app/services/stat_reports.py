@@ -135,7 +135,7 @@ def build(db, ctx, f, kind) -> dict:
             col_days[op][pos[col_of(d)]].add(d)
     # ერთი ოპერატორი — მხოლოდ თუ სიაში (operators) რამდენიმე არ არის არჩეული; რამდენიმეზე `operator` = ბოლო მნიშვნელობაა
     only = int(f["operator"]) if str(f.get("operator") or "").isdigit() and not f.get("operators") else None
-    ids, ops = _operators(db, set(total) | PF.planned_operators(db, since, hi), only)   # გეგმა > 0, შემოწმებული 0
+    ids, ops = _operators(db, set(total) | PF.operators_for(db, f, since, hi), only)   # გეგმა > 0, შემოწმებული 0
     if f.get("operators"):
         ids = [i for i in ids if i in set(f["operators"])]
     rows = []
@@ -152,12 +152,12 @@ def build(db, ctx, f, kind) -> dict:
                                         for k, v in enumerate(per[i])]})
     # გეგმის შესრულება (services/plan_fulfilment): პერიოდი since..hi — როგორც „სულ“ და საშუალო; სვეტზე — მისი დღეები
     obl = PF.obligations(db, [r["operator_id"] for r in rows], since, hi)
-    wk = f.get("weekdays_only")
+    wk, adj = f.get("weekdays_only"), not PF.item_filtered(f)     # ოქმის ფილტრი — დღე მხოლოდ კორექტირებით არა (P2-02)
     for r in rows:
         cnt, ob = daycnt.get(r["operator_id"], {}), obl.get(r["operator_id"], {})
-        r.update(PF.summarize(cnt, ob))
+        r.update(PF.summarize(cnt, ob, adj_days=adj))
         per = PF.grouped(cnt, ob, key=lambda d: col_of(d) if col_of(d) in pos else None,
-                         keep=lambda d: lo <= d <= hi and not (wk and d.weekday() >= 5))
+                         keep=lambda d: lo <= d <= hi and not (wk and d.weekday() >= 5), adj_days=adj)
         r["col_plan_pct"] = [per.get(c["key"], {}).get("plan_pct") for c in cols]
     col_tot = [sum(r["values"][k] for r in rows) for k in range(len(cols))]
     if kind == "daily":                                       # დაბრუნებული პასუხების დამუშავება (2026-11-18)
@@ -415,12 +415,13 @@ def full_report(db, ctx, f, source=None) -> dict:
     tot = {r["operator_id"]: r["total"] for r in whole["rows"]}
     known = {r["operator_id"] for r in daily["rows"]}
     extra = [r for r in whole["rows"] if r["operator_id"] not in known]
+    adj = not PF.item_filtered(f)                 # იგივე ფილტრის წესი, რაც build-ში (P2-02)
     obl = PF.obligations(db, [r["operator_id"] for r in extra], since, hi)
     for r in extra:                               # ვინც მხოლოდ since-მდე მუშაობდა — სტრიქონი მაინც (ჯამი სრულია)
         ob = obl.get(r["operator_id"], {})        # გეგმა — since..hi (იგივე, რაც საშუალოს სვეტში); since-მდე მუშაობა არ ითვლება
-        per = PF.grouped({}, ob, key=lambda d: d.isoformat(), keep=lambda d: lo <= d <= hi)
+        per = PF.grouped({}, ob, key=lambda d: d.isoformat(), keep=lambda d: lo <= d <= hi, adj_days=adj)
         daily["rows"].append({**r, "active_day_avg": 0, "active_day_avg_exact": 0,
-                              **PF.summarize({}, ob, keep=lambda d: since <= d <= hi),
+                              **PF.summarize({}, ob, keep=lambda d: since <= d <= hi, adj_days=adj),
                               "col_plan_pct": [per.get(c["key"], {}).get("plan_pct") for c in daily["columns"]]})
     show_err = scope_errors(ctx)
     rates = error_rates(db, ctx, f, tot_from, hi) if show_err else {}

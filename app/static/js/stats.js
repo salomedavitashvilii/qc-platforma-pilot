@@ -344,6 +344,7 @@
         const e = new Error(r.status); e.status = r.status;
         if (r.status === 503) {                                    // T-040: დატვირთულია — Retry-After + სერვერის ტექსტი
           e.retryAfter = retryAfterSec(r.headers.get('Retry-After'));
+          e.retryAfterHeader = r.headers.get('Retry-After');      // null — სათაური არ არის (stats-chk-load.js: backoff)
           try { const b = await r.json(); if (b && typeof b.error === 'string') e.msg = b.error; } catch (x) { /* სხეული არ არის */ }
         }
         throw e;

@@ -62,15 +62,33 @@ ITEM_FILTERS = ("kind", "manager", "surveyor", "zone", "verdict", "state", "cad"
 
 
 def item_filtered(f) -> bool:
-    """ოქმის ნიშნით ფილტრი (ზონა, ვერდიქტი, მენეჯერი…, ისტორიული წყარო): კორექტირება ოქმს არ ეკუთვნის — ასეთ ფილტრზე
-    ძირითადი ცხრილი ისევ მხოლოდ შესაბამისი ოქმების მქონე ოპერატორებს აჩვენებს."""
+    """ოქმის ნიშნით ფილტრი: ზონა, ოქმი, ვერდიქტი, მენეჯერი… ან წყარო „ახალი“ / „ისტორიული“. კორექტირებას ზონა, ოქმი და
+    წყარო არ აქვს (არც ვანიჭებთ) — ასეთ ფილტრზე გეგმაში მხოლოდ ფილტრის შესაბამისი შემოწმებული დღეები ითვლება
+    (ვალდებულება იმ დღეებზე — როგორც ყოველთვის), დღე მხოლოდ კორექტირებით კი არა. ერთი წესი: ძირითადი სტატისტიკა,
+    რეპორტი / Excel, შედარება (P2-02)."""
     from . import stats as S
-    return any(f.get(k) for k in ITEM_FILTERS) or f.get("source") == S.SOURCE_LEGACY
+    return any(f.get(k) for k in ITEM_FILTERS) or f.get("source") in (S.SOURCE_NEW, S.SOURCE_LEGACY)
 
 
-def summarize(counts, obl, keep=None) -> dict:
-    """counts — {day: შემოწმებული}, obl — {day: 0..1}; keep(day) — სვეტის / პერიოდის შეზღუდვა."""
-    days = {d for d, c in counts.items() if c} | {d for d in obl if d.weekday() < 5}
+def operators_for(db, f, lo=None, hi=None) -> set:
+    """planned_operators — მხოლოდ ოქმის ფილტრის გარეშე; ოპერატორის არჩევანი (operator / operators) ინარჩუნდება."""
+    if item_filtered(f):
+        return set()
+    from . import stats as S
+    sel = S.operator_ids(f)
+    out = planned_operators(db, lo, hi)
+    return out & sel if sel else out
+
+
+def _days(counts, obl, adj_days):
+    worked = {d for d, c in counts.items() if c}
+    return worked | {d for d in obl if d.weekday() < 5} if adj_days else worked
+
+
+def summarize(counts, obl, keep=None, adj_days=True) -> dict:
+    """counts — {day: შემოწმებული}, obl — {day: 0..1}; keep(day) — სვეტის / პერიოდის შეზღუდვა;
+    adj_days=False (ოქმის ფილტრი, item_filtered) — დღე მხოლოდ კორექტირებით არ ითვლება."""
+    days = _days(counts, obl, adj_days)
     if keep is not None:
         days = {d for d in days if keep(d)}
     checked = sum(counts.get(d, 0) for d in days)
@@ -80,10 +98,10 @@ def summarize(counts, obl, keep=None) -> dict:
             "equiv_days": round(equiv, 2), "adj_day_avg": round(checked / equiv, 1) if equiv else None}
 
 
-def grouped(counts, obl, key, keep=None) -> dict:
+def grouped(counts, obl, key, keep=None, adj_days=True) -> dict:
     """summarize() ერთი გავლით, ჯგუფებად: key(day) → სვეტი / bucket (None — არ ითვლება)."""
     acc = {}
-    for d in {d for d, c in counts.items() if c} | {d for d in obl if d.weekday() < 5}:
+    for d in _days(counts, obl, adj_days):
         if keep is not None and not keep(d):
             continue
         k = key(d)

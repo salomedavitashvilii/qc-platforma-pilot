@@ -6,6 +6,8 @@ import datetime as dt
 import io
 from pathlib import Path
 
+import pytest
+
 from openpyxl import load_workbook
 
 from app import domain as D
@@ -142,40 +144,66 @@ def test_p2_01_period_percent_uses_exact_plan_not_rounded_rows(db, people):
 
 
 def _plan_only(db, people):
-    """op2 — დადებითი ვალდებულება (01.07, 50% → გეგმა 17.5), შემოწმებული 0, არააქტიური ანგარიში."""
-    people["op2"].active = False
-    db.add(ReportAdjustment(operator_id=people["op2"].id, day=JUL, kind="field", obligation_pct=50))
-    db.add(ReportAdjustment(operator_id=people["op"].id, day=JUL, kind=D.ADJ_VACATION))   # მხოლოდ 0% — გეგმა 0
+    """op2 — კორექტირება 29.06 (ნორმა 25 × 50% → გეგმა 12.5), შემოწმებული 0. op — ერთი ნამდვილი შემოწმებული ოქმი."""
+    db.add(ReportAdjustment(operator_id=people["op2"].id, day=JUN, kind="field", obligation_pct=50))
+    _checked(db, people, 1, JUN)
     db.commit()
 
 
-def test_p2_02_plan_only_operator_is_shown_everywhere_with_zero_percent(db, people):
-    _plan_only(db, people)
-    qcm = login(people["qcm"], D.QC_MANAGER)
-    q = "date_from=2026-06-29&date_to=2026-07-03&source=all"
-    o2 = people["op2"].id
-    srow = _row(qcm.get(f"/api/stats?{q}").json()["operators"], o2, "id")
-    assert srow and (srow["checked"], srow["plan"], srow["plan_pct"]) == (0, 17.5, 0.0)
-    rrow = _row(qcm.get(f"/api/stats/reports/daily?{q}").json()["rows"], o2)
-    assert rrow and (rrow["total"], rrow["plan"], rrow["plan_pct"]) == (0, 17.5, 0.0)
-    crow = _row(qcm.get(f"/api/stats/operators?{q}&by=week").json()["operators"], o2, "id")
-    assert crow and (crow["totals"]["plan"], crow["totals"]["plan_pct"]) == (17.5, 0.0)
-    # მხოლოდ 0%-იანი კორექტირება (შვებულება) — დამატებითი სტრიქონი ძირითად სტატისტიკაში არ ჩნდება
-    assert _row(qcm.get(f"/api/stats?{q}").json()["operators"], people["op"].id, "id") is None
+Q2 = "date_from=2026-06-29&date_to=2026-07-03"
 
 
-def test_p2_02_keeps_role_scope_and_filters(db, people):
+def _plan_views(client, q, user):
+    """(გეგმა, %) ოთხ ადგილას: ძირითადი სტატისტიკა, რეპორტი, შედარება, Excel; სტრიქონი არ არის → None."""
+    main = _row(client.get(f"/api/stats?{q}").json()["operators"], user.id, "id")
+    rep = _row(client.get(f"/api/stats/reports/daily?{q}").json()["rows"], user.id)
+    cmp = _row(client.get(f"/api/stats/operators?{q}&by=week").json()["operators"], user.id, "id")
+    ws = load_workbook(io.BytesIO(client.get(f"/stats/reports/daily.xlsx?{q}").content)).worksheets[0]
+    head = [c.value for c in ws[1]]
+    xl = next(([c.value for c in r] for r in ws.iter_rows(min_row=2) if r[0].value == user.full_name), None)
+    return {"main": main and (main["plan"], main["plan_pct"]),
+            "report": rep and (rep["plan"], rep["plan_pct"]),
+            "compare": cmp and (cmp["totals"]["plan"], cmp["totals"]["plan_pct"]),
+            "excel": xl and (xl[head.index("გეგმა (ოქმი)")], xl[head.index("გეგმის შესრულება %")])}
+
+
+def _no_plan(v):
+    """სტრიქონი არ ჩანს, ან ჩანს (აქტიური ოპერატორი — რეპორტი / შედარება) გეგმის გარეშე."""
+    return v is None or (v[0] in (0, None) and v[1] in (None, "—"))
+
+
+@pytest.mark.parametrize("extra", ["", "&source=all", "&operator={op2}"])
+def test_p2_02_plan_only_operator_shown_without_item_filter(db, people, extra):
     _plan_only(db, people)
-    q = "date_from=2026-06-29&date_to=2026-07-03&source=all"
-    o2 = people["op2"].id
     qcm = login(people["qcm"], D.QC_MANAGER)
-    assert _row(qcm.get(f"/api/stats?{q}&zone=99").json()["operators"], o2, "id") is None          # ოქმის ფილტრი
-    assert _row(qcm.get(f"/api/stats?{q}&operator={people['op'].id}").json()["operators"], o2, "id") is None
-    assert _row(qcm.get(f"/api/stats?{q}&operator={o2}").json()["operators"], o2, "id") is not None
-    own = login(people["op"], D.QC_OPERATOR).get(f"/api/stats?{q}").json()["operators"]             # სხვისი — არა
-    assert all(r["id"] == people["op"].id for r in own)
-    assert login(people["mgr"], D.FIELD_MANAGER).get(f"/api/stats?{q}").json().get("operators", []) == []
-    assert login(people["mgr"], D.FIELD_MANAGER).get(f"/api/stats/reports/daily?{q}").status_code == 403
+    v = _plan_views(qcm, Q2 + extra.format(op2=people["op2"].id), people["op2"])
+    assert v == {"main": (12.5, 0.0), "report": (12.5, 0.0), "compare": (12.5, 0.0), "excel": (12.5, 0)}, v
+
+
+@pytest.mark.parametrize("extra", ["&zone=99", "&protocol=NO-SUCH-1", "&source=legacy", "&source=new"])
+def test_p2_02_item_filter_hides_adjustment_only_plan_everywhere(db, people, extra):
+    """კორექტირებას ზონა / ოქმი / წყარო არ აქვს — შეუსაბამო ფილტრზე მისი გეგმა არსად ჩანს (ერთი წესი ოთხ ადგილას)."""
+    _plan_only(db, people)
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    v = _plan_views(qcm, Q2 + extra, people["op2"])
+    assert v["main"] is None and all(_no_plan(x) for x in v.values()), v
+    if extra == "&source=new":                    # ნამდვილი შემოწმება ფილტრს შეესაბამება — მისი გეგმა რჩება
+        assert _plan_views(qcm, Q2 + extra, people["op"])["main"] == (25, 4.0)
+
+
+def test_p2_02_operator_selection_and_role_scope(db, people):
+    _plan_only(db, people)
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    other = _plan_views(qcm, f"{Q2}&operator={people['op'].id}", people["op2"])     # სხვა ოპერატორი არჩეული
+    assert other == {"main": None, "report": None, "compare": None, "excel": None}, other
+    own = login(people["op"], D.QC_OPERATOR)                                       # QC ოპერატორი — მხოლოდ საკუთარი
+    assert [r["id"] for r in own.get(f"/api/stats?{Q2}").json()["operators"]] == [people["op"].id]
+    assert own.get(f"/api/stats/reports/daily?{Q2}").status_code == 403
+    assert own.get(f"/api/stats/operators?{Q2}").status_code == 403
+    mgr = login(people["mgr"], D.FIELD_MANAGER)
+    assert mgr.get(f"/api/stats?{Q2}").json().get("operators", []) == []
+    assert mgr.get(f"/api/stats/reports/daily?{Q2}").status_code == 403
+    assert mgr.get(f"/api/stats/operators?{Q2}").status_code == 403
 
 
 def test_p2_03_full_report_plan_columns_use_only_their_period(db, people):
@@ -202,13 +230,25 @@ def test_p2_03_full_report_plan_columns_use_only_their_period(db, people):
     assert "„გეგმა (ოქმი)“ და „გეგმის შესრულება %“ — იგივე პერიოდი (2026-07-01-იდან 2026-07-10-მდე)" in notes
 
 
-def test_p2_04_new_snapshot_reloads_the_chosen_section_period():
-    """ახალი გამოქვეყნებული snapshot → checked-answers-ის არჩეული პერიოდი თავიდან (იგივე პერიოდი, ქეშის გარეშე);
-    მთლიანი /api/stats არ ითხოვება."""
+def test_p2_04_section_period_wiring():
+    """ახალი snapshot → checked-answers-ის არჩეული პერიოდი თავიდან (stats-chk-load.js; ქცევა — tests/js, node --test)."""
     assert "get: (api, qs, fresh) => getJSON(api, qs, !!fresh, () => true)" in JS_STATS
+    assert "e.retryAfterHeader = r.headers.get('Retry-After');" in JS_STATS
     assert "d.last_successful_refresh_at || d.computed_at" in JS_INS
     assert "if (prev && g && g !== prev && !CHK.def) chkLoad(true);" in JS_INS
-    assert "window.addEventListener('qcp:stats', (e) => onStats(e.detail));" in JS_INS
-    body = JS_INS.split("async function chkLoad(fresh)")[1].split("function chkNavPaint")[0]
-    assert "api.get('/api/stats/checked-answers', q, fresh)" in body and "chkRange()" in body
-    assert "CHK.off" not in body and "CHK.unit =" not in body and "/api/stats'" not in body   # პერიოდი არ იცვლება
+    assert "window.QCP_CHK_LOADER.create(" in JS_INS and "CL.load(r, fresh);" in JS_INS and "CL.reset()" in JS_INS
+    assert "CHK.seq" not in JS_INS and "CHK.data =" not in JS_INS                # ერთი წყარო — CL.state
+    html = (ROOT / "app" / "templates" / "stats" / "index.html").read_text(encoding="utf-8")
+    assert html.index("/static/js/stats-chk-load.js") < html.index("/static/js/stats-insights.js")
+
+
+def test_p2_04_retry_behaviour_node():
+    """შესრულებადი JS ტესტი (node --test): წარმატება → ახალი snapshot → 503 → ძველი რჩება → ცდა → განახლება."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node არ არის — tests/js CI-ში ეშვება")
+    r = subprocess.run([node, "--test", str(ROOT / "tests" / "js" / "stats_chk_load.test.cjs")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr

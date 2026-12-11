@@ -521,9 +521,7 @@ def by_operator(db, ctx, f):
     ids = set(counted) | set(rc) | set(readiness) | set(passed)
     from . import plan_fulfilment as PF
     plan_lo, plan_hi = _day(f.get("date_from")), min(_day(f.get("date_to")) or stats_today(), stats_today())
-    if not PF.item_filtered(f):                     # გეგმა > 0, შემოწმებული 0 — ოპერატორი მაინც ჩანს (რეპორტი / შედარება)
-        planned = PF.planned_operators(db, plan_lo, plan_hi)
-        ids |= planned & operator_ids(f) if operator_ids(f) else planned
+    ids |= PF.operators_for(db, f, plan_lo, plan_hi)   # გეგმა > 0, შემოწმებული 0 — ჩანს ოქმის ფილტრის გარეშე (P2-02)
     if ctx.role == D.QC_OPERATOR:
         ids &= {ctx.user.id}
     names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(ids - {None}))).all())
@@ -537,7 +535,7 @@ def by_operator(db, ctx, f):
              "passed": passed.get(uid, 0), "pending": readiness[uid].get(D.PENDING, 0),
              "returned_to_check": readiness[uid].get(D.AWAITING_QC, 0), "active_days": len(active[uid])}
         d["daily_avg"] = round(d["checked"] / d["active_days"], 1) if d["active_days"] else 0
-        pf = PF.summarize(daycnt.get(uid, {}), obl.get(uid, {}))
+        pf = PF.summarize(daycnt.get(uid, {}), obl.get(uid, {}), adj_days=not PF.item_filtered(f))
         d.update(plan=pf["plan"], plan_exact=pf["plan_exact"], plan_pct=pf["plan_pct"], adj_daily_avg=pf["adj_day_avg"],
                  equiv_days=pf["equiv_days"])
         for v in D.FINAL_VERDICTS:

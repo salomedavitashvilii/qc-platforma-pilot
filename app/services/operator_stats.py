@@ -159,7 +159,7 @@ def _series(db, ctx, f, by="week") -> dict:
 
     ops = {u.id: u for u in db.scalars(select(User).join(UserRole).where(UserRole.role == D.QC_OPERATOR))}
     from . import plan_fulfilment as PF
-    ids = {i for i, u in ops.items() if u.active} | {i for i in data if i is not None} | PF.planned_operators(db, lo, hi)
+    ids = {i for i, u in ops.items() if u.active} | {i for i in data if i is not None} | PF.operators_for(db, f, lo, hi)
     if selected:
         ids &= selected
     missing = ids - set(ops)
@@ -167,6 +167,7 @@ def _series(db, ctx, f, by="week") -> dict:
         ops.update({u.id: u for u in db.scalars(select(User).where(User.id.in_(missing)))})
     total_days = (hi - lo).days + 1
     obl = PF.obligations(db, ids | set(data), lo, hi)
+    adj = not PF.item_filtered(f)                            # ოქმის ფილტრი — დღე მხოლოდ კორექტირებით არა (P2-02)
 
     def pack(op):
         d, active = data.get(op, zero), active_days.get(op, set())
@@ -185,10 +186,10 @@ def _series(db, ctx, f, by="week") -> dict:
         totals["daily_avg"] = round(totals["checked"] / len(active), 1) if active else 0
         totals["active_days"] = len(active or ())
         cnt, ob = daycnt.get(op, {}), obl.get(op, {})
-        per = PF.grouped(cnt, ob, key=lambda d: _bucket(d, by), keep=lambda d: lo <= d <= hi)
+        per = PF.grouped(cnt, ob, key=lambda d: _bucket(d, by), keep=lambda d: lo <= d <= hi, adj_days=adj)
         ser["plan_pct"] = [per.get(k, {}).get("plan_pct") for k in keys]
         ser["adj_daily_avg"] = [per.get(k, {}).get("adj_day_avg") for k in keys]
-        whole = PF.summarize(cnt, ob, keep=lambda d: lo <= d <= hi)
+        whole = PF.summarize(cnt, ob, keep=lambda d: lo <= d <= hi, adj_days=adj)
         totals["plan_pct"], totals["adj_daily_avg"], totals["plan"] = whole["plan_pct"], whole["adj_day_avg"], whole["plan"]
         return totals, ser
 
