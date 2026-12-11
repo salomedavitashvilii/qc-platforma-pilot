@@ -29,6 +29,29 @@
     if (!r.ok) { const err = new Error((j && (j.error || j.detail)) || `შეცდომა (${r.status})`); err.status = r.status; throw err; }
     return j;
   }
+  // ── გვერდის მდგომარეობა (ისტორია, მიზეზები): ერთიანი განახლება generation-ით (Codex QA, Stale Response Race) ──
+  // ყოველ მოთხოვნას (GET ან ჩაწერის პასუხი) გაგზავნისას ეძლევა gen; მდგომარეობა იწერება მხოლოდ თუ gen > უკვე ჩაწერილი —
+  // დაგვიანებული პასუხი უფრო ახალს ვერ გადაწერს. ყოველი წარმატებული ჩაწერის შემდეგ — სერვერის აქტუალური მდგომარეობის
+  // ხელახლა მიღება (refreshAll: ისტორია + შემთხვევების სია და ბეჯი), ამიტომ ძველი პასუხის იგნორირება შედეგს არ კარგავს.
+  let stGen = 0, stDone = 0;
+  function putState(d, g) {
+    if (!d || !d.reasons || g <= stDone) return false;
+    stDone = g; st = d; render();
+    return true;
+  }
+  async function loadState() {
+    const g = ++stGen;
+    try { putState(await api(API), g); } catch (e) { /* ჩავარდა — უფრო ახალი / წინა მდგომარეობა რჩება; შემდეგი განახლება */ }
+  }
+  async function write(path, body) {                  // ჩაწერა: პასუხი — თავისი gen-ით; შემდეგ აქტუალური მდგომარეობა
+    const g = ++stGen;
+    const r = await api(path, body);
+    putState(r, g);
+    refreshAll();
+    return r;
+  }
+  let sfFresh = null;                                // ბოლო ჩაწერის შემდეგ დაწყებული სიის მოთხოვნა
+  function refreshAll() { loadState(); sfFresh = loadSF(true); }
   const opName = (id) => ((st.operators || []).find((o) => o.id === id) || { name: `#${id}` }).name;
   const reason = (c) => (c === NO_ADJ ? 'კორექტირება არ ეკუთვნის' : ((st.reasons || []).find((r) => r.code === c) || {}).label || c);
   const obligation = (v) => v == null ? '—' : `${v}%`;
@@ -144,11 +167,10 @@
         }
       }
       pendingPreview = null;
-      const r = await api(API, { ...body, version, mode: mode || undefined });
-      st = r;
+      const r = await write(API, { ...body, version, mode: mode || undefined });
       resetForm(); render();
       msg(noadj ? 'შემთხვევა განხილულია: კორექტირება არ ეკუთვნის.' : `შენახულია: ${r.created || 0} დღე${r.replaced ? ` · ჩანაცვლდა ${r.replaced}` : ''}${r.skipped ? ` · გამოტოვდა ${r.skipped}` : ''}`);
-      if (wasCase) { loadSF(); $('#sf-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      if (wasCase) { $('#sf-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     } catch (e) {
       if (e.status === 409 && wasCase) { await refreshCase(); msg(`${e.message} მონაცემები განახლდა — გადაამოწმეთ და შეინახეთ ხელახლა.`, true); }
       else msg(e.message, true);
@@ -205,8 +227,7 @@
       const group = groups().find((g) => g.id === Number(rv.dataset.rv));
       if (!group) return;
       try {
-        st = await api(`${API}/revoke`, { group: group.id, active_ids: group.act.map((i) => i.id) });
-        render();
+        await write(`${API}/revoke`, { group: group.id, active_ids: group.act.map((i) => i.id) });
       } catch (x) { $('#p-list').insertAdjacentHTML('afterbegin', `<p class="notice warn">${esc(x.message)}</p>`); }
     }
   });
@@ -365,13 +386,20 @@
       sfLater(sfCount, 300000);
     });
   }
-  function loadSF() {
-    if (sfBusy && sfBusy.list) { sfAgain = true; return sfBusy.p; }   // მიმდინარე სიას უერთდება + ერთხელ კიდევ მის შემდეგ
+  function loadSF(fresh) {                           // fresh: ჩაწერის შემდეგ — მიმდინარე (ჩაწერამდე გაგზავნილ) სიას ანაცვლებს, არ უერთდება
+    if (!fresh && sfBusy && sfBusy.list) { sfAgain = true; return sfBusy.p; }   // მიმდინარე სიას უერთდება + ერთხელ კიდევ
+    if (fresh) sfAgain = false;                       // ახალი მოთხოვნა ყველა წინა თხოვნას ფარავს
     return sfRun(true, sfList);
   }
   async function sfList(live) {
     let d;
-    try { d = await api(`${API}/shortfalls`); } catch (e) { if (!live()) return; $('#sf-card').hidden = false; $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; sfLater(loadSF, 60000); return; }
+    try { d = await api(`${API}/shortfalls`); } catch (e) {
+      if (!live()) return;                            // მოძველებული — უფრო ახალი მოთხოვნა უკვე მიმდინარეობს
+      $('#sf-card').hidden = false;
+      if (SF.rows) $('#sf-meta').textContent = `სია ვერ განახლდა (${e.message}) — ნაჩვენებია ბოლო მიღებული მონაცემი; ცდა გაგრძელდება.`;
+      else $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`;   // მიღებული მონაცემი არ იკარგება
+      sfLater(loadSF, 60000); return;
+    }
     if (!live()) return;
     if (!d.available) { $('#sf-card').hidden = true; return; }
     $('#sf-card').hidden = false;
@@ -538,14 +566,13 @@
         return;
       }
       if (!live(sid, op)) return;                     // ბოლო შემოწმება — ჩაწერის მოთხოვნამდე await აღარ არის
-      const r = await api(API, Object.assign({}, v.body, { version: pv.version }, sig ? { mode: 'replace' } : {}));
-      if (r && r.reasons) { st = r; render(); }       // ისტორია — ახალი ჩანაწერით (გვერდის მდგომარეობა, არა Modal-ის)
-      if (!live(sid, op)) { loadSF(); return; }       // Modal უკვე დაიხურა / ახალი გაიხსნა — მხოლოდ სია ახლდება
+      await write(API, Object.assign({}, v.body, { version: pv.version }, sig ? { mode: 'replace' } : {}));   // + refreshAll
+      if (!live(sid, op)) return;                     // Modal უკვე დაიხურა / ახალი გაიხსნა — სია write()-მა უკვე განაახლა
       const done = $('#sf-done');
       done.textContent = `შენახულია: ${v.row.name} · ${dmy(v.row.day)} — ${reason(v.code)}${v.noadj ? '' : ` · ${v.pct}%`}.`;
       done.hidden = false;
       closeDlg();
-      await loadSF();                                 // შემთხვევა „განხილულში“ გადადის, ბეჯი ახლდება; ფილტრები / გვერდი რჩება
+      await sfFresh;                                  // write()-ის განახლება — შემთხვევა „განხილულში“ გადადის, ბეჯი ახლდება; ფილტრები / გვერდი რჩება
       if (M.sid === sid) sfFocus(v.row.id);
     } catch (e) {
       if (!live(sid, op)) return;
@@ -576,8 +603,10 @@
 
   (async function init() {
     try {
-      st = await api(API);
-      EDIT = !!st.can_edit;
+      const g = ++stGen;
+      const d = await api(API);
+      EDIT = !!d.can_edit;
+      if (g > stDone) { stDone = g; st = d; }        // პირველი მდგომარეობა — bindForm / bindDlg-მდე (მიზეზები)
       if (EDIT) { $('#p-form-card').hidden = false; bindForm(); bindDlg(); }
       render();
     } catch (e) { $('#p-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
