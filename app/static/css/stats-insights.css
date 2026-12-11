@@ -211,13 +211,117 @@ table.rep td.pl-ok, table.rep td.pl-low { font-weight: 600; }
 /* შემოწმებული პასუხები, დღიური: ახალი კვირის საზღვარი */
 table.hm-t th.wk-start, table.hm-t td.wk-start { border-left: 2px solid var(--border-strong, var(--hairline)); }
 
-/* „დღიური გეგმა“ — ფილტრები და დახარისხება მობილურსა და პლანშეტზე (≤ 1100px ცხრილის სათაური იმალება); desktop — უცვლელი */
+/* „დღიური გეგმა“ (2026-12-11, დახვეწა): სათაური — ტექსტი + პატარა ნიშანი (↕ / ▲ / ▼, CSS-ით th[aria-sort]-დან),
+   ღილაკის სტილის გარეშე; ფილტრის ველები — კომპაქტური და ერთნაირი; გვერდები — მარცხნივ ზომა, მარჯვნივ ნავიგაცია და რაოდენობა */
+.sf-t thead tr:first-child th { border-bottom: 0; padding-bottom: 6px; }
+.sf-t thead .sf-sort { display: inline-flex; align-items: center; gap: 6px; margin: -3px -6px; padding: 3px 6px; border: 0; border-radius: 6px;
+  background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; white-space: nowrap;
+  transition: color var(--t-fast), background var(--t-fast); }
+.sf-t thead .sf-sort:hover { color: var(--text); background: var(--sunk); }
+.sf-t thead .sf-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sf-t .sf-dir { display: inline-flex; flex-direction: column; gap: 2px; flex: none; }
+.sf-t .sf-dir::before, .sf-t .sf-dir::after { content: ""; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; opacity: .4;
+  transition: opacity var(--t-fast); }
+.sf-t .sf-dir::before { border-bottom: 4px solid currentColor; }
+.sf-t .sf-dir::after { border-top: 4px solid currentColor; }
+.sf-t .sf-sort:hover .sf-dir::before, .sf-t .sf-sort:hover .sf-dir::after { opacity: .75; }
+.sf-t th[aria-sort="ascending"] .sf-sort, .sf-t th[aria-sort="descending"] .sf-sort { color: var(--text); }
+.sf-t th[aria-sort="ascending"] .sf-dir, .sf-t th[aria-sort="descending"] .sf-dir { color: var(--accent); }
+.sf-t th[aria-sort="ascending"] .sf-dir::before, .sf-t th[aria-sort="descending"] .sf-dir::after { opacity: 1; }
+.sf-t th[aria-sort="ascending"] .sf-dir::after, .sf-t th[aria-sort="descending"] .sf-dir::before { opacity: 0; }
+.sf-t thead .sf-frow th { padding-top: 0; padding-bottom: 8px; }
+.sf-t thead .sf-frow .sf-f { height: 28px; min-height: 28px; min-width: 56px; padding: 3px 8px; border-radius: 7px; border-color: var(--hairline);
+  font-size: 12px; font-weight: 400; letter-spacing: normal; }
+.sf-t thead .sf-frow .sf-f:hover { border-color: var(--border-strong); }
+.sf-t thead .sf-frow .sf-f:focus { border-color: var(--accent); }
+.sf-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 16px;
+  border-top: 1px solid var(--hairline); font-size: 12.5px; color: var(--muted); }
+.sf-size { display: inline-flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
+.sf-pager select { width: auto; flex: none; }
+.sf-nav { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.sf-range { margin-right: 4px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sf-pg { min-width: 31px; padding: 0; font-size: 17px; line-height: 1; }
+.sf-done { margin: 0; padding: 0 16px 8px; color: var(--good-ink); }
+.sf-done[hidden] { display: none; }
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) {
+  .sf-pager select { min-height: 31px; padding-top: 0; padding-bottom: 0; font-size: 12.5px; }
+}
+
+/* ფილტრები და დახარისხება მობილურსა და პლანშეტზე (≤ 1100px ცხრილის სათაური იმალება); desktop — უცვლელი */
 .sf-mob { display: none; }
+.sf-mob-chev, .pl-manual-chev { flex: none; width: 8px; height: 8px; margin-left: auto; border-right: 1.75px solid var(--muted);
+  border-bottom: 1.75px solid var(--muted); transform: translateY(-2px) rotate(45deg); transition: transform var(--t-fast); }
+.sf-mob[open] .sf-mob-chev, .pl-manual[open] .pl-manual-chev { transform: translateY(2px) rotate(-135deg); }
 @media (max-width: 1100px) {
   .sf-mob { display: block; margin: 10px 10px 0; border: 1px solid var(--hairline); border-radius: 12px; background: var(--card); }
-  .sf-mob > summary { cursor: pointer; padding: 10px 14px; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
-  .sf-mob-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; padding: 0 14px 14px; align-items: end; }
-  .sf-mob-body label { display: grid; gap: 4px; font-size: 13px; grid-column: 1 / -1; }
-  .sf-mob-body .sf-mob-sort { grid-column: 1; }
-  .sf-mob-body input, .sf-mob-body select, .sf-mob-body .btn { min-height: 44px; width: 100%; }
+  .sf-mob > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px;
+    font-size: 13.5px; font-weight: 600; }
+  .sf-mob > summary::-webkit-details-marker { display: none; }
+  .sf-mob > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
+  .sf-mob[open] > summary { border-bottom: 1px solid var(--hairline); }
+  .sf-mob-n { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+    font-size: 11.5px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+  .sf-mob-n[hidden] { display: none; }
+  .sf-mob-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 12px 14px 14px; align-items: end; }
+  .sf-mob-body label { display: grid; gap: 4px; min-width: 0; }
+  .sf-mob-body label > span { font-size: 11.5px; font-weight: 650; letter-spacing: .04em; color: var(--muted); }
+  .sf-mob-sort { grid-column: 1; }
+  .sf-mob-dir { white-space: nowrap; }
+  .sf-mob-fs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .sf-mob-fs label:first-child { grid-column: 1 / -1; }
+  .sf-mob-clear { grid-column: 1 / -1; justify-self: start; }
+  .sf-mob-body input, .sf-mob-body select { min-height: 44px; width: 100%; }
+  .sf-mob-body .btn { min-height: 44px; }
+  .sf-pager { padding: 4px 10px 12px; border-top: 0; }
+}
+@media (min-width: 761px) and (max-width: 1100px) { .sf-mob-fs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* შემთხვევის ფანჯარა (#sf-dlg) — პატარა, ეკრანის შუაში; ≤ 760px — ქვედა ფურცელი */
+.sf-dlg { width: min(440px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 32px); padding: 0; border: 0;
+  border-radius: var(--radius-lg); background: var(--card); color: var(--text); box-shadow: var(--shadow-3), 0 0 0 1px var(--ring);
+  overflow: auto; overscroll-behavior: contain; }
+.sf-dlg::backdrop { background: rgba(10, 12, 18, .45); }
+html:has(.sf-dlg[open]) { overflow: hidden; }
+.sf-dlg-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 18px; border-bottom: 1px solid var(--hairline); }
+.sf-dlg-head h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 650; }
+.sf-dlg-x { font-size: 22px; line-height: 1; }
+.sf-dlg-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sf-dlg-body { display: grid; gap: 12px; padding: 14px 18px 4px; }
+.sf-dlg-body .field { margin: 0; }
+.sf-dlg-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 0; padding: 10px 12px;
+  border-radius: var(--radius); background: var(--sunk); }
+.sf-dlg-info div { min-width: 0; }
+.sf-dlg-info dt { font-size: 11.5px; color: var(--muted); }
+.sf-dlg-info dd { margin: 1px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sf-dlg-info dd .muted { font-weight: 400; }
+.sf-dlg-was { margin: -4px 0 0; }
+.sf-dlg-was[hidden] { display: none; }
+.sf-dlg .pl-pct-row { flex-wrap: nowrap; }
+.sf-dlg-prev { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 12px; border-radius: var(--radius);
+  box-shadow: inset 0 0 0 1px var(--hairline); font-size: 13px; color: var(--text-2); }
+.sf-dlg-prev b { color: var(--text); font-variant-numeric: tabular-nums; }
+.sf-dlg-prev b.pl-ok { color: var(--pos-ink, var(--pos)); }
+.sf-dlg-prev b.pl-low { color: var(--neg-ink, var(--neg)); }
+.sf-dlg-msg { margin: 0; }
+.sf-dlg-msg:empty { display: none; }
+.sf-dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; }
+@media (max-width: 760px) {
+  .sf-dlg { width: calc(100vw - 16px); margin: auto 8px 8px; max-height: calc(100vh - 16px); border-radius: 18px; }
+  .sf-dlg-foot .btn { flex: 1; }
+}
+@media (max-width: 380px) { .sf-dlg .pl-pct-row { flex-wrap: wrap; } }
+
+/* ხელით კორექტირება (დიდი ფორმა) — ჩაკეცილი სექცია (<details>), ნაგულისხმევად დახურული; id-ები უცვლელია */
+.pl-manual > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 14px 22px; }
+.pl-manual > summary::-webkit-details-marker { display: none; }
+.pl-manual > summary:hover .pl-manual-chev { border-color: var(--text); }
+.pl-manual > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
+.pl-manual[open] > summary { border-bottom: 1px solid var(--hairline); }
+.pl-manual-t { display: grid; gap: 2px; min-width: 0; }
+.pl-manual-h { font-size: 15px; font-weight: 650; color: var(--text); }
+.pl-manual-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+.pl-manual-bar h3 { margin: 0; font-size: 14px; font-weight: 650; }
+@media (max-width: 760px) { .pl-manual > summary { padding: 12px 15px; } }
+@media (prefers-reduced-motion: reduce) {
+  .sf-mob-chev, .pl-manual-chev, .sf-t .sf-dir::before, .sf-t .sf-dir::after, .sf-t thead .sf-sort { transition: none; }
 }

@@ -3,8 +3,9 @@
    POST /preview → { version, conflicts }; POST → state + {group, created, replaced, skipped};
    POST /revoke {group, active_ids} → state.
    გეგმის ვერშესრულება (2026-12-11): GET {API}/shortfalls → {available, pending, rows[{id, operator_id, name, day, checked, norm,
-   remaining, pct, status, review}], through, backfilled}. „კორექტირება“ — იგივე ფორმა, body.shortfall = შემთხვევის id
-   (ოპერატორი და დღე ფიქსირებულია); „კორექტირება არ ეკუთვნის“ — reason no_adjust (სერვერზე ვალდებულება 100%). */
+   remaining, pct, status, review}], through, backfilled}. „კორექტირება“ / „შესწორება“ — კომპაქტური ფანჯარა (#sf-dlg,
+   2026-12-11), body.shortfall = შემთხვევის id (ოპერატორი და დღე ფიქსირებულია); „კორექტირება არ ეკუთვნის“ — reason no_adjust
+   (სერვერზე ვალდებულება 100%). <dialog>-ის გარეშე (ძველი ბრაუზერი) — ქვემოთ არსებული ფორმა (openCase). */
 (function () {
   'use strict';
   const root = document.getElementById('plan-root');
@@ -196,6 +197,7 @@
       $('#p-from').value = days[0]; $('#p-to').value = days[days.length - 1]; $('#p-reason').value = g.e0.reason;
       setPct(g.e0.pct, true); syncZero(); $('#p-note').value = g.e0.comment || '';
       $('#p-form-h').textContent = 'კორექტირების რედაქტირება'; $('#p-cancel').hidden = false; msg('');
+      $('#p-manual').open = true;
       $('#p-form-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
     }
     if (rv) {
@@ -210,6 +212,7 @@
   });
 
   // ── გეგმის ვერშესრულება: სია (განსახილველი / განხილული / ყველა), ძებნა, თარიღები ─────────────────────
+  // openCase — სათადარიგო გზა (<dialog>-ის გარეშე): შემთხვევა იხსნება ქვემოთ არსებულ დიდ ფორმაში
   function openCase(row) {
     if (!EDIT || !row) return;
     resetForm();
@@ -222,6 +225,7 @@
     $('#p-form-h').textContent = rv ? 'შემთხვევის ხელახლა განხილვა' : 'შემთხვევის კორექტირება';
     $('#p-cancel').hidden = false; $('#p-noadj').hidden = false; msg('');
     syncZero(); casePreview();
+    $('#p-manual').open = true;
     $('#p-form-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   // სვეტები: სათაურიდან დახარისხება (↑/↓) და ფილტრი; ფილტრი, დახარისხება და გვერდები — მთლიან სიაზე (2026-12-11).
@@ -234,27 +238,33 @@
     { k: 'pct', t: 'შესრულება', n: 1, v: (r) => r.pct, f: (r) => `${fmt1(r.pct)}%` },
     { k: 'status', t: 'სტატუსი', v: (r) => (r.review ? `განხილული ${r.review.label}` : 'განსახილველი') },
   ];
-  SF.sort = { k: 'day', dir: -1 }; SF.page = 1; SF.size = 25; SF.f = {};
+  SF.sort = { k: 'day', dir: -1 }; SF.page = 1; SF.size = 25; SF.f = {};   // ნაგულისხმევი: თარიღი, უახლესი ზემოთ
   function sfMatch(c, r, q) {                         // რიცხვი: „>20“, „<=5“, „=25“; სხვა — შემცველობა
     const m = c.n && /^(>=|<=|>|<|=)\s*(-?\d+(?:[.,]\d+)?)$/.exec(q);
     if (m) { const x = +c.v(r), y = +m[2].replace(',', '.'); return { '>': x > y, '<': x < y, '>=': x >= y, '<=': x <= y, '=': x === y }[m[1]]; }
     return String(c.f ? c.f(r) : c.v(r)).toLowerCase().includes(q.toLowerCase());
   }
+  // სათაური: ღილაკი სტილის გარეშე (ტექსტი + პატარა ნიშანი: ↕ — დაუხარისხებელი, ▲/▼ — აქტიური; ნიშანს CSS ხატავს th[aria-sort]-ით).
+  // ფილტრის ველები — კომპაქტური, ერთი სიმაღლის; „ფილტრების გასუფთავება“ ([data-clear]) — სვეტების და ზედა ფილტრები, ხედი რჩება.
+  const sfPh = (c) => (c.n ? '>20, <5' : 'ფილტრი…');
   function sfShell() {
     if ($('#sf-list .sf-t')) return;
     // მობილური / პლანშეტი (≤ 1100px — ცხრილის სათაური იმალება): იგივე ფილტრები და დახარისხება გასაშლელ ბლოკში
-    const mob = '<details class="sf-mob"><summary>ფილტრები და დახარისხება</summary><div class="sf-mob-body">' +
-      '<label class="sf-mob-sort">დახარისხება <select id="sf-msort">' + SF_COLS.map((c) => `<option value="${c.k}">${c.t}</option>`).join('') +
-      '</select></label><button type="button" class="btn btn-ghost btn-sm" id="sf-mdir"></button>' +
-      SF_COLS.map((c) => `<label>${c.t}<input type="search" class="sf-f" data-f="${c.k}" value="${esc(SF.f[c.k] || '')}" placeholder="${c.n ? '>20, <5…' : 'ფილტრი…'}"></label>`).join('') +
+    const mob = '<details class="sf-mob"><summary><span class="sf-mob-t">ფილტრები და დახარისხება</span><span class="sf-mob-n" id="sf-mob-n" hidden></span><span class="sf-mob-chev" aria-hidden="true"></span></summary><div class="sf-mob-body">' +
+      '<label class="sf-mob-sort"><span>დახარისხება</span><select id="sf-msort">' + SF_COLS.map((c) => `<option value="${c.k}">${c.t}</option>`).join('') +
+      '</select></label><button type="button" class="btn btn-ghost btn-sm sf-mob-dir" id="sf-mdir"></button>' +
+      '<div class="sf-mob-fs">' + SF_COLS.map((c) => `<label><span>${c.t}</span><input type="search" class="sf-f" data-f="${c.k}" value="${esc(SF.f[c.k] || '')}" placeholder="${sfPh(c)}"></label>`).join('') + '</div>' +
+      '<button type="button" class="btn btn-ghost btn-sm sf-mob-clear" data-clear disabled>ფილტრების გასუფთავება</button>' +
       '</div></details>';
     $('#sf-list').innerHTML = mob + '<table class="data cards sf-t"><thead><tr>' + SF_COLS.map((c) =>
-      `<th class="${c.n ? 'num' : ''}" data-col="${c.k}"><button type="button" class="sf-sort" data-sort="${c.k}">${c.t} <span class="sf-dir" aria-hidden="true"></span></button></th>`).join('') +
+      `<th class="${c.n ? 'num' : ''}" data-col="${c.k}" aria-sort="none"><button type="button" class="sf-sort" data-sort="${c.k}">${c.t}<span class="sf-dir" aria-hidden="true"></span></button></th>`).join('') +
       '<th><span class="sr-only">მოქმედება</span></th></tr><tr class="sf-frow">' + SF_COLS.map((c) =>
-      `<th><input type="search" class="sf-f" data-f="${c.k}" value="${esc(SF.f[c.k] || '')}" placeholder="${c.n ? '>20, <5…' : 'ფილტრი…'}" aria-label="${c.t} — ფილტრი"></th>`).join('') +
-      '<th></th></tr></thead><tbody></tbody></table><div class="sf-pager muted small"><label>ჩანაწერი გვერდზე <select id="sf-size">' +
+      `<th class="sf-fcell"><input type="search" class="sf-f" data-f="${c.k}" value="${esc(SF.f[c.k] || '')}" placeholder="${sfPh(c)}" aria-label="${c.t} — ფილტრი"${c.n ? ' title="რიცხვი: >20, <5, >=10, =25"' : ''}></th>`).join('') +
+      '<th></th></tr></thead><tbody></tbody></table><div class="sf-pager"><label class="sf-size"><span>გვერდზე</span><select id="sf-size">' +
       [25, 50, 100].map((n) => `<option${n === SF.size ? ' selected' : ''}>${n}</option>`).join('') +
-      '</select></label> <span id="sf-range"></span> <button type="button" class="btn btn-ghost btn-sm" data-pg="-1">‹ წინა</button><button type="button" class="btn btn-ghost btn-sm" data-pg="1">შემდეგი ›</button></div>';
+      '</select></label><div class="sf-nav"><span class="sf-range" id="sf-range"></span>' +
+      '<button type="button" class="btn btn-ghost btn-sm sf-pg" data-pg="-1" aria-label="წინა გვერდი" title="წინა გვერდი"><span aria-hidden="true">‹</span></button>' +
+      '<button type="button" class="btn btn-ghost btn-sm sf-pg" data-pg="1" aria-label="შემდეგი გვერდი" title="შემდეგი გვერდი"><span aria-hidden="true">›</span></button></div></div>';
   }
   function renderSF() {
     const q = $('#sf-q').value.trim().toLowerCase(), from = $('#sf-from').value, to = $('#sf-to').value;
@@ -262,21 +272,25 @@
     const rows = (SF.rows || []).filter((r) => (SF.view === 'all' || r.status === SF.view) && (!q || r.name.toLowerCase().includes(q)) &&
       (!from || r.day >= from) && (!to || r.day <= to) && fs.every((c) => sfMatch(c, r, SF.f[c.k].trim())));
     const sc = SF_COLS.find((c) => c.k === SF.sort.k), d = SF.sort.dir;
-    rows.sort((a, b) => { const x = sc.v(a), y = sc.v(b); return (sc.n ? x - y : String(x).localeCompare(String(y), 'ka')) * d || a.id - b.id; });
+    rows.sort((a, b) => { const x = sc.v(a), y = sc.v(b); return (sc.n ? x - y : String(x).localeCompare(String(y), 'ka')) * d || b.day.localeCompare(a.day) || a.id - b.id; });
     document.querySelectorAll('#sf-view [data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === SF.view)));
     sfShell();
     document.querySelectorAll('#sf-list th[data-col]').forEach((th) => {
       const on = th.dataset.col === SF.sort.k;
       th.setAttribute('aria-sort', on ? (d > 0 ? 'ascending' : 'descending') : 'none');
-      th.querySelector('.sf-dir').textContent = on ? (d > 0 ? '▲' : '▼') : '';
     });
+    const nf = fs.length + (q ? 1 : 0) + (from ? 1 : 0) + (to ? 1 : 0);   // აქტიური ფილტრები
+    document.querySelectorAll('#sf-card [data-clear]').forEach((b) => { b.disabled = !nf; });
+    const mn = $('#sf-mob-n');
+    mn.textContent = fs.length ? String(fs.length) : ''; mn.hidden = !fs.length;
+    mn.setAttribute('aria-label', `${fs.length} აქტიური ფილტრი`);
     $('#sf-msort').value = SF.sort.k;
     $('#sf-mdir').textContent = d > 0 ? '▲ ზრდადობით' : '▼ კლებადობით';
     $('#sf-mdir').setAttribute('aria-label', d > 0 ? 'ზრდადობით — შეცვლა' : 'კლებადობით — შეცვლა');
     const pages = Math.max(1, Math.ceil(rows.length / SF.size));
     SF.page = Math.min(Math.max(1, SF.page), pages);
     const start = (SF.page - 1) * SF.size, part = rows.slice(start, start + SF.size);
-    $('#sf-range').textContent = rows.length ? `${start + 1}–${start + part.length} / ${rows.length}` : '0';
+    $('#sf-range').textContent = rows.length ? `${start + 1}–${start + part.length} / ${rows.length}` : '0 / 0';
     $('#sf-list [data-pg="-1"]').disabled = SF.page <= 1;
     $('#sf-list [data-pg="1"]').disabled = SF.page >= pages;
     if (!rows.length) {
@@ -289,12 +303,22 @@
         return `<tr><td data-label="თანამშრომელი"><b>${esc(r.name)}</b></td><td data-label="თარიღი" class="nowrap">${dmy(r.day)}</td>` +
           `<td data-label="შემოწმებული" class="num">${r.checked}</td><td data-label="გეგმა" class="num">${r.norm}</td><td data-label="დარჩა" class="num">${r.remaining}</td>` +
           `<td data-label="შესრულება" class="num"><span class="${r.pct < 80 ? 'pl-low' : ''}">${fmt1(r.pct)}%</span></td><td data-label="სტატუსი">${status}</td>` +
-          `<td class="nowrap pl-act">${EDIT ? `<button class="btn ${rv ? 'btn-ghost' : 'btn-secondary'} btn-sm" type="button" data-case="${r.id}">${rv ? 'შესწორება' : 'კორექტირება'}</button>` : ''}</td></tr>`;
+          `<td class="nowrap pl-act">${EDIT ? `<button class="btn ${rv ? 'btn-ghost' : 'btn-secondary'} btn-sm" type="button" data-case="${r.id}" aria-haspopup="dialog" aria-label="${rv ? 'შესწორება' : 'კორექტირება'}: ${esc(r.name)}, ${dmy(r.day)}">${rv ? 'შესწორება' : 'კორექტირება'}</button>` : ''}</td></tr>`;
       }).join('');
   }
+  // ფილტრების გასუფთავება: სვეტების ფილტრები + ზედა ძებნა / თარიღები; ხედი (განსახილველი / …) და დახარისხება რჩება
+  function sfClear() {
+    SF.f = {};
+    ['#sf-q', '#sf-from', '#sf-to'].forEach((s) => { $(s).value = ''; });
+    document.querySelectorAll('#sf-list [data-f]').forEach((x) => { x.value = ''; });
+    SF.page = 1; renderSF();
+    $('#sf-q').focus();
+  }
+  $('#sf-card').addEventListener('click', (e) => { if (e.target.closest('[data-clear]')) sfClear(); });
   $('#sf-list').addEventListener('click', (e) => {
     const s = e.target.closest('[data-sort]'), g = e.target.closest('[data-pg]');
-    if (s) { SF.sort = { k: s.dataset.sort, dir: SF.sort.k === s.dataset.sort ? -SF.sort.dir : 1 }; SF.page = 1; renderSF(); }
+    // სვეტზე პირველი დაჭერა: თარიღი — უახლესი ზემოთ, სხვა — ზრდადობით; მეორე — მიმართულების შეცვლა
+    if (s) { const k = s.dataset.sort; SF.sort = { k, dir: SF.sort.k === k ? -SF.sort.dir : (k === 'day' ? -1 : 1) }; SF.page = 1; renderSF(); }
     if (g) { SF.page += +g.dataset.pg; renderSF(); }
     if (e.target.closest('#sf-mdir')) { SF.sort.dir = -SF.sort.dir; SF.page = 1; renderSF(); }
   });
@@ -384,13 +408,123 @@
   }
   $('#sf-view').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { SF.view = b.dataset.v; SF.page = 1; renderSF(); } });
   ['#sf-q', '#sf-from', '#sf-to'].forEach((s) => $(s).addEventListener('input', () => { SF.page = 1; renderSF(); }));
-  $('#sf-list').addEventListener('click', (e) => { const b = e.target.closest('[data-case]'); if (b) openCase(SF.rows.find((r) => String(r.id) === b.dataset.case)); });
+  $('#sf-list').addEventListener('click', (e) => { const b = e.target.closest('[data-case]'); if (b) openDlg(SF.rows.find((r) => String(r.id) === b.dataset.case), b); });
+
+  // ── შემთხვევის ფანჯარა (#sf-dlg, 2026-12-11): ფაქტი (მხოლოდ საჩვენებლად) + ვალდებულება %, მიზეზი, კომენტარი ──────────
+  // მიზეზებში ნულოვანი სახეები (შვებულება / ბიულეტენი / დეიოფი) არ არის — მხოლოდ ამ ფანჯარაში; „კორექტირება არ ეკუთვნის“ — 100%.
+  // შენახვა: Preview (version) → POST. შემთხვევა = ერთი ოპერატორი × ერთი დღე, edit_group არ იგზავნება (სერვერი კრძალავს):
+  // განხილულზე ამ დღის არსებული კორექტირება ჩანაცვლდება (Preview-ის conflicts → mode 'replace'), როგორც ძველ ფორმაში.
+  // შენახვის შემდეგ სია თავიდან იტვირთება (loadSF) — ფილტრები, დახარისხება და გვერდი რჩება (renderSF გვერდს ზღუდავს).
+  const ZERO_KINDS = ['vacation', 'sick_leave', 'sick', 'day_off'];
+  let MC = null, mBusy = false, mGone = false, mBack = null, mIdx = -1;
+  const dlg = () => $('#sf-dlg');
+  const mMsg = (t, err) => { const m = $('#sf-dlg-msg'); m.textContent = t || ''; m.classList.toggle('pl-err', !!err); };
+  const mNoAdj = () => $('#sf-dlg-reason').value === NO_ADJ;
+  function mReasons() {
+    const rs = (st.reasons || []).filter((r) => !r.zero && !ZERO_KINDS.includes(r.code) && r.code !== NO_ADJ);
+    $('#sf-dlg-reason').innerHTML = '<option value="">აირჩიეთ…</option>' + rs.map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`).join('') +
+      `<option value="${NO_ADJ}">კორექტირება არ ეკუთვნის (100%)</option>`;
+  }
+  function mPreview() {
+    const raw = $('#sf-dlg-pct').value, p = mNoAdj() ? 100 : raw === '' ? null : Number(raw);
+    const ok = p != null && Number.isFinite(p) && p >= 0 && p <= 100;
+    document.querySelectorAll('#sf-dlg-quick [data-q]').forEach((b) => b.setAttribute('aria-pressed', String(ok && Number(b.dataset.q) === p)));
+    if (!MC) return;
+    const plan = ok ? MC.norm * p / 100 : null, done = plan ? 100 * MC.checked / plan : null;
+    $('#sf-dlg-prev').innerHTML = `<span>კორექტირებული გეგმა <b>${plan == null ? '—' : fmt1(plan)}</b></span>` +
+      `<span>შესრულება <b class="${done == null ? '' : done >= 100 ? 'pl-ok' : done < 80 ? 'pl-low' : ''}">${done == null ? '—' : `${fmt1(done)}%`}</b></span>`;
+  }
+  function mSyncReason() {                            // „არ ეკუთვნის“ — 100%, ველი დაბლოკილია; სხვა მიზეზზე — წინა მნიშვნელობა ბრუნდება
+    const na = mNoAdj(), pin = $('#sf-dlg-pct');
+    if (na && !pin.disabled) { pin.dataset.before = pin.value; pin.value = 100; }
+    else if (!na && pin.disabled) pin.value = pin.dataset.before || '';
+    pin.disabled = na;
+    document.querySelectorAll('#sf-dlg-quick [data-q]').forEach((b) => { b.disabled = na; });
+    mPreview();
+  }
+  function mFill() {                                  // შემთხვევის ფაქტი (409-ის შემდეგაც — განახლებული მონაცემით)
+    const r = MC, rv = r.review, was = $('#sf-dlg-was');
+    $('#sf-dlg-h').textContent = rv ? 'შემთხვევის შესწორება' : 'შემთხვევის კორექტირება';
+    $('#sf-dlg-name').textContent = r.name;
+    $('#sf-dlg-day').textContent = dmy(r.day);
+    $('#sf-dlg-checked').textContent = r.checked;
+    $('#sf-dlg-norm').innerHTML = `${esc(r.norm)} <span class="muted small">· შესრულება ${fmt1(r.pct)}%</span>`;
+    was.textContent = rv ? `ახლა: ${rv.label}${rv.reason === NO_ADJ ? '' : ` · ${rv.pct}%`}${rv.by ? ` · ${rv.by}` : ''}${rv.at ? ` ${when(rv.at)}` : ''}. შენახვა ამ დღის კორექტირებას ჩაანაცვლებს.` : '';
+    was.hidden = !rv;
+  }
+  function openDlg(row, btn) {
+    if (!EDIT || !row) return;
+    const d = dlg();
+    if (typeof d.showModal !== 'function') { openCase(row); return; }   // ძველი ბრაუზერი — დიდი ფორმა
+    MC = row; mBusy = false; mGone = false; mBack = btn || null; $('#sf-done').hidden = true;
+    mIdx = Array.from(document.querySelectorAll('#sf-list [data-case]')).indexOf(btn);
+    $('#sf-dlg-form').reset();
+    const pin = $('#sf-dlg-pct'), rs = $('#sf-dlg-reason'), rv = row.review;
+    pin.disabled = false; pin.dataset.before = '';
+    if (rv) {                                         // შესწორება: წინა გადაწყვეტილება ფორმაში
+      rs.value = Array.from(rs.options).some((o) => o.value === rv.reason) ? rv.reason : '';
+      pin.value = rv.reason === NO_ADJ || rv.pct == null ? '' : rv.pct;
+      $('#sf-dlg-note').value = rv.comment || '';
+    }
+    mFill(); mMsg(''); mSyncReason();
+    $('#sf-dlg-save').disabled = false;
+    d.showModal();
+    (pin.disabled ? rs : pin).focus();
+  }
+  function closeDlg() { const d = dlg(); if (!mBusy && d.open) d.close(); }
+  function sfFocus(id) {                              // ფოკუსი — იგივე შემთხვევის ღილაკზე; თუ სიიდან გავიდა — იმავე ადგილას მყოფზე
+    const bs = Array.from(document.querySelectorAll('#sf-list [data-case]'));
+    const b = bs.find((x) => x.dataset.case === String(id)) || (mBack && mBack.isConnected ? mBack : null) || (mIdx >= 0 && bs.length ? bs[Math.min(mIdx, bs.length - 1)] : null);
+    if (b) b.focus(); else { const v = $('#sf-view [aria-pressed="true"]'); if (v) v.focus(); }
+  }
+  async function mRefresh(m) {                        // 409: ფაქტი შეიცვალა ან შემთხვევა მოიხსნა — სია და ფანჯარა ახალი მონაცემით
+    const id = MC && MC.id;
+    await loadSF();
+    const row = (SF.rows || []).find((r) => r.id === id);
+    if (row && MC) { MC = row; mFill(); mPreview(); mMsg(`${m} მონაცემები განახლდა — გადაამოწმეთ და შეინახეთ ხელახლა.`, true); }
+    else { mGone = true; mMsg(`${m} შემთხვევა სიაში აღარ არის — დახურეთ ფანჯარა.`, true); }
+  }
+  async function mSave() {
+    if (mBusy || mGone || !MC) return;
+    const row = MC, code = $('#sf-dlg-reason').value, noadj = code === NO_ADJ, raw = $('#sf-dlg-pct').value, pct = noadj ? 100 : Number(raw);
+    if (!code) { mMsg('აირჩიეთ მიზეზი.', true); $('#sf-dlg-reason').focus(); return; }
+    if (!noadj && (raw === '' || !Number.isInteger(pct) || pct < 0 || pct > 100)) { mMsg('ვალდებულება — მთელი რიცხვი 0-დან 100-მდე.', true); $('#sf-dlg-pct').focus(); return; }
+    const body = { operators: [row.operator_id], date_from: row.day, date_to: row.day, reason: code, pct,
+      comment: $('#sf-dlg-note').value.trim(), shortfall: row.id };
+    const label = reason(code);
+    mBusy = true; $('#sf-dlg-save').disabled = true; mMsg('ინახება…');
+    try {
+      const pv = await api(`${API}/preview`, body);
+      const r = await api(API, Object.assign({}, body, { version: pv.version }, (pv.conflicts || []).length ? { mode: 'replace' } : {}));
+      if (r && r.reasons) { st = r; render(); }       // ისტორია — ახალი ჩანაწერით
+      const done = $('#sf-done');
+      done.textContent = `შენახულია: ${row.name} · ${dmy(row.day)} — ${label}${noadj ? '' : ` · ${pct}%`}.`;
+      done.hidden = false;
+      mBusy = false; closeDlg();
+      await loadSF();                                 // შემთხვევა „განხილულში“ გადადის, ბეჯი ახლდება; ფილტრები / გვერდი რჩება
+      sfFocus(row.id);
+    } catch (e) {
+      if (e.status === 409) await mRefresh(e.message);
+      else mMsg(e.message, true);
+    } finally { mBusy = false; $('#sf-dlg-save').disabled = mGone; }
+  }
+  function bindDlg() {
+    const d = dlg();
+    mReasons();
+    $('#sf-dlg-form').addEventListener('submit', (e) => { e.preventDefault(); mSave(); });
+    d.addEventListener('click', (e) => { if (e.target.closest('[data-dlg-close]')) closeDlg(); });
+    d.addEventListener('cancel', (e) => { if (mBusy) e.preventDefault(); });   // Esc — შენახვის დროს არა
+    d.addEventListener('close', () => { const id = MC && MC.id; MC = null; mMsg(''); sfFocus(id); });
+    $('#sf-dlg-pct').addEventListener('input', () => { mMsg(''); mPreview(); });
+    $('#sf-dlg-quick').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b && !b.disabled) { $('#sf-dlg-pct').value = b.dataset.q; mMsg(''); mPreview(); } });
+    $('#sf-dlg-reason').addEventListener('change', () => { mMsg(''); mSyncReason(); });
+  }
 
   (async function init() {
     try {
       st = await api(API);
       EDIT = !!st.can_edit;
-      if (EDIT) { $('#p-form-card').hidden = false; bindForm(); }
+      if (EDIT) { $('#p-form-card').hidden = false; bindForm(); bindDlg(); }
       render();
     } catch (e) { $('#p-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
     loadSF();
