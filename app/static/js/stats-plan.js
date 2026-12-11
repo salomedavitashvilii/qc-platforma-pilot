@@ -243,20 +243,48 @@
           `<td class="nowrap pl-act">${EDIT ? `<button class="btn ${rv ? 'btn-ghost' : 'btn-secondary'} btn-sm" type="button" data-case="${r.id}">${rv ? 'შესწორება' : 'კორექტირება'}</button>` : ''}</td></tr>`;
       }).join('') + '</tbody></table>';
   }
-  // ბეჯი და სია: ფონური შევსებისას — 20 წმ-ში ერთხელ; მერე 5 წთ-ში ერთხელ მხოლოდ მსუბუქი მრიცხველი (…/count), ხილულ ჩანართზე
-  let sfTimer = null, sfSeen = null;
+  // ბეჯი და სია: ფონური შევსებისას — 20 წმ-ში ერთხელ; მერე 5 წთ-ში ერთხელ მხოლოდ მსუბუქი მრიცხველი (…/count), ხილულ ჩანართზე.
+  // ერთი მოთხოვნა და ერთი ტაიმერი ერთდროულად (Codex QA P2): sfBusy — მიმდინარე მოთხოვნა {list, p}, sfTimer — ერთადერთი
+  // ტაიმერი, sfSeq — ბოლო მოთხოვნის ნომერი. სრული სია მიმდინარე მრიცხველს ანაცვლებს (მრიცხველის დაგვიანებული პასუხი აღარაფერს
+  // წერს და ტაიმერს არ აყენებს); მრიცხველი მიმდინარე მოთხოვნას უერთდება. სიის ჩატვირთვისას ახალი loadSF() მას უერთდება და
+  // მის შემდეგ სია კიდევ ერთხელ იტვირთება (sfAgain) — შენახვის / 409-ის შემდეგ (refreshCase) სია ყოველთვის ახალია.
+  // ტესტი: tests/js/stats_plan_badge.test.cjs (node --test).
+  let sfTimer = null, sfSeen = null, sfSeq = 0, sfBusy = null, sfAgain = false;
   function sfBadge(n) { const b = $('#sf-pending'); b.textContent = n; b.hidden = !n; b.setAttribute('aria-label', `${n} განსახილველი შემთხვევა`); }
-  function sfLater(fn, ms) { clearTimeout(sfTimer); sfTimer = setTimeout(() => { sfTimer = null; if (document.hidden) return; fn(); }, ms); }
-  async function sfCount() {
-    try {
-      const c = await api(`${API}/shortfalls/count`);
-      if (!c.available || c.pending !== sfSeen || c.phase !== 'ready') { loadSF(); return; }
-    } catch (e) { /* შემდეგ ჯერზე */ }
-    sfLater(sfCount, 300000);
+  function sfLater(fn, ms) {                          // ერთადერთი ტაიმერი; ფარულ ჩანართზე — არცერთი (დაბრუნებისას visibilitychange)
+    clearTimeout(sfTimer); sfTimer = null;
+    if (!document.hidden) sfTimer = setTimeout(() => { sfTimer = null; if (!document.hidden) fn(); }, ms);
   }
-  async function loadSF() {
+  function sfRun(list, work) {                        // ახალი მოთხოვნა: ტაიმერი უქმდება, წინა (მრიცხველის) პასუხი — მოძველებული
+    clearTimeout(sfTimer); sfTimer = null;
+    const my = ++sfSeq, live = () => my === sfSeq;
+    const p = work(live).finally(() => {
+      if (!live()) return;                            // ჩანაცვლდა — მდგომარეობას უკვე ახალი მოთხოვნა ფლობს
+      sfBusy = null;
+      if (sfAgain) { sfAgain = false; return loadSF(); }
+    });
+    sfBusy = { list, p };
+    return p;
+  }
+  function sfCount() {
+    if (sfBusy) return sfBusy.p;                      // სია ან მრიცხველი უკვე მიმდინარეობს — მეორე მოთხოვნა არა
+    return sfRun(false, async (live) => {
+      try {
+        const c = await api(`${API}/shortfalls/count`);
+        if (!live()) return;                          // დაგვიანებული — სია უკვე ახლიდან იტვირთება
+        if (!c.available || c.pending !== sfSeen || c.phase !== 'ready') { loadSF(); return; }
+      } catch (e) { if (!live()) return; /* შემდეგ ჯერზე */ }
+      sfLater(sfCount, 300000);
+    });
+  }
+  function loadSF() {
+    if (sfBusy && sfBusy.list) { sfAgain = true; return sfBusy.p; }   // მიმდინარე სიას უერთდება + ერთხელ კიდევ მის შემდეგ
+    return sfRun(true, sfList);
+  }
+  async function sfList(live) {
     let d;
-    try { d = await api(`${API}/shortfalls`); } catch (e) { $('#sf-card').hidden = false; $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; sfLater(loadSF, 60000); return; }
+    try { d = await api(`${API}/shortfalls`); } catch (e) { if (!live()) return; $('#sf-card').hidden = false; $('#sf-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; sfLater(loadSF, 60000); return; }
+    if (!live()) return;
     if (!d.available) { $('#sf-card').hidden = true; return; }
     $('#sf-card').hidden = false;
     SF.rows = d.rows || [];
@@ -279,7 +307,7 @@
     try {
       const r = await api(`${API}/shortfalls/recheck`, { date_from: from, date_to: to });
       $('#sf-meta').textContent = `ხელახლა დასათვლელად რიგშია ${r.queued} დღე — სია განახლდება ავტომატურად.`;
-      sfLater(loadSF, 20000);
+      if (sfBusy) loadSF(); else sfLater(loadSF, 20000);   // მიმდინარე მოთხოვნა რიგამდე დაიწყო — სია ახლიდან (მის ნაცვლად / შემდეგ)
     } catch (e) { $('#sf-meta').textContent = e.message; }
   });
   // 409 შემთხვევის შენახვისას: ფაქტი შეიცვალა ან შემთხვევა მოიხსნა → სია და ფორმა — განახლებული მონაცემით

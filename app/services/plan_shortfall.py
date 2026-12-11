@@ -16,8 +16,9 @@
       – ბოლო დახურული დღე ყოველ ციკლზე (≤ 10 წთ) ხელახლა ითვლება — 21:00-ის შემდეგ შემოწმებული ოქმი აისახება;
       – ძველი დღეები: დღეში ერთხელ — რომელ დახურულ დღეზე შეიცვალა ოქმი (qc_items.updated_at) → მხოლოდ ის დღეები ხელახლა
         (recheck რიგი); QC მენეჯერს / ადმინს შეუძლია არჩეული პერიოდის ხელახლა დათვლა (queue_recheck);
-      – ოპერატორი, რომელიც users-ში არ არის: შემთხვევა არ იქმნება (გამოგონილი თანამშრომელი — არა), ინახება
-        state.orphans-ში; ნაწილი არ ვარდება; როცა თანამშრომელი გაჩნდება, დღე თავიდან დამუშავდება.
+      – ოპერატორი, რომელიც users-ში არ არის: შემთხვევა ინახება (FK არ არის, ლიმიტი არ არის — არაფერი იკარგება),
+        სიასა და მრიცხველში არ ჩანს; როცა თანამშრომელი გაჩნდება, ავტომატურად გამოჩნდება. თანამშრომელი არ იქმნება;
+      – კონკურენცია: შემთხვევის სტრიქონი იბლოკება (lock_cases) როგორც ფონურ დამუშავებაში, ისე კორექტირების შენახვისას.
     Snapshot-ს და სრულ სტატისტიკას არ ეხება.
   • განხილვა: შემთხვევა „განხილულია“, თუ ოპერატორს ამ დღეს report_adjustments-ში აქტიური კორექტირება აქვს (ნებისმიერი
     მიზეზით, მათ შორის NO_ADJUST — „კორექტირება არ ეკუთვნის“, ვალდებულება 100% = სტანდარტული გეგმა). აუდიტი, ხელახლა
@@ -51,7 +52,6 @@ TICK_SECONDS = 600
 PAUSE_SECONDS = 1.0                            # ნაბიჯებს შორის (0.1 CPU — სხვა მოთხოვნებს დრო რჩება)
 SCAN_OVERLAP = dt.timedelta(minutes=15)        # updated_at-ის სკანი — გადაფარვით (ხელახლა დათვლა იდემპოტენტურია)
 MAX_RECHECK_DAYS = 62                          # ხელით ხელახლა დათვლა — ერთ ჯერზე
-MAX_ORPHANS = 500                              # state-ში შენახული უცნობი ოპერატორის შემთხვევები
 TX_LIMITS = ("SET LOCAL statement_timeout = '60s'", "SET LOCAL lock_timeout = '2s'")
 
 
@@ -112,16 +112,44 @@ def day_counts(db, lo: dt.date, hi: dt.date) -> dict:
 
 
 def changed_days(db, since: dt.datetime, upto: dt.date) -> set:
-    """დახურული დღეები (START..upto), რომელთა ოქმიც since-ის შემდეგ შეიცვალა (qc_items.updated_at) — მხოლოდ თარიღები."""
+    """დახურული დღეები (START..upto), რომელთა შემოწმებული ოქმიც since-ის შემდეგ შეიცვალა — მხოლოდ თარიღები:
+      • ახალი დღე — qc_items.updated_at (ახლანდელი checked_at);
+      • ძველი დღე — checked_at-ის წინა მნიშვნელობა: undo-log (T-072, qc_event_undo.data.c.ch — თარიღის შეცვლა ან
+        მოხსნა) და ადმინის „დაბრუნება ეტაპზე“ (item_reverts.tip — მდგომარეობა დაბრუნებამდე).
+    Excel-ის კალენდარი წინა მნიშვნელობისთვის უცნობია → ორივე შესაძლო დღე (ზედმეტი დღის გადათვლა უვნებელია)."""
+    from ..models import ItemRevert, QcEvent, QcEventUndo
+    from . import item_undo as U
+    out = set()
+
+    def add(ts, excel=None):
+        if isinstance(ts, str):
+            try:
+                ts = dt.datetime.fromisoformat(ts)
+            except ValueError:
+                return
+        if not isinstance(ts, dt.datetime):
+            return
+        for d in ((S.work_day(ts, excel),) if excel is not None else (ts.date(), S.work_day(ts))):
+            if START <= d <= upto:
+                out.add(d)
+
     q = (select(QcItem.checked_at, S.legacy_calendar(QcItem.checked_at))
          .where(QcItem.updated_at >= since, QcItem.checked_at.is_not(None),
                 QcItem.checked_at >= dt.datetime.combine(START - dt.timedelta(days=1), dt.time.min))
          .execution_options(yield_per=2000))
-    out = set()
     for ts, excel in db.execute(q):
-        d = S.work_day(ts, excel)
-        if START <= d <= upto:
-            out.add(d)
+        add(ts, excel)
+    if U.active(db):
+        prev = (select(QcEventUndo.data).join(QcEvent, QcEvent.id == QcEventUndo.event_id)
+                .where(QcEvent.at >= since).execution_options(yield_per=2000))
+        for data in db.scalars(prev):
+            c = (data or {}).get("c") or {}
+            if "ch" in c:
+                add(c["ch"])
+    if sa_inspect(db.connection()).has_table(ItemRevert.__tablename__):
+        for tip in db.scalars(select(ItemRevert.tip).where(ItemRevert.at >= since)):
+            cols = (tip or {}).get("cols") or {}
+            add(cols.get("checked_at", cols.get("ch")))
     return out
 
 
@@ -145,8 +173,11 @@ def _tx_limits(db):
 
 
 def _lock_state(db):
-    """settings-ის სტრიქონი — FOR UPDATE SKIP LOCKED: სხვა შემავსებელი უკვე მუშაობს → None (ლოდინის გარეშე)."""
-    q = select(Setting).where(Setting.key == STATE_KEY).with_for_update(skip_locked=True)
+    """settings-ის სტრიქონი — FOR UPDATE SKIP LOCKED: სხვა შემავსებელი უკვე მუშაობს → None (ლოდინის გარეშე).
+    populate_existing — მნიშვნელობა ყოველთვის ბაზიდან, საკეტის ქვეშ (Codex P1-04: სესიაში ადრე წაკითხული ძველი
+    მდგომარეობით პარალელურად ჩადგმული recheck რიგი არ გადაიწერება)."""
+    q = (select(Setting).where(Setting.key == STATE_KEY).with_for_update(skip_locked=True)
+         .execution_options(populate_existing=True))
     row = db.scalars(q).first()
     if row is None and db.get(Setting, STATE_KEY) is None:
         try:
@@ -154,38 +185,41 @@ def _lock_state(db):
                 db.add(Setting(key=STATE_KEY, value={"through": None}))
         except IntegrityError:
             pass
-        row = db.scalars(q.execution_options(populate_existing=True)).first()
+        row = db.scalars(q).first()
     return row
 
 
 def state(db) -> dict:
-    row = db.get(Setting, STATE_KEY)
+    row = db.get(Setting, STATE_KEY, populate_existing=True)
     v = row.value if row is not None and isinstance(row.value, dict) else {}
     return {"through": v.get("through"), "backfilled_at": v.get("backfilled_at"), "updated_at": v.get("updated_at"),
-            "backfill_started_at": v.get("backfill_started_at"), "recheck": list(v.get("recheck") or []),
-            "orphans": dict(v.get("orphans") or {})}
+            "backfill_started_at": v.get("backfill_started_at"), "recheck": list(v.get("recheck") or [])}
+
+
+def lock_cases(db, ops, lo, hi):
+    """შემთხვევის სტრიქონები (ops × lo..hi) — FOR UPDATE. ერთსა და იმავე საკეტს იღებს ფონური დამუშავება (_apply) და
+    კორექტირების შენახვა (plan_adjustments.apply): ფონური პროცესი reviewed-ს საკეტის შემდეგ კითხულობს, ამიტომ პარალელურად
+    განხილულ შემთხვევას ვერ წაშლის; შენახვა კი შემთხვევის ახალ მდგომარეობას საკეტის ქვეშ ადარებს (შეიცვალა → 409)."""
+    if not present(db):
+        return []
+    return db.scalars(select(PlanShortfall).where(PlanShortfall.operator_id.in_(ops), PlanShortfall.day >= lo,
+                                                  PlanShortfall.day <= hi)
+                      .order_by(PlanShortfall.id).with_for_update().execution_options(populate_existing=True)).all()
 
 
 def _apply(db, lo, hi, recheck_from, now, v):
     """lo..hi: ახალი შემთხვევები; recheck_from..hi — განსახილველის რიცხვის განახლება / გაქრობა. idempotent.
-    უცნობი ოპერატორი (users-ში არ არის) → v["orphans"]; დანარჩენი შემთხვევები ჩვეულებრივ მუშავდება."""
+    არსებული სტრიქონები ჯერ იბლოკება (FOR UPDATE, lock ≤ 2 წმ), reviewed იკითხება მხოლოდ ამის შემდეგ — პარალელურად
+    განხილული შემთხვევა არ იშლება და არ იცვლება. უცნობი ოპერატორიც ინახება (FK არ არის): სიაში არ ჩანს, სანამ
+    users-ში არ გაჩნდება; არაფერი იკარგება და თანამშრომელი არ იქმნება."""
     counts = day_counts(db, lo, hi)
-    ops = {op for op, _ in counts}
-    known = set(db.scalars(select(User.id).where(User.id.in_(ops)))) if ops else set()
     existing = {(r.operator_id, r.day): r for r in db.scalars(
-        select(PlanShortfall).where(PlanShortfall.day >= lo, PlanShortfall.day <= hi))}
+        select(PlanShortfall).where(PlanShortfall.day >= lo, PlanShortfall.day <= hi)
+        .order_by(PlanShortfall.id).with_for_update().execution_options(populate_existing=True))}
     reviewed = _reviewed_slots(db, lo, hi)
-    span = (lo.isoformat(), hi.isoformat())
-    orphans = {k: n for k, n in (v.get("orphans") or {}).items() if not span[0] <= k.split("|")[1] <= span[1]}
-    found = 0
     added = 0
     for (op, day), n in counts.items():
         if not is_shortfall(n, day):
-            continue
-        if op not in known:                       # 🔐 თანამშრომელს არ ვიგონებთ — ცალკე აღრიცხვა, ხელახლა ცდა მოგვიანებით
-            found += 1
-            if len(orphans) < MAX_ORPHANS:
-                orphans[f"{op}|{day.isoformat()}"] = n
             continue
         r = existing.get((op, day))
         if r is None:
@@ -196,10 +230,6 @@ def _apply(db, lo, hi, recheck_from, now, v):
     for (op, day), r in existing.items():
         if day >= recheck_from and (op, day) not in reviewed and not is_shortfall(counts.get((op, day), 0), day):
             db.delete(r)                              # 21:00-ის შემდეგ შეასრულა / ოქმი გადავიდა — განსახილველი აღარ არის
-    if orphans or v.get("orphans"):
-        v["orphans"] = orphans
-    if found:
-        log.warning("plan shortfalls: %d case(s) %s..%s skipped: operator is not in users", found, *span)
     return added
 
 
@@ -244,13 +274,6 @@ def _step(db, v, target, stamp, first):
         return 0, "scan"
     if not first:
         return 0, None
-    if v.get("orphans"):                                          # უცნობი ოპერატორი users-ში გაჩნდა → მისი დღეები თავიდან
-        keys = [(int(k.split("|")[0]), k.split("|")[1]) for k in v["orphans"]]
-        known = set(db.scalars(select(User.id).where(User.id.in_({op for op, _ in keys}))))
-        days = sorted({d for op, d in keys if op in known})
-        if days:
-            v["recheck"] = days
-            return 0, "orphans"
     return _apply(db, through, through, through, stamp, v), "late"   # ბოლო დღე: 21:00-ის შემდეგ შემოწმებული ოქმი
 
 
@@ -307,7 +330,15 @@ def queue_recheck(db, lo: dt.date, hi: dt.date):
 
 # ── სია / რაოდენობა ────────────────────────────────────────────────────────────────────────────────
 def pending_count(db) -> int:
-    return db.scalar(select(func.count(PlanShortfall.id)).where(~_reviewed_clause())) or 0
+    """განსახილველი — მხოლოდ ცნობილი თანამშრომლისა (JOIN users), როგორც სიაში."""
+    return db.scalar(select(func.count(PlanShortfall.id)).join(User, User.id == PlanShortfall.operator_id)
+                     .where(~_reviewed_clause())) or 0
+
+
+def unknown_count(db) -> int:
+    """შემთხვევები, რომელთა ოპერატორი users-ში ჯერ არ არის (ინახება; თანამშრომლის გაჩენისას ავტომატურად გამოჩნდება)."""
+    return db.scalar(select(func.count(PlanShortfall.id)).where(
+        ~exists().where(User.id == PlanShortfall.operator_id))) or 0
 
 
 def listing(db) -> list:
@@ -361,7 +392,7 @@ def summary(db) -> dict:
     st = state(db)
     return {"available": True, "pending": pending_count(db), "rows": listing(db), "through": st["through"],
             "backfilled": bool(st["backfilled_at"]), "phase": phase(st), "cutoff": cutoff().isoformat(),
-            "recheck": len(st["recheck"]), "orphans": len(st["orphans"]), "error": background.last_error,
+            "recheck": len(st["recheck"]), "orphans": unknown_count(db), "error": background.last_error,
             "close_at": CLOSE_AT.strftime("%H:%M"), "start": START.isoformat()}
 
 

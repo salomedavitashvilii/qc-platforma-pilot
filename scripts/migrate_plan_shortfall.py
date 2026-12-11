@@ -17,20 +17,24 @@ preflight (ორივე რეჟიმში; პრობლემისა
   - PostgreSQL: current_database() = qcp_pilot, current_schema() = public, login არ არის superuser;
   - არსებობს users, qc_items, qc_events, report_adjustments, settings და მათში — მოდელის ყველა სვეტი.
     სქემის ვერსიის ცხრილი პროექტში არ არის — „აპლიკაციასთან თავსებადი ვერსია“ ნიშნავს ამ სვეტების არსებობას;
-  - PR #48-ის წინაპირობა: report_adjustments.obligation_pct და ინდექსი uq_report_adj_active_day;
+  - PR #48-ის წინაპირობა: report_adjustments.obligation_pct და ინდექსი uq_report_adj_active_day — სახელი არ კმარა:
+    UNIQUE, სვეტები ზუსტად (operator_id, day) ამ რიგით, ექსპრესიის გარეშე, WHERE revoked_at IS NULL AND kind <> 'count'
+    (ნორმალიზებული შედარება — PostgreSQL-ის კანონიკური ფორმაც მიიღება), PostgreSQL-ზე indisvalid / indisready / indislive;
   - თუ plan_shortfalls უკვე არსებობს: სვეტები ზუსტად მოდელისაა, unique uq_plan_shortfall_operator_day (operator_id, day)
-    და ინდექსი ix_plan_shortfall_day არსებობს → „უკვე შესრულებულია“, --apply არაფერს ცვლის. სხვა ფორმა → STOP
-    (ALTER / DROP — არასოდეს).
+    და ინდექსი ix_plan_shortfall_day (day) — იგივე სიმკაცრით (სვეტები, unique / არა-unique, პრედიკატის გარეშე, ვალიდურობა)
+    → „უკვე შესრულებულია“, --apply არაფერს ცვლის. სხვა ფორმა → STOP (ALTER / DROP — არასოდეს).
+    მოსალოდნელი ფორმა მოდელიდან მოდის (app/models.py).
 
 --apply — **ერთი ტრანზაქცია**, lock-ის ლოდინი ≤ 5 წმ, მოთხოვნა ≤ 60 წმ: იმავე ტრანზაქციაში preflight → CREATE TABLE
   plan_shortfalls (+ unique (operator_id, day), ინდექსი day-ზე) → შემოწმება; რომელიმე ნაბიჯის შეცდომა → rollback.
-  არსებულ ცხრილს არ ეხება (მხოლოდ FK users-ზე). DELETE / DROP / UPDATE — არა. განმეორებით გაშვება — არაფერს ცვლის.
+  არსებულ ცხრილს არ ეხება. DELETE / DROP / UPDATE — არა. განმეორებით გაშვება — არაფერს ცვლის.
 ცხრილის გარეშე „დღიური გეგმის“ ვერშესრულების სია და მრიცხველი უბრალოდ არ ჩანს; კორექტირება მუშაობს როგორც ადრე.
 ცხრილის შექმნის შემდეგ აპლიკაცია (ფონური ნაკადი, ≤ 10 წთ) ისტორიას 2026-05-01-იდან თავად შეავსებს.
 იბეჭდება მხოლოდ სახელები და რაოდენობები (URL და პაროლი — არა).
 """
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -71,14 +75,100 @@ def ddl(dialect=None) -> list[str]:
     return out
 
 
-def _index_names(conn, insp, table) -> set[str]:
-    from sqlalchemy import text
-    names = {ix["name"] for ix in insp.get_indexes(table)}
-    if conn.dialect.name == "postgresql":           # partial unique index — pg_indexes-იდანაც
-        names |= set(conn.execute(text(
-            "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = :t"),
-            {"t": table}).scalars())
-    return names
+_CAST = re.compile(r"::\s*(?:character\s+varying|double\s+precision|timestamp\s+without\s+time\s+zone|"
+                   r"[a-z_][a-z0-9_]*)(?:\s*\[\])?")
+_SQLITE_INDEX = re.compile(
+    r"^\s*create\s+(unique\s+)?index\s+(?:if\s+not\s+exists\s+)?(?:\"[^\"]+\"|[\w.]+)\s+"
+    r"on\s+\"?(\w+)\"?\s*\(([^)]*)\)\s*(?:where\s+(.*?))?\s*;?\s*$", re.I | re.S)
+
+
+def pred_parts(pred) -> frozenset[str] | None:
+    """WHERE-ის ნორმალიზაცია შესადარებლად: პატარა ასოები, cast-ების (::text, ::character varying), ფრჩხილების და
+    იდენტიფიკატორის ბრჭყალების გარეშე, `!=` → `<>`; შედეგი — AND-ით გაყოფილი ნაწილების სიმრავლე. None — პრედიკატი არ არის.
+    PostgreSQL-ის კანონიკური `((revoked_at IS NULL) AND ((kind)::text <> 'count'::text))` = `revoked_at IS NULL AND kind <> 'count'`."""
+    if pred is None or not str(pred).strip():
+        return None
+    s = _CAST.sub("", str(pred).lower())
+    s = s.replace('"', "").replace("(", " ").replace(")", " ").replace("!=", "<>")
+    s = re.sub(r"\s*<>\s*", " <> ", s)
+    s = " ".join(s.split())
+    return frozenset(p.strip() for p in re.split(r"\s+and\s+", s) if p.strip())
+
+
+def _expected(meta):
+    """მოსალოდნელი ინდექსები მოდელიდან: (ცხრილი, სახელი, unique, სვეტები, პრედიკატი | None, constraint?)."""
+    out = []
+    ra = meta.tables["report_adjustments"]
+    ix = next(i for i in ra.indexes if i.name == PR48_INDEX)
+    out.append(("report_adjustments", PR48_INDEX, bool(ix.unique), [c.name for c in ix.columns],
+                ix.dialect_options["postgresql"]["where"], False))
+    ps = meta.tables[TABLE]
+    uq = next(c for c in ps.constraints if getattr(c, "name", None) == UQ)
+    out.append((TABLE, UQ, True, [c.name for c in uq.columns], None, True))
+    ix = next(i for i in ps.indexes if i.name == IX)
+    out.append((TABLE, IX, bool(ix.unique), [c.name for c in ix.columns], None, False))
+    return out
+
+
+def _index_info(conn, table, name, constraint=False) -> dict | None:
+    """ინდექსის რეალური ფორმა ბაზიდან (None — არ არსებობს): unique, columns, predicate, expressions, valid/ready/live."""
+    from sqlalchemy import inspect, text
+    if conn.dialect.name == "postgresql":
+        row = conn.execute(text(
+            "SELECT i.indisunique, i.indisvalid, i.indisready, i.indislive, i.indexprs IS NOT NULL, "
+            "pg_get_expr(i.indpred, i.indrelid), "
+            "ARRAY(SELECT coalesce(a.attname::text, '<expr>') FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, n) "
+            "      LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum ORDER BY k.n) "
+            "FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = current_schema() AND c.relname = :ix AND t.relname = :t"),
+            {"ix": name, "t": table}).first()
+        if row is None:
+            return None
+        unique, valid, ready, live, exprs, pred, cols = row
+        return {"unique": bool(unique), "columns": list(cols), "predicate": pred, "expressions": bool(exprs),
+                "flags": {"indisvalid": valid, "indisready": ready, "indislive": live}}
+    sql = conn.execute(text("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = :n AND tbl_name = :t"),
+                       {"n": name, "t": table}).scalar()
+    if sql is None:
+        if constraint:                              # UNIQUE CONSTRAINT ცხრილის განსაზღვრაში (sqlite_autoindex_*)
+            for u in inspect(conn).get_unique_constraints(table):
+                if u["name"] == name:
+                    return {"unique": True, "columns": list(u["column_names"]), "predicate": None,
+                            "expressions": False, "flags": {}}
+        return None
+    m = _SQLITE_INDEX.match(sql)
+    if not m or m.group(2).lower() != table:
+        return {"unique": False, "columns": [], "predicate": None, "expressions": True, "flags": {},
+                "unparsed": True}
+    cols = [c.strip().strip('"`[]').lower() for c in m.group(3).split(",")]
+    return {"unique": bool(m.group(1)), "columns": cols, "predicate": m.group(4),
+            "expressions": any(not re.fullmatch(r"\w+", c) for c in cols), "flags": {}}
+
+
+def _index_problems(name, info, unique, cols, pred) -> list[str]:
+    """რეალური ფორმა ↔ მოდელი: unique, სვეტები ზუსტად და იმავე რიგით, პრედიკატი, PostgreSQL-ზე ვალიდურობა."""
+    if info.get("unparsed"):
+        return [f"{name}: unrecognised definition"]
+    problems = []
+    if unique and not info["unique"]:
+        problems.append(f"{name}: not unique")
+    if not unique and info["unique"]:
+        problems.append(f"{name}: unexpectedly unique")
+    if info["expressions"]:
+        problems.append(f"{name}: expression index")
+    if info["columns"] != cols:
+        problems.append(f"{name}: columns ({', '.join(info['columns'])}), expected ({', '.join(cols)})")
+    want, have = pred_parts(pred), pred_parts(info["predicate"])
+    if want is None and have is not None:
+        problems.append(f"{name}: unexpected predicate {info['predicate']}")
+    elif want is not None and have is None:
+        problems.append(f"{name}: no predicate, expected WHERE {pred}")
+    elif want is not None:
+        problems += [f"{name}: predicate missing {p}" for p in sorted(want - have)]
+        problems += [f"{name}: predicate has unexpected {p}" for p in sorted(have - want)]
+    problems += [f"{name}: invalid ({k}=false)" for k, v in info["flags"].items() if not v]
+    return problems
 
 
 def preflight(conn, expect_db=None) -> list[str]:
@@ -111,18 +201,21 @@ def preflight(conn, expect_db=None) -> list[str]:
         missing = [c for c in meta.tables[t].columns.keys() if c not in have]
         if missing:
             problems.append(f"{t}: missing columns {', '.join(missing)} (schema older than the application)")
-    if "report_adjustments" in tables and PR48_INDEX not in _index_names(conn, insp, "report_adjustments"):
-        problems.append(f"report_adjustments: missing index {PR48_INDEX} (PR #48 migration)")
     if TABLE in tables:
         cols = {c["name"] for c in insp.get_columns(TABLE)}
         if cols != set(meta.tables[TABLE].columns.keys()):
             problems.append(f"{TABLE} exists with unexpected columns: {', '.join(sorted(cols))}")
-        uqs = [(u["name"], u["column_names"]) for u in insp.get_unique_constraints(TABLE)]
-        ixs = [(i["name"], i["column_names"], bool(i["unique"])) for i in insp.get_indexes(TABLE)]
-        if (UQ, UQ_COLS) not in uqs and (UQ, UQ_COLS, True) not in ixs:
-            problems.append(f"{TABLE}: missing unique {UQ} (operator_id, day)")
-        if not any(n == IX and c == IX_COLS for n, c, _ in ixs):
-            problems.append(f"{TABLE}: missing index {IX} (day)")
+    missing_msg = {PR48_INDEX: f"report_adjustments: missing index {PR48_INDEX} (PR #48 migration)",
+               UQ: f"{TABLE}: missing unique {UQ} (operator_id, day)",
+               IX: f"{TABLE}: missing index {IX} (day)"}
+    for table, name, unique, icols, pred, constraint in _expected(meta):
+        if table not in tables:
+            continue
+        info = _index_info(conn, table, name, constraint)
+        if info is None:
+            problems.append(missing_msg[name])
+        else:
+            problems += _index_problems(name, info, unique, icols, pred)
     return problems
 
 

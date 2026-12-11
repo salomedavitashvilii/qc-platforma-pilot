@@ -86,6 +86,127 @@ def test_existing_table_with_wrong_shape_stops_unchanged(tmp_path):
     assert inspect(eng).get_indexes(M.TABLE) == []
 
 
+def _replace_pr48_index(eng, ddl):
+    with eng.begin() as conn:
+        conn.execute(text(f"DROP INDEX {M.PR48_INDEX}"))
+        conn.execute(text(ddl))
+
+
+def _assert_stops_without_write(eng, expected):
+    with eng.connect() as conn:
+        problems = M.preflight(conn)
+    assert any(expected in p for p in problems), problems
+    with pytest.raises(M.Stop, match=expected.replace("(", r"\(").replace(")", r"\)")):
+        M.apply(eng)
+    assert M.TABLE not in _tables(eng)
+
+
+def test_pr48_index_correct_structure_ok(tmp_path):
+    eng = _tmp_engine(tmp_path)
+    _replace_pr48_index(eng, f"CREATE UNIQUE INDEX {M.PR48_INDEX} ON report_adjustments (operator_id, day) "
+                             "WHERE revoked_at IS NULL AND kind <> 'count'")
+    with eng.connect() as conn:
+        assert M.preflight(conn) == []
+
+
+@pytest.mark.parametrize("ddl, expected", [
+    ("CREATE INDEX {ix} ON report_adjustments (operator_id, day) WHERE revoked_at IS NULL AND kind <> 'count'",
+     "{ix}: not unique"),
+    ("CREATE UNIQUE INDEX {ix} ON report_adjustments (day, operator_id) WHERE revoked_at IS NULL AND kind <> 'count'",
+     "{ix}: columns (day, operator_id)"),
+    ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id) WHERE revoked_at IS NULL AND kind <> 'count'",
+     "{ix}: columns (operator_id)"),
+    ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id, day)",
+     "{ix}: no predicate"),
+    ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id, day) WHERE revoked_at IS NULL",
+     "{ix}: predicate missing kind <> 'count'"),
+    ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id, day) WHERE kind <> 'count'",
+     "{ix}: predicate missing revoked_at is null"),
+    ("CREATE UNIQUE INDEX {ix} ON report_adjustments (operator_id, day) "
+     "WHERE revoked_at IS NULL AND kind <> 'count' AND obligation_pct IS NULL",
+     "{ix}: predicate has unexpected obligation_pct is null"),
+], ids=["not-unique", "columns-reversed", "columns-short", "no-predicate", "predicate-no-kind",
+        "predicate-no-revoked", "predicate-extra"])
+def test_pr48_index_wrong_structure_stops_without_write(tmp_path, ddl, expected):
+    eng = _tmp_engine(tmp_path)
+    _replace_pr48_index(eng, ddl.format(ix=M.PR48_INDEX))
+    _assert_stops_without_write(eng, expected.format(ix=M.PR48_INDEX))
+
+
+def test_pred_parts_accepts_postgres_canonical_form():
+    want = M.pred_parts("revoked_at IS NULL AND kind <> 'count'")
+    assert want == {"revoked_at is null", "kind <> 'count'"}
+    assert M.pred_parts("((revoked_at IS NULL) AND ((kind)::text <> 'count'::text))") == want
+    assert M.pred_parts("((revoked_at IS NULL) AND ((kind)::character varying <> 'count'::character varying))") == want
+    assert M.pred_parts('("revoked_at" IS NULL) AND ("kind" != \'count\')') == want
+    assert M.pred_parts("revoked_at IS NULL") != want
+    assert M.pred_parts(None) is None and M.pred_parts("  ") is None
+
+
+def _create_plan_table(eng, swap=None):
+    """plan_shortfalls მოდელის DDL-ით (SQLite); swap=(ძველი, ახალი) — DDL-ის ერთი ნაწილის შეცვლა."""
+    from sqlalchemy.dialects import sqlite
+    with eng.begin() as conn:
+        for s in M.ddl(sqlite.dialect()):
+            if swap:
+                s = s.replace(*swap)
+            conn.execute(text(s))
+
+
+@pytest.mark.parametrize("swap, expected", [
+    (("UNIQUE (operator_id, day)", "UNIQUE (day, operator_id)"), "{uq}: columns (day, operator_id)"),
+    (("ON plan_shortfalls (day)", "ON plan_shortfalls (operator_id)"), "{ix}: columns (operator_id)"),
+    (("CREATE INDEX IF NOT EXISTS {ix} ON plan_shortfalls (day)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS {ix} ON plan_shortfalls (day)"), "{ix}: unexpectedly unique"),
+    (("ON plan_shortfalls (day)", "ON plan_shortfalls (day) WHERE norm > 0"), "{ix}: unexpected predicate"),
+], ids=["uq-columns-reversed", "ix-wrong-column", "ix-unique", "ix-partial"])
+def test_existing_plan_table_wrong_index_structure_stops_unchanged(tmp_path, swap, expected):
+    eng = _tmp_engine(tmp_path)
+    swap = tuple(s.format(ix=M.IX) for s in swap)
+    _create_plan_table(eng, swap)
+    schema_sql = text("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+    with eng.connect() as conn:
+        before = conn.execute(schema_sql).all()
+        problems = M.preflight(conn)
+    assert any(expected.format(uq=M.UQ, ix=M.IX) in p for p in problems), problems
+    with pytest.raises(M.Stop):
+        M.apply(eng)
+    with eng.connect() as conn:
+        assert conn.execute(schema_sql).all() == before
+
+
+def test_existing_plan_table_correct_structure_is_noop(tmp_path):
+    eng = _tmp_engine(tmp_path)
+    _create_plan_table(eng)
+    with eng.connect() as conn:
+        assert M.preflight(conn) == []
+    assert M.apply(eng) is False
+
+
+@pytest.mark.skipif(not PG, reason="PostgreSQL only (pg_index)")
+def test_pg_index_structure_read_from_catalog(db):
+    """PostgreSQL: pg_index-იდან — unique, სვეტების რიგი, კანონიკური პრედიკატი, indisvalid/ready/live.
+    INVALID ინდექსის სიმულაცია (UPDATE pg_index) superuser-ს მოითხოვს — ამიტომ აქ არ მოწმდება;
+    flags-ის ლოგიკა: test_index_problems_reports_invalid_flags."""
+    with engine.connect() as conn:
+        info = M._index_info(conn, "report_adjustments", M.PR48_INDEX)
+        assert info["unique"] and info["columns"] == ["operator_id", "day"] and not info["expressions"]
+        assert M.pred_parts(info["predicate"]) == {"revoked_at is null", "kind <> 'count'"}
+        assert all(info["flags"].values()) and set(info["flags"]) == {"indisvalid", "indisready", "indislive"}
+        uq = M._index_info(conn, M.TABLE, M.UQ, True)
+        assert uq["unique"] and uq["columns"] == M.UQ_COLS and uq["predicate"] is None
+        ix = M._index_info(conn, M.TABLE, M.IX)
+        assert not ix["unique"] and ix["columns"] == M.IX_COLS and ix["predicate"] is None
+        assert M.preflight(conn, _expect()) == []
+
+
+def test_index_problems_reports_invalid_flags():
+    info = {"unique": True, "columns": ["operator_id", "day"], "predicate": "revoked_at IS NULL AND kind <> 'count'",
+            "expressions": False, "flags": {"indisvalid": False, "indisready": True, "indislive": True}}
+    assert M._index_problems(M.PR48_INDEX, info, True, ["operator_id", "day"],
+                             "revoked_at IS NULL AND kind <> 'count'") == [f"{M.PR48_INDEX}: invalid (indisvalid=false)"]
+
+
 def test_apply_creates_table_then_noop(tmp_path):
     eng = _tmp_engine(tmp_path)
     with eng.connect() as conn:

@@ -822,7 +822,10 @@ class PlanShortfall(Base):
                       Index("ix_plan_shortfall_day", "day"))
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    operator_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    # FK users-ზე განზრახ არ არის (Codex P1-02): ისტორიულ ოქმში შეიძლება იყოს ოპერატორი, რომელიც users-ში აღარ / ჯერ არ არის.
+    # ასეთი შემთხვევა ინახება (არაფერი იკარგება, ლიმიტის გარეშე), სიასა და მრიცხველში არ ჩანს (JOIN users) და ავტომატურად
+    # გამოჩნდება, როცა თანამშრომელი გაჩნდება. თანამშრომელი არ იქმნება.
+    operator_id: Mapped[int] = mapped_column(Integer)
     day: Mapped[dt.date] = mapped_column(Date)
     checked: Mapped[int] = mapped_column(Integer)                     # შემოწმებული ოქმი (გამოვლენის / გადამოწმების დროს)
     norm: Mapped[int] = mapped_column(Integer)                        # სტანდარტული დღიური ნორმა (25 / 35)

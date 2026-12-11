@@ -123,6 +123,14 @@ def _prepare(db, role, body, *, lock=False):
     if lock:
         RA.lock_operators(db, set(ops) | {r.operator_id for r in old})
         old = _group(db, edit)
+        # შემთხვევის სტრიქონები — იგივე საკეტი, რასაც ფონური დამუშავება იღებს (plan_shortfall.lock_cases): ფაქტის
+        # შემოწმება და შენახვა ერთ ტრანზაქციაში, საკეტის ქვეშ. წაკითხვის შემდეგ შეიცვალა / მოიხსნა → 409.
+        from . import plan_shortfall as SF
+        locked = {r.id: r for r in SF.lock_cases(db, ops, start, end)}
+        if case is not None:
+            case = locked.get(case.id)
+            if case is None:
+                raise Conflict("შემთხვევა შეიცვალა: გეგმა უკვე შესრულებულია ან მონაცემი განახლდა. განაახლეთ სია.")
     if edit is not None and not old:
         raise Conflict("კორექტირება შეიცვალა ან უკვე გაუქმებულია.")
     slots = [(op, day) for op in ops for day in days]

@@ -224,36 +224,221 @@ def test_missing_table_hides_feature(db, people, monkeypatch):
 GHOST = 900001                                     # ოპერატორი, რომელიც users-ში არ არის (ისტორიული ჩანაწერი)
 
 
-def _ghost_items(db, people, day, k):
-    """ოქმები, რომელთა ოპერატორი users-ში არ არის: reassigned-ის data.from (FK არ აქვს) → checked_operator() = GHOST."""
+def _ghost_items(db, people, day, k, ghost=GHOST):
+    """ოქმები, რომელთა ოპერატორი users-ში არ არის: reassigned-ის data.from (FK არ აქვს) → checked_operator() = ghost."""
     for _ in range(k):
         N[0] += 1
         it = make_item(db, people, f"86{N[0]:06d}", f"g.{N[0]}")
         it.verdict, it.state = D.POSITIVE, D.CLOSED
         it.checked_at = it.first_sent_at = dt.datetime.combine(day, dt.time(10, 0))
         db.flush()
-        db.add(QcEvent(item_id=it.id, action="reassigned", data={"from": GHOST}, at=it.checked_at))
+        db.add(QcEvent(item_id=it.id, action="reassigned", data={"from": ghost}, at=it.checked_at))
     db.commit()
 
 
-def test_p1_02_unknown_operator_is_recorded_not_fatal_and_retried(db, people):
-    _checked(db, people, JUL1, 10)                                     # ვალიდური — იმავე ნაწილში
-    _ghost_items(db, people, JUL1, 12)                                 # არავალიდური
-    SF.run_due(db, _at(JUL1, 21, 30))
-    assert _rows(db) == {(people["op"].id, JUL1): 10}                  # ნაწილი არ ჩავარდა, ვალიდური შეიქმნა
-    st = SF.state(db)
-    assert st["through"] == "2026-07-01" and st["orphans"] == {f"{GHOST}|2026-07-01": 12}
-    assert db.get(User, GHOST) is None                                 # თანამშრომელი არ გამოგონილა
-    qcm = login(people["qcm"], D.QC_MANAGER)
-    assert qcm.get(f"{API}/shortfalls").json()["orphans"] == 1
-    u = User(id=GHOST, full_name="ოპერატორი სამი", name_key=name_key("ოპერატორი სამი"))
+def _add_user(db, uid, name):
+    u = User(id=uid, full_name=name, name_key=name_key(name))
     u.roles.append(UserRole(role=D.QC_OPERATOR))
     db.add(u)
     db.commit()
-    SF.run_due(db, _at(JUL1, 22, 0))                                   # ხელახალი დამუშავება — თანამშრომელი გაჩნდა
-    SF.run_due(db, _at(JUL1, 22, 10))
-    assert _rows(db) == {(people["op"].id, JUL1): 10, (GHOST, JUL1): 12}
-    assert SF.state(db)["orphans"] == {}
+
+
+def test_p1_02_unknown_operator_is_stored_hidden_and_appears_without_reprocessing(db, people):
+    """Codex round 2 P1-02: უცნობი ოპერატორის შემთხვევა ცხრილში ინახება (FK არ არის) — სიაში / მრიცხველში არ ჩანს,
+    თანამშრომლის გაჩენისას ავტომატურად ჩნდება; ხელახალი დამუშავების სია (და მისი 500-იანი ზღვარი) აღარ არსებობს."""
+    _checked(db, people, JUL1, 10)                                     # ვალიდური — იმავე ნაწილში
+    _ghost_items(db, people, JUL1, 12)                                 # არავალიდური
+    SF.run_due(db, _at(JUL1, 21, 30))
+    assert _rows(db) == {(people["op"].id, JUL1): 10, (GHOST, JUL1): 12}   # ნაწილი არ ჩავარდა, არაფერი დაიკარგა
+    assert db.get(User, GHOST) is None                                 # თანამშრომელი არ გამოგონილა
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    js = qcm.get(f"{API}/shortfalls").json()
+    assert js["orphans"] == 1 and js["pending"] == 1 and [r["operator_id"] for r in js["rows"]] == [people["op"].id]
+    assert qcm.get(f"{API}/shortfalls/count").json()["pending"] == 1
+    _add_user(db, GHOST, "ოპერატორი სამი")                            # გაჩნდა — ხელახალი დათვლის გარეშე ჩანს
+    js = qcm.get(f"{API}/shortfalls").json()
+    assert js["orphans"] == 0 and js["pending"] == 2 and {r["operator_id"] for r in js["rows"]} == {people["op"].id, GHOST}
+
+
+def test_p1_02_more_than_500_unknown_cases_are_all_kept(db, people):
+    """Codex round 2 P1-02: 501+ უცნობი (ოპერატორი, დღე) — არცერთი არ იკარგება."""
+    ghosts = range(GHOST, GHOST + 501)
+    for g in ghosts:
+        _ghost_items(db, people, JUN30, 2, ghost=g)
+    SF.run_due(db, _at(JUL1, 21, 30))
+    rows = _rows(db)
+    assert len(rows) == 501 and all(rows[(g, JUN30)] == 2 for g in ghosts)
+    assert SF.unknown_count(db) == 501 and SF.pending_count(db) == 0
+    _add_user(db, GHOST + 500, "ოპერატორი ბოლო")                      # ბოლო (501-ე) — ჩანს
+    assert SF.pending_count(db) == 1 and SF.unknown_count(db) == 500
+
+
+def test_p1_04_stale_session_state_does_not_drop_concurrent_recheck(db, people, monkeypatch):
+    """Codex round 2 P1-04: ფონურ სესიას მდგომარეობა უკვე წაკითხული აქვს (identity map); სხვა სესია recheck-ს ამატებს →
+    ფონური ციკლი მას არ გადაწერს ძველით — დღეები დამუშავდება."""
+    from app.db import SessionLocal
+    _checked(db, people, JUN30, 10)
+    SF.run_due(db, _at(JUL1, 21, 30))
+    assert SF.state(db)["recheck"] == []                               # db-ს ახლა ძველი Setting ობიექტი აქვს
+    other = SessionLocal()
+    try:
+        assert SF.queue_recheck(other, dt.date(2026, 6, 1), dt.date(2026, 6, 2)) == 2
+    finally:
+        other.close()
+    seen = []
+    real = SF.day_counts
+    monkeypatch.setattr(SF, "day_counts", lambda db_, lo, hi: seen.append((lo, hi)) or real(db_, lo, hi))
+    SF.run_due(db, _at(JUL1, 22, 0))
+    assert (dt.date(2026, 6, 1), dt.date(2026, 6, 2)) in seen and SF.state(db)["recheck"] == []
+
+
+def _move(db, items, to):
+    """ოქმის თარიღის შეცვლა / მოხსნა — მოვლენით (T-072 undo-log ინახავს წინა checked_at-ს)."""
+    for it in items:
+        it.checked_at = None if to is None else dt.datetime.combine(to, dt.time(11, 0))
+        db.add(QcEvent(item_id=it.id, action="edited", data={}, at=dt.datetime.now()))
+    db.commit()
+
+
+def _items_on(db, day, op):
+    from app.models import QcItem
+    return db.scalars(select(QcItem).where(QcItem.operator_id == op, func.date(QcItem.checked_at) == day.isoformat())
+                      .order_by(QcItem.id)).all()
+
+
+def test_p2_protocol_date_change_rechecks_old_and_new_day_and_cleared_date(db, people):
+    """Codex round 2 P2: ოქმის თარიღი შეიცვალა → ძველი და ახალი დღე ორივე გადაითვლება; თარიღის მოხსნა → ძველი დღე."""
+    jun29 = dt.date(2026, 6, 29)
+    _checked(db, people, jun29, 30)                                    # 30 ≥ 25 — შესრულებული
+    _checked(db, people, JUN30, 20)                                    # შემთხვევა
+    SF.run_due(db, _at(JUL1, 21, 30))
+    assert _rows(db) == {(people["op"].id, JUN30): 20}
+    op = people["op"].id
+    _move(db, _items_on(db, jun29, op)[:10], JUN30)                    # ძველი დღე → 20 (ჩანს მხოლოდ undo-log-ით), ახალი → 30
+    SF.run_due(db, _at(dt.date(2026, 7, 2), 21, 30))
+    assert _rows(db) == {(op, jun29): 20}
+    _move(db, _items_on(db, JUN30, op)[:7], None)                      # თარიღი მოიხსნა: 30 → 23 (ჩანს მხოლოდ undo-log-ით)
+    SF.run_due(db, _at(dt.date(2026, 7, 3), 21, 30))
+    assert _rows(db) == {(op, jun29): 20, (op, JUN30): 23}
+    _move(db, _items_on(db, JUN30, op)[:22], None)                     # 23 → 1: დღე აღარ ითვლება → შემთხვევა იხსნება
+    SF.run_due(db, _at(dt.date(2026, 7, 6), 21, 30))
+    assert _rows(db) == {(op, jun29): 20}
+
+
+# ── Codex round 2: კონკურენტული სცენარები (PostgreSQL — რეალური სტრიქონის საკეტები, ცალკე კავშირები) ──────────
+def _pg(db):
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("row locks — PostgreSQL only")
+
+
+def _hold_commit(session, held, delay=0.8):
+    """session.commit — ჯერ held.set() (საკეტები აღებულია), მერე delay წამი, მერე ნამდვილი commit."""
+    import time
+    real = session.commit
+
+    def commit():
+        held.set()
+        time.sleep(delay)
+        real()
+    session.commit = commit
+
+
+def test_concurrent_background_update_during_save_with_old_preview_is_409(db, people):
+    """ფონური დამუშავება შემთხვევას ცვლის (18 → 20) და საკეტს ინახავს; ამ დროს ძველი Preview-ით შენახვა ელოდება
+    საკეტს და ახალ ფაქტს ხედავს → 409, კორექტირება არ იქმნება."""
+    import threading
+    from app.db import SessionLocal
+    _pg(db)
+    case = _shortfall(db, people, JUL1, 18)
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    body = _body(case, people)
+    v = qcm.post(f"{API}/preview", json=body, headers=SAME).json()["version"]
+    _checked(db, people, JUL1, 2)
+    bg, held = SessionLocal(), threading.Event()
+    _hold_commit(bg, held)
+    t = threading.Thread(target=SF.run_due, args=(bg, _at(JUL1, 22, 30)))
+    t.start()
+    try:
+        assert held.wait(10)                                           # ფონურმა შემთხვევა დაბლოკა და შეცვალა (commit-მდე)
+        r = qcm.post(API, json={**body, "version": v}, headers=SAME)
+    finally:
+        t.join(10)
+        bg.close()
+    assert r.status_code == 409 and not _active(db)
+    assert _rows(db) == {(people["op"].id, JUL1): 20}
+
+
+def test_concurrent_review_is_never_deleted_by_background(db, people):
+    """მენეჯერი შემთხვევას განიხილავს (საკეტი + კორექტირება, commit-მდე); ამ დროს ფონური დამუშავება ხედავს, რომ გეგმა
+    შესრულდა → ელოდება საკეტს, მერე ხედავს განხილვას → შემთხვევას არ შლის და კორექტირებას არ აუქმებს."""
+    import threading
+    from app.db import SessionLocal
+    from app.services import plan_adjustments as PA
+    _pg(db)
+    case = _shortfall(db, people, JUL1, 18)
+    body = _body(case, people)
+    body["version"] = PA.preview(db, D.QC_MANAGER, body)["version"]
+    db.rollback()
+    _checked(db, people, JUL1, 30)                                     # 48 ≥ 35 — ფონური შემთხვევას მოხსნიდა
+    mgr, held, out = SessionLocal(), threading.Event(), {}
+    _hold_commit(mgr, held)
+
+    def review():
+        try:
+            out["r"] = PA.apply(mgr, mgr.get(User, people["qcm"].id), D.QC_MANAGER, body)
+            mgr.commit()
+        except Exception as exc:                                       # noqa: BLE001 — ტესტში ვამოწმებთ
+            out["err"] = exc
+            mgr.rollback()
+    t = threading.Thread(target=review)
+    t.start()
+    bg = SessionLocal()
+    try:
+        assert held.wait(10)                                           # მენეჯერს შემთხვევა დაბლოკილი აქვს
+        SF.run_due(bg, _at(JUL1, 23, 0))                               # ელოდება (lock_timeout 2 წმ) → ხედავს განხილვას
+    finally:
+        t.join(10)
+        bg.close()
+        mgr.close()
+    assert "err" not in out, out.get("err")
+    assert _rows(db) == {(people["op"].id, JUL1): 18}                  # არ წაშლილა, რიცხვი — განხილვისას არსებული
+    assert _active(db)[(people["op"].id, JUL1)] == ("field", 50)
+
+
+def test_concurrent_recheck_request_during_background_step_is_preserved(db, people):
+    """ფონური ნაბიჯი მდგომარეობის სტრიქონს ფლობს → ხელით გადათვლის მოთხოვნა არ ელოდება (409 / None); ნაბიჯის შემდეგ
+    მოთხოვნა რიგში ჩადგება და ფონური ციკლი მას არ გადაწერს."""
+    import threading
+    from app.db import SessionLocal
+    _pg(db)
+    _checked(db, people, JUN30, 10)
+    SF.run_due(db, _at(JUL1, 21, 30))
+    db.rollback()
+    bg, held = SessionLocal(), threading.Event()
+    _hold_commit(bg, held)
+    t = threading.Thread(target=SF.run_due, args=(bg, _at(JUL1, 22, 0)))
+    t.start()
+    other = SessionLocal()
+    try:
+        assert held.wait(10)
+        assert SF.queue_recheck(other, dt.date(2026, 6, 1), dt.date(2026, 6, 2)) is None
+        qcm = login(people["qcm"], D.QC_MANAGER)
+        r = qcm.post(f"{API}/shortfalls/recheck", json={"date_from": "2026-06-01", "date_to": "2026-06-02"}, headers=SAME)
+        assert r.status_code == 409
+    finally:
+        t.join(10)
+        bg.close()
+    try:
+        assert SF.queue_recheck(other, dt.date(2026, 6, 1), dt.date(2026, 6, 2)) == 2
+    finally:
+        other.close()
+    stale = SessionLocal()                                              # ფონური სესია ძველი მდგომარეობით
+    try:
+        assert SF.state(stale)["recheck"] == ["2026-06-01", "2026-06-02"]
+        SF.run_due(stale, _at(JUL1, 22, 10))
+        assert SF.state(stale)["recheck"] == []
+    finally:
+        stale.close()
 
 
 def _active(db):
