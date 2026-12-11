@@ -163,7 +163,7 @@ def open_modal(page, tag, name):
     shot(page, name, full=False)
     page.keyboard.press("Escape")
     try:
-        page.wait_for_selector("#sf-dlg:not([open])", timeout=3000)
+        page.wait_for_selector("#sf-dlg:not([open])", state="attached", timeout=3000)
     except Exception:  # noqa: BLE001
         report["errors"].append(f"{tag}: Escape did not close the modal")
         return True
@@ -229,7 +229,7 @@ def save_check(browser):
         shot(page, f"{tag}-01-before-save", full=False)
         page.locator("#sf-dlg-save").click()
         try:
-            page.wait_for_selector("#sf-dlg:not([open])", timeout=20000)
+            page.wait_for_selector("#sf-dlg:not([open])", state="attached", timeout=20000)
         except Exception:  # noqa: BLE001
             msg = page.locator("#sf-dlg-msg").inner_text()
             report["errors"].append(f"{tag}: modal did not close after save: {msg!r}")
