@@ -475,6 +475,17 @@ def replace_check(browser):
         ctx.close()
 
 
+def fetch_now(route):
+    """route.fetch() with a retry of the harness's own connection (ECONNRESET on a reused local keep-alive socket)."""
+    for i in range(3):
+        try:
+            return route.fetch()
+        except Exception as exc:  # noqa: BLE001
+            if "ECONNRESET" not in str(exc) or i == 2:
+                raise
+            time.sleep(0.3)
+
+
 def stale_check(browser):
     """Codex QA (2026-12-11) — Stale Response Race. Responses are fetched from the server at once (route.fetch) but
     delivered to the page later, in a chosen order — so a late response really carries older server state.
@@ -492,7 +503,7 @@ def stale_check(browser):
         kind = {("POST", api): "apply", ("GET", api): "state", ("GET", api + "/shortfalls"): "list"}.get(
             (rq.method, rq.url.split("?")[0]))
         if kind and HOLD[kind]:
-            held.append((kind, route, route.fetch()))             # სერვერი ახლავე ამუშავებს — პასუხი გვერდს მოგვიანებით
+            held.append((kind, route, fetch_now(route)))             # სერვერი ახლავე ამუშავებს — პასუხი გვერდს მოგვიანებით
         else:
             route.continue_()
     page.route(lambda u: u.split("?")[0] in (api, api + "/shortfalls"), router)
@@ -724,7 +735,7 @@ def recover_check(browser):
                 route.fulfill(status=act, json={"error": "recover-test"})
         elif kind == "state" and HOLDN["state"]:
             HOLDN["state"] -= 1
-            held.append((route, route.fetch()))
+            held.append((route, fetch_now(route)))
         else:
             route.continue_()
     page.route(lambda u: u.split("?")[0] in (api, api + "/shortfalls", api + "/shortfalls/count"), router)
