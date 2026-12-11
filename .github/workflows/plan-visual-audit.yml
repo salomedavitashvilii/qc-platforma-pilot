@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04  # Playwright 1.56 chromium; synthetic demo data only
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 55b5b85584835dddace6eaefb8d780984d23ffa6
+      CANDIDATE_SHA: 3ef07fdea15b437ed828f348299774681f16322f
       QCP_AGENT: "1"
       QCP_DEMO_LOGIN: "1"
       QCP_COOKIE_SECURE: "0"

@@ -691,6 +691,220 @@ def stale_check(browser):
             report["states"]["stale-expected-500"] = FAILS[0]
 
 
+def recover_check(browser):
+    """Codex QA (2026-12-11) — Recovery Failure. Injected GET failures (route.fulfill 5xx / route.abort) after real,
+    successful writes. 1 history 503 → auto recovery; 2a list fails, 2b badge (/count) fails → recovery; 3 history + list +
+    badge fail together; 4 timeout + network error; 5 every retry fails (Retry-After + backoff timing, bounded attempts) →
+    failure notice → manual refresh; 6 a new Save during an ongoing retry (no extra retry chains); 7 a stale retry response
+    delivered after a newer write; 8 final UI = server data and duplicated writes = 0."""
+    tag = "recover"
+    ctx, page = new_page(browser, 1440, 900, "light", tag)
+    api = BASE + "/api/stats/plan"
+    KIND = {("POST", api): "apply", ("GET", api): "state", ("GET", api + "/shortfalls"): "list",
+            ("GET", api + "/shortfalls/count"): "count"}
+    PLAN, HOLDN, held, log, FAILS, SAVES = {"state": [], "list": [], "count": []}, {"state": 0}, [], [], [0], [0]
+
+    def router(route):
+        rq = route.request
+        kind = KIND.get((rq.method, rq.url.split("?")[0]))
+        if kind:
+            log.append((kind, time.time()))
+        if kind in PLAN and PLAN[kind]:
+            act = PLAN[kind].pop(0)
+            FAILS[0] += 1
+            if act in ("timedout", "failed"):
+                route.abort(act)
+            elif isinstance(act, tuple):
+                route.fulfill(status=act[0], headers={"Retry-After": act[1]}, json={"error": "recover-test"})
+            else:
+                route.fulfill(status=act, json={"error": "recover-test"})
+        elif kind == "state" and HOLDN["state"]:
+            HOLDN["state"] -= 1
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+    page.route(lambda u: u.split("?")[0] in (api, api + "/shortfalls", api + "/shortfalls/count"), router)
+
+    def err(sc, text, extra=None):
+        report["errors"].append(f"{tag} {sc}: {text} {extra if extra is not None else ''}".strip())
+
+    def cnt(kind, since=0):
+        return sum(1 for k, _ in log[since:] if k == kind)
+
+    def times(kind, since=0):
+        return [t for k, t in log[since:] if k == kind]
+
+    def ui():
+        return page.evaluate("""() => { const n = document.getElementById('p-sync');
+            return { count: parseInt(document.getElementById('p-count').textContent, 10),
+            rv: Array.from(document.querySelectorAll('#p-list [data-rv]')).map((b) => +b.dataset.rv).sort((a, b) => a - b),
+            badge: document.getElementById('sf-pending').textContent.trim(), all: document.getElementById('p-all').checked,
+            sync: n && !n.hidden ? n.textContent.trim() : '', btn: !!(n && !n.hidden && n.querySelector('[data-sync]')) }; }""")
+
+    def server():
+        gs = {}
+        for e in page.request.get(api).json()["entries"]:
+            gs.setdefault(e["group"], []).append(e)
+        act = sorted(g for g, it in gs.items() if any(not i.get("revoked_at") for i in it))
+        return {"groups": len(gs), "act": act, "pending": page.request.get(api + "/shortfalls").json()["pending"]}
+
+    def diff(u, s):
+        want = s["groups"] if u["all"] else len(s["act"])
+        bad = {}
+        if u["count"] != want:
+            bad["groups"] = [u["count"], want]
+        if u["rv"] != s["act"]:
+            bad["rv"] = {"missing": sorted(set(s["act"]) - set(u["rv"])), "extra": sorted(set(u["rv"]) - set(s["act"]))}
+        if u["badge"] != str(s["pending"]):
+            bad["badge"] = [u["badge"], s["pending"]]
+        return bad
+
+    def settle(sc, secs=25):                                       # 8 — UI = სერვერი, ხარვეზის შეტყობინება დამალულია
+        end, s = time.time() + secs, server()
+        while True:
+            u = ui()
+            bad = diff(u, s)
+            if not bad and not u["sync"]:
+                report["states"][f"recover-{sc}"] = {"groups": u["count"], "badge": u["badge"]}
+                return u
+            if time.time() > end:
+                err(sc, "UI did not recover to the server state", {"diff": bad, "notice": u["sync"]})
+                return u
+            page.wait_for_timeout(500)
+
+    def rows():
+        return page.request.get(api + "/shortfalls").json()["rows"]
+
+    def save(row):                                                 # ერთი წარმატებული ჩაწერა Modal-ით
+        if page.evaluate("() => document.getElementById('sf-dlg').open"):
+            page.keyboard.press("Escape")
+        page.fill("#sf-q", row["name"])
+        page.fill("#sf-from", row["day"])
+        page.fill("#sf-to", row["day"])
+        page.locator('#sf-view [data-v="all"]').click()
+        page.wait_for_timeout(300)
+        page.locator(f'#sf-list tbody [data-case="{row["id"]}"]').click()
+        page.wait_for_selector("#sf-dlg[open]", timeout=5000)
+        page.select_option("#sf-dlg-reason", PICK[0])
+        page.fill("#sf-dlg-pct", "50")
+        page.locator("#sf-dlg-save").click()
+        SAVES[0] += 1
+        try:
+            page.wait_for_selector("#sf-dlg:not([open])", state="attached", timeout=20000)
+        except Exception:  # noqa: BLE001
+            err("save", f"modal did not close for case {row['id']}")
+
+    def quiet(sc, kind, secs=9):                                   # ტაიმერი / ჯაჭვი აღარ რჩება — ახალი მოთხოვნა არ ჩნდება
+        n = cnt(kind)
+        page.wait_for_timeout(secs * 1000)
+        if cnt(kind) != n:
+            err(sc, f"{cnt(kind) - n} more {kind} request(s) after recovery (uncontrolled retry)")
+
+    PICK = [None]
+    try:
+        if not open_plan(page, tag):
+            return
+        page.locator("#sf-list tbody [data-case]").first.click()
+        page.wait_for_selector("#sf-dlg[open]", timeout=5000)
+        reasons = page.eval_on_selector("#sf-dlg-reason", "s => Array.from(s.options).map((o) => o.value)")
+        PICK[0] = next((r for r in reasons if r and r != "no_adjust"), "no_adjust")
+        page.keyboard.press("Escape")
+        pend = [x for x in rows() if not x["review"]]
+        if len(pend) < 10:
+            err("setup", f"need 10 pending cases, have {len(pend)}")
+            return
+        A, B, C, D_, E, F, G, H, I, J = pend[:10]
+        settle("0")
+
+        # 1 — ისტორიის 503 → ავტომატური აღდგენა (ზუსტად ერთი განმეორება)
+        m = len(log); PLAN["state"] = [503]
+        save(A); settle("1")
+        if cnt("state", m) != 2:
+            err("1", f"history GETs {cnt('state', m)}, expected 2 (503 + one retry)")
+        # 2a — სია ჩავარდა (2×), ბეჯი /count-ით ახლდება; 2b — /count ჩავარდა, სია წარმატებულია
+        m = len(log); PLAN["list"] = [503, 503]
+        save(B); settle("2a")
+        if cnt("list", m) != 3:
+            err("2a", f"list GETs {cnt('list', m)}, expected 3")
+        m = len(log); PLAN["count"] = [503, 503, 503, 503]
+        save(C); settle("2b")
+        if cnt("count", m) > 2:
+            err("2b", f"badge GETs {cnt('count', m)} — the successful list should end the badge retries")
+        PLAN["count"] = []
+        # 3 — სამივე ერთად
+        m = len(log); PLAN.update(state=[503], list=[502], count=[504])
+        save(D_); settle("3")
+        if (cnt("state", m), cnt("list", m)) != (2, 2):
+            err("3", f"history / list GETs {cnt('state', m)} / {cnt('list', m)}, expected 2 / 2")
+        # 4 — timeout და ქსელის შეცდომა
+        m = len(log); PLAN.update(state=["timedout"], list=["failed"], count=["failed"])
+        save(E); settle("4")
+        if (cnt("state", m), cnt("list", m)) != (2, 2):
+            err("4", f"history / list GETs {cnt('state', m)} / {cnt('list', m)}, expected 2 / 2")
+        PLAN["count"] = []
+        # 5 — ყველა ცდა ჩავარდა: Retry-After 3 წმ, მერე 2 / 4 წმ; ზუსტად 4 ცდა; შეტყობინება + ხელით აღდგენა
+        m = len(log); PLAN.update(state=[(503, "3"), 503, 503, 503], list=[503] * 4, count=[503] * 4)
+        save(F)
+        end = time.time() + 20
+        while time.time() < end and "ვერ განახლდა" not in ui()["sync"]:
+            page.wait_for_timeout(500)
+        u = ui()
+        if "ვერ განახლდა" not in u["sync"] or not u["btn"]:
+            err("5", "no exhausted-refresh notice with a manual button", u["sync"])
+        ts = times("state", m)
+        gaps = [round(b - a, 1) for a, b in zip(ts, ts[1:])]
+        report["states"]["recover-5-gaps"] = gaps
+        if len(ts) != 4 or len(gaps) != 3 or gaps[0] < 2.7 or gaps[1] < 1.7 or gaps[2] < 3.7:
+            err("5", f"history attempts {len(ts)}, gaps {gaps} (expected 4 attempts, ≥3 s Retry-After, then ≥2 s, ≥4 s)")
+        if cnt("list", m) != 4:
+            err("5", f"list attempts {cnt('list', m)}, expected 4")
+        quiet("5", "state", 6)
+        PLAN.update(state=[], list=[], count=[])
+        m = len(log)
+        page.locator("#p-sync [data-sync]").click()
+        settle("5-manual")
+        if cnt("state", m) != 1 or cnt("list", m) != 1:
+            err("5", f"manual refresh sent {cnt('state', m)} history / {cnt('list', m)} list GETs, expected 1 / 1")
+        # 6 — ახალი Save მიმდინარე retry-ის დროს: ძველი ჯაჭვი უქმდება, retry-ები არ მრავლდება
+        m = len(log); PLAN["state"] = [503, 503]
+        save(G)
+        save(H)
+        settle("6")
+        if cnt("state", m) > 4:
+            err("6", f"history GETs {cnt('state', m)} for two writes with 2 failures (expected ≤ 4)")
+        quiet("6", "state")
+        # 7 — მოძველებული retry-ის პასუხი: I-ის განმეორებითი GET (I-მდე) ბრუნდება J-ის ჩაწერის შემდეგ
+        PLAN["state"] = [503]; HOLDN["state"] = 1
+        save(I)
+        end = time.time() + 10
+        while time.time() < end and not held:
+            page.wait_for_timeout(200)
+        if not held:
+            err("7", "the retry GET was not captured")
+        save(J)
+        u1 = settle("7-new")
+        for route, resp in held:
+            route.fulfill(response=resp)
+        held.clear()
+        page.wait_for_timeout(1500)
+        u2 = settle("7")
+        if u2["count"] != u1["count"] or u2["rv"] != u1["rv"]:
+            err("7", "a stale retry response overwrote newer history", {"before": u1["count"], "after": u2["count"]})
+        # 8 — დუბლირებული ჩაწერა = 0
+        if cnt("apply") != SAVES[0]:
+            err("8", f"{cnt('apply')} write requests for {SAVES[0]} saves (duplicates)")
+        report["states"]["recover-requests"] = {k: cnt(k) for k in ("apply", "state", "list", "count")}
+    except Exception as exc:  # noqa: BLE001
+        report["errors"].append(f"{tag}: {type(exc).__name__}: {exc}")
+    finally:
+        ctx.close()
+        exp = [e for e in report["errors"] if e.startswith(f"{tag}: console Failed to load resource")]
+        if len(exp) <= FAILS[0]:                                   # განზრახ ჩავარდნები (5xx / abort) — შეცდომა არაა
+            for e in exp:
+                report["errors"].remove(e)
+            report["states"]["recover-expected-failures"] = [len(exp), FAILS[0]]
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
     try:
@@ -699,6 +913,7 @@ with sync_playwright() as pw:
         elif os.environ.get("ONLY") == "replace":                            # მიზნობრივი რეგრესია — სრული აუდიტის გარეშე
             replace_check(browser)
             stale_check(browser)
+            recover_check(browser)
         else:
             for (w, h, dev, themes) in ((1440, 900, "desk", ("light", "dark")), (834, 1112, "tab", ("light",)),
                                         (390, 844, "mob", ("light", "dark"))):
