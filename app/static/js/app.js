@@ -26,6 +26,12 @@
     if (b && !window.confirm(b.dataset.confirm)) { e.preventDefault(); }
   });
 
+  // სწრაფი ნახვიდან „ამზომველთან დაბრუნება“ (#c-m): სრულ ბარათზე ფოკუსი მენეჯრის კომენტარზე
+  if (location.hash === '#c-m') {
+    const cm = document.getElementById('c-m');
+    if (cm) { cm.focus({ preventScroll: true }); cm.scrollIntoView({ block: 'center' }); }
+  }
+
   // ── ჩეკბოქსი რთავს ღილაკს (data-arms="<ღილაკის id>"; HTMX-ით ჩატვირთულზეც) ──
   document.addEventListener('change', function (e) {
     const c = e.target.closest('input[type=checkbox][data-arms]');
@@ -328,7 +334,7 @@
       '<button type="button" class="icon-btn" data-dclose aria-label="დახურვა">' + ico('x', 18) + '</button></div>' +
       '<div class="drawer-body"><div class="skel"></div><div class="skel" style="width:80%"></div><div class="skel" style="width:70%"></div><div class="skel"></div></div>' +
       '<div class="drawer-foot"><a class="btn btn-primary" href="' + esc(full) + '">ბარათის გახსნა</a>' +
-      '<button type="button" class="btn btn-ghost btn-sm" data-dmove="-1" aria-label="წინა">' + ico('up') + '</button><button type="button" class="btn btn-ghost btn-sm" data-dmove="1" aria-label="შემდეგი">' + ico('down') + '</button>' +
+      '<span class="drawer-nav" role="group" aria-label="ოქმებს შორის"><button type="button" class="btn btn-ghost btn-sm" data-dmove="-1" aria-label="წინა">' + ico('up') + '</button><button type="button" class="btn btn-ghost btn-sm" data-dmove="1" aria-label="შემდეგი">' + ico('down') + '</button></span>' +
       '<span class="hint">↑ ↓ — სხვა ოქმი · Esc — დახურვა</span></div>';
     placeFieldRetry();
     drawerEl.querySelector(keep ? '[data-dmove="' + keep + '"]' : '[data-dclose]').focus();
@@ -403,19 +409,23 @@
     const foot = drawerEl.querySelector('.drawer-foot'), open = foot.querySelector('a.btn');
     const form = document.createElement('form');
     form.className = 'drawer-act'; form.id = 'd-mgr'; form.method = 'post'; form.action = src.getAttribute('action');
-    const ta = src.querySelector('textarea[name="comment"]'), lbl = ta && src.querySelector('label[for="' + ta.id + '"]');
-    form.innerHTML = '<input type="hidden" name="version" value="' + esc((src.querySelector('input[name="version"]') || {}).value) + '">' +
-      '<label class="label" for="d-c-m">' + (lbl ? lbl.innerHTML : 'მენეჯერის კომენტარი') + '</label>' +
-      '<textarea id="d-c-m" name="comment" rows="2" placeholder="დასაბუთება / შენიშვნა" aria-describedby="d-c-m-err"></textarea>' +
-      '<p class="field-err" id="d-c-m-err" hidden>მიუთითეთ, რატომ უბრუნებთ ამზომველს.</p>';
+    // 2026-12-11 (სალომე): კომენტარის ველი პანელში აღარ არის. დადასტურება — პანელიდან (კომენტარი არ სჭირდება);
+    // „ამზომველთან დაბრუნება“ — ბმული სრულ ბარათზე, დაბრუნების ფორმის კომენტარზე ფოკუსით (#c-m, სავალდებულო იქვე)
+    form.hidden = true;
+    form.innerHTML = '<input type="hidden" name="version" value="' + esc((src.querySelector('input[name="version"]') || {}).value) + '">';
     drawerEl.insertBefore(form, foot);
-    ['manager_approve', 'manager_reject'].reverse().forEach(function (a) {
-      const b = src.querySelector('button[value="' + a + '"]').cloneNode(true);
-      b.setAttribute('form', 'd-mgr');
-      if (b.dataset.require) { b.dataset.require = '#d-c-m'; b.dataset.requireErr = '#d-c-m-err'; }
-      open.after(b);
-    });
+    const back = document.createElement('a');
+    back.className = 'btn btn-secondary btn-sm qa-back';
+    back.href = open.getAttribute('href') + '#c-m';
+    back.innerHTML = src.querySelector('button[value="manager_reject"]').innerHTML;
+    open.after(back);
+    const ok = src.querySelector('button[value="manager_approve"]').cloneNode(true);
+    ok.className = 'btn btn-primary btn-sm qa-ok';
+    ok.setAttribute('form', 'd-mgr');
+    open.after(ok);
     open.classList.replace('btn-primary', 'btn-ghost');
+    open.classList.add('btn-sm', 'qa-open');
+    foot.classList.add('has-acts');
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       if (form.dataset.busy) return;                                  // ორმაგი დაჭერა — მეორე მოთხოვნა არა
