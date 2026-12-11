@@ -255,64 +255,99 @@ def save_check(browser):
 
 
 def replace_check(browser):
-    """Codex QA (2026-12-11): the modal is open on a pending case, another manager reviews the same case → saving must
-    NOT replace automatically: message, refreshed data, button „ჩანაცვლება“; the other review stays until the user
-    explicitly confirms with a second click."""
+    """Codex QA (2026-12-11): any existing adjustment is replaced only after a separate, explicit confirmation bound to
+    its current version. Scenarios: A — editing an already reviewed case; B — another manager reviews after the modal
+    opened; C — another manager changes it again before the confirmation (→ confirmation asked again)."""
     tag = "replace-desk-light"
     ctx, page = new_page(browser, 1440, 900, "light", tag)
     api = BASE + "/api/stats/plan"
     hdr = {"Origin": BASE}
+    CONFIRM = "ჩანაცვლების დადასტურება"
+
+    def rows():
+        return page.request.get(api + "/shortfalls").json()["rows"]
 
     def review_of(cid):
-        rows = page.request.get(api + "/shortfalls").json()["rows"]
-        r = next((x for x in rows if str(x["id"]) == str(cid)), None)
+        r = next((x for x in rows() if x["id"] == cid), None)
         return r and r["review"]
-    try:
-        if not open_plan(page, tag):
-            return
-        btn = page.locator("#sf-list tbody [data-case]").first
-        cid = btn.get_attribute("data-case")
-        rows = page.request.get(api + "/shortfalls").json()["rows"]
-        row = next(x for x in rows if str(x["id"]) == cid)
-        if row["review"]:
-            report["errors"].append(f"{tag}: first row is not pending")
-            return
-        btn.click()
+
+    def other(row, pct):                       # „სხვა მენეჯერი“ — პირდაპირ API-ით
+        body = {"operators": [row["operator_id"]], "date_from": row["day"], "date_to": row["day"], "reason": PICK[0],
+                "pct": pct, "comment": f"other {pct}", "shortfall": row["id"]}
+        pv = page.request.post(api + "/preview", data=body, headers=hdr).json()
+        ok = page.request.post(api, data={**body, "version": pv["version"], **({"mode": "replace"} if pv["conflicts"] else {})},
+                               headers=hdr)
+        rv = review_of(row["id"])
+        if ok.status != 200 or not rv or rv["pct"] != pct:
+            raise RuntimeError(f"other-manager setup failed: {ok.status} {rv}")
+        return rv
+
+    def open_case(row):
+        page.fill("#sf-q", row["name"])
+        page.fill("#sf-from", row["day"])
+        page.fill("#sf-to", row["day"])
+        page.locator('#sf-view [data-v="all"]').click()
+        page.wait_for_timeout(300)
+        page.locator(f'#sf-list tbody [data-case="{row["id"]}"]').click()
         page.wait_for_selector("#sf-dlg[open]", timeout=5000)
-        reasons = page.eval_on_selector("#sf-dlg-reason", "s => Array.from(s.options).map((o) => o.value)")
-        pick = next((r for r in reasons if r and r != "no_adjust"), "no_adjust")
-        page.select_option("#sf-dlg-reason", pick)
-        if pick != "no_adjust":
-            page.fill("#sf-dlg-pct", "50")
-        body = {"operators": [row["operator_id"]], "date_from": row["day"], "date_to": row["day"], "reason": pick,
-                "pct": 75, "comment": "other manager", "shortfall": row["id"]}
-        pv = page.request.post(api + "/preview", data=body, headers=hdr)
-        ok = page.request.post(api, data={**body, "version": pv.json()["version"]}, headers=hdr)
-        other = review_of(cid)
-        if ok.status != 200 or not other:
-            report["errors"].append(f"{tag}: setup review failed: {ok.status}")
-            return
+        page.select_option("#sf-dlg-reason", PICK[0])
+        page.fill("#sf-dlg-pct", "50")
+
+    def save_expect_confirm(sc, want_id, text):
         page.locator("#sf-dlg-save").click()
         page.wait_for_timeout(2500)
         msg = page.locator("#sf-dlg-msg").inner_text()
         still = page.evaluate("() => document.getElementById('sf-dlg').open")
         label = page.locator("#sf-dlg-save").inner_text().strip()
-        after = review_of(cid)
-        shot(page, f"{tag}-01-other-reviewed", full=False)
-        if "სხვა მომხმარებლის" not in msg or not still or label != "ჩანაცვლება":
-            report["errors"].append(f"{tag}: no explicit-confirmation state: open={still} label={label!r} msg={msg!r}")
-        if not after or after.get("adjustment_id") != other.get("adjustment_id"):
-            report["errors"].append(f"{tag}: other manager's review was replaced without confirmation: {after}")
-        page.locator("#sf-dlg-save").click()                                  # explicit confirmation
+        cur = review_of(CID[0])
+        if not still or label != CONFIRM or text not in msg:
+            report["errors"].append(f"{tag} {sc}: no explicit-confirmation state: open={still} label={label!r} msg={msg!r}")
+        if not cur or cur["adjustment_id"] != want_id:
+            report["errors"].append(f"{tag} {sc}: existing adjustment replaced without confirmation: {cur}")
+        shot(page, f"{tag}-{sc}-confirm", full=False)
+
+    def confirm_expect_done(sc, old_id):
+        page.locator("#sf-dlg-save").click()
         try:
             page.wait_for_selector("#sf-dlg:not([open])", state="attached", timeout=20000)
         except Exception:  # noqa: BLE001
-            report["errors"].append(f"{tag}: confirmed replace did not close: {page.locator('#sf-dlg-msg').inner_text()!r}")
+            report["errors"].append(f"{tag} {sc}: confirmed replace did not close: {page.locator('#sf-dlg-msg').inner_text()!r}")
             return
-        final = review_of(cid)
-        if not final or final.get("adjustment_id") == other.get("adjustment_id") or final.get("pct") != 50:
-            report["errors"].append(f"{tag}: confirmed replace not applied: {final}")
-        shot(page, f"{tag}-02-confirmed")
+        cur = review_of(CID[0])
+        if not cur or cur["adjustment_id"] == old_id or cur["pct"] != 50:
+            report["errors"].append(f"{tag} {sc}: confirmed replace not applied: {cur}")
+
+    PICK, CID = [None], [None]
+    try:
+        if not open_plan(page, tag):
+            return
+        page.locator("#sf-list tbody [data-case]").first.click()
+        page.wait_for_selector("#sf-dlg[open]", timeout=5000)
+        reasons = page.eval_on_selector("#sf-dlg-reason", "s => Array.from(s.options).map((o) => o.value)")
+        PICK[0] = next((r for r in reasons if r and r != "no_adjust"), "no_adjust")
+        page.keyboard.press("Escape")
+        pend = [x for x in rows() if not x["review"]]
+        if len(pend) < 2:
+            report["errors"].append(f"{tag}: need two pending cases, have {len(pend)}")
+            return
+        # A — უკვე განხილული შემთხვევის რედაქტირება: პირველი „შენახვა“ replace-ს არ აგზავნის
+        a = pend[0]; CID[0] = a["id"]
+        rv = other(a, 75)
+        page.reload(); open_plan(page, tag)
+        open_case(a)
+        save_expect_confirm("A", rv["adjustment_id"], CONFIRM)
+        confirm_expect_done("A", rv["adjustment_id"])
+        # B — Modal-ის გახსნის შემდეგ სხვამ განიხილა; C — დადასტურებამდე სხვამ ისევ შეცვალა
+        b = pend[1]; CID[0] = b["id"]
+        page.reload(); open_plan(page, tag)
+        open_case(b)
+        rv1 = other(b, 75)
+        save_expect_confirm("B", rv1["adjustment_id"], "სხვა მომხმარებლის")
+        rv2 = other(b, 60)
+        save_expect_confirm("C", rv2["adjustment_id"], "ისევ შეიცვალა")
+        confirm_expect_done("C", rv2["adjustment_id"])
+    except Exception as exc:  # noqa: BLE001
+        report["errors"].append(f"{tag}: {type(exc).__name__}: {exc}")
     finally:
         ctx.close()
 
