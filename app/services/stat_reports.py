@@ -265,11 +265,11 @@ def workbook(data):
             if r["pct"] is not None:
                 ws.cell(ws.max_row, len(labels) + 3).number_format = "0.00%"
     else:
-        extra = [f"აქტიური დღის საშუალო ({since}-იდან)", f"სულ შემოწმებული ოქმი ({since}-იდან)", "უარყოფითი გადაწყვეტილებების %",
+        extra = [f"დღიური საშუალო ({since}-იდან, კორექტირებული)", f"სულ შემოწმებული ოქმი ({since}-იდან)", "უარყოფითი გადაწყვეტილებების %",
                  "აქტიური დღეები", "კორექტირებული დღიური საშუალო", "გეგმა (ოქმი)", "გეგმის შესრულება %"]
         ws.append(["სპეციალისტი"] + labels + extra)
         for r in data["rows"]:
-            ws.append([r["label"]] + r["values"] + [r["active_day_avg"], r["total"],
+            ws.append([r["label"]] + r["values"] + [main_avg(r), r["total"],
                                                     (r["negative_pct"] / 100) if r["negative_pct"] is not None else None,
                                                     r["active_days"], r.get("adj_day_avg"), r.get("plan"),
                                                     (r["plan_pct"] / 100) if r.get("plan_pct") is not None else None])
@@ -345,6 +345,16 @@ NO_SOURCE = "წყარო არ არის"
 ALL_TIME = dt.date(2000, 1, 1)                    # „სულ“ — მთელი დრო (სალომე, 2026-11-18); საშუალო — REPORT_SINCE-იდან
 MONTHS_FROM = ("იანვრიდან", "თებერვლიდან", "მარტიდან", "აპრილიდან", "მაისიდან", "ივნისიდან", "ივლისიდან",
                "აგვისტოდან", "სექტემბრიდან", "ოქტომბრიდან", "ნოემბრიდან", "დეკემბრიდან")
+
+
+def main_avg(r, exact=False):
+    """რეპორტის ძირითადი დღიური საშუალო (Codex QA, 2026-12-11): კორექტირებული — შემოწმებული ÷ სამუშაო დღის ეკვივალენტი
+    (plan_fulfilment.summarize, არსებული ფორმულა). ეკვივალენტი 0 — „—“ (თუ შემოწმებული იყო) / 0 (მონაცემი არ არის).
+    ფაქტობრივი აქტიური დღის საშუალო (active_day_avg) მონაცემში უცვლელია."""
+    adj = r.get("adj_day_avg_exact" if exact else "adj_day_avg")
+    if adj is not None:
+        return adj
+    return "—" if r.get("active_day_avg_exact") else 0
 
 
 def _weekday_idx(cols):
@@ -500,7 +510,7 @@ def full_workbook(rep):
     for k, r in enumerate(d["rows"]):
         er = r.get("error_rate")
         ws.append([r["label"]] + [r["values"][i] for i in idx]
-                  + [r["active_day_avg_exact"], r["total_all"], er if er is not None else "—",
+                  + [main_avg(r, exact=True), r["total_all"], er if er is not None else "—",
                      r.get("adj_day_avg") if r.get("adj_day_avg") is not None else "—", r.get("plan", 0),
                      (r["plan_pct"] / 100) if r.get("plan_pct") is not None else "—"])
         row = ws.max_row
@@ -518,7 +528,7 @@ def full_workbook(rep):
     ws.column_dimensions[L(n + 3)].width = 16
     ws.append([])
     for t in (d["definitions"],
-              f"„{ws.cell(1, n + 2).value}“ = აქტიური დღის საშუალო {rep['since']}-იდან; „კორექტირებული საშუალო“, "
+              f"„{ws.cell(1, n + 2).value}“ = დღიური საშუალო {rep['since']}-იდან (კორექტირებული: შემოწმებული ÷ სამუშაო დღის ეკვივალენტი); „კორექტირებული საშუალო“, "
               f"„გეგმა (ოქმი)“ და „გეგმის შესრულება %“ — იგივე პერიოდი ({rep['since']}-იდან {rep['date_to']}-მდე); "
               f"„სულ შემოწმებული ოქმი“ — "
               f"{(rep['total_from'] + '-იდან ') if rep.get('total_from') else 'მთელი დრო, '}{rep['date_to']}-მდე. "

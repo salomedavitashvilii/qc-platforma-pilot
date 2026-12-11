@@ -416,7 +416,9 @@
   // განხილულზე ამ დღის არსებული კორექტირება ჩანაცვლდება (Preview-ის conflicts → mode 'replace'), როგორც ძველ ფორმაში.
   // შენახვის შემდეგ სია თავიდან იტვირთება (loadSF) — ფილტრები, დახარისხება და გვერდი რჩება (renderSF გვერდს ზღუდავს).
   const ZERO_KINDS = ['vacation', 'sick_leave', 'sick', 'day_off'];
-  let MC = null, mBusy = false, mGone = false, mBack = null, mIdx = -1;
+  let MC = null, mBusy = false, mGone = false, mBack = null, mIdx = -1, mAllow = [];
+  // mAllow — კორექტირებები (id), რომელთა ჩანაცვლებაც მომხმარებელმა აშკარად დაადასტურა: გახსნისას — მხოლოდ ის, რაც ფანჯარაში
+  // ჩანს (row.review); სხვამ შუალედში განიხილა → replace ავტომატურად არ იგზავნება (Codex QA, 2026-12-11).
   const dlg = () => $('#sf-dlg');
   const mMsg = (t, err) => { const m = $('#sf-dlg-msg'); m.textContent = t || ''; m.classList.toggle('pl-err', !!err); };
   const mNoAdj = () => $('#sf-dlg-reason').value === NO_ADJ;
@@ -457,6 +459,8 @@
     const d = dlg();
     if (typeof d.showModal !== 'function') { openCase(row); return; }   // ძველი ბრაუზერი — დიდი ფორმა
     MC = row; mBusy = false; mGone = false; mBack = btn || null; $('#sf-done').hidden = true;
+    mAllow = row.review && row.review.adjustment_id != null ? [row.review.adjustment_id] : [];
+    $('#sf-dlg-save').textContent = 'შენახვა';
     mIdx = Array.from(document.querySelectorAll('#sf-list [data-case]')).indexOf(btn);
     $('#sf-dlg-form').reset();
     const pin = $('#sf-dlg-pct'), rs = $('#sf-dlg-reason'), rv = row.review;
@@ -495,7 +499,17 @@
     mBusy = true; $('#sf-dlg-save').disabled = true; mMsg('ინახება…');
     try {
       const pv = await api(`${API}/preview`, body);
-      const r = await api(API, Object.assign({}, body, { version: pv.version }, (pv.conflicts || []).length ? { mode: 'replace' } : {}));
+      const ids = (pv.conflicts || []).map((c) => c.existing && c.existing.id);
+      if (ids.some((id) => !mAllow.includes(id))) {   // სხვამ განიხილა — ჩანაცვლება მხოლოდ აშკარა დადასტურებით
+        await loadSF();
+        const now = (SF.rows || []).find((x) => x.id === row.id);
+        if (now && MC) { MC = now; mFill(); mPreview(); }
+        mAllow = ids;
+        $('#sf-dlg-save').textContent = 'ჩანაცვლება';
+        mMsg('შემთხვევა უკვე განხილულია სხვა მომხმარებლის მიერ. მონაცემები განახლდა. მისი ჩანაცვლებისთვის დააჭირეთ „ჩანაცვლება“.', true);
+        return;
+      }
+      const r = await api(API, Object.assign({}, body, { version: pv.version }, ids.length ? { mode: 'replace' } : {}));
       if (r && r.reasons) { st = r; render(); }       // ისტორია — ახალი ჩანაწერით
       const done = $('#sf-done');
       done.textContent = `შენახულია: ${row.name} · ${dmy(row.day)} — ${label}${noadj ? '' : ` · ${pct}%`}.`;

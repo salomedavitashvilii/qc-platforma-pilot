@@ -11,6 +11,7 @@
 მხოლოდ გამოგონილი მონაცემი."""
 import datetime as dt
 import io
+import re
 
 import pytest
 from openpyxl import load_workbook
@@ -32,7 +33,7 @@ JUN29, JUL1 = dt.date(2026, 6, 29), dt.date(2026, 7, 1)          # ორშა�
 N = [0]
 
 # გეგმის / კორექტირების ველები — ერთადერთი, რაც კორექტირებამ შეიძლება შეცვალოს
-PLAN_KEYS = {"plan", "plan_exact", "plan_pct", "equiv_days", "adj_day_avg", "adj_daily_avg", "col_plan_pct"}
+PLAN_KEYS = {"plan", "plan_exact", "plan_pct", "equiv_days", "adj_day_avg", "adj_day_avg_exact", "adj_daily_avg", "col_plan_pct"}
 VOLATILE = {"computed_at", "last_successful_refresh_at", "refreshing", "stale", "age_s"}   # snapshot-ის დრო — არა მონაცემი
 # სტატუსის წარწერა კვირაზე (შვებულება / …) — თავად კორექტირების ჩვენება; Excel-ში ჩნდება მხოლოდ კვირაში, სადაც
 # შემოწმება არ არის (ნული სიტყვით იცვლება) — ფაქტი არ იცვლება
@@ -122,7 +123,7 @@ def test_example_21_checked_obligation_60_gives_plan_21_fulfilment_100_average_3
     x, _, _ = _xl_row(content, people["op"].full_name)
     assert x["კორექტირებული დღიური საშუალო"] == 35.0 and x["გეგმა (ოქმი)"] == 21.0
     assert x["გეგმის შესრულება %"] == pytest.approx(1.0)
-    assert _col(x, "აქტიური დღის საშუალო") == 21.0 and _col(x, "სულ შემოწმებული ოქმი") == 21
+    assert _col(x, "დღიური საშუალო") == 35.0 and _col(x, "სულ შემოწმებული ოქმი") == 21   # Codex: ძირითადი — კორექტირებული
     assert x["აქტიური დღეები"] == 1 and x[MON.isoformat()] == 21
     p, _, _ = _xl_row(content, people["op"].full_name, SR.PLAN_SHEET)
     assert p["სამუშაო დღის ეკვივალენტი"] == 0.6 and p["კორექტირებული დღიური საშუალო"] == 35.0
@@ -133,7 +134,7 @@ def test_example_21_checked_obligation_60_gives_plan_21_fulfilment_100_average_3
     f, _, _ = _xl_row(content, people["op"].full_name)
     assert f["კორექტირებული საშუალო"] == 35.0 and f["გეგმა (ოქმი)"] == 21.0
     assert f["გეგმის შესრულება %"] == pytest.approx(1.0) and f["სულ შემოწმებული ოქმი"] == 21
-    assert f["1 ივლისიდან"] == 21.0                                            # აქტიური დღის საშუალო — ფაქტი
+    assert f["1 ივლისიდან"] == pytest.approx(35.0)                             # Codex: ძირითადი საშუალო — კორექტირებული (21 ÷ 0.6)
 
 
 # ── 2. რამდენიმე დღე: Σ შემოწმებული ÷ Σ ეკვივალენტი ────────────────────────────────────────────────────────────────
@@ -152,7 +153,7 @@ def test_multi_day_average_is_sum_checked_over_sum_equivalents_vacation_excluded
     assert (r["active_days"], r["active_day_avg"]) == (2, 28.0)                 # ფაქტი: 56 ÷ 2 ნამუშევარი დღე
     content = qcm.get(f"/stats/reports/daily.xlsx?date_from={MON}&date_to={WED}&source=all").content
     x, _, _ = _xl_row(content, people["op"].full_name)
-    assert (x["კორექტირებული დღიური საშუალო"], x["გეგმა (ოქმი)"], _col(x, "აქტიური დღის საშუალო")) == (35.0, 56.0, 28.0)
+    assert (x["კორექტირებული დღიური საშუალო"], x["გეგმა (ოქმი)"], _col(x, "დღიური საშუალო")) == (35.0, 56.0, 35.0)
     p, _, _ = _xl_row(content, people["op"].full_name, SR.PLAN_SHEET)
     assert (p["სამუშაო დღის ეკვივალენტი"], p[WED.isoformat()]) == (1.6, "—")
 
@@ -214,14 +215,14 @@ def test_pre_july_day_uses_norm_25_and_mixed_period_keeps_each_norm(db, people):
     content = qcm.get(f"/stats/reports/daily.xlsx?date_from={JUN29}&date_to={JUL1}&source=all").content
     x, _, _ = _xl_row(content, people["op"].full_name)
     assert (x["გეგმა (ოქმი)"], x["კორექტირებული დღიური საშუალო"]) == (36.0, 30.0)
-    assert x["გეგმის შესრულება %"] == pytest.approx(1.0) and _col(x, "აქტიური დღის საშუალო") == 18.0
+    assert x["გეგმის შესრულება %"] == pytest.approx(1.0) and _col(x, "დღიური საშუალო") == 30.0
     # ერთიანი რეპორტი: საშუალო / გეგმა — 01.07-იდან; „დან“ 01.07 → ივნისის დღე გეგმაში არ შედის, „სულ“ — 01.07-იდან
     f, _, _ = _xl_row(qcm.get(f"/stats/full-report.xlsx?date_to=2026-07-03&date_from={JUL1}").content,
                       people["op"].full_name)
     assert (f["გეგმა (ოქმი)"], f["კორექტირებული საშუალო"], f["სულ შემოწმებული ოქმი"]) == (21.0, 35.0, 21)
     # date_to-ს კვირა 29.06-ით იწყება → since = min(01.07, ორშაბათი) = 29.06: ორივე დღე, თავ-თავისი ნორმით
     f, _, _ = _xl_row(qcm.get("/stats/full-report.xlsx?date_to=2026-07-03").content, people["op"].full_name)
-    assert (f["გეგმა (ოქმი)"], f["კორექტირებული საშუალო"], f["29 ივნისიდან"]) == (36.0, 30.0, 18.0)
+    assert (f["გეგმა (ოქმი)"], f["კორექტირებული საშუალო"], f["29 ივნისიდან"]) == (36.0, 30.0, pytest.approx(30.0))
 
 
 # ── 4. ფილტრები ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -265,7 +266,9 @@ def _cells(content, skip_heads=PLAN_HEADS):
         if ws.title == SR.PLAN_SHEET:
             continue
         head = [c.value for c in ws[1]]
-        skip = {n for n, h in enumerate(head) if h in skip_heads}
+        # ძირითადი დღიური საშუალო — Codex QA-ს შემდეგ კორექტირებულია (დღიური: „დღიური საშუალო (…)“, ერთიანი: „1 ივლისიდან“)
+        skip = {n for n, h in enumerate(head) if h in skip_heads or (isinstance(h, str) and (
+            h.startswith("დღიური საშუალო (") or re.fullmatch(r"\d+ \S+იდან", h)))}
         out[ws.title] = [[c.value for n, c in enumerate(r) if n not in skip] for r in ws.iter_rows()]
     return out
 
@@ -312,3 +315,18 @@ def test_adjustments_do_not_change_factual_counts_or_kpis(db, people):
     assert _pf(r) == (56, 56.0, 100.0, 1.6, 35.0)                               # კორექტირებული — მხოლოდ გეგმის ველები
     dec = {x["key"]: x["total"] for x in before["decisions"]["rows"]}
     assert (dec[D.POSITIVE], dec[D.NEGATIVE], dec[D.RECOMMENDATION], dec["checked"]) == (54, 9, 2, 65)
+
+
+def test_codex_full_report_main_average_is_adjusted_selected_period_too(db, people):
+    """Codex QA (2026-12-11, stat_reports.py:503): ერთიანი რეპორტის ძირითადი საშუალო („1 ივლისიდან“ და მომხმარებლის
+    არჩეული „დან“) და დღიური Excel-ის ძირითადი სვეტი — კორექტირებული; ფაქტობრივი რაოდენობები უცვლელია."""
+    _checked(db, people, MON, 21)
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    _adjust(qcm, people, MON, MON, "field", 60)
+    for url in (f"/stats/full-report.xlsx?date_to={MON}", f"/stats/full-report.xlsx?date_to={MON}&date_from={MON}"):
+        f, _, _ = _xl_row(qcm.get(url).content, people["op"].full_name)
+        main = next(v for k, v in f.items() if isinstance(k, str) and (k.endswith("-იდან") or "იდან" in k))
+        assert main == pytest.approx(35.0) and f["სულ შემოწმებული ოქმი"] == 21, f
+    x, _, _ = _xl_row(qcm.get(f"/stats/reports/daily.xlsx?date_from={MON}&date_to={MON}&source=all").content,
+                      people["op"].full_name)
+    assert _col(x, "დღიური საშუალო") == 35.0 and x[MON.isoformat()] == 21 and x["აქტიური დღეები"] == 1
