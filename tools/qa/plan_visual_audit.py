@@ -500,6 +500,8 @@ def stale_check(browser):
     def err(sc, text, extra=None):
         report["errors"].append(f"{tag} {sc}: {text} {extra if extra is not None else ''}".strip())
 
+    FAILS = [0]                                                   # 5 / 5b — განზრახ 500 (console-ში მოსალოდნელი)
+
     def wait_held(kinds):                                          # kinds: {"state": 1, "list": 1, ...} — სულ მცირე
         for _ in range(150):
             if all(sum(1 for k, _, _ in held if k == kd) >= c for kd, c in kinds.items()):
@@ -514,6 +516,7 @@ def stale_check(browser):
         h = items[which]
         held.remove(h)
         if fail:
+            FAILS[0] += 1
             h[1].fulfill(status=500, json={"error": "stale-test failure"})
         else:
             h[1].fulfill(response=h[2])
@@ -681,6 +684,11 @@ def stale_check(browser):
         report["errors"].append(f"{tag}: {type(exc).__name__}: {exc}")
     finally:
         ctx.close()
+        exp = [e for e in report["errors"] if e.startswith(f"{tag}: console Failed to load resource") and "500" in e]
+        if len(exp) == FAILS[0]:                                   # ზუსტად განზრახ ჩავარდნების რაოდენობა — შეცდომა არაა
+            for e in exp:
+                report["errors"].remove(e)
+            report["states"]["stale-expected-500"] = FAILS[0]
 
 
 with sync_playwright() as pw:
