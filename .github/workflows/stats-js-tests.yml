@@ -44,7 +44,7 @@ jobs:
           done
       - name: Executable JS test (checked answers period, 503 retry)
         run: node --test tests/js/stats_chk_load.test.cjs
-      - name: Executable JS test (daily plan badge / list polling: one request, one timer, no stale overwrite)
+      - name: Executable JS test (daily plan badge / list polling - one request, one timer, no stale overwrite)
         run: node --test tests/js/stats_plan_badge.test.cjs
 
   bench:
