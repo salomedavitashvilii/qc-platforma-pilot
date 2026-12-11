@@ -271,7 +271,7 @@
   }
   // მხოლოდ ხილული, რომ ↑ ↓ ეკრანზე ნანახ რიგს მიჰყვეს
   function peekRows() { return Array.prototype.filter.call(document.querySelectorAll('[data-peek]'), function (b) { return b.offsetParent !== null || b === drawerRow; }); }
-  function openPeek(btn) {
+  function openPeek(btn, note) {
     const url = btn.dataset.peek;
     const row = btn.closest('tr');
     const link = row && row.querySelector('a[href^="/items/"]');
@@ -340,11 +340,79 @@
         const lost = drawerEl.contains(document.activeElement) && drawerEl.querySelector('.drawer-body').contains(document.activeElement);
         drawerEl.querySelector('.drawer-head .grow').innerHTML = '<div class="eyebrow">სწრაფი ნახვა</div><h2 id="drawer-title">' + esc(h1 ? Array.prototype.map.call(h1.childNodes, function (n) { return n.classList && n.classList.contains('sr-only') ? '' : n.textContent; }).join('').trim() : '') + '</h2>' +
           (cad ? cad.outerHTML : '') + (sub ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + sub.innerHTML + '</div>' : '');
-        drawerEl.querySelector('.drawer-body').innerHTML = parts.join('') || '<div class="empty">ინფორმაცია ვერ მოიძებნა.</div>';
+        drawerEl.querySelector('.drawer-body').innerHTML = (note ? '<div class="notice ' + (note.err ? 'err' : 'ok') + '" role="status">' + esc(note.text) + '</div>' : '') +
+          (parts.join('') || '<div class="empty">ინფორმაცია ვერ მოიძებნა.</div>');
+        quickAct(doc, btn);
         if (lost) drawerEl.querySelector('[data-dclose]').focus();
       })
       .catch(function (e) {
         if (drawerEl) drawerEl.querySelector('.drawer-body').innerHTML = '<div class="notice err">ბარათი ვერ ჩაიტვირთა (' + esc(e.message) + ').</div>';
+      });
+  }
+  // ── სწრაფი ნახვის მოქმედებები (2026-12-11): საველე მენეჯერი — „არ ვეთანხმები“ / „დაბრუნებული — დასავიზებელი“ ──
+  // ახალი ლოგიკა არ არის: ბარათის (/items/{id}) სერვერის მიერ დარენდერებული მენეჯრის ფორმა (manager_approve / manager_reject)
+  // გადმოდის პანელში მხოლოდ მაშინ, როცა სრულ ბარათზეც ჩანს (უფლება / სტატუსი — სერვერისაა), იგივე version-ით, კომენტარით და
+  // data-require-ით; იგზავნება იგივე POST /items/{id}/action. ერთი მოთხოვნა ერთდროულად (ორმაგი დაჭერა — არა). წარმატების
+  // შემდეგ — სია (#results), ჩანართების და მენიუს მრიცხველები და პანელი ახლდება გვერდის გადატვირთვის გარეშე.
+  const QA_TABS = ['disagree', 'visa'];
+  function quickAct(doc, btn) {
+    if (location.pathname !== '/field' || QA_TABS.indexOf(new URLSearchParams(location.search).get('tab')) < 0) return;
+    const src = Array.prototype.find.call(doc.querySelectorAll('form[action$="/action"]'), function (f) {
+      return f.querySelector('button[value="manager_approve"]') && f.querySelector('button[value="manager_reject"]');
+    });
+    if (!src || !drawerEl) return;
+    const foot = drawerEl.querySelector('.drawer-foot'), open = foot.querySelector('a.btn');
+    const form = document.createElement('form');
+    form.className = 'drawer-act'; form.id = 'd-mgr'; form.method = 'post'; form.action = src.getAttribute('action');
+    const ta = src.querySelector('textarea[name="comment"]'), lbl = ta && src.querySelector('label[for="' + ta.id + '"]');
+    form.innerHTML = '<input type="hidden" name="version" value="' + esc((src.querySelector('input[name="version"]') || {}).value) + '">' +
+      '<label class="label" for="d-c-m">' + (lbl ? lbl.innerHTML : 'მენეჯერის კომენტარი') + '</label>' +
+      '<textarea id="d-c-m" name="comment" rows="2" placeholder="დასაბუთება / შენიშვნა" aria-describedby="d-c-m-err"></textarea>' +
+      '<p class="field-err" id="d-c-m-err" hidden>მიუთითეთ, რატომ უბრუნებთ ამზომველს.</p>';
+    drawerEl.insertBefore(form, foot);
+    ['manager_approve', 'manager_reject'].reverse().forEach(function (a) {
+      const b = src.querySelector('button[value="' + a + '"]').cloneNode(true);
+      b.setAttribute('form', 'd-mgr');
+      if (b.dataset.require) { b.dataset.require = '#d-c-m'; b.dataset.requireErr = '#d-c-m-err'; }
+      open.after(b);
+    });
+    open.classList.replace('btn-primary', 'btn-ghost');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (form.dataset.busy) return;                                  // ორმაგი დაჭერა — მეორე მოთხოვნა არა
+      const sb = e.submitter, fd = new FormData(form);
+      if (!sb || !sb.value) return;
+      fd.set('action', sb.value);
+      form.dataset.busy = '1';
+      foot.querySelectorAll('button[form="d-mgr"]').forEach(function (b) { b.disabled = true; });
+      sb.setAttribute('aria-busy', 'true');
+      fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'text/html' } })
+        .then(function (r) {
+          const q = new URL(r.url, location.href).searchParams;
+          if (!r.ok) throw new Error(r.status);
+          return q.get('err') ? { err: true, text: q.get('err') } : { text: q.get('ok') || 'შესრულდა.' };
+        })
+        .catch(function (x) { return { err: true, text: 'მოქმედება ვერ შესრულდა (' + x.message + ').' }; })
+        .then(function (res) {
+          return refreshField().catch(function () { /* სია — შემდეგ ჯერზე */ }).then(function () {
+            if (drawerEl && drawerRow === btn) openPeek(btn, res);     // პანელი — ახალი მდგომარეობით (ღილაკები — თუ ისევ დასაშვებია)
+          });
+        });
+    });
+  }
+  function refreshField() {                                           // სია, ჩანართების და მენიუს მრიცხველები — იგივე გვერდიდან
+    return fetch(location.href, { credentials: 'same-origin', headers: { Accept: 'text/html' } })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+      .then(function (html) {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const res = document.getElementById('results'), nr = doc.getElementById('results');
+        if (res && nr) { res.innerHTML = nr.innerHTML; if (window.htmx) window.htmx.process(res); }
+        const tabs = document.querySelector('.wtabs'), nt = doc.querySelector('.wtabs');
+        if (tabs && nt) tabs.innerHTML = nt.innerHTML;
+        document.querySelectorAll('.nav-item[href]').forEach(function (a) {
+          const n = doc.querySelector('.nav-item[href="' + CSS.escape(a.getAttribute('href')) + '"]');
+          if (n) a.innerHTML = n.innerHTML;
+        });
       });
   }
   document.addEventListener('click', function (e) {

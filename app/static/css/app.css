@@ -919,6 +919,9 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .drawer-body .step-i .hint { display: none; }
 .drawer-foot { padding: 14px 22px; border-top: 1px solid var(--hairline); display: flex; gap: 8px; background: var(--card-2); align-items: center; flex-wrap: wrap; }
 .drawer-foot .hint { margin-left: auto; }
+.drawer-act { padding: 12px 22px 0; border-top: 1px solid var(--hairline); background: var(--card-2); }
+.drawer-act textarea { width: 100%; min-height: 56px; resize: vertical; }
+.drawer-act + .drawer-foot { border-top: 0; }
 .skel { border-radius: 8px; height: 14px; margin: 10px 0; background: linear-gradient(90deg, var(--sunk) 0%, var(--card-2) 40%, var(--sunk) 80%); background-size: 300% 100%; animation: qcp-shimmer 1.4s infinite linear; }
 @keyframes qcp-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 .peek { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; margin-left: 4px; vertical-align: middle;
