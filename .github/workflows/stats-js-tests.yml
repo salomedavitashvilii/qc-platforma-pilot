@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  CANDIDATE_SHA: 7d136ce19b23b8995da5dae91c81fafebb5b7c02
+  CANDIDATE_SHA: 8a0b53b737e92b4196c43ca143b4059ff6267725
 
 jobs:
   js:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 7d136ce19b23b8995da5dae91c81fafebb5b7c02
+          ref: 8a0b53b737e92b4196c43ca143b4059ff6267725
           path: candidate
       - uses: actions/setup-node@v4
         with:
@@ -39,14 +39,17 @@ jobs:
       - name: JS syntax check
         run: |
           for f in app/static/js/stats-plan.js app/static/js/stats-plan-badge.js app/static/js/stats.js app/static/js/stats-insights.js app/static/js/stats-chk-load.js; do
-            node --check "$f" && echo "OK $f"
+            node --check "$f"
+            echo "OK $f"
           done
       - name: Executable JS test (checked answers period, 503 retry)
         run: node --test tests/js/stats_chk_load.test.cjs
+      - name: Executable JS test (daily plan badge / list polling: one request, one timer, no stale overwrite)
+        run: node --test tests/js/stats_plan_badge.test.cjs
 
   bench:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     env:
       PGPASSWORD: ci-app-not-secret      # throw-away CI container role (as in postgres-tests.yml)
     services:
@@ -64,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 7d136ce19b23b8995da5dae91c81fafebb5b7c02
+          ref: 8a0b53b737e92b4196c43ca143b4059ff6267725
           path: candidate
       - name: Non-superuser role and fresh synthetic database
         run: |
@@ -81,8 +84,58 @@ jobs:
           docker exec bench python -m pip install -q -r requirements.txt
       - name: Seed synthetic data (no limits)
         run: docker exec -e PGPASSWORD -e QCP_SESSION_SECRET="$(openssl rand -hex 32)" -e QCP_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_bench bench python scripts/bench_plan_shortfall.py --phase seed
-      - name: Measure backfill at 0.1 CPU / 256 MB (Render plan)
+      - name: Measure with PostgreSQL AND Python each at 0.1 CPU / 256 MB (Render plan)
+        timeout-minutes: 100
+        env:
+          PG_ID: ${{ job.services.postgres.id }}
         run: |
-          docker update --cpus 0.1 --memory 256m --memory-swap 256m bench
+          test -n "$PG_ID" || PG_ID="$(docker ps --filter ancestor=postgres:16 -q | head -n 1)"
+          test -n "$PG_ID"
+          for c in "$PG_ID" bench; do
+            docker update --cpus 0.1 --memory 256m --memory-swap 256m "$c"
+            docker inspect --format '{{.Name}} NanoCpus={{.HostConfig.NanoCpus}} Memory={{.HostConfig.Memory}} MemorySwap={{.HostConfig.MemorySwap}}' "$c"
+            test "$(docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' "$c")" = "100000000 268435456"
+          done
+          PGDATA_HOST="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' "$PG_ID")"
+          : > stats.txt
+          : > disk.txt
+          (
+            set +e
+            while :; do
+              docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' "$PG_ID" bench >> stats.txt 2>/dev/null
+              [ -n "$PGDATA_HOST" ] && sudo du -sb "$PGDATA_HOST" 2>/dev/null | cut -f1 >> disk.txt
+              sleep 1
+            done
+          ) &
+          SAMPLER=$!
+          set +e
           docker exec -e PGPASSWORD -e QCP_SESSION_SECRET="$(openssl rand -hex 32)" -e QCP_DATABASE_URL=postgresql+psycopg://qcp_app@localhost:5432/qcp_test_bench bench python scripts/bench_plan_shortfall.py --phase measure
-          docker stats --no-stream bench
+          rc=$?
+          kill "$SAMPLER"
+          wait "$SAMPLER" 2>/dev/null
+          set -e
+          echo "== container samples (docker stats every ~1-2 s during measure; 10% CPU = 0.1 CPU): $(wc -l < stats.txt) lines =="
+          awk '{ cpu = $2; sub("%", "", cpu); m = $3; v = m + 0
+                 if (m ~ /GiB$/) v *= 1024; else if (m ~ /KiB$|kB$/) v /= 1024; else if (m !~ /MiB$|MB$/) v /= 1048576
+                 if (!($1 in c) || cpu + 0 > c[$1]) c[$1] = cpu + 0
+                 if (!($1 in mem) || v > mem[$1]) mem[$1] = v
+                 lim[$1] = $5 }
+               END { for (n in c) printf "%s max_cpu=%.1f%% max_mem=%.1f MiB (limit %s)\n", n, c[n], mem[n], lim[n] }' stats.txt
+          if [ -s stats.txt ]; then echo "container CPU / memory: MEASURED"; else echo "container CPU / memory: UNAVAILABLE (no docker stats samples)"; fi
+          if [ -s disk.txt ]; then
+            sort -n disk.txt | awk 'NR == 1 { lo = $1 } { hi = $1 } END { printf "pgdata_disk (data dir incl. WAL and temp files, host du): min=%.1f MB peak=%.1f MB\n", lo / 1048576, hi / 1048576 }'
+            echo "pgdata_disk: MEASURED (first=$(head -n 1 disk.txt) last=$(tail -n 1 disk.txt) bytes)"
+          else
+            echo "pgdata_disk: UNAVAILABLE (data volume path not found or not readable)"
+          fi
+          for c in "$PG_ID" bench; do
+            name="$(docker inspect --format '{{.Name}}' "$c")"
+            docker inspect --format "$name state={{.State.Status}} OOMKilled={{.State.OOMKilled}} restarts={{.RestartCount}}" "$c"
+            if peak="$(docker exec "$c" cat /sys/fs/cgroup/memory.peak 2>/dev/null)"; then
+              echo "$name memory.peak=$((peak / 1048576)) MiB (cgroup lifetime: includes the unlimited setup and seed phases, so only an upper bound)"
+            else
+              echo "$name memory.peak unavailable - use max_mem from the samples above"
+            fi
+            docker exec "$c" cat /sys/fs/cgroup/memory.events 2>/dev/null | sed "s|^|$name memory.events |" || echo "$name memory.events unavailable"
+          done
+          exit "$rc"
