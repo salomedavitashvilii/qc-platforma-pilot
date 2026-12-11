@@ -369,8 +369,8 @@ def replace_check(browser):
         PICK[0] = next((r for r in reasons if r and r != "no_adjust"), "no_adjust")
         page.keyboard.press("Escape")
         pend = [x for x in rows() if not x["review"]]
-        if len(pend) < 8:
-            err("setup", f"need 8 pending cases, have {len(pend)}")
+        if len(pend) < 12:
+            err("setup", f"need 12 pending cases, have {len(pend)}")
             return
         A, B, C, D_, E, F, G, H = pend[:8]
 
@@ -427,6 +427,42 @@ def replace_check(browser):
         HOLD["preview"] = False; release()
         expect_confirm("8", H["id"], rvH2["adjustment_id"])
         page.keyboard.press("Escape")
+
+        # 9–12 — Cancellation Race (Codex QA): dialog დახურულია, close event ჯერ არ დამუშავებულა (აქ — საერთოდ არ
+        # დამუშავდება: stopImmediatePropagation), Preview მერე ბრუნდება → ჩაწერის მოთხოვნა 0.
+        SUPPRESS = """() => document.getElementById('sf-dlg').addEventListener('close',
+            (e) => e.stopImmediatePropagation(), { capture: true, once: true })"""
+        I, J, K, L = pend[8:12]
+
+        def cancelled(sc, cid, how, want_review=None):
+            a0 = n("apply")
+            HOLD["preview"] = True; click()
+            if not wait_held():
+                err(sc, "preview was not sent")
+            page.evaluate(SUPPRESS)
+            how()
+            if modal()["open"]:
+                err(sc, "dialog still open after cancel")
+            HOLD["preview"] = False; release()
+            cur = review_of(cid)
+            if n("apply") != a0:
+                err(sc, f"write request sent after cancel: {n('apply') - a0}")
+            if (cur and cur.get("adjustment_id")) != want_review:
+                err(sc, "review changed after cancel", cur)
+
+        open_case(I)                                                     # 9: Save, პროგრამული close() (closeDlg-ის გარეშე)
+        cancelled("9 save/close()", I["id"], lambda: page.evaluate("() => document.getElementById('sf-dlg').close()"))
+        rvJ = other(J, 75)                                               # 10: replace (დადასტურება), Esc
+        open_case(J); click(); expect_confirm("10", J["id"], rvJ["adjustment_id"])
+        cancelled("10 replace/Esc", J["id"], lambda: page.keyboard.press("Escape"), rvJ["adjustment_id"])
+        open_case(K)                                                     # 11: Save, „გაუქმება“
+        cancelled("11 save/cancel-btn", K["id"], lambda: page.locator("#sf-dlg .btn[data-dlg-close]").click())
+        open_case(L); page.keyboard.press("Escape"); open_case(L)        # 12: დაგვიანებული close event ახალ Modal-ს არ აუქმებს
+        page.evaluate("() => document.getElementById('sf-dlg').dispatchEvent(new Event('close'))")
+        a0 = n("apply"); click()
+        expect_closed_applied("12", L["id"], None)
+        if n("apply") - a0 != 1:
+            err("12", f"save after a late close event sent {n('apply') - a0} applies")
 
         # საერთო: replace — მხოლოდ დადასტურების დაჭერის შემდეგ (1 და 3 — თითო)
         reps = n("apply", True)
