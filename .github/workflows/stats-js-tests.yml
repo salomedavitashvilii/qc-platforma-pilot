@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  CANDIDATE_SHA: 3ef07fdea15b437ed828f348299774681f16322f
+  CANDIDATE_SHA: bb3283887aa173412b7ec7f7e9ca07ca9a20e7f0
 
 jobs:
   js:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 3ef07fdea15b437ed828f348299774681f16322f
+          ref: bb3283887aa173412b7ec7f7e9ca07ca9a20e7f0
           path: candidate
       - uses: actions/setup-node@v4
         with:
@@ -38,7 +38,7 @@ jobs:
           printf 'REVIEWED_SHA=%s\n' "$CANDIDATE_SHA"
       - name: JS syntax check
         run: |
-          for f in app/static/js/stats-plan.js app/static/js/stats-plan-badge.js app/static/js/stats.js app/static/js/stats-insights.js app/static/js/stats-chk-load.js; do
+          for f in app/static/js/app.js app/static/js/stats-plan.js app/static/js/stats-plan-badge.js app/static/js/stats.js app/static/js/stats-insights.js app/static/js/stats-chk-load.js; do
             node --check "$f"
             echo "OK $f"
           done
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 3ef07fdea15b437ed828f348299774681f16322f
+          ref: bb3283887aa173412b7ec7f7e9ca07ca9a20e7f0
           path: candidate
       - name: Non-superuser role and fresh synthetic database
         run: |
