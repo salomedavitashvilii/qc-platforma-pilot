@@ -919,9 +919,19 @@ tr:hover .loadbar > span { filter: saturate(1.2); }
 .drawer-body .step-i .hint { display: none; }
 .drawer-foot { padding: 14px 22px; border-top: 1px solid var(--hairline); display: flex; gap: 8px; background: var(--card-2); align-items: center; flex-wrap: wrap; }
 .drawer-foot .hint { margin-left: auto; }
-.drawer-act { padding: 12px 22px 0; border-top: 1px solid var(--hairline); background: var(--card-2); }
-.drawer-act textarea { width: 100%; min-height: 56px; resize: vertical; }
-.drawer-act + .drawer-foot { border-top: 0; }
+.drawer-nav { display: inline-flex; gap: 2px; }
+/* სწრაფი ნახვის მოქმედებები: დადასტურება · დაბრუნება · ბარათის გახსნა — თანაბარი სვეტები; ↑ ↓ — ცალკე ჯგუფი */
+.drawer-foot.has-acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; padding: 12px 16px; }
+.drawer-foot.has-acts .btn:not([data-dmove]) { justify-content: center; text-align: center; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; min-width: 0; }
+.drawer-foot.has-acts .qa-ok { order: 1; }
+.drawer-foot.has-acts .qa-back { order: 2; }
+.drawer-foot.has-acts .qa-open { order: 3; }
+.drawer-foot.has-acts .drawer-nav { order: 4; padding-left: 8px; border-left: 1px solid var(--hairline); }
+.drawer-foot.has-acts .hint { display: none; }
+@media (max-width: 560px) {
+  .drawer-foot.has-acts { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+  .drawer-foot.has-acts .qa-ok { grid-column: 1 / -1; }
+}
 .skel { border-radius: 8px; height: 14px; margin: 10px 0; background: linear-gradient(90deg, var(--sunk) 0%, var(--card-2) 40%, var(--sunk) 80%); background-size: 300% 100%; animation: qcp-shimmer 1.4s infinite linear; }
 @keyframes qcp-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 .peek { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; margin-left: 4px; vertical-align: middle;

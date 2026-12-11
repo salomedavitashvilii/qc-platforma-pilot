@@ -34,6 +34,7 @@ function scene() {
       buttons = html.split(',').filter(Boolean).map((id) => {
         const b = node();
         b.dataset.peek = '/items/' + id;
+        b.closest = (s) => s === 'tr' ? { querySelector: () => ({ getAttribute: () => b.dataset.peek + '?back=%2Ffield%3Ftab%3Ddisagree' }) } : null;
         return b;
       });
     },
@@ -59,10 +60,14 @@ function scene() {
         d.querySelector = () => b;
       }
       if (tag === 'aside') {
-        Object.defineProperty(d, 'innerHTML', { set() {
+        Object.defineProperty(d, 'innerHTML', { set(html) {
           const head = node(), body = node(), foot = node(), link = node(), actions = [];
+          const order = [link];
+          link.attrs.href = /<div class="drawer-foot"><a[^>]*href="([^"]+)"/.exec(html)[1];
           body.before = (n) => { retry = n; };
-          link.after = (b) => actions.push(b);
+          link.after = (b) => { order.splice(order.indexOf(link) + 1, 0, b); actions.push(b); };
+          link.before = (...nodes) => { order.splice(order.indexOf(link), 0, ...nodes); actions.push(...nodes); };
+          d.actionOrder = order;
           foot.querySelector = () => link;
           foot.querySelectorAll = () => actions;
           d.form = null;
@@ -79,7 +84,7 @@ function scene() {
   function fetch(url, options) {
     return new Promise((resolve) => {
       requests.push({
-        url, method: options.method || 'GET',
+        url, method: options.method || 'GET', body: options.body?.data,
         reply(parsed, status = 200, finalUrl = url) {
           const key = String(pages.size);
           pages.set(key, parsed);
@@ -91,7 +96,10 @@ function scene() {
   const context = {
     document, window: {}, location: { href: page, pathname: '/field', search: '?tab=disagree' },
     fetch, URL, URLSearchParams, CSS: { escape: String }, setTimeout() {},
-    FormData: class { set() {} },
+    FormData: class {
+      constructor(form) { this.data = Object.fromEntries([...form.innerHTML.matchAll(/name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1], m[2]])); }
+      set(key, value) { this.data[key] = value; }
+    },
     DOMParser: class { parseFromString(key) { return pages.get(key); } },
   };
   vm.runInNewContext(drawer, context);
@@ -208,4 +216,26 @@ test('arrow navigation follows current item IDs and the gap left by a removed it
   await flush();
   h.move(1);
   assert.equal(h.requests.at(-1).url, '/items/3');
+});
+
+test('quick actions match the footer order, approve without a comment and link back to the full card', async () => {
+  const h = scene();
+  await h.openCard(1);
+  const pane = h.panel();
+  const [approve, back, open] = pane.actionOrder;
+  assert.equal(approve.value, 'manager_approve');
+  assert.equal(back.href, '/items/1?back=%2Ffield%3Ftab%3Ddisagree#c-m');
+  assert.equal(open.getAttribute('href'), '/items/1?back=%2Ffield%3Ftab%3Ddisagree');
+  assert.equal(h.requests.filter((r) => r.method === 'POST').length, 0);
+  h.save();
+  assert.deepEqual(h.request('/items/1/action', 'POST').body, { version: '3', action: 'manager_approve' });
+
+  const focusCode = app.slice(app.indexOf('  if (location.hash'), app.indexOf('  // ── ჩეკბოქსი'));
+  const calls = [];
+  const comment = { focus: (o) => calls.push(o.preventScroll), scrollIntoView: (o) => calls.push(o.block) };
+  vm.runInNewContext(focusCode, {
+    location: { hash: new URL(back.href, page).hash },
+    document: { getElementById: (id) => id === 'c-m' ? comment : null },
+  });
+  assert.deepEqual(calls, [true, 'center']);
 });
