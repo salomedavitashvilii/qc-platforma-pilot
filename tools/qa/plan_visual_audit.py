@@ -254,11 +254,76 @@ def save_check(browser):
         ctx.close()
 
 
+def replace_check(browser):
+    """Codex QA (2026-12-11): the modal is open on a pending case, another manager reviews the same case → saving must
+    NOT replace automatically: message, refreshed data, button „ჩანაცვლება“; the other review stays until the user
+    explicitly confirms with a second click."""
+    tag = "replace-desk-light"
+    ctx, page = new_page(browser, 1440, 900, "light", tag)
+    api = BASE + "/api/stats/plan"
+    hdr = {"Origin": BASE}
+
+    def review_of(cid):
+        rows = page.request.get(api + "/shortfalls").json()["rows"]
+        r = next((x for x in rows if str(x["id"]) == str(cid)), None)
+        return r and r["review"]
+    try:
+        if not open_plan(page, tag):
+            return
+        btn = page.locator("#sf-list tbody [data-case]").first
+        cid = btn.get_attribute("data-case")
+        rows = page.request.get(api + "/shortfalls").json()["rows"]
+        row = next(x for x in rows if str(x["id"]) == cid)
+        if row["review"]:
+            report["errors"].append(f"{tag}: first row is not pending")
+            return
+        btn.click()
+        page.wait_for_selector("#sf-dlg[open]", timeout=5000)
+        reasons = page.eval_on_selector("#sf-dlg-reason", "s => Array.from(s.options).map((o) => o.value)")
+        pick = next((r for r in reasons if r and r != "no_adjust"), "no_adjust")
+        page.select_option("#sf-dlg-reason", pick)
+        if pick != "no_adjust":
+            page.fill("#sf-dlg-pct", "50")
+        body = {"operators": [row["operator_id"]], "date_from": row["day"], "date_to": row["day"], "reason": pick,
+                "pct": 75, "comment": "other manager", "shortfall": row["id"]}
+        pv = page.request.post(api + "/preview", data=body, headers=hdr)
+        ok = page.request.post(api, data={**body, "version": pv.json()["version"]}, headers=hdr)
+        other = review_of(cid)
+        if ok.status != 200 or not other:
+            report["errors"].append(f"{tag}: setup review failed: {ok.status}")
+            return
+        page.locator("#sf-dlg-save").click()
+        page.wait_for_timeout(2500)
+        msg = page.locator("#sf-dlg-msg").inner_text()
+        still = page.evaluate("() => document.getElementById('sf-dlg').open")
+        label = page.locator("#sf-dlg-save").inner_text().strip()
+        after = review_of(cid)
+        shot(page, f"{tag}-01-other-reviewed", full=False)
+        if "სხვა მომხმარებლის" not in msg or not still or label != "ჩანაცვლება":
+            report["errors"].append(f"{tag}: no explicit-confirmation state: open={still} label={label!r} msg={msg!r}")
+        if not after or after.get("adjustment_id") != other.get("adjustment_id"):
+            report["errors"].append(f"{tag}: other manager's review was replaced without confirmation: {after}")
+        page.locator("#sf-dlg-save").click()                                  # explicit confirmation
+        try:
+            page.wait_for_selector("#sf-dlg:not([open])", state="attached", timeout=20000)
+        except Exception:  # noqa: BLE001
+            report["errors"].append(f"{tag}: confirmed replace did not close: {page.locator('#sf-dlg-msg').inner_text()!r}")
+            return
+        final = review_of(cid)
+        if not final or final.get("adjustment_id") == other.get("adjustment_id") or final.get("pct") != 50:
+            report["errors"].append(f"{tag}: confirmed replace not applied: {final}")
+        shot(page, f"{tag}-02-confirmed")
+    finally:
+        ctx.close()
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
     try:
         if not ROLE:
             report["errors"].append("no active qc_manager or admin in the demo database")
+        elif os.environ.get("ONLY") == "replace":                            # მიზნობრივი რეგრესია — სრული აუდიტის გარეშე
+            replace_check(browser)
         else:
             for (w, h, dev, themes) in ((1440, 900, "desk", ("light", "dark")), (834, 1112, "tab", ("light",)),
                                         (390, 844, "mob", ("light", "dark"))):

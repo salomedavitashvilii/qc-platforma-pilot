@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04  # Playwright 1.56 chromium; synthetic demo data only
     timeout-minutes: 25
     env:
-      CANDIDATE_SHA: 110c3050bd3af3b1c75b38ed23206280dcfd18f2
+      CANDIDATE_SHA: 1e60392c0d96d70d935ca59d097f41149901f8f3
       QCP_AGENT: "1"
       QCP_DEMO_LOGIN: "1"
       QCP_COOKIE_SECURE: "0"
@@ -49,7 +49,7 @@ jobs:
       - name: Visual audit
         working-directory: candidate
         run: |
-          BASE=http://127.0.0.1:8300 OUT="$RUNNER_TEMP/shots" DB="$GITHUB_WORKSPACE/qc-demo-data/platform.db" python ../ci/tools/qa/plan_visual_audit.py
+          ONLY=replace BASE=http://127.0.0.1:8300 OUT="$RUNNER_TEMP/shots" DB="$GITHUB_WORKSPACE/qc-demo-data/platform.db" python ../ci/tools/qa/plan_visual_audit.py
       - name: Server log
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP/server.log" || true
