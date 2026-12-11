@@ -251,8 +251,18 @@
   // ფორმები პანელში არ ჩანს — მოქმედებისთვის „ბარათის გახსნა“.
   // დიალოგია (U-18): გახსნისას ფოკუსი შიგნით, Tab შიგნით ტრიალებს, ფონი (#app) inert-ია;
   // დახურვისას ფოკუსი ბრუნდება იმ რიგის ღილაკზე, რომლის ბარათიც ჩანდა.
-  let drawerEl = null, drawerRow = null;
+  let drawerEl = null, drawerRow = null, drawerView = null, drawerOrder = [];
+  let drawerSession = 0, drawerOperation = 0, fieldRefresh = 0, fieldRetry = null;
   const appEl = document.getElementById('app');
+  const peekId = (btn) => btn.dataset.peek.split(/[?#]/, 1)[0];
+  function currentPeek(view) {
+    return !!drawerEl && drawerView.id === view.id && drawerView.session === view.session && drawerView.op === view.op;
+  }
+  function placeFieldRetry() {
+    if (!fieldRetry) return;
+    const target = drawerEl ? drawerEl.querySelector('.drawer-body') : document.getElementById('results');
+    if (target) target.before(fieldRetry);
+  }
   function focusables(el) {
     return Array.prototype.filter.call(el.querySelectorAll('a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'),
       function (n) { return n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden'; });
@@ -260,23 +270,48 @@
   function closeDrawer() {
     if (!drawerEl) return;
     const d = drawerEl, s = document.querySelector('.scrim.for-drawer'), back = drawerRow;
-    drawerEl = null; drawerRow = null;
+    drawerEl = null; drawerRow = null; drawerView = null; drawerOrder = [];
+    placeFieldRetry();
     if (appEl) appEl.inert = false;
     d.classList.add('leaving');
     setTimeout(function () { d.remove(); if (s) s.remove(); }, 200);
     // HTMX-მა რიგი თუ ჩაანაცვლა — იგივე ოქმის ახალი ღილაკი; თუ აღარ არის — მთავარი შიგთავსი
     let t = back && back.isConnected && back.getClientRects().length ? back : null;
-    if (!t && back) t = document.querySelector('[data-peek="' + CSS.escape(back.dataset.peek) + '"]');
+    if (!t && back) t = peekRows().find((b) => peekId(b) === peekId(back));
     (t || document.getElementById('main')).focus();
   }
   // მხოლოდ ხილული, რომ ↑ ↓ ეკრანზე ნანახ რიგს მიჰყვეს
   function peekRows() { return Array.prototype.filter.call(document.querySelectorAll('[data-peek]'), function (b) { return b.offsetParent !== null || b === drawerRow; }); }
+  function rememberPeekOrder(id) {
+    const order = peekRows().map(peekId);
+    if (order.includes(id)) drawerOrder = order;
+  }
+  function movePeek(step) {
+    const rows = peekRows(), id = drawerView.id;
+    const positions = new Map(rows.map((b, i) => [peekId(b), i]));
+    let index = positions.get(id);
+    if (index !== undefined) index += step;
+    else {
+      // The current item disappeared. Prefer the closest surviving neighbour in the old order.
+      const previous = drawerOrder.indexOf(id);
+      if (previous < 0) return;
+      const neighbour = (direction) => {
+        for (let i = previous + direction; i >= 0 && i < drawerOrder.length; i += direction) {
+          if (positions.has(drawerOrder[i])) return positions.get(drawerOrder[i]);
+        }
+      };
+      const next = neighbour(step), opposite = neighbour(-step);
+      index = next ?? (opposite !== undefined ? opposite + step : previous + (step < 0 ? -1 : 0));
+    }
+    if (rows[index]) openPeek(rows[index]);
+  }
   function openPeek(btn, note) {
     const url = btn.dataset.peek;
     const row = btn.closest('tr');
     const link = row && row.querySelector('a[href^="/items/"]');
     const full = link ? link.getAttribute('href') : url;
     if (!drawerEl) {
+      drawerSession += 1;
       const s = document.createElement('div'); s.className = 'scrim for-drawer'; s.addEventListener('click', closeDrawer);
       drawerEl = document.createElement('aside');
       drawerEl.className = 'drawer'; drawerEl.setAttribute('role', 'dialog'); drawerEl.setAttribute('aria-modal', 'true'); drawerEl.setAttribute('aria-labelledby', 'drawer-title');
@@ -287,17 +322,20 @@
     const ae = document.activeElement;
     const keep = ae && drawerEl.contains(ae) && ae.dataset.dmove;
     drawerRow = btn;
+    const view = drawerView = { id: peekId(btn), session: drawerSession, op: ++drawerOperation };
+    rememberPeekOrder(view.id);
     drawerEl.innerHTML = '<div class="drawer-head"><div class="grow"><div class="eyebrow" id="drawer-title">სწრაფი ნახვა</div><div class="skel" style="width:60%;height:22px"></div></div>' +
       '<button type="button" class="icon-btn" data-dclose aria-label="დახურვა">' + ico('x', 18) + '</button></div>' +
       '<div class="drawer-body"><div class="skel"></div><div class="skel" style="width:80%"></div><div class="skel" style="width:70%"></div><div class="skel"></div></div>' +
       '<div class="drawer-foot"><a class="btn btn-primary" href="' + esc(full) + '">ბარათის გახსნა</a>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-dmove="-1" aria-label="წინა">' + ico('up') + '</button><button type="button" class="btn btn-ghost btn-sm" data-dmove="1" aria-label="შემდეგი">' + ico('down') + '</button>' +
       '<span class="hint">↑ ↓ — სხვა ოქმი · Esc — დახურვა</span></div>';
+    placeFieldRetry();
     drawerEl.querySelector(keep ? '[data-dmove="' + keep + '"]' : '[data-dclose]').focus();
     fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
       .then(function (html) {
-        if (!drawerEl || drawerRow !== btn) return;
+        if (!currentPeek(view)) return;
         const doc = new DOMParser().parseFromString(html, 'text/html');
         // T-056: საერთო სათაური (.qo-info) — საკადასტრო კოდი მთავარია, ოქმის ნომერი მეორეხარისხოვანი; ძველი .page-head — სარეზერვოდ
         const info = doc.querySelector('.qo-info');
@@ -346,7 +384,7 @@
         if (lost) drawerEl.querySelector('[data-dclose]').focus();
       })
       .catch(function (e) {
-        if (drawerEl) drawerEl.querySelector('.drawer-body').innerHTML = '<div class="notice err">ბარათი ვერ ჩაიტვირთა (' + esc(e.message) + ').</div>';
+        if (currentPeek(view)) drawerEl.querySelector('.drawer-body').innerHTML = '<div class="notice err">ბარათი ვერ ჩაიტვირთა (' + esc(e.message) + ').</div>';
       });
   }
   // ── სწრაფი ნახვის მოქმედებები (2026-12-11): საველე მენეჯერი — „არ ვეთანხმები“ / „დაბრუნებული — დასავიზებელი“ ──
@@ -361,6 +399,7 @@
       return f.querySelector('button[value="manager_approve"]') && f.querySelector('button[value="manager_reject"]');
     });
     if (!src || !drawerEl) return;
+    const view = drawerView;
     const foot = drawerEl.querySelector('.drawer-foot'), open = foot.querySelector('a.btn');
     const form = document.createElement('form');
     form.className = 'drawer-act'; form.id = 'd-mgr'; form.method = 'post'; form.action = src.getAttribute('action');
@@ -394,25 +433,43 @@
         })
         .catch(function (x) { return { err: true, text: 'მოქმედება ვერ შესრულდა (' + x.message + ').' }; })
         .then(function (res) {
-          return refreshField().catch(function () { /* სია — შემდეგ ჯერზე */ }).then(function () {
-            if (drawerEl && drawerRow === btn) openPeek(btn, res);     // პანელი — ახალი მდგომარეობით (ღილაკები — თუ ისევ დასაშვებია)
+          return refreshField().then(function () {
+            if (currentPeek(view)) openPeek(peekRows().find((b) => peekId(b) === view.id) || btn, res);
           });
         });
     });
   }
   function refreshField() {                                           // სია, ჩანართების და მენიუს მრიცხველები — იგივე გვერდიდან
-    return fetch(location.href, { credentials: 'same-origin', headers: { Accept: 'text/html' } })
+    const request = ++fieldRefresh, url = location.href;
+    const live = () => request === fieldRefresh && url === location.href;
+    return fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
       .then(function (html) {
+        if (!live()) return;
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const res = document.getElementById('results'), nr = doc.getElementById('results');
-        if (res && nr) { res.innerHTML = nr.innerHTML; if (window.htmx) window.htmx.process(res); }
+        if (!res || !nr) throw new Error('სია ვერ მოიძებნა.');
+        if (drawerView) rememberPeekOrder(drawerView.id);
+        res.innerHTML = nr.innerHTML;
+        if (window.htmx) window.htmx.process(res);
         const tabs = document.querySelector('.wtabs'), nt = doc.querySelector('.wtabs');
         if (tabs && nt) tabs.innerHTML = nt.innerHTML;
         document.querySelectorAll('.nav-item[href]').forEach(function (a) {
           const n = doc.querySelector('.nav-item[href="' + CSS.escape(a.getAttribute('href')) + '"]');
           if (n) a.innerHTML = n.innerHTML;
         });
+        if (fieldRetry) { fieldRetry.remove(); fieldRetry = null; }
+      })
+      .catch(function () {
+        if (!live()) return;
+        if (!fieldRetry) {
+          fieldRetry = document.createElement('div');
+          fieldRetry.className = 'notice warn';
+          fieldRetry.setAttribute('role', 'status');
+          fieldRetry.innerHTML = 'სია ვერ განახლდა. <button type="button" class="btn btn-ghost btn-sm">ხელახლა განახლება</button>';
+          fieldRetry.querySelector('button').addEventListener('click', refreshField);
+        }
+        placeFieldRetry();
       });
   }
   document.addEventListener('click', function (e) {
@@ -420,10 +477,7 @@
     if (p) { e.preventDefault(); e.stopPropagation(); openPeek(p); return; }
     if (e.target.closest('[data-dclose]')) { closeDrawer(); return; }
     const m = e.target.closest('[data-dmove]');
-    if (m && drawerRow) {
-      const all = peekRows(), i = all.indexOf(drawerRow), n = all[i + (+m.dataset.dmove)];
-      if (n) openPeek(n);
-    }
+    if (m && drawerView) movePeek(+m.dataset.dmove);
   }, true);
   document.addEventListener('keydown', function (e) {
     if (!drawerEl) return;
@@ -436,8 +490,7 @@
     }
     else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
       e.preventDefault();
-      const all = peekRows(), i = all.indexOf(drawerRow), n = all[i + (e.key === 'ArrowDown' ? 1 : -1)];
-      if (n) openPeek(n);
+      movePeek(e.key === 'ArrowDown' ? 1 : -1);
     }
   }, true);
 
