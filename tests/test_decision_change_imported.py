@@ -1,0 +1,146 @@
+# -*- coding: utf-8 -*-
+"""იმპორტირებული (ძველი ცხრილიდან) გადაწყვეტილების შეცვლა (2026-12-14, სალომე): მხოლოდ „დადასტურება → დაბრუნება“;
+QC მენეჯერი / ადმინი — პირდაპირ, ოქმის QC ოპერატორი — მოთხოვნით (მხოლოდ საკუთარ ოქმზე); დანარჩენი შემოწმებები
+უცვლელია (დახურული, „გასწორდა“ / „გათვალისწინებულია“, მერე მდგომარეობა არ შეცვლილა). მხოლოდ გამოგონილი მონაცემი."""
+import pytest
+from sqlalchemy import select
+
+from app import domain as D
+from app.models import DecisionChangeRequest, QcEvent, QcItem
+from app.services import decision_change as C
+from tests.test_decision_change import SAME, confirmed, events, on, post, returned, snapshot  # noqa: F401
+from tests.test_preqc_access import login
+
+
+def _import(db, it, how="approx"):
+    """ბოლო გადაწყვეტილება → „იმპორტირებული“: დრო გამოყვანილია (approx) ან ავტორი უცნობია (actor_id NULL)."""
+    ev, _ = C.last_decision(db, it.id)
+    if how == "approx":
+        ev.approx = True
+    else:
+        ev.actor_id, ev.actor_role = None, None
+    db.commit()
+    return ev
+
+
+@pytest.mark.parametrize("how", ["approx", "no_actor"])
+def test_manager_returns_imported_confirm_directly(db, people, how):
+    it = confirmed(db, people)
+    ev = _import(db, it, how)
+    dc = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").context["decision_change"]
+    assert dc["can_change"] is True and dc["blocked"] is None
+    assert [t["key"] for t in dc["targets"] if t["ok"]] == [C.RETURN]
+    r = post(login(people["qcm"], D.QC_MANAGER), f"/items/{it.id}/decision-change/direct",
+             reason="შესწორება არ არის — გამოგონილი", to="return", surveyor_note="ფოტო ისევ აკლია — გამოგონილი")
+    assert "ok=" in r.headers["location"], r.headers["location"]
+    st, cr, rc, ff, resp, cc = snapshot(db, it)
+    assert (st, cr, resp, cc) == (D.AWAITING_FIELD, None, None, False)
+    assert (rc, ff) == (1, 1)                       # ჩვეულებრივი დაბრუნების წესით (იყო 0 / 0)
+    ch, = events(db, it, "decision_changed")
+    assert ch.data["decision_event_id"] == ev.id and ch.data["from"] == "confirm" and ch.data["to"] == "return"
+    assert ch.data["prev"]["field_response"] == D.R_CORRECTED
+    assert ch.comment == "ფოტო ისევ აკლია — გამოგონილი"            # ველს — მხოლოდ ამზომველის განმარტება
+    with login(people["sv"], D.SURVEYOR) as s:                 # შიდა მიზეზი ველს არ უჩანს
+        assert "შესწორება არ არის — გამოგონილი" not in s.get(f"/items/{it.id}").text
+
+
+def test_admin_returns_imported_confirm_directly(db, people):
+    it = confirmed(db, people)
+    _import(db, it)
+    req, ch = C.change_directly(db, db.get(QcItem, it.id), people["admin"], D.ADMIN, "გამოგონილი მიზეზი", to="return")
+    db.commit()
+    assert ch is not None and snapshot(db, it)[0] == D.AWAITING_FIELD
+
+
+def test_operator_requests_on_own_imported_item(db, people):
+    it = confirmed(db, people)
+    _import(db, it)
+    before = snapshot(db, it)
+    c = login(people["op"], D.QC_OPERATOR)
+    assert c.get(f"/items/{it.id}").context["decision_change"]["can_request"] is True
+    r = post(c, f"/items/{it.id}/decision-change", reason="არ შესწორებულა — გამოგონილი", to="return")
+    assert "ok=" in r.headers["location"]
+    assert snapshot(db, it) == before                          # განხილვამდე არაფერი იცვლება
+    rid = C.pending(db, it.id).id
+    assert "ok=" in post(login(people["qcm"], D.QC_MANAGER), f"/qc/decision-changes/{rid}/approve").headers["location"]
+    assert snapshot(db, it)[0] == D.AWAITING_FIELD
+
+
+def test_operator_cannot_request_on_others_imported_item(db, people):
+    it = confirmed(db, people)
+    _import(db, it)
+    c = login(people["op2"], D.QC_OPERATOR)
+    assert C.can_request(db, db.get(QcItem, it.id), people["op2"], D.QC_OPERATOR) is False
+    r = post(c, f"/items/{it.id}/decision-change", reason="x", to="return")
+    assert "ok=" not in r.headers.get("location", "")
+    assert db.scalar(select(DecisionChangeRequest.id)) is None
+    it.operator_id = None                                      # ოპერატორი მიწერილი არ არის → არავის მოთხოვნა
+    db.commit()
+    item = db.get(QcItem, it.id)
+    assert C.can_request(db, item, people["op"], D.QC_OPERATOR) is False
+    with pytest.raises(C.DecisionChangeError, match="მხოლოდ ოქმის QC ოპერატორს"):
+        C.request(db, item, people["op"], D.QC_OPERATOR, "x", to="return")
+    db.rollback()
+
+
+def test_imported_confirm_other_targets_refused(db, people):
+    it = confirmed(db, people)
+    _import(db, it)
+    for to in ("close_no_fix",):
+        with pytest.raises(C.DecisionChangeError, match="მხოლოდ დაბრუნება"):
+            C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "x", to=to)
+        db.rollback()
+    assert snapshot(db, it)[0] == D.CLOSED
+
+
+def test_imported_return_stays_locked(db, people):
+    it = returned(db, people)
+    _import(db, it)
+    dc = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").context["decision_change"]
+    assert dc["can_change"] is False and "იმპორტირებულია" in dc["blocked"]
+    with pytest.raises(C.DecisionChangeError, match="იმპორტირებულია"):
+        C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "x", to="confirm")
+    db.rollback()
+
+
+def test_imported_confirm_other_checks_still_apply(db, people):
+    """იმპორტის შემდეგ შეცვლილი მდგომარეობა / არასწორი დახურვის მიზეზი / არქივი → დაბლოკილია."""
+    it = confirmed(db, people)
+    _import(db, it)
+    it.close_reason = None                                     # დახურვის მიზეზი უცნობია
+    db.commit()
+    assert C.blocked_reason(db, it, *C.last_decision(db, it.id)) == "დადასტურების შემდეგ ოქმის მდგომარეობა შეიცვალა."
+    it.close_reason = D.CR_CORRECTED
+    db.add(QcEvent(item_id=it.id, actor_id=people["qcm"].id, actor_role=D.QC_MANAGER, action="state_fixed",
+                   from_state=D.CLOSED, to_state=D.AWAITING_QC))
+    db.commit()
+    assert C.blocked_reason(db, it, *C.last_decision(db, it.id)) is not None
+    it2 = confirmed(db, people, proto="7900009")
+    _import(db, it2)
+    it2.state = D.ARCHIVED
+    db.commit()
+    assert C.blocked_reason(db, it2, *C.last_decision(db, it2.id)) == "ოქმი არქივირებულია."
+
+
+def test_imported_without_author_adds_no_operator_stats_row(db, people):
+    """ავტორი უცნობია (actor_id NULL, როლი QC ოპერატორი) → სტატისტიკაში „უპატრონო“ (None) სტრიქონი არ ჩნდება."""
+    it = confirmed(db, people)
+    ev, _ = C.last_decision(db, it.id)
+    ev.actor_id = None
+    db.commit()
+    C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "x", to="return")
+    db.commit()
+    assert None not in C.changed_by_operator(db)
+
+
+def test_return_of_imported_can_be_undone(db, people):
+    """შეცდომით დაბრუნება → უკან „დადასტურება“ (ახალი, პლატფორმის გადაწყვეტილება — ისტორიით)."""
+    it = confirmed(db, people)
+    _import(db, it)
+    before = snapshot(db, it)
+    C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "x", to="return")
+    db.commit()
+    C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "შეცდომით", to="confirm")
+    db.commit()
+    st, cr, rc, ff, resp, cc = snapshot(db, it)
+    assert (st, cr, rc, ff, resp, cc) == before

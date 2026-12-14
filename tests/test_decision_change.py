@@ -351,11 +351,10 @@ def test_card_never_empty_legacy_and_others_decision(db, people):
     ev, _ = C.last_decision(db, it.id)
     ev.approx = True                                          # იმპორტირებული (გამოყვანილი) გადაწყვეტილება
     db.commit()
+    # 2026-12-14: იმპორტირებული „დადასტურება“ → მხოლოდ „დაბრუნება“ (tests/test_decision_change_imported.py)
     op = login(people["op"], D.QC_OPERATOR).get(f"/items/{it.id}")
-    assert op.context["decision_change"]["can_request"] is False and "იმპორტირებულია" in op.text
-    with pytest.raises(C.DecisionChangeError, match="იმპორტირებულია"):
-        C.request(db, db.get(QcItem, it.id), people["op"], D.QC_OPERATOR, "x")
-    db.rollback()
+    assert op.context["decision_change"]["can_request"] is True
+    assert [t["key"] for t in op.context["decision_change"]["targets"] if t["ok"]] == [C.RETURN]
     ev, _ = C.last_decision(db, it.id)
     ev.approx = False
     db.commit()

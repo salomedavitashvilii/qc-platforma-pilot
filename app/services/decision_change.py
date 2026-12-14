@@ -20,6 +20,8 @@ QC გადაწყვეტილების შეცვლა (2026-11-17,
   • სტატისტიკა (services/stats.rechecks_by_operator): გადამოწმების რაოდენობა არ ორმაგდება; დადასტურება / დაბრუნება
     ითვლება მიმდინარე შედეგით, შეცვლილი გადაწყვეტილებები — ცალკე (`changed`).
   • დაბრუნების გაუქმებისას ველს ახალი შეტყობინება („დაბრუნება გაუქმდა“); დადასტურების შეცვლისას — „დაბრუნდა“.
+  • იმპორტირებული (ძველი ცხრილიდან) გადაწყვეტილება (2026-12-14, სალომე) — მხოლოდ „დადასტურება → დაბრუნება“, იგივე
+    უფლებებით (QC მენეჯერი / ადმინი პირდაპირ, ოქმის QC ოპერატორი — მოთხოვნით) და იგივე შემოწმებებით.
 ფუნქცია ჩართულია მხოლოდ `QCP_DECISION_CHANGE=1`-ით და migration-ის (scripts/migrate_decision_change.py) შემდეგ.
 """
 import datetime as dt
@@ -138,6 +140,8 @@ def targets(db, item, ev, dec) -> list:
         if k == dec:
             continue
         why = _nofix_reason(db, item, ev, dec) if k == NOFIX else None
+        if imported(ev) and k != RETURN:                 # იმპორტირებულზე — მხოლოდ დაბრუნება
+            why = IMPORTED_RETURN_ONLY
         out.append({"key": k, "label": label(item, k, cycle_response(db, item, ev, dec)), "ok": why is None,
                     "why": why})
     return out
@@ -161,6 +165,14 @@ def last_decision(db, item_id):
     return (ev, _decision_of(ev)) if ev is not None else (None, None)
 
 
+def imported(ev) -> bool:
+    """ძველი ცხრილიდან იმპორტირებული გადაწყვეტილება (ავტორი უცნობია / დრო გამოყვანილია)."""
+    return ev is not None and (ev.actor_id is None or bool(ev.approx))
+
+
+IMPORTED_RETURN_ONLY = "იმპორტირებულ გადაწყვეტილებაზე შესაძლებელია მხოლოდ დაბრუნება."
+
+
 def _later(db, item_id, ev_id):
     return db.scalars(select(QcEvent).where(QcEvent.item_id == item_id, QcEvent.id > ev_id)
                       .order_by(QcEvent.id)).all()
@@ -177,7 +189,9 @@ def blocked_reason(db, item, ev, decision) -> str | None:
         return "ოქმზე QC-ის გადაწყვეტილება („დადასტურება“ / „დაბრუნება“) არ არის."
     if decision == NOFIX and not nofix_supported(db):    # „გამოსწორების გარეშე“-დან — მიგრაციამდე (CHECK) არა
         return NOFIX_NOT_READY
-    if ev.actor_id is None or ev.approx:                 # იმპორტირებული (ისტორიული) გადაწყვეტილება — არ იცვლება
+    # იმპორტირებული (ისტორიული) გადაწყვეტილება — მხოლოდ „დადასტურება → დაბრუნება“ (2026-12-14, სალომე: „შესწორდა“
+    # აღმოჩნდა არასწორი, ოქმი ამზომველს უნდა დაუბრუნდეს); დანარჩენი შემოწმება — ქვემოთ, ჩვეულებრივად
+    if imported(ev) and decision != CONFIRM:
         return "გადაწყვეტილება იმპორტირებულია (ძველი ცხრილიდან) — არ იცვლება."
     # ტექნიკური მიგრაცია (RETURNED_TO_MANAGER → AWAITING_FIELD, scripts/migrate_returned_to_manager.py) — ერთი
     # „დაბრუნებული“ მდგომარეობიდან მეორეში; workflow-ის რეალური ცვლილება საკუთარ მოვლენას წერს, ამიტომ მხოლოდ ეს
@@ -471,7 +485,8 @@ def approve(db, req_id, user, role, comment=None):
     item = db.get(QcItem, req.item_id)
     ev, dec = last_decision(db, item.id)
     why = "ბოლო გადაწყვეტილება შეიცვალა." if ev is None or ev.id != req.decision_event_id else \
-        blocked_reason(db, item, ev, dec) or (_nofix_reason(db, item, ev, dec) if req.to_decision == NOFIX else None)
+        blocked_reason(db, item, ev, dec) or (_nofix_reason(db, item, ev, dec) if req.to_decision == NOFIX else None) \
+        or (IMPORTED_RETURN_ONLY if imported(ev) and req.to_decision != RETURN else None)
     if why:
         return void_stale(db, item, user, role, why), None
     req = _decide(db, req_id, user, role, "approved", comment)
@@ -562,8 +577,8 @@ def changed_by_operator(db, item_cond=None, date_from=None, date_to=None) -> dic
         final[root] = r.to_decision
         chain[root] = chain.get(root, 0) + 1
     roots = [evs[k] for k in final if k in evs and evs[k].action in ("qc_confirmed", "qc_returned", "qc_closed_no_fix")
-             and evs[k].actor_role == D.QC_OPERATOR and (not date_from or evs[k].at >= date_from)
-             and (not date_to or evs[k].at <= date_to)]
+             and evs[k].actor_role == D.QC_OPERATOR and evs[k].actor_id is not None   # უცნობი ავტორი → არა
+             and (not date_from or evs[k].at >= date_from) and (not date_to or evs[k].at <= date_to)]
     if item_cond is not None and roots:
         ok = set(db.scalars(select(QcItem.id).where(QcItem.id.in_({e.item_id for e in roots}), item_cond)))
         roots = [e for e in roots if e.item_id in ok]
