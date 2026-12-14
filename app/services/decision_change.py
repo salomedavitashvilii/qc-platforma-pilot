@@ -183,6 +183,18 @@ def imported(ev) -> bool:
     return ev is not None and (ev.actor_id is None or bool(ev.approx))
 
 
+def _imported_origin(ev) -> bool:
+    """იმპორტირებულის დაბრუნების გაუქმების მოვლენა (decision_changed, imported_origin) — ოქმი ისევ ისტორიული
+    საწყისისაა: შემდეგი დაბრუნება / გაუქმება იგივე წესით (Codex P2, მეორე ციკლი)."""
+    return ev is not None and ev.action == "decision_changed" and bool((ev.data or {}).get("imported_origin"))
+
+
+def _field_accounts(item) -> bool:
+    """ოქმს ველის მხარეს ანგარიშით მიბმული ადრესატი ჰყავს? (მხოლოდ სახელით შემოტანილი — user_id NULL — არა)"""
+    return bool(item.protocol_creator_id or item.field_manager_id or any(p.user_id for p in item.surveyors)
+                or any(p.user_id for p in item.managers))
+
+
 IMPORTED_RETURN_ONLY = "იმპორტირებულ გადაწყვეტილებაზე შესაძლებელია მხოლოდ დაბრუნება."
 
 
@@ -206,7 +218,7 @@ def blocked_reason(db, item, ev, decision) -> str | None:
     # აღმოჩნდა არასწორი, ოქმი ამზომველს უნდა დაუბრუნდეს); დანარჩენი შემოწმება — ქვემოთ, ჩვეულებრივად
     if imported(ev) and decision != CONFIRM:
         return "გადაწყვეტილება იმპორტირებულია (ძველი ცხრილიდან) — არ იცვლება."
-    if imported(ev) and not (item.protocol_creator_id or item.field_manager_id or item.surveyors or item.managers):
+    if (imported(ev) or _imported_origin(ev)) and not _field_accounts(item):
         return "ოქმზე ამზომველი / საველე მენეჯერი მიბმული არ არის — დასაბრუნებელი არავინაა."
     # ტექნიკური მიგრაცია (RETURNED_TO_MANAGER → AWAITING_FIELD, scripts/migrate_returned_to_manager.py) — ერთი
     # „დაბრუნებული“ მდგომარეობიდან მეორეში; workflow-ის რეალური ცვლილება საკუთარ მოვლენას წერს, ამიტომ მხოლოდ ეს
@@ -456,13 +468,15 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         sv = (req.data or {}).get("surveyor_note")
         data["prev"] = {"field_response": item.field_response, "returned_comment": item.returned_comment,
                         "manager_required": item.manager_required, "manager_visa_comment": item.manager_visa_comment}
-        if imported(ev):                                 # იმპორტირებული — გაუქმებისას ზუსტად აღსადგენად
+        if imported(ev) or _imported_origin(ev):         # იმპორტირებული — გაუქმებისას ზუსტად აღსადგენად
             data["prev"].update({"imported": True, "close_reason": item.close_reason,
                                  "corrected_confirmed": bool(item.corrected_confirmed),
                                  "first_sent_at": item.first_sent_at.isoformat() if item.first_sent_at else None})
             # ძველ ოქმს „ველზე გაგზავნის“ თარიღი შეიძლება არ ჰქონდეს — მის გარეშე ველი ოქმს ვერ ხედავს (scope.can_view).
-            # დაბრუნება = ველზე გაგზავნა ახლა (workflow-ის იგივე წესი: first_sent_at or now)
-            item.first_sent_at = item.first_sent_at or now
+            # თარიღი — ოქმის სისტემაში შემოსვლის (იმპორტის) დრო, არა „ახლა“: დაბრუნება ოპერატორის დღევანდელ
+            # გაგზავნად არ უნდა ჩაითვალოს (stats.operator_daily, Codex P2)
+            if item.first_sent_at is None:
+                item.first_sent_at = min(ev.at, now) if ev.at else now
         item.corrected_confirmed, item.confirmed_at = False, None
         item.close_reason, item.closed_at = None, None
         # ველს — მხოლოდ ამზომველის განმარტება; legacy (notes_v2-ის გარეშე) — ძველი წესით reason
@@ -487,6 +501,7 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
             # იმპორტირებულის დაბრუნების გაუქმება — თავდაპირველი (ძველი ცხრილის) დახურვის მიზეზი, ხელახალი გამოთვლა არა
             item.close_reason = prev["close_reason"]
             item.corrected_confirmed = bool(prev.get("corrected_confirmed"))
+            data["imported_origin"] = True              # შემდეგ ციკლშიც — იგივე წესი (_imported_origin)
     data["before"], data["after"] = before, _counters(item)
     sv_note = (req.data or {}).get("surveyor_note")
     field_text = sv_note or ((req.reason if is_legacy(req) else label(item, to_dec) + ".") if to_dec == RETURN

@@ -239,3 +239,53 @@ def test_legacy_import_only_other_items_unchanged(db, people, state, reason):
     db.commit()
     assert C.last_decision(db, it.id) == (None, None)
     assert C.can_change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER) is False
+
+
+def test_legacy_name_only_people_cannot_be_returned(db, people):
+    """Codex P1 (6151507): ამზომველი / მენეჯერი მხოლოდ სახელით (user_id NULL) → ველზე ვერავინ ნახავს → დაბლოკილია."""
+    from app.models import ItemPerson
+    it = legacy_closed(db, people)
+    it.protocol_creator_id, it.field_manager_id = None, None
+    it.people = [ItemPerson(kind=D.P_SURVEYOR, name="გამოგონილი ამზომველი", position=0, is_primary=True),
+                 ItemPerson(kind=D.P_MANAGER, name="გამოგონილი მენეჯერი", position=0, is_primary=True)]
+    db.commit()
+    it = db.get(QcItem, it.id)
+    assert "დასაბრუნებელი არავინაა" in C.blocked_reason(db, it, *C.last_decision(db, it.id))
+    with pytest.raises(C.DecisionChangeError, match="დასაბრუნებელი არავინაა"):
+        C.change_directly(db, it, people["qcm"], D.QC_MANAGER, "x", to="return")
+    db.rollback()
+    assert snapshot(db, it)[0] == D.CLOSED
+
+
+@pytest.mark.parametrize("resp,reason,cc", [(None, D.CR_CORRECTED, True), (D.R_ACKNOWLEDGE, D.CR_CORRECTED, True)])
+def test_legacy_two_return_undo_cycles_restore_exact_state(db, people, resp, reason, cc):
+    """Codex P2 (6151507): მეორე დაბრუნება → გაუქმება — ისევ ზუსტად ისტორიული საწყისი."""
+    it = legacy_closed(db, people, reason=reason)
+    it.field_response, it.corrected_confirmed = resp, cc
+    db.commit()
+    before = snapshot(db, it)
+    for n in range(2):
+        C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, f"x{n}", to="return")
+        db.commit()
+        assert snapshot(db, it)[0] == D.AWAITING_FIELD
+        C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, f"y{n}", to="confirm")
+        db.commit()
+        assert snapshot(db, it) == before, n
+
+
+def test_legacy_return_not_counted_as_operator_send_today(db, people):
+    """Codex P2 (6151507): უთარიღო ოქმის დაბრუნება ოპერატორის დღევანდელ გაგზავნად არ ითვლება."""
+    import datetime as dt
+    from app.services import stats as S
+    it = legacy_closed(db, people)
+    ev, _ = C.last_decision(db, it.id)
+    ev.at = dt.datetime.now() - dt.timedelta(days=40)            # იმპორტის დრო — წარსულში
+    db.commit()
+    today = S.operator_daily(db, people["op"].id)["today"]
+    C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "x", to="return")
+    db.commit()
+    assert S.operator_daily(db, people["op"].id)["today"] == today
+    i = db.get(QcItem, it.id)
+    assert i.first_sent_at is not None and i.first_sent_at.date() == ev.at.date()
+    with login(people["sv"], D.SURVEYOR) as s:
+        assert s.get(f"/items/{it.id}").status_code == 200
