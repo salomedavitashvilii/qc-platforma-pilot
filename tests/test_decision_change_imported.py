@@ -144,3 +144,62 @@ def test_return_of_imported_can_be_undone(db, people):
     db.commit()
     st, cr, rc, ff, resp, cc = snapshot(db, it)
     assert (st, cr, rc, ff, resp, cc) == before
+
+
+# --- ძველი ცხრილიდან გადმოტანილი ოქმი: გადაწყვეტილების მოვლენა საერთოდ არ აქვს, მხოლოდ legacy_import ---
+
+def legacy_closed(db, people, proto="7900101", reason=D.CR_CORRECTED):
+    """გამოგონილი ისტორიული ოქმი: დახურული, ველის პასუხი „შესწორდა“, ისტორიაში მხოლოდ legacy_import (+ legacy_history)."""
+    from tests.conftest import make_item
+    it = make_item(db, people, protocol=proto)
+    it.is_legacy, it.verdict, it.field_response = True, D.NEGATIVE, D.R_CORRECTED
+    it.state, it.close_reason, it.corrected_confirmed = D.CLOSED, reason, reason == D.CR_CORRECTED
+    db.add(QcEvent(item_id=it.id, approx=True, action="legacy_import", to_state=D.CLOSED,
+                   comment="ძველი ცხრილი — გამოგონილი, მწკრივი 1"))
+    db.add(QcEvent(item_id=it.id, approx=True, action="legacy_history", comment="გამოგონილი ისტორია"))
+    db.commit()
+    return it
+
+
+def test_legacy_import_only_item_manager_returns(db, people):
+    it = legacy_closed(db, people)
+    ev, dec = C.last_decision(db, it.id)
+    assert ev.action == "legacy_import" and dec == C.CONFIRM
+    dc = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").context["decision_change"]
+    assert dc["can_change"] is True and dc["blocked"] is None
+    assert [t["key"] for t in dc["targets"] if t["ok"]] == [C.RETURN]
+    r = post(login(people["qcm"], D.QC_MANAGER), f"/items/{it.id}/decision-change/direct",
+             reason="არ შესწორებულა — გამოგონილი", to="return", surveyor_note="გთხოვთ გაასწოროთ — გამოგონილი")
+    assert "ok=" in r.headers["location"], r.headers["location"]
+    st, cr, rc, ff, resp, cc = snapshot(db, it)
+    assert (st, cr, rc, ff, resp, cc) == (D.AWAITING_FIELD, None, 1, 1, None, False)
+    ch, = events(db, it, "decision_changed")
+    assert ch.data["decision_event_id"] == ev.id and ch.data["prev"]["field_response"] == D.R_CORRECTED
+    with login(people["sv"], D.SURVEYOR) as s:
+        assert "არ შესწორებულა — გამოგონილი" not in s.get(f"/items/{it.id}").text
+    assert None not in C.changed_by_operator(db)
+
+
+def test_legacy_import_only_item_operator_request_and_undo(db, people):
+    it = legacy_closed(db, people)
+    before = snapshot(db, it)
+    c = login(people["op"], D.QC_OPERATOR)
+    assert c.get(f"/items/{it.id}").context["decision_change"]["can_request"] is True
+    assert C.can_request(db, db.get(QcItem, it.id), people["op2"], D.QC_OPERATOR) is False
+    assert "ok=" in post(c, f"/items/{it.id}/decision-change", reason="გამოგონილი", to="return").headers["location"]
+    rid = C.pending(db, it.id).id
+    assert "ok=" in post(login(people["qcm"], D.QC_MANAGER), f"/qc/decision-changes/{rid}/approve").headers["location"]
+    assert snapshot(db, it)[0] == D.AWAITING_FIELD
+    C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "შეცდომით", to="confirm")
+    db.commit()
+    assert snapshot(db, it) == before
+
+
+@pytest.mark.parametrize("state,reason", [(D.CLOSED, None), (D.CLOSED, D.CR_CLOSED_NO_FIX), (D.ARCHIVED, D.CR_CORRECTED)])
+def test_legacy_import_only_other_items_unchanged(db, people, state, reason):
+    """დახურვის მიზეზი უცნობია / „გამოსწორების გარეშე“ / არქივი → როგორც ადრე: გადაწყვეტილება არ არის, ღილაკი არა."""
+    it = legacy_closed(db, people)
+    it.state, it.close_reason = state, reason
+    db.commit()
+    assert C.last_decision(db, it.id) == (None, None)
+    assert C.can_change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER) is False

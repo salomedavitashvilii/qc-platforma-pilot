@@ -38,6 +38,7 @@ REASON_MAX = 2000
 MANAGERS = (D.QC_MANAGER, D.ADMIN)
 CONFIRM, RETURN, NOFIX = "confirm", "return", "close_no_fix"
 DECISION_EVENTS = ("qc_confirmed", "qc_returned", "decision_changed", "qc_closed_no_fix")
+LEGACY_IMPORT = "legacy_import"                 # ძველი ცხრილიდან გადმოტანა (approx, ავტორის გარეშე)
 LABELS = {CONFIRM: "გასწორდა — დადასტურება", RETURN: "არ არის გასწორებული — დაბრუნება",
           NOFIX: "დაიხურა გამოსწორების გარეშე"}
 DECISIONS = (CONFIRM, RETURN, NOFIX)
@@ -79,6 +80,8 @@ def _decision_of(ev) -> str | None:
         return RETURN
     if ev.action == "qc_closed_no_fix":
         return NOFIX
+    if ev.action == LEGACY_IMPORT:                      # იმპორტირებული დახურული ოქმი (last_decision)
+        return CONFIRM
     return (ev.data or {}).get("to")                    # decision_changed
 
 
@@ -162,7 +165,17 @@ def last_decision(db, item_id):
     """(ბოლო გადაწყვეტილების მოვლენა, confirm | return) ან (None, None)."""
     ev = db.scalar(select(QcEvent).where(QcEvent.item_id == item_id, QcEvent.action.in_(DECISION_EVENTS))
                    .order_by(QcEvent.id.desc()).limit(1))
-    return (ev, _decision_of(ev)) if ev is not None else (None, None)
+    if ev is not None:
+        return ev, _decision_of(ev)
+    # ძველი ცხრილიდან გადმოტანილი ოქმი (2026-12-14, სალომე): გადაწყვეტილების ცალკე მოვლენა არ აქვს — მხოლოდ
+    # legacy_import. ოქმი დახურულია „გასწორდა“ / „გათვალისწინებულია“ მიზეზით → ეს იმპორტირებული „დადასტურებაა“
+    # (შეცვლა — მხოლოდ „დაბრუნებაზე“, blocked_reason / targets). სხვა შემთხვევაში — როგორც ადრე, გადაწყვეტილება არ არის.
+    item = db.get(QcItem, item_id)
+    if item is None or item.state != D.CLOSED or item.close_reason not in CONFIRM_REASONS:
+        return None, None
+    ev = db.scalar(select(QcEvent).where(QcEvent.item_id == item_id, QcEvent.action == LEGACY_IMPORT)
+                   .order_by(QcEvent.id.desc()).limit(1))
+    return (ev, CONFIRM) if ev is not None else (None, None)
 
 
 def imported(ev) -> bool:
