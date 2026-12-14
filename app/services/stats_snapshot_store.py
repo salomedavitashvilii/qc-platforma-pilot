@@ -25,7 +25,10 @@ EVENT_ACTIONS = (
 FACTS = {
     "qc_items": (
         ", ".join(ITEM_COLUMNS)
-        + ", json_build_object('sent_at_import_time', legacy_extra->'sent_at_import_time') AS legacy_extra",
+        + ", CASE WHEN legacy_extra->>'first_sent_at_from_legacy_return' = 'true' THEN "
+          "json_build_object('sent_at_import_time', legacy_extra->'sent_at_import_time', "
+          "'first_sent_at_from_legacy_return', true) ELSE "
+          "json_build_object('sent_at_import_time', legacy_extra->'sent_at_import_time') END AS legacy_extra",
         "WHERE state <> 'archived'",
         # (cadcode varchar_pattern_ops) — removed: unused by the cadastral filter (0 scans, 2.4 MB per slot)
         ("(operator_id)", "(checked_at)", "(first_sent_at)", "(field_manager_id)",

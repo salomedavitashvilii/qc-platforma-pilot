@@ -38,6 +38,7 @@ REASON_MAX = 2000
 MANAGERS = (D.QC_MANAGER, D.ADMIN)
 CONFIRM, RETURN, NOFIX = "confirm", "return", "close_no_fix"
 DECISION_EVENTS = ("qc_confirmed", "qc_returned", "decision_changed", "qc_closed_no_fix")
+LEGACY_IMPORT = "legacy_import"                 # ძველი ცხრილიდან გადმოტანა (approx, ავტორის გარეშე)
 LABELS = {CONFIRM: "გასწორდა — დადასტურება", RETURN: "არ არის გასწორებული — დაბრუნება",
           NOFIX: "დაიხურა გამოსწორების გარეშე"}
 DECISIONS = (CONFIRM, RETURN, NOFIX)
@@ -79,6 +80,8 @@ def _decision_of(ev) -> str | None:
         return RETURN
     if ev.action == "qc_closed_no_fix":
         return NOFIX
+    if ev.action == LEGACY_IMPORT:                      # იმპორტირებული დახურული ოქმი (last_decision)
+        return CONFIRM
     return (ev.data or {}).get("to")                    # decision_changed
 
 
@@ -162,12 +165,32 @@ def last_decision(db, item_id):
     """(ბოლო გადაწყვეტილების მოვლენა, confirm | return) ან (None, None)."""
     ev = db.scalar(select(QcEvent).where(QcEvent.item_id == item_id, QcEvent.action.in_(DECISION_EVENTS))
                    .order_by(QcEvent.id.desc()).limit(1))
-    return (ev, _decision_of(ev)) if ev is not None else (None, None)
+    if ev is not None:
+        return ev, _decision_of(ev)
+    # ძველი ცხრილიდან გადმოტანილი ოქმი (2026-12-14, სალომე): გადაწყვეტილების ცალკე მოვლენა არ აქვს — მხოლოდ
+    # legacy_import. ოქმი დახურულია „გასწორდა“ / „გათვალისწინებულია“ მიზეზით → ეს იმპორტირებული „დადასტურებაა“
+    # (შეცვლა — მხოლოდ „დაბრუნებაზე“, blocked_reason / targets). სხვა შემთხვევაში — როგორც ადრე, გადაწყვეტილება არ არის.
+    item = db.get(QcItem, item_id)
+    if item is None or item.state != D.CLOSED or item.close_reason not in CONFIRM_REASONS:
+        return None, None
+    ev = db.scalar(select(QcEvent).where(QcEvent.item_id == item_id, QcEvent.action == LEGACY_IMPORT)
+                   .order_by(QcEvent.id.desc()).limit(1))
+    return (ev, CONFIRM) if ev is not None else (None, None)
 
 
 def imported(ev) -> bool:
-    """ძველი ცხრილიდან იმპორტირებული გადაწყვეტილება (ავტორი უცნობია / დრო გამოყვანილია)."""
-    return ev is not None and (ev.actor_id is None or bool(ev.approx))
+    """იმპორტირებული გადაწყვეტილება ან მისი აღდგენა დაბრუნების გაუქმების შემდეგ."""
+    return ev is not None and (
+        ev.actor_id is None
+        or bool(ev.approx)
+        or (ev.action == "decision_changed" and bool((ev.data or {}).get("imported_origin")))
+    )
+
+
+def _field_accounts(item) -> bool:
+    """ოქმს ველის მხარეს ანგარიშით მიბმული ადრესატი ჰყავს? (მხოლოდ სახელით შემოტანილი — user_id NULL — არა)"""
+    return bool(item.protocol_creator_id or item.field_manager_id or any(p.user_id for p in item.surveyors)
+                or any(p.user_id for p in item.managers))
 
 
 IMPORTED_RETURN_ONLY = "იმპორტირებულ გადაწყვეტილებაზე შესაძლებელია მხოლოდ დაბრუნება."
@@ -193,6 +216,8 @@ def blocked_reason(db, item, ev, decision) -> str | None:
     # აღმოჩნდა არასწორი, ოქმი ამზომველს უნდა დაუბრუნდეს); დანარჩენი შემოწმება — ქვემოთ, ჩვეულებრივად
     if imported(ev) and decision != CONFIRM:
         return "გადაწყვეტილება იმპორტირებულია (ძველი ცხრილიდან) — არ იცვლება."
+    if imported(ev) and not _field_accounts(item):
+        return "ოქმზე ამზომველი / საველე მენეჯერი მიბმული არ არის — დასაბრუნებელი არავინაა."
     # ტექნიკური მიგრაცია (RETURNED_TO_MANAGER → AWAITING_FIELD, scripts/migrate_returned_to_manager.py) — ერთი
     # „დაბრუნებული“ მდგომარეობიდან მეორეში; workflow-ის რეალური ცვლილება საკუთარ მოვლენას წერს, ამიტომ მხოლოდ ეს
     # (ზუსტად ამ from / to-თი) არ ითვლება
@@ -404,7 +429,8 @@ def _counters(item):
 def _undo_return(db, item, ev):
     """დაბრუნების გაუქმება — წინა მნიშვნელობები მხოლოდ ისტორიიდან (გამოგონება — არა)."""
     prev = _prev_field_state(db, item, ev)
-    if not prev or prev.get("field_response") is None:
+    # იმპორტირებულის დაბრუნება (prev.imported) — წინა პასუხი ზუსტად ცნობილია, ცარიელიც (ძველ ცხრილში არ იყო)
+    if not prev or (prev.get("field_response") is None and not prev.get("imported")):
         raise DecisionChangeError("ოქმის ისტორია არასრულია (დაბრუნებამდე ველის პასუხი ვერ დგინდება) — "
                                   "დაბრუნების გაუქმება ავტომატურად ვერ შესრულდება.")
     item.return_count = max(0, (item.return_count or 0) - 1)
@@ -440,6 +466,15 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         sv = (req.data or {}).get("surveyor_note")
         data["prev"] = {"field_response": item.field_response, "returned_comment": item.returned_comment,
                         "manager_required": item.manager_required, "manager_visa_comment": item.manager_visa_comment}
+        if imported(ev):         # იმპორტირებული — გაუქმებისას ზუსტად აღსადგენად
+            data["prev"].update({"imported": True, "close_reason": item.close_reason,
+                                 "corrected_confirmed": bool(item.corrected_confirmed),
+                                 "first_sent_at": item.first_sent_at.isoformat() if item.first_sent_at else None})
+            # ძველ ოქმს „ველზე გაგზავნის“ თარიღი შეიძლება არ ჰქონდეს — მის გარეშე ველი ოქმს ვერ ხედავს (scope.can_view).
+            if item.first_sent_at is None:
+                item.first_sent_at = min(ev.at, now) if ev.at else now
+                # საველე წვდომისთვის შევსებული თარიღი ოპერატორის გაგზავნად არ ითვლება.
+                item.legacy_extra = {**(item.legacy_extra or {}), "first_sent_at_from_legacy_return": True}
         item.corrected_confirmed, item.confirmed_at = False, None
         item.close_reason, item.closed_at = None, None
         # ველს — მხოლოდ ამზომველის განმარტება; legacy (notes_v2-ის გარეშე) — ძველი წესით reason
@@ -459,6 +494,12 @@ def _change(db, item, ev, frm_dec, to_dec, req, user, role, comment):
         item.state, item.closed_at = D.CLOSED, now
         from ..workflow import confirm_close_reason
         item.close_reason = confirm_close_reason(item)
+        prev = _prev_field_state(db, item, ev) if frm_dec == RETURN else None
+        if prev and prev.get("imported") and prev.get("close_reason") in CONFIRM_REASONS:
+            # იმპორტირებულის დაბრუნების გაუქმება — თავდაპირველი (ძველი ცხრილის) დახურვის მიზეზი, ხელახალი გამოთვლა არა
+            item.close_reason = prev["close_reason"]
+            item.corrected_confirmed = bool(prev.get("corrected_confirmed"))
+            data["imported_origin"] = True              # შემდეგ ციკლშიც ისტორიული შეზღუდვები მოქმედებს
     data["before"], data["after"] = before, _counters(item)
     sv_note = (req.data or {}).get("surveyor_note")
     field_text = sv_note or ((req.reason if is_legacy(req) else label(item, to_dec) + ".") if to_dec == RETURN

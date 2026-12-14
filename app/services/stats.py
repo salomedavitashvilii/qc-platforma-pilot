@@ -233,10 +233,15 @@ def work_date_conditions(stamp, f):
     return clauses
 
 
-def passed_condition():
-    """An imported 'sent at import time' placeholder is not evidence of work on that day."""
+def _sent_for_operator():
+    """Include genuine sends and exclude timestamps added solely to allow a historical return."""
     return and_(QcItem.first_sent_at.is_not(None),
-                QcItem.legacy_extra["sent_at_import_time"].as_boolean().is_not(True))
+                QcItem.legacy_extra["first_sent_at_from_legacy_return"].as_boolean().is_not(True))
+
+
+def passed_condition():
+    """Exclude imported placeholders from counts of completed work."""
+    return and_(_sent_for_operator(), QcItem.legacy_extra["sent_at_import_time"].as_boolean().is_not(True))
 
 
 def conditions(ctx, f, checked_only=True, db=None, *, operator_col=None):
@@ -374,7 +379,7 @@ def operator_daily(db, operator_id, today=None):
     today = today or dt.date.today()
     start = dt.datetime.combine(today, dt.time.min)
     week0 = dt.datetime.combine(today - dt.timedelta(days=today.weekday()), dt.time.min)
-    base = select(func.count(QcItem.id)).where(QcItem.operator_id == operator_id)
+    base = select(func.count(QcItem.id)).where(QcItem.operator_id == operator_id, _sent_for_operator())
     count = lambda a, b: db.scalar(base.where(QcItem.first_sent_at >= a, QcItem.first_sent_at < b)) or 0
     day = dt.timedelta(days=1)
     rc = lambda a, b: db.scalar(select(func.count(QcEvent.id)).where(
