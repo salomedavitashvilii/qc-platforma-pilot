@@ -175,9 +175,45 @@ def test_legacy_import_only_item_manager_returns(db, people):
     assert (st, cr, rc, ff, resp, cc) == (D.AWAITING_FIELD, None, 1, 1, None, False)
     ch, = events(db, it, "decision_changed")
     assert ch.data["decision_event_id"] == ev.id and ch.data["prev"]["field_response"] == D.R_CORRECTED
-    with login(people["sv"], D.SURVEYOR) as s:
-        assert "არ შესწორებულა — გამოგონილი" not in s.get(f"/items/{it.id}").text
+    assert db.get(QcItem, it.id).first_sent_at is not None          # უთარიღო ძველი ოქმი — ველს ახლა უჩანს
+    for who, role in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):  # Codex P1: 404 არა — ბარათი და API
+        with login(people[who], role) as s:
+            page = s.get(f"/items/{it.id}")
+            assert page.status_code == 200, who
+            assert "გთხოვთ გაასწოროთ — გამოგონილი" in page.text and "არ შესწორებულა — გამოგონილი" not in page.text
+            api = s.get(f"/api/items/{it.id}")
+            assert api.status_code == 200, who
+            assert "არ შესწორებულა — გამოგონილი" not in api.text
     assert None not in C.changed_by_operator(db)
+
+
+@pytest.mark.parametrize("verdict,resp,reason,cc", [
+    (D.NEGATIVE, None, D.CR_CORRECTED, True),                  # Codex P2: ველის პასუხი ძველ ცხრილში არ იყო
+    (D.NEGATIVE, D.R_ACKNOWLEDGE, D.CR_CORRECTED, True),       # Codex P2: მიზეზი corrected რჩება (acknowledged არა)
+    (D.NEGATIVE, D.R_ACKNOWLEDGE, D.CR_ACKNOWLEDGED, False),
+])
+def test_legacy_return_undo_restores_exact_state(db, people, verdict, resp, reason, cc):
+    it = legacy_closed(db, people, reason=reason)
+    it.verdict, it.field_response, it.corrected_confirmed = verdict, resp, cc
+    db.commit()
+    before = snapshot(db, it)
+    C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "x", to="return")
+    db.commit()
+    assert snapshot(db, it)[0] == D.AWAITING_FIELD
+    dc = login(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").context["decision_change"]
+    assert dc["can_change"] is True and C.CONFIRM in [t["key"] for t in dc["targets"] if t["ok"]]
+    C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "შეცდომით", to="confirm")
+    db.commit()
+    assert snapshot(db, it) == before
+
+
+def test_legacy_without_field_people_cannot_be_returned(db, people):
+    it = legacy_closed(db, people)
+    it.people, it.protocol_creator_id, it.field_manager_id = [], None, None
+    db.commit()
+    it = db.get(QcItem, it.id)
+    assert "დასაბრუნებელი არავინაა" in C.blocked_reason(db, it, *C.last_decision(db, it.id))
+    assert C.can_change_directly(db, it, people["qcm"], D.QC_MANAGER) is False
 
 
 def test_legacy_import_only_item_operator_request_and_undo(db, people):
