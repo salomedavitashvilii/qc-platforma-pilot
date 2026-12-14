@@ -203,3 +203,28 @@ def test_reused_slot_updates_inserts_and_removes_exact_facts(scheduled, people, 
         assert fresh.execute(text("SELECT protocol_number FROM qc_items ORDER BY 1")).scalars().all() == [
             "9900151", "9900152",
         ]
+
+
+def test_legacy_return_timestamp_not_an_operator_send_in_snapshot(scheduled, people, db):
+    """PR #57: უთარიღო ისტორიული ოქმის დაბრუნებისას შევსებული first_sent_at (first_sent_at_from_legacy_return) —
+    Snapshot-შიც (PG16) არ ითვლება ოპერატორის გაგზავნად: დღიური და ცხრილის „გაგზავნილი“ — ცოცხალი ბაზის ტოლი."""
+    op = people["op"].id
+    returned = QcItem(protocol_number="9900160", cadcode="202.77.00.01.000.020", operator_id=op,
+                      field_manager_id=people["mgr"].id, protocol_creator_id=people["sv"].id, zone="01",
+                      kind=D.SYSTEMATIC, state=D.AWAITING_FIELD, verdict=D.NEGATIVE, original_verdict=D.NEGATIVE,
+                      checked_at=scheduled.checked_at, first_sent_at=scheduled.first_sent_at, is_legacy=True,
+                      legacy_extra={"first_sent_at_from_legacy_return": True, "raw": ["synthetic"]})
+    db.add(returned)
+    db.commit()
+    ctx, f = Ctx(people["admin"], D.ADMIN), S.parse_filters({})
+    live_daily = S.operator_daily(db, op)
+    live_passed = {r["id"]: r["passed"] for r in S.by_operator(db, ctx, f)}
+    assert live_daily["today"] == 1 and live_passed.get(op) == 1          # მხოლოდ ნამდვილი გაგზავნა
+    assert Q.run_once() == "published"
+    with SessionLocal() as fresh:
+        STORE.pin(fresh)
+        extra = dict(fresh.execute(text("SELECT protocol_number, legacy_extra::jsonb FROM qc_items")).all())
+        assert extra["9900160"] == {"sent_at_import_time": None, "first_sent_at_from_legacy_return": True}
+        assert extra["9900150"] == {"sent_at_import_time": None}        # სხვა ოქმზე — ძველი პროექცია, ზომა უცვლელი
+        assert S.operator_daily(fresh, op) == live_daily
+        assert {r["id"]: r["passed"] for r in S.by_operator(fresh, ctx, f)} == live_passed

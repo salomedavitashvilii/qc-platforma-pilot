@@ -273,19 +273,91 @@ def test_legacy_two_return_undo_cycles_restore_exact_state(db, people, resp, rea
         assert snapshot(db, it) == before, n
 
 
-def test_legacy_return_not_counted_as_operator_send_today(db, people):
-    """Codex P2 (6151507): უთარიღო ოქმის დაბრუნება ოპერატორის დღევანდელ გაგზავნად არ ითვლება."""
+@pytest.mark.parametrize("days_since_import", [0, 40])
+def test_legacy_return_does_not_change_operator_send_counts(db, people, days_since_import):
     import datetime as dt
+
     from app.services import stats as S
+
     it = legacy_closed(db, people)
+    it.legacy_extra = {"existing_metadata": True}
     ev, _ = C.last_decision(db, it.id)
-    ev.at = dt.datetime.now() - dt.timedelta(days=40)            # იმპორტის დრო — წარსულში
+    now = dt.datetime.now()
+    ev.at = now - dt.timedelta(days=days_since_import)
     db.commit()
-    today = S.operator_daily(db, people["op"].id)["today"]
-    C.change_directly(db, db.get(QcItem, it.id), people["qcm"], D.QC_MANAGER, "x", to="return")
+    operator_id = people["op"].id
+    today, import_day = now.date(), ev.at.date()
+    before = {day: S.operator_daily(db, operator_id, today=day) for day in (today, import_day)}
+
+    C.change_directly(db, it, people["qcm"], D.QC_MANAGER, "x", to=C.RETURN)
     db.commit()
-    assert S.operator_daily(db, people["op"].id)["today"] == today
-    i = db.get(QcItem, it.id)
-    assert i.first_sent_at is not None and i.first_sent_at.date() == ev.at.date()
-    with login(people["sv"], D.SURVEYOR) as s:
-        assert s.get(f"/items/{it.id}").status_code == 200
+    db.refresh(it)
+    assert it.first_sent_at == ev.at
+    assert it.legacy_extra == {"existing_metadata": True, "first_sent_at_from_legacy_return": True}
+    with login(people["sv"], D.SURVEYOR) as client:
+        assert client.get(f"/items/{it.id}").status_code == 200
+
+    for phase in ("return", "undo"):
+        if phase == "undo":
+            C.change_directly(db, it, people["qcm"], D.QC_MANAGER, "y", to=C.CONFIRM)
+            db.commit()
+        assert {day: S.operator_daily(db, operator_id, today=day) for day in before} == before
+        assert db.scalar(select(QcItem.id).where(QcItem.id == it.id, S.passed_condition())) is None
+        assert it.first_sent_at == ev.at
+
+
+@pytest.mark.parametrize("old_import_placeholder", [False, True])
+def test_legacy_return_preserves_existing_send_timestamp(db, people, old_import_placeholder):
+    import datetime as dt
+
+    from app.services import stats as S
+
+    it = legacy_closed(db, people)
+    stamp = dt.datetime.now()
+    it.first_sent_at = stamp
+    it.legacy_extra = {"sent_at_import_time": old_import_placeholder}
+    db.commit()
+    operator_id = people["op"].id
+    before = S.operator_daily(db, operator_id, today=stamp.date())
+    assert before["today"] == 1
+
+    C.change_directly(db, it, people["qcm"], D.QC_MANAGER, "x", to=C.RETURN)
+    db.commit()
+    db.refresh(it)
+    assert it.first_sent_at == stamp
+    assert it.legacy_extra == {"sent_at_import_time": old_import_placeholder}
+    assert S.operator_daily(db, operator_id, today=stamp.date()) == before
+    counted = db.scalar(select(QcItem.id).where(QcItem.id == it.id, S.passed_condition()))
+    assert counted == (None if old_import_placeholder else it.id)
+
+
+def test_legacy_undo_keeps_other_targets_blocked_and_voids_stale_request(db, people):
+    it = legacy_closed(db, people)
+    it.field_response = D.R_ACKNOWLEDGE
+    db.commit()
+    qcm, operator = people["qcm"], people["op"]
+
+    C.change_directly(db, it, qcm, D.QC_MANAGER, "x", to=C.RETURN)
+    db.commit()
+    C.change_directly(db, it, qcm, D.QC_MANAGER, "y", to=C.CONFIRM)
+    db.commit()
+    ev, decision = C.last_decision(db, it.id)
+    assert ev.data["imported_origin"] is True
+    assert [target["key"] for target in C.targets(db, it, ev, decision) if target["ok"]] == [C.RETURN]
+    with pytest.raises(C.DecisionChangeError, match="მხოლოდ დაბრუნება"):
+        C.change_directly(db, it, qcm, D.QC_MANAGER, "z", to=C.NOFIX)
+    with pytest.raises(C.DecisionChangeError, match="მხოლოდ დაბრუნება"):
+        C.request(db, it, operator, D.QC_OPERATOR, "z", to=C.NOFIX)
+
+    pending = DecisionChangeRequest(
+        item_id=it.id, decision_event_id=ev.id, from_decision=C.CONFIRM, to_decision=C.NOFIX,
+        requested_by_id=operator.id, requested_by_role=D.QC_OPERATOR, reason="z", status="pending",
+    )
+    db.add(pending)
+    db.commit()
+    before = snapshot(db, it)
+    resolved, event = C.approve(db, pending.id, qcm, D.QC_MANAGER)
+    assert resolved.status == "void" and event is None
+    assert resolved.decision_comment == C.IMPORTED_RETURN_ONLY
+    db.commit()
+    assert snapshot(db, it) == before
