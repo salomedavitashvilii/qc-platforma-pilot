@@ -18,7 +18,8 @@
   const today = root.dataset.today || new Date().toISOString().slice(0, 10);
   let st = null, EDIT = false, editing = null, pctTouched = false, pendingPreview = null, CASE = null;
   const NO_ADJ = 'no_adjust';
-  const SF = { rows: null, view: 'pending' };
+  const DEF_REASON = 'duty';                          // „განსახილველი“ შემთხვევის ახალი კორექტირება — „სამსახურეობრივი დავალება“ (სალომე, 2026-12-15)
+  const SF ={ rows: null, view: 'pending' };
   const fmt1 = (v) => (v == null ? '—' : String(Math.round(v * 10) / 10));
   const sel = new Set();
 
@@ -334,7 +335,10 @@
     ['#p-from', '#p-to', '#p-ops-q'].forEach((s) => { $(s).disabled = true; });
     const rv = row.review;
     if (rv && rv.reason !== NO_ADJ && (st.reasons || []).some((r) => r.code === rv.reason)) { $('#p-reason').value = rv.reason; setPct(rv.pct, true); $('#p-note').value = rv.comment || ''; }
-    else setPct(defPct(), false);
+    else {                                            // განსახილველი — duty (არა სიის პირველი, 0%-იანი მიზეზი); განხილული — უცვლელი
+      if (!rv && (st.reasons || []).some((r) => r.code === DEF_REASON)) $('#p-reason').value = DEF_REASON;
+      setPct(defPct(), false);
+    }
     $('#p-form-h').textContent = rv ? 'შემთხვევის ხელახლა განხილვა' : 'შემთხვევის კორექტირება';
     $('#p-cancel').hidden = false; $('#p-noadj').hidden = false; msg('');
     syncZero(); casePreview();
@@ -563,7 +567,6 @@
   const dlg = () => $('#sf-dlg');
   const mMsg = (t, err) => { const m = $('#sf-dlg-msg'); m.textContent = t || ''; m.classList.toggle('pl-err', !!err); };
   const mNoAdj = () => $('#sf-dlg-reason').value === NO_ADJ;
-  const DEF_REASON = 'duty';                          // „განსახილველი“ შემთხვევის ახალი კორექტირება — „სამსახურეობრივი დავალება“ (სალომე, 2026-12-15)
   function mReasons() {
     const rs = (st.reasons || []).filter((r) => !r.zero && !ZERO_KINDS.includes(r.code) && r.code !== NO_ADJ);
     $('#sf-dlg-reason').innerHTML = '<option value="">აირჩიეთ…</option>' + rs.map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`).join('') +

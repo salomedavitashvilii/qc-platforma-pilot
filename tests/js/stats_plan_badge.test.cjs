@@ -277,6 +277,7 @@ function plan() {
     if (!els.has(key)) {
       els.set(key, {
         key, hidden: false, disabled: false, value: '', textContent: '', innerHTML: '', dataset: {}, attrs: {}, on: {},
+        get options() { return [...String(this.innerHTML).matchAll(/<option value="([^"]*)"/g)].map((m) => ({ value: m[1] })); },   // <select>-ისთვის
         setAttribute(k, v) { this.attrs[k] = String(v); },
         addEventListener(type, fn) { (this.on[type] = this.on[type] || []).push(fn); },
         classList: { toggle() {}, add() {}, remove() {} },
@@ -440,30 +441,28 @@ test('plan page: an in-flight history retry cannot roll back a newer successful 
 });
 
 // ── შემთხვევის კორექტირება: ნაგულისხმევი მიზეზი (სალომე, 2026-12-15) ──────────────
-// ყალბი <select>: options — innerHTML-იდან, form.reset() — ბრაუზერივით defaultSelected-ზე (ან პირველზე) აბრუნებს.
-function withSelect(h) {
-  const sel = h.el('#sf-dlg-reason');
-  Object.defineProperty(sel, 'options', { get() {
-    return [...String(this.innerHTML).matchAll(/<option value="([^"]*)"( selected)?>/g)].map((m) => ({ value: m[1], defaultSelected: !!m[2] }));
-  } });
-  h.el('#sf-dlg-form').reset = () => { const o = sel.options; sel.value = (o.find((x) => x.defaultSelected) || o[0] || { value: '' }).value; };
-  return sel;
-}
-async function caseDialog(review) {
+// form.reset() — ბრაუზერივით: <select> სიის პირველ მიზეზზე ბრუნდება (options — საერთო ყალბი node-იდან, innerHTML-ით).
+// fallback = true — ბრაუზერს showModal() არ აქვს: შემთხვევა იხსნება ქვემოთ არსებულ დიდ ფორმაში (openCase).
+async function caseDialog(review, fallback = false) {
   const h = plan();
-  const sel = withSelect(h);
+  const [form, field, pctSel] = fallback ? ['#p-form', '#p-reason', '#p-pct'] : ['#sf-dlg-form', '#sf-dlg-reason', '#sf-dlg-pct'];
+  const sel = h.el(field);
+  h.el(form).reset = () => { sel.value = (sel.options[0] || { value: '' }).value; h.el(pctSel).value = ''; };
+  if (fallback) h.el('#sf-dlg').showModal = undefined;
   const api = '/api/stats/plan';
   const day = '2026-12-07';
-  const reasons = [{ code: 'field', label: 'Field' }, { code: 'duty', label: 'Duty' }, { code: 'technical', label: 'Technical' },
-                   { code: 'vacation', label: 'Vacation', zero: true, default_pct: 0 }];
+  // vacation — სიაში პირველი და 0%-იანი: ძველ fallback-ში სწორედ ის ირჩეოდა და % 0-ზე იბლოკებოდა (Codex QA P2)
+  const reasons = [{ code: 'vacation', label: 'Vacation', zero: true, default_pct: 0 }, { code: 'field', label: 'Field' },
+                   { code: 'duty', label: 'Duty' }, { code: 'technical', label: 'Technical' }];
   const rows = [{ id: 7, operator_id: 1, name: 'Synthetic 1', day, checked: 13, norm: 35, remaining: 22, pct: 37.1, status: review ? 'reviewed' : 'pending', review }];
   await flush();
   await h.f.reply(h.f.to(api)[0], { can_edit: true, operators: [{ id: 1, name: 'Synthetic 1' }], reasons, entries: [] });
   await h.f.reply(h.f.to(LIST_API)[0], ready(review ? 0 : 1, { rows }));
   h.fire('#sf-list', 'click', { closest: (s) => s === '[data-case]' ? { dataset: { case: '7' } } : null });
-  assert.equal(h.el('#sf-dlg').open, true, 'ფანჯარა გაიხსნა');
+  if (!fallback) assert.equal(h.el('#sf-dlg').open, true, 'ფანჯარა გაიხსნა');
+  else assert.notEqual(h.el('#sf-dlg').open, true, 'ფანჯარა არ იხსნება — დიდი ფორმაა');
   const submit = () => {
-    h.fire('#sf-dlg-form', 'submit');
+    h.fire(form, 'submit');
     const p = h.posts().at(-1);
     assert.equal(p && p.url, api + '/preview');
     return JSON.parse(p.body);
@@ -504,4 +503,42 @@ test('case dialog: a reviewed case with a reason outside the list stays unselect
   assert.equal(sel.value, '', 'განხილულზე ნაგულისხმევი არ ჩაისმება');
   h.fire('#sf-dlg-form', 'submit');
   assert.equal(h.posts().length, 0, 'მიზეზის გარეშე შენახვა არ იწყება');
+});
+
+test('fallback form (no showModal): a pending case gets "duty" and an editable percentage, not 0%', async () => {
+  const { h, sel, submit } = await caseDialog(null, true);
+  assert.equal(sel.value, 'duty');
+  assert.equal(h.el('#p-pct').value, '', 'ვალდებულება 0-ზე არ ჩაიწერა');
+  assert.equal(h.el('#p-pct').disabled, false, 'ვალდებულება არ არის დაბლოკილი');
+  assert.equal(h.posts().length, 0, 'გახსნისას ავტომატური შენახვა არ ხდება');
+  h.el('#p-pct').value = '50';
+  const b = submit();
+  assert.equal(b.reason, 'duty');
+  assert.equal(b.pct, 50);
+  assert.equal(b.shortfall, 7);
+  assert.deepEqual(b.operators, [1]);
+});
+
+test('fallback form (no showModal): another reason can still be chosen', async () => {
+  const { h, sel, submit } = await caseDialog(null, true);
+  sel.value = 'technical';
+  h.fire('#p-reason', 'change');
+  h.el('#p-pct').value = '75';
+  assert.equal(submit().reason, 'technical');
+});
+
+test('fallback form (no showModal): a reviewed case keeps its saved reason and percentage', async () => {
+  const { h, sel, submit } = await caseDialog({ reason: 'field', label: 'Field', pct: 60, comment: 'synthetic note' }, true);
+  assert.equal(sel.value, 'field');
+  assert.equal(h.el('#p-pct').value, 60);
+  assert.equal(h.el('#p-pct').disabled, false);
+  assert.equal(h.el('#p-note').value, 'synthetic note');
+  assert.equal(h.posts().length, 0);
+  assert.equal(submit().reason, 'field');
+});
+
+test('fallback form (no showModal): a reviewed "no adjustment" case is unchanged (no duty default)', async () => {
+  const { h, sel } = await caseDialog({ reason: 'no_adjust', label: 'No adjustment', pct: 100, comment: '' }, true);
+  assert.equal(sel.value, 'vacation', 'როგორც ადრე — სიის პირველი მიზეზი');
+  assert.equal(h.posts().length, 0);
 });
