@@ -1327,6 +1327,8 @@ form[aria-busy="true"] button { cursor: progress; }
 @media (max-width: 760px) {
   .topbar { padding: 0 12px; gap: 6px; }
   .crumbs > span, .crumbs > .ico-svg { display: none; }
+  /* 2026-12-15: ვიწრო ეკრანზე გვერდის სახელი მრავალწერტილით იკვეცება და როლის არჩევანს აღარ ეფარება. */
+  .crumbs b { flex: 0 1 auto; min-width: 0; max-width: none; }
   .uname, .btn-logout span, .user-chip, .role-form .ico-svg { display: none; }
   .role-form select { padding-left: 10px; }
   .btn-logout { padding: 0 9px; }
@@ -1450,7 +1452,30 @@ form[aria-busy="true"] button { cursor: progress; }
   .preqc-results .pq-finding:not(.is-pass) > .pq-codes { display: contents; }
   .preqc-results .pq-finding:not(.is-pass) > .d-sev { grid-row: 1; }
   .preqc-results .pq-finding:not(.is-pass) .pq-code-row, .preqc-results .pq-finding:not(.is-pass) .pq-card-acts { grid-column: 1 / -1; }
+  /* 2026-12-15: Validator-ის ტექსტი (აღწერა / რეკომენდაცია / ადგილი) სტატუსის ვიწრო სვეტში აღარ ვარდება — მთელ სიგანეზეა */
+  .preqc-results .pq-finding:not(.is-pass) > .pq-codes > * { grid-column: 1 / -1; }
 }
+/* Validator-ის ტექსტი: სათაური → აღწერა → რეკომენდაცია (ფონით) → ადგილი → ტექნიკური კოდი (ხაზით გამოყოფილი).
+   ქართული სიტყვა და საკადასტრო კოდი შუაზე არ იჭრება, თუ ხაზში ეტევა (break-word, არა anywhere). */
+.preqc-results .pq-name { overflow-wrap: break-word; }
+.preqc-results .pq-review-text { margin: 0; line-height: 1.55; white-space: pre-line; overflow-wrap: break-word; }
+.pq-todo { margin: 2px 0 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--sunk); font-size: 13px; }
+.pq-todo-l { display: block; margin-bottom: 2px; color: var(--text-2); font-size: 12px; font-weight: 650; }
+.pq-todo p { margin: 0; line-height: 1.5; white-space: pre-line; overflow-wrap: break-word; }
+.preqc-results [data-preqc-location] { margin: 0; overflow-wrap: break-word; }
+/* 2026-12-15: ბარათი Desktop Validator-ივით მარტივია — სტატუსი ჯგუფის სათაურშია, კოდები და კატეგორია ტექნიკურ დეტალებში. */
+.preqc-results .pq-finding:not(.is-pass) { gap: 6px; padding: 10px 14px; }
+.preqc-results .pq-finding:not(.is-pass) > .pq-codes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; grid-column: 1 / -1; min-width: 0; }
+.preqc-results .pq-tech { padding-top: 0; }
+.preqc-results .pq-tech > summary { font-size: 12.5px; }
+.preqc-results .pq-tech .pq-code-row { margin: 6px 0 4px; font-size: 12px; }
+.pq-group-head { margin: 14px 0 6px; }
+.pq-results > .pq-group-head:first-of-type, .pq-results > h4 + .pq-group-head { margin-top: 6px; }
+details.pq-history { margin-top: 14px; }
+@media (max-width: 480px) { .pq-tally-item { padding: 6px; } #preqc-validation .pq-tally-item .tag { gap: 4px; padding-inline: 5px; font-size: 11px; white-space: nowrap; } }
+.pq-head-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.pq-head-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.pq-head-tag-l { padding: 1px 6px; border-radius: 6px; background: var(--sunk); color: var(--text-2); font-size: 11px; font-weight: 650; letter-spacing: .04em; }
 .pq-verdict-score { margin-left: 4px; }
 .pq-verdict-link { flex: 1 1 100%; }
 .pq-about { margin-top: 14px; }
@@ -1491,7 +1516,7 @@ form[aria-busy="true"] button { cursor: progress; }
 .pq-selected b { font-weight: 650; }
 .pq-history-jump { margin: 6px 0 0; }
 .pq-history { margin-top: 18px; scroll-margin-top: 16px; }
-.pq-history-list { margin: 8px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--hairline); }
+.pq-history-list { scroll-margin-top: calc(var(--header-h) + 56px); margin: 8px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--hairline); }
 .pq-history-row { display: grid; grid-template-columns: 205px minmax(0, 1fr) auto auto; align-items: center; gap: 6px 16px; padding: 10px 0; border-bottom: 1px solid var(--hairline); font-size: 13px; }
 .pq-history-when, .pq-history-facts, .pq-history-data { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 @media (max-width: 760px) {
@@ -1509,7 +1534,7 @@ form[aria-busy="true"] button { cursor: progress; }
 @media (max-width: 1100px) { .pq-layout.has-map > .pq-facts { order: -1; } }
 /* დესკტოპზე რუკა შედეგების გვერდით რჩება: ბარათის დაჭერისას მისი ობიექტი ეკრანიდან არ გადის. */
 @media (min-width: 1101px) {
-  .pq-layout.has-map { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pq-layout.has-map { grid-template-columns: minmax(0, 3fr) minmax(360px, 2fr); }   /* ბარათებს ტექსტი აქვს — უფრო ფართო */
   .pq-layout.has-map > .pq-facts { position: sticky; top: calc(var(--header-h) + 12px); max-height: calc(100vh - var(--header-h) - 24px); overflow-y: auto; }
   .pq-layout.has-map > .pq-facts:has(.pq-map.is-focused) { position: static; max-height: none; overflow: visible; }
 }

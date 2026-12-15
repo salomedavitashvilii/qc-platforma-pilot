@@ -16,23 +16,22 @@
 </div>
 {% else -%}
 <div class="defect pq-finding{% if is_critical %} is-critical{% endif %}" data-preqc-outcome="{{ outcome }}" data-preqc-code="{{ internal_code }}"{{ item_key }}>
+  {# სტატუსი ჯგუფის სათაურშია და ბარათზე აღარ მეორდება. ბარათზე: სათაური, აღწერა, ადგილი, „რა უნდა გააკეთოთ“; დანარჩენი — ტექნიკურ დეტალებში. #}
   <div class="pq-codes">
 {% if item %}    <div class="pq-name">{{ item.title }}{% if item.title_source == 'category_fallback' %} <span class="pq-rule">{{ internal_code }}</span>{% endif %}</div>
-    <div class="pq-category">{{ item.category.label }}</div>
 {% if item.review_text %}    <p class="pq-review-text" data-preqc-review>{{ item.review_text }}</p>
 {% elif item.message %}    <p class="pq-review-text" data-preqc-message>{{ item.message }}</p>
-{% endif %}{% if item.recommendation %}    <p class="small" data-preqc-recommendation><b>რეკომენდაცია:</b> {{ item.recommendation }}</p>
-{% endif %}{% if item.location and (item.title_source == 'validator' or item.message) %}    <p class="small muted" data-preqc-location>ადგილი: {{ item.location }}</p>
+{% endif %}{% if item.location and (item.title_source == 'validator' or item.message) %}    <p class="small pq-where" data-preqc-location><span class="muted">ადგილი:</span> {{ item.location }}</p>
+{% endif %}{% if item.recommendation %}    <div class="pq-todo" data-preqc-recommendation><span class="pq-todo-l">რა უნდა გააკეთოთ</span><p>{{ item.recommendation }}</p></div>
 {% endif %}{% else %}    <div class="pq-name">{% if is_problem and title %}{{ title }}{% elif is_problem %}<span class="muted">დასახელება არ მოჰყვა — შიდა კოდი ტექნიკურ დეტალებშია</span>{% elif outcome == 'unknown' %}ავტომატურად ვერ შემოწმდა{% else %}შემოწმება გავლილია{% endif %}</div>
-{% endif %}    <div class="pq-code-row"><span class="pq-code-label">{% if item and item.official %}{{ item.official.label }}{% else %}{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი){% endif %}</span>
-      <span class="pq-code-value">{% if code %}<span class="code">{{ code }}</span>{% if title and (item or not is_problem) %} <span class="d-name">{{ title }}</span>{% endif %}{% else %}<span class="muted">არ არის მიკუთვნებული</span>{% endif %}</span></div>
-  </div>
-  <div class="d-sev">
-    <span class="tag{% if outcome == 'fail' %} tag-bad{% elif outcome == 'warn' %} tag-warn{% endif %}">{{ severity_label }}</span>{% if is_critical %} <span class="pq-crit-mark">კრიტიკული</span>{% endif %}{% if outcome == 'unknown' %} <span class="small">არა ხარვეზი</span>{% endif %}
-  </div>
-  <details class="edit-box">
+{% endif %}  </div>
+  <details class="edit-box pq-tech">
     <summary>ტექნიკური დეტალები</summary>
+    <div class="pq-code-row"><span class="pq-code-label">{% if item and item.official %}{{ item.official.label }}{% else %}{{ 'ოფიციალური QC კოდი' if is_problem else 'შესაბამისი ოფიციალური კოდი' }} (წინასწარი){% endif %}</span>
+      <span class="pq-code-value">{% if code %}<span class="code">{{ code }}</span>{% if title and (item or not is_problem) %} <span class="d-name">{{ title }}</span>{% endif %}{% else %}<span class="muted">არ არის მიკუთვნებული</span>{% endif %}</span></div>
     <dl class="kv">
+      <dt>შედეგი</dt><dd><span class="tag{% if outcome == 'fail' %} tag-bad{% elif outcome == 'warn' %} tag-warn{% endif %}">{{ severity_label }}</span>{% if is_critical %} <span class="pq-crit-mark">კრიტიკული</span>{% endif %}</dd>
+      {% if item %}<dt>კატეგორია</dt><dd class="pq-category">{{ item.category.label }}</dd>{% endif %}
       <dt>Validator-ის შიდა წესი</dt><dd><span class="pq-rule">{{ internal_code }}</span></dd>
       <dt>წყარო</dt><dd>{{ source_label }}</dd>
       <dt>კრიტიკული წესი (critical)</dt><dd>{{ 'უცნობია' if critical is none else ('კი' if critical else 'არა') }}</dd>

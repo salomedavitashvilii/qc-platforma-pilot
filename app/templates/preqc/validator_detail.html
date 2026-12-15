@@ -8,7 +8,9 @@
 {% block content %}
 <div class="page-head">
   <div><div class="small"><a class="pq-back" href="/preqc#validator-results">← Pre-QC შემოწმებები</a></div>
-  <h1 class="mono">ოქმი {{ protocol_number }}</h1></div>
+  {# TAG — გახსნილი შემოწმების payload-იდან (იგივე, რაც ტექნიკურ დეტალებში ყველა როლს უჩანს) #}
+  {% set pq_tag = preqc_history[0].payload.protocol.tag if preqc_history else none %}
+  <div class="pq-head-title"><h1 class="mono">ოქმი {{ protocol_number }}</h1>{% if pq_tag %}<span class="pq-head-tag"><span class="pq-head-tag-l">TAG</span><span class="mono">{{ pq_tag }}</span></span>{% endif %}</div></div>
   {% if note_ok %}<a class="btn btn-secondary" href="/notes?{{ {'validation': received.validation_id}|urlencode }}" data-note-vid="{{ received.validation_id }}" data-note-label="მთლიანი შემოწმება">✎ შენიშვნის დატოვება</a>{% endif %}
 </div>
 {% if ctx.role == D.ADMIN and preqc_link and preqc_link.kind != 'unique' %}
