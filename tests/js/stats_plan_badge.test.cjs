@@ -44,7 +44,7 @@ function fakeFetch() {
   const calls = [];
   let active = 0, maxActive = 0;
   const fetch = (url, opts) => new Promise((resolve, reject) => {
-    const call = { url, method: (opts && opts.method) || 'GET', aborted: false, done: false };
+    const call = { url, method: (opts && opts.method) || 'GET', body: opts && opts.body, aborted: false, done: false };
     active += 1; maxActive = Math.max(maxActive, active);
     const end = () => { if (!call.done) { call.done = true; active -= 1; } };
     call.resolve = (v) => { end(); resolve(v); };
@@ -437,4 +437,71 @@ test('plan page: an in-flight history retry cannot roll back a newer successful 
   await h.f.reply(fresh, state(2));
   assert.equal(h.el('#p-count').textContent, '2 ჩანაწერი');
   assert.equal(h.posts().filter((p) => p.url === api).length, 2);
+});
+
+// ── შემთხვევის კორექტირება: ნაგულისხმევი მიზეზი (სალომე, 2026-12-15) ──────────────
+// ყალბი <select>: options — innerHTML-იდან, form.reset() — ბრაუზერივით defaultSelected-ზე (ან პირველზე) აბრუნებს.
+function withSelect(h) {
+  const sel = h.el('#sf-dlg-reason');
+  Object.defineProperty(sel, 'options', { get() {
+    return [...String(this.innerHTML).matchAll(/<option value="([^"]*)"( selected)?>/g)].map((m) => ({ value: m[1], defaultSelected: !!m[2] }));
+  } });
+  h.el('#sf-dlg-form').reset = () => { const o = sel.options; sel.value = (o.find((x) => x.defaultSelected) || o[0] || { value: '' }).value; };
+  return sel;
+}
+async function caseDialog(review) {
+  const h = plan();
+  const sel = withSelect(h);
+  const api = '/api/stats/plan';
+  const day = '2026-12-07';
+  const reasons = [{ code: 'field', label: 'Field' }, { code: 'duty', label: 'Duty' }, { code: 'technical', label: 'Technical' },
+                   { code: 'vacation', label: 'Vacation', zero: true, default_pct: 0 }];
+  const rows = [{ id: 7, operator_id: 1, name: 'Synthetic 1', day, checked: 13, norm: 35, remaining: 22, pct: 37.1, status: review ? 'reviewed' : 'pending', review }];
+  await flush();
+  await h.f.reply(h.f.to(api)[0], { can_edit: true, operators: [{ id: 1, name: 'Synthetic 1' }], reasons, entries: [] });
+  await h.f.reply(h.f.to(LIST_API)[0], ready(review ? 0 : 1, { rows }));
+  h.fire('#sf-list', 'click', { closest: (s) => s === '[data-case]' ? { dataset: { case: '7' } } : null });
+  assert.equal(h.el('#sf-dlg').open, true, 'ფანჯარა გაიხსნა');
+  const submit = () => {
+    h.fire('#sf-dlg-form', 'submit');
+    const p = h.posts().at(-1);
+    assert.equal(p && p.url, api + '/preview');
+    return JSON.parse(p.body);
+  };
+  return { h, sel, submit };
+}
+
+test('case dialog: a pending case opens with "duty" selected and saves it without another choice', async () => {
+  const { h, sel, submit } = await caseDialog(null);
+  assert.equal(sel.value, 'duty');
+  assert.deepEqual(sel.options.map((o) => o.value), ['', 'field', 'duty', 'technical', 'no_adjust'], 'სხვა მიზეზები ისევ ასარჩევია');
+  assert.equal(h.posts().length, 0, 'გახსნისას ავტომატური შენახვა არ ხდება');
+  h.el('#sf-dlg-pct').value = '50';
+  const b = submit();
+  assert.equal(b.reason, 'duty');
+  assert.equal(b.pct, 50);
+  assert.equal(b.shortfall, 7);
+});
+
+test('case dialog: another reason can still be chosen instead of the default', async () => {
+  const { h, sel, submit } = await caseDialog(null);
+  sel.value = 'technical';
+  h.fire('#sf-dlg-reason', 'change');
+  h.el('#sf-dlg-pct').value = '75';
+  assert.equal(submit().reason, 'technical');
+});
+
+test('case dialog: editing a reviewed case keeps its saved reason, not the default', async () => {
+  const { h, sel, submit } = await caseDialog({ reason: 'field', label: 'Field', pct: 60, comment: '' });
+  assert.equal(sel.value, 'field');
+  assert.equal(h.el('#sf-dlg-pct').value, 60);
+  assert.equal(h.posts().length, 0, 'გახსნისას ავტომატური შენახვა არ ხდება');
+  assert.equal(submit().reason, 'field');
+});
+
+test('case dialog: a reviewed case with a reason outside the list stays unselected, as before', async () => {
+  const { h, sel } = await caseDialog({ reason: 'vacation', label: 'Vacation', pct: 0, comment: '' });
+  assert.equal(sel.value, '', 'განხილულზე ნაგულისხმევი არ ჩაისმება');
+  h.fire('#sf-dlg-form', 'submit');
+  assert.equal(h.posts().length, 0, 'მიზეზის გარეშე შენახვა არ იწყება');
 });

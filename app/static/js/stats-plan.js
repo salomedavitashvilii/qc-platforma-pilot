@@ -563,6 +563,7 @@
   const dlg = () => $('#sf-dlg');
   const mMsg = (t, err) => { const m = $('#sf-dlg-msg'); m.textContent = t || ''; m.classList.toggle('pl-err', !!err); };
   const mNoAdj = () => $('#sf-dlg-reason').value === NO_ADJ;
+  const DEF_REASON = 'duty';                          // „განსახილველი“ შემთხვევის ახალი კორექტირება — „სამსახურეობრივი დავალება“ (სალომე, 2026-12-15)
   function mReasons() {
     const rs = (st.reasons || []).filter((r) => !r.zero && !ZERO_KINDS.includes(r.code) && r.code !== NO_ADJ);
     $('#sf-dlg-reason').innerHTML = '<option value="">აირჩიეთ…</option>' + rs.map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`).join('') +
@@ -609,7 +610,7 @@
       rs.value = Array.from(rs.options).some((o) => o.value === rv.reason) ? rv.reason : '';
       pin.value = rv.reason === NO_ADJ || rv.pct == null ? '' : rv.pct;
       $('#sf-dlg-note').value = rv.comment || '';
-    }
+    } else if (Array.from(rs.options).some((o) => o.value === DEF_REASON)) rs.value = DEF_REASON;   // განსახილველი — მხოლოდ ფორმის არჩევანი, შენახვა არა
     mFill(); mMsg(''); mSyncReason();
     mState('idle');
     d.showModal();
