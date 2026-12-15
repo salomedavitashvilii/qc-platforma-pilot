@@ -1,6 +1,6 @@
 {% if preqc_history %}
 {% from "items/_defect.html" import defect_card %}
-{% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, link_state, score_value %}
+{% from "preqc/_status.html" import status_tag, state_tag, count_tag, blocking_tag, blocking_note, link_state, score_value %}
 {% from "preqc/_map.html" import map_block %}
 {% from "preqc/_f2.html" import f2_block %}
 {% set gis_labels = {'checked': 'შემოწმებულია', 'partial': 'ნაწილობრივ შემოწმდა', 'unavailable': 'ვერ შემოწმდა (GIS მიუწვდომელი)', 'not_run': 'არ ჩატარებულა'} %}
@@ -19,7 +19,7 @@
 {% endmacro %}
 {% set hidden_reasons = {'context': 'კონტექსტური ჩანაწერია და Validator-ში კრიტერიუმად არ ჩანს', 'hidden_when_pass': 'PASS-ის დროს Validator-ში არ ჩანს'} %}
 {# მომხმარებლის ძირითად ხედში მხოლოდ ქართული წარწერებია; FAIL/WARN/… — ტექნიკურ დეტალებში. #}
-{% set tally_labels = {'fail': 'გასასწორებელი', 'warn': 'შენიშვნა', 'unknown': 'გადასამოწმებელი', 'pass': 'წარმატებული'} %}
+{% set tally_labels = {'fail': 'გასასწორებელი', 'warn': 'შენიშვნა', 'unknown': 'ხელით შესამოწმებელი', 'pass': 'წარმატებული'} %}
 {% macro tally_item(key, n) %}
 <li class="pq-tally-item">
   <span class="pq-tally-n">{{ n|num }}</span>
@@ -44,7 +44,7 @@
 {% set gis_incomplete = p.gis.status in ('partial', 'unavailable') %}
 <div class="pq-summary">
   {# ერთი საერთო სტატუსი. ქულა და ბლოკირება — „ტექნიკურ დეტალებში“ ქვემოთ. #}
-  <div class="pq-verdict">{% if p.result.status %}<span class="tag pq-status pq-{{ p.result.status }}">{{ PREQC_STATUS[p.result.status] }}</span>{% else %}{{ status_tag(none) }}{% endif %}{% if link %} <span class="pq-verdict-link">{{ link_state(link) }}</span>{% endif %}</div>
+  <div class="pq-verdict">{{ state_tag(p) }}{% if link %} <span class="pq-verdict-link">{{ link_state(link) }}</span>{% endif %}</div>
   <ul class="pq-tally" aria-label="შედეგების რაოდენობა">
     {{ tally_item('fail', pr.counts.fail) }}
     {{ tally_item('warn', pr.counts.warn) }}
@@ -54,7 +54,7 @@
   {# მონაცემის მთლიანობა: შენახული ჩამონათვალი (დამალულებითაც) Validator-ის რაოდენობას ადარდება #}
   {% set stored = pr['items'] %}
   {% set stored_fail = stored|selectattr('severity', 'equalto', 'fail')|list|length %}{% set stored_warn = stored|selectattr('severity', 'equalto', 'warn')|list|length %}{% set stored_unknown = stored|selectattr('severity', 'equalto', 'unknown')|list|length %}
-  {% if stored_fail != p.result.counts.fail or stored_warn != p.result.counts.warn or stored_unknown != p.result.counts.unknown %}<p class="small pq-note pq-note-check">Validator-ის რაოდენობა ქვემოთ მოცემულ ჩამონათვალს არ ემთხვევა (ჩამონათვალში: გასასწორებელი {{ stored_fail }}, შენიშვნა {{ stored_warn }}, გადასამოწმებელი {{ stored_unknown }}).</p>{% endif %}
+  {% if stored_fail != p.result.counts.fail or stored_warn != p.result.counts.warn or stored_unknown != p.result.counts.unknown %}<p class="small pq-note pq-note-check">Validator-ის რაოდენობა ქვემოთ მოცემულ ჩამონათვალს არ ემთხვევა (ჩამონათვალში: გასასწორებელი {{ stored_fail }}, შენიშვნა {{ stored_warn }}, ხელით შესამოწმებელი {{ stored_unknown }}).</p>{% endif %}
   {% if unknown_n or gis_incomplete %}
   <div class="pq-incomplete">
     <b>არასრული შემოწმება.</b> ეს ხარვეზს არ ადასტურებს: ზოგი პუნქტის შედეგი უცნობია.
@@ -74,7 +74,7 @@
     {% if blockers %}{{ group_head('fail', blockers|length, 'კრიტიკული — გასასწორებელი') }}{{ finding_cards(blockers, 'fail', validation_id) }}{% endif %}
     {% if other_fails %}{{ group_head('fail', other_fails|length, 'სხვა გასასწორებელი' if blockers else 'გასასწორებელი') }}{{ finding_cards(other_fails, 'fail', validation_id) }}{% endif %}
     {% if warns %}{{ group_head('warn', warns|length, 'შენიშვნები') }}{{ finding_cards(warns, 'warn', validation_id) }}{% endif %}
-    {% if unknowns %}{{ group_head('unknown', unknowns|length, 'ხელით გადასამოწმებელი') }}
+    {% if unknowns %}{{ group_head('unknown', unknowns|length, 'ხელით შესამოწმებელი') }}
     <p class="small muted">ავტომატურმა შემოწმებამ პასუხი ვერ მიიღო — ეს ხარვეზი არ არის.</p>
     {{ finding_cards(unknowns, 'unknown', validation_id) }}{% endif %}
     {% if passes %}
@@ -85,7 +85,7 @@
     {% endif %}
     {% if not pr.total %}<p class="muted">შედეგების ჩამონათვალი ცარიელია.</p>{% endif %}
   </div>
-  {% if map %}<div class="pq-facts">{{ map_block(map, p.result.status, PREQC_STATUS[p.result.status]) }}</div>{% endif %}
+  {% if map %}<div class="pq-facts">{{ map_block(map, preqc_state(p), PREQC_STATE[preqc_state(p)]) }}</div>{% endif %}
 </div>
 <div class="pq-about-wrap"><details class="edit-box pq-about">
     <summary>ტექნიკური დეტალები: ქულა, ბლოკირება, GIS, F2</summary>
@@ -94,6 +94,7 @@
     <dl class="kv">
       <dt>ოფიციალური QC გადაწყვეტილება</dt><dd>აქ არ ჩანს. Pre-QC · ავტომატური შემოწმება ოფიციალურ QC შეფასებას არ ცვლის.</dd>
       {% if link %}<dt>პლატფორმის შემთხვევა</dt><dd>{{ link_state(link) }}</dd>{% endif %}
+      <dt>Validator-ის შიდა სტატუსი</dt><dd>{{ status_tag(p.result.status) }}</dd>
       <dt>Validator-ის ქულა</dt><dd>{{ score_value(p.result, explain=true) }}</dd>
       <dt>Validator-ის ბლოკირება (blocking)</dt><dd>{% if p.result.blocking %}{{ blocking_tag() }}
         {% if blockers %}<div class="small">ბლოკირების წესები (კრიტიკული FAIL): {% for f in blockers %}<code>{{ f.official_code or f.code }}</code>{% if f.official_code %} <span class="muted">(Validator-ის წესი {{ f.code }})</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>
@@ -145,7 +146,7 @@
 {% for v in others %}{% if has_map(v.validation_id) %}{% set more.map = true %}{% endif %}{% if has_f2(v.validation_id) %}{% set more.f2 = true %}{% endif %}{% endfor %}
 {% set hint_map = more.map and not has_map(opened_id) %}
 {% set hint_f2 = more.f2 and not has_f2(opened_id) %}
-<section class="form-row" id="preqc-validation" aria-labelledby="preqc-title"{% if is_admin and preqc_link %} data-link-kind="{{ preqc_link.kind }}"{% if preqc_selected_is_latest %} data-latest-protocol="{{ preqc_history[0].payload.protocol.protocol_number }}" data-latest-status="{{ preqc_history[0].payload.result.status }}" data-latest-status-label="{{ PREQC_STATUS[preqc_history[0].payload.result.status] }}"{% endif %}{% endif %}>
+<section class="form-row" id="preqc-validation" aria-labelledby="preqc-title"{% if is_admin and preqc_link %} data-link-kind="{{ preqc_link.kind }}"{% if preqc_selected_is_latest %} data-latest-protocol="{{ preqc_history[0].payload.protocol.protocol_number }}" data-latest-status="{{ preqc_state(preqc_history[0].payload) }}" data-latest-status-label="{{ PREQC_STATE[preqc_state(preqc_history[0].payload)] }}"{% endif %}{% endif %}>
   <h3 class="label" id="preqc-title">Pre-QC · ავტომატური შემოწმება</h3>
   <p class="pq-scope"><b>წინასწარი ავტომატური შედეგია</b> — ოფიციალურ QC გადაწყვეტილებას არ ცვლის და აქ არ ჩანს.</p>
   {% if preqc_selected_is_latest %}
@@ -170,7 +171,7 @@
       {% set p = validation.payload %}
       <li class="pq-history-row">
         <div class="pq-history-when"><time class="mono" datetime="{{ p.checked_at }}">{{ p.checked_at|tbilisi_dt }}</time>{% if validation.validation_id == preqc_latest_id %} <span class="tag">უახლესი</span>{% endif %}</div>
-        <div class="pq-history-facts">{{ status_tag(p.result.status) }}{% if p.result.blocking %} {{ blocking_tag(short=true) }}{% endif %} {{ score_value(p.result) }}</div>
+        <div class="pq-history-facts">{{ state_tag(p) }}{% if p.result.blocking %} {{ blocking_tag(short=true) }}{% endif %} {{ score_value(p.result) }}</div>
         <div class="pq-history-data">{% if has_map(validation.validation_id) %}<span class="tag" title="ამ შემოწმებას რუკა ახლავს">რუკა ✓</span>{% endif %}{% if has_f2(validation.validation_id) %}<span class="tag" title="ამ შემოწმებას F2 ახლავს">F2 ✓</span>{% endif %}</div>
         <a class="pq-act" href="/preqc/received/{{ validation.validation_id }}" aria-label="დეტალების ნახვა: {{ p.checked_at|tbilisi_dt }}">დეტალების ნახვა</a>
       </li>
@@ -183,7 +184,7 @@
     {% for validation in preqc_history[1:] %}
     {% set p = validation.payload %}
     <details class="edit-box">
-      <summary><time class="mono" datetime="{{ p.checked_at }}">{{ p.checked_at|tbilisi_dt }}</time> · {{ PREQC_STATUS[p.result.status] if p.result.status else 'სტატუსი დაზუსტდება' }} · {% if p.result.score is not none %}{{ p.result.score }}/100{% else %}ქულა დაზუსტდება{% endif %}</summary>
+      <summary><time class="mono" datetime="{{ p.checked_at }}">{{ p.checked_at|tbilisi_dt }}</time> · {{ PREQC_STATE[preqc_state(p)] if p.result.status else 'სტატუსი დაზუსტდება' }} · {% if p.result.score is not none %}{{ p.result.score }}/100{% else %}ქულა დაზუსტდება{% endif %}</summary>
       {{ snapshot(p, validation_id=validation.validation_id) }}
     </details>
     {% endfor %}

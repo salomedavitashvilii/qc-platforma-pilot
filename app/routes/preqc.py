@@ -148,13 +148,14 @@ def _validator_context(db, ctx, p):
         cases = dict(db.execute(scope.preqc_items_query(ctx).with_only_columns(QcItem.protocol_number, QcItem.id)
                                 .where(QcItem.protocol_number.in_(numbers))).all()) if numbers else {}
         rows = [_Matched(r, cases.get(r.payload["protocol"]["protocol_number"])) for r in received]
-    counts = Counter(row.payload["result"]["status"] for row in rows)
+    state = preqc_present.display_state                      # მთვლელი, ფილტრი და წარწერა — ერთი წესით (= Desktop)
+    counts = Counter(state(row.payload) for row in rows)
     scores = [row.payload["result"]["score"] for row in rows if row.payload["result"]["score"] is not None]
     average = round(sum(scores)/len(scores)) if scores else None
     blocking = sum(row.payload["result"]["blocking"] for row in rows)
     filtered = rows
     if p.get("v_status") in STATUS_LABELS:
-        filtered = [r for r in filtered if r.payload["result"]["status"] == p["v_status"]]
+        filtered = [r for r in filtered if state(r.payload) == p["v_status"]]
     if p.get("v_protocol"):
         filtered = [r for r in filtered if p["v_protocol"] in r.payload["protocol"]["protocol_number"]]
     if p.get("v_code", "").strip():

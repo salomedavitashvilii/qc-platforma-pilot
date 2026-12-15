@@ -26,8 +26,8 @@
 {% for title, rows in (('ამზომველების მიხედვით', st.surveyors), ('საველე მენეჯერების მიხედვით', st.managers)) if rows or title.startswith('ამზ') %}
 <div class="card"><div class="card-head"><h2>{{ title }}</h2></div><div class="card-body flush table-wrap">
   <table class="data cards">
-    <thead><tr><th>{{ 'ამზომველი' if title.startswith('ამზ') else 'მენეჯერი' }}</th><th class="num">შემოწმება</th><th class="num">უნიკ. ოქმი</th>{% for s in STATUSES %}<th class="num">{{ s|upper }}</th>{% endfor %}<th class="num">UNKNOWN</th></tr></thead>
-    <tbody>{% for r in rows %}<tr><td data-label="სახელი">{{ r.name }}</td><td class="num" data-label="შემოწმება">{{ r.checks|num }}</td><td class="num" data-label="უნიკ. ოქმი">{{ r.protocols|num }}</td>{% for s in STATUSES %}<td class="num" data-label="{{ s|upper }}">{{ r[s]|num }}</td>{% endfor %}<td class="num" data-label="UNKNOWN">{{ r.unknown|num }}</td></tr>
+    <thead><tr><th>{{ 'ამზომველი' if title.startswith('ამზ') else 'მენეჯერი' }}</th><th class="num">შემოწმება</th><th class="num">უნიკ. ოქმი</th>{% for s in STATUSES %}<th class="num">{{ LABELS[s] }}</th>{% endfor %}<th class="num">UNKNOWN</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td data-label="სახელი">{{ r.name }}</td><td class="num" data-label="შემოწმება">{{ r.checks|num }}</td><td class="num" data-label="უნიკ. ოქმი">{{ r.protocols|num }}</td>{% for s in STATUSES %}<td class="num" data-label="{{ LABELS[s] }}">{{ r[s]|num }}</td>{% endfor %}<td class="num" data-label="UNKNOWN">{{ r.unknown|num }}</td></tr>
     {% else %}<tr><td colspan="8" class="muted">D2-ის სახელით დაკავშირებული შედეგი ჯერ არ არის.</td></tr>{% endfor %}</tbody>
   </table>
 </div></div>

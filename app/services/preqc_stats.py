@@ -4,7 +4,8 @@
   შემოწმება       — ერთი მიღებული შედეგი (`validation_id`); ხელახალი სინქრონი ახალ ჩანაწერს არ ქმნის (idempotency),
                     ამიტომ ორჯერ ვერ დაითვლება.
   უნიკალური ოქმი  — განსხვავებული `protocol.protocol_number`.
-  სტატუსი         — `result.status`: pass / warn / review / fail. UNKNOWN სტატუსი არ არის — ეს პუნქტების რიცხვია
+  სტატუსი         — საჩვენებელი მდგომარეობა (`preqc_present.display_state` = Pre-QC Desktop), იგივე, რაც სიაში და მის
+                    ფილტრში; შენახული `result.status` არ იცვლება. UNKNOWN სტატუსი არ არის — ეს პუნქტების რიცხვია
                     (`result.counts.unknown`): ვითვლით შემოწმებებს ≥1 UNKNOWN-ით და UNKNOWN პუნქტების ჯამს.
 🔐 წვდომა — `preqc_ingest.visible_validations(ctx)` (ამზომველი — საკუთარი, საველე მენეჯერი — გუნდის, Admin — ყველა).
 🔐 ამზომველს / მენეჯერს შედეგი მიეწერება **მხოლოდ** D2-ის სახელით სანდოდ დაკავშირებისას (`preqc_surveyor_links`,
@@ -20,10 +21,10 @@ from .. import scope
 from ..models import PreqcSurveyorLink, PreqcSurveyorRef, PreqcValidation, Team, TeamMember, User
 from . import preqc_identity
 from .preqc_ingest import current_only, visible_validations
+from .preqc_present import STATE_LABELS as LABELS
+from .preqc_present import display_state
 
 STATUSES = ("pass", "warn", "review", "fail")
-LABELS = {"pass": "PASS — წესრიგშია", "warn": "WARN — გაფრთხილება", "review": "REVIEW — ხელით გადასამოწმებელი",
-          "fail": "FAIL — საჭიროა გასწორება"}
 
 
 def _date(s, end=False):
@@ -76,8 +77,7 @@ def compute(db, ctx, f: dict) -> dict:
     ).with_only_columns(
         PreqcValidation.validation_id, PreqcValidation.checked_at,
         PreqcValidation.payload["protocol"]["protocol_number"].as_string(),
-        PreqcValidation.payload["result"]["status"].as_string(),
-        PreqcValidation.payload["result"]["counts"]["unknown"].as_integer(),
+        PreqcValidation.payload["result"], PreqcValidation.payload["findings"],
         PreqcSurveyorLink.status, PreqcSurveyorLink.surveyor_id)
     if _date(f.get("date_from")):
         q = q.where(PreqcValidation.checked_at >= _date(f["date_from"]))
@@ -105,10 +105,12 @@ def compute(db, ctx, f: dict) -> dict:
     if ctx.role != D.ADMIN and rows:
         # 🔐 საველე ხედი: სტატუსი და UNKNOWN-ების რაოდენობა — მხოლოდ ხილული ხარვეზებით (preqc_review)
         from . import preqc_review
-        view = {v.validation_id: v.payload["result"] for v in preqc_review.for_ctx(db, ctx, db.scalars(
+        view = {v.validation_id: v.payload for v in preqc_review.for_ctx(db, ctx, db.scalars(
             select(PreqcValidation).where(PreqcValidation.validation_id.in_([r[0] for r in rows]))).all())}
-        rows = [(vid, at, proto, view[vid]["status"], view[vid]["counts"]["unknown"], ls, sid)
-                for vid, at, proto, _s, _u, ls, sid in rows]
+    else:
+        view = {r[0]: {"result": r[3], "findings": r[4]} for r in rows}
+    rows = [(vid, at, proto, display_state(view[vid]), view[vid]["result"]["counts"]["unknown"], ls, sid)
+            for vid, at, proto, _r, _f, ls, sid in rows]
     for vid, _at, proto, status, unknown, link_status, sid in rows:
         owners = {matched[r] for r in refs_of[vid] if r in matched} | named.get(vid, set())
         if not owners and ctx.role == D.ADMIN and link_status == "matched" and sid is not None:

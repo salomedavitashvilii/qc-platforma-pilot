@@ -29,7 +29,7 @@
   var NAPR_WMS = 'https://nv.napr.gov.ge/geoserver/wms';
   var REG_MIN_ZOOM = 15;
   var STATUSES = ['fail', 'warn', 'unknown', 'pass', 'none'];
-  var STATUS_NAMES = { fail: 'გასასწორებელი', warn: 'შენიშვნა', unknown: 'გადასამოწმებელი', pass: 'წარმატებული', none: 'კავშირის გარეშე' };
+  var STATUS_NAMES = { fail: 'გასასწორებელი', warn: 'შენიშვნა', unknown: 'ხელით შესამოწმებელი', pass: 'წარმატებული', none: 'კავშირის გარეშე' };
   var parcelStatus = panel.dataset.resultStatus;
   var ICONS = {
     fit: [['circle', { cx: 12, cy: 12, r: 7 }], ['circle', { cx: 12, cy: 12, r: 1.5 }], ['path', { d: 'M12 2v3M12 19v3M2 12h3M19 12h3' }]],

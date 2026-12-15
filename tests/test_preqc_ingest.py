@@ -248,12 +248,13 @@ def test_validator_refresh_latest_and_legacy_preserved(db,people,item,setup):
         assert "8888888" in html
         newer=copy.deepcopy(p); newer["validation_id"]="pqv1-"+"c"*40
         newer["checked_at"]="2026-11-04T00:00:00Z"
-        newer["result"].update(status="pass",score=100,blocking=False)
+        newer["result"].update(status="pass",score=100,blocking=False,counts={"fail":0,"warn":0,"unknown":0})
+        newer["findings"]=[f for f in newer["findings"] if f["severity"]=="pass"]
         assert send(newer,t).status_code==201
         html=c.get("/preqc").text.split('<section id="validator-results"',1)[1].split("</section>",1)[0]
         assert "100/100" in html and "40/100" not in html
         assert '<strong data-validator-count>1</strong>' in html
-        assert "FAIL: 0" in html and "PASS: 1" in html
+        assert "გასასწორებელი: 0" in html and "მზადაა: 1" in html
         assert "100/100" in c.get(f"/preqc/validator/{item.id}").text
         assert "40/100" in c.get(f"/preqc/validator/{item.id}").text
     db.refresh(legacy)

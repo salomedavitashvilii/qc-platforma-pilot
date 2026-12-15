@@ -8,6 +8,11 @@
 <span class="tag pq-status pq-{{ key }}">{{ PREQC_STATUS[key] }} · {{ key|upper }}{% if count is not none %}: {{ count|num }}{% endif %}</span>
 {%- endif -%}
 {%- endmacro %}
+{# ოქმის საჩვენებელი სტატუსი — Pre-QC Desktop-ის წესი და წარწერა (preqc_present.display_state) #}
+{% macro state_tag(payload) -%}
+{%- set state = preqc_state(payload) -%}
+{%- if state is none -%}{{ status_tag(none) }}{%- else -%}<span class="tag pq-status pq-{{ state }}">{{ PREQC_STATE[state] }}</span>{%- endif -%}
+{%- endmacro %}
 {% macro count_tag(key, count) -%}
 <span class="tag{% if count %} pq-status pq-{{ key }}{% endif %}" title="{{ PREQC_STATUS[key] }}">{{ key|upper }} {{ count|num }}</span>
 {%- endmacro %}
