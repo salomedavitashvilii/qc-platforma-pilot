@@ -253,6 +253,8 @@ def received_f2(validation_id: str, request: Request, db=Depends(get_db, scope="
     ctx = current(request)
     if ctx.role != D.ADMIN:
         raise HTTPException(403, "Administrator access required")
+    if db.scalar(visible_validations(ctx).where(PreqcValidation.validation_id == validation_id)) is None:
+        raise HTTPException(404, "Note not found")
     doc = preqc_f2.reveal(db, ctx.user, validation_id, request)
     return Response(json.dumps(doc, ensure_ascii=True), media_type="application/json",
                     headers={"Cache-Control": "no-store"})
@@ -268,10 +270,9 @@ def received_map(validation_id: str, request: Request, db=Depends(get_db, scope=
     ctx = current(request)
     if not scope.can_see_preqc(ctx):
         raise HTTPException(403, "Pre-QC access required")
-    if ctx.role != D.ADMIN:
-        row = db.scalar(visible_validations(ctx).where(PreqcValidation.validation_id == validation_id))
-        if row is None or preqc_review.issue_hidden(db, row):
-            raise HTTPException(404, "Map not found")
+    row = db.scalar(visible_validations(ctx).where(PreqcValidation.validation_id == validation_id))
+    if row is None or (ctx.role != D.ADMIN and preqc_review.issue_hidden(db, row)):
+        raise HTTPException(404, "Map not found")
     doc = preqc_map.read(db, validation_id)
     if doc is None:
         raise HTTPException(404, "Map not found")

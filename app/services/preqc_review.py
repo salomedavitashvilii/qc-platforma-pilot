@@ -459,8 +459,9 @@ def suspicious(db, status="pending", page=1, size=30) -> dict:
     from .preqc_ingest import link_statuses
     from ..models import QcItem
     status = status if status in STATES else "pending"
-    vals = db.scalars(select(PreqcValidation).order_by(PreqcValidation.checked_at.desc(),
-                                                       PreqcValidation.validation_id.desc())).all()
+    from .preqc_ingest import period
+    vals = db.scalars(select(PreqcValidation).where(period()).order_by(PreqcValidation.checked_at.desc(),
+                                                                       PreqcValidation.validation_id.desc())).all()
     # 🕒 აქტიური რიგი („მოლოდინში“) — მხოლოდ ოქმის მიმდინარე ვალიდაცია (preqc_ingest.current_only). ჩანაცვლებულის
     #    გადაუწყვეტელი ხარვეზი აღარ ფასდება; დამტკიცებული / უარყოფილი / არქივი — ისტორია, უცვლელად. audit_log არ იცვლება.
     from .preqc_ingest import current_only
@@ -541,7 +542,8 @@ def decide(db, user, fid, op, version, text=None, reason=None, request=None) -> 
     vid, index = parse_id(fid)
     row = db.get(PreqcValidation, vid) if vid else None
     findings = (row.payload.get("findings") or []) if row else []
-    if row is None or not 0 <= index < len(findings):
+    from .preqc_ingest import in_period
+    if row is None or not in_period(row.checked_at) or not 0 <= index < len(findings):   # დამალული ძველი შედეგი → 404
         raise LookupError("ხარვეზი ვერ მოიძებნა.")
     f = findings[index]
     state, _, _, rev = _state(rule_of(rules(db), f.get("code")), f, row.checked_at, decisions(db, [vid]).get((vid, index)),

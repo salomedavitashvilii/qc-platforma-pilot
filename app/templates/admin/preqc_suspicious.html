@@ -23,7 +23,7 @@
 {#- ერთჯერადი ზღვარი (preqc_review.set_cutoff): ზღვრამდე შემოწმებული ძველი (v≤6) გადაუწყვეტელი ხარვეზები → არქივი. -#}
 {% if cutoff %}
 <p class="small muted pq-sus-cutoff">ძველი რიგი დაარქივებულია: {{ (cutoff.archived or 0)|num }} ხარვეზი · ზღვარი {{ (cutoff.before + tbilisi)|dt }}{% if cutoff.by %} · {{ cutoff.by }}{% endif %}{% if cutoff.at %} · {{ (cutoff.at + tbilisi)|dt }}{% endif %}. v7-ის შედეგები არქივში არასოდეს გადადის.</p>
-{% else %}
+{% elif not since %}{# QCP_PREQC_RESULTS_SINCE: ძველი შედეგები უკვე დამალულია — ერთჯერადი არქივი აღარ იყენება #}
 <div class="card pq-sus-cutoff"><div class="card-body">
   <p class="small">REVIEW-ის ჩართვამდე მიღებული ძველი შედეგების აქტიური რიგიდან გატანა: დაარქივდება {{ (to_archive or 0)|num }} განსახილველი ხარვეზი. ჩანაწერები არ იშლება — „არქივის“ ჩანართში დარჩება. ახალი (v7) შემოწმებები რიგში ჩვეულებრივ მოხვდება. მოქმედება ერთჯერადია.</p>
   <form method="post" action="{{ BASE }}/cutoff">

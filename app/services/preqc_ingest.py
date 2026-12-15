@@ -7,9 +7,9 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from jsonschema import Draft202012Validator, FormatChecker
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import false, func, or_, select, true
 from sqlalchemy.exc import IntegrityError
-from .. import scope
+from .. import config, scope
 from . import preqc_identity
 from . import preqc_text
 from .. import domain as D
@@ -111,9 +111,19 @@ def payload_protocol():
 CURRENT_ORDER = (PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
 
 
+def in_period(checked_at) -> bool:
+    """🕒 QCP_PREQC_RESULTS_SINCE: შედეგი ამ დროს ან მის შემდეგაა შემოწმებული (ზღვრის ზუსტი დროც შედის). არ არის → ყოველთვის."""
+    return config.PREQC_RESULTS_SINCE is None or checked_at >= config.PREQC_RESULTS_SINCE
+
+
+def period():
+    """in_period() როგორც SQL პირობა — ყველა წაკითხვისთვის ერთი."""
+    return true() if config.PREQC_RESULTS_SINCE is None else PreqcValidation.checked_at >= config.PREQC_RESULTS_SINCE
+
+
 def current_only():
     ranked = select(PreqcValidation.validation_id,
-                    func.row_number().over(partition_by=payload_protocol(), order_by=CURRENT_ORDER).label("pos")).subquery()
+                    func.row_number().over(partition_by=payload_protocol(), order_by=CURRENT_ORDER).label("pos")).where(period()).subquery()
     return PreqcValidation.validation_id.in_(select(ranked.c.validation_id).where(ranked.c.pos == 1))
 
 
@@ -124,9 +134,10 @@ def visible_validations(ctx):
       • a trusted HMAC ref (both flags, a real key, the pilot managers (1–3)), or
       • QCP_PREQC_NAME_ACCESS=1 and a D2 name that an Admin approved for that surveyor (never a name match alone).
     🔐 Each path closes on its own; anything else leaves field roles with nothing. A protocol number or a QC case never
-    grants access, so older results without a ref or an approved name stay Admin-only."""
+    grants access, so older results without a ref or an approved name stay Admin-only.
+    🕒 Results checked before QCP_PREQC_RESULTS_SINCE are hidden from every role (kept in the database)."""
     if ctx.role == D.ADMIN:
-        return select(PreqcValidation)
+        return select(PreqcValidation).where(period())
     if not (PREQC_FIELD_VISIBLE and PREQC_REQUIRE_SURVEYOR and scope.can_see_preqc(ctx)):
         return select(PreqcValidation).where(false())
     refs = preqc_identity.visible_refs(ctx)
@@ -139,7 +150,7 @@ def visible_validations(ctx):
             select(PreqcSurveyorRef.validation_id).where(PreqcSurveyorRef.surveyor_ref.in_(refs))))
     if named:
         ways.append(PreqcValidation.validation_id.in_(named))
-    return select(PreqcValidation).where(or_(*ways))
+    return select(PreqcValidation).where(period(), or_(*ways))
 
 
 LINK_NONE, LINK_UNIQUE, LINK_AMBIGUOUS = "none", "unique", "ambiguous"

@@ -7,6 +7,7 @@
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from .. import config
 from .. import domain as D
 from ..db import get_db
 from ..security import require, same_origin
@@ -30,6 +31,7 @@ def suspicious(request: Request, status: str = "pending", page: int = 1, ctx=Dep
     return render(request, ctx, "admin/preqc_suspicious.html", active="admin", status=data["status"],
                   counts=dict(data["counts"], archived=data["archived"]), rows=data["rows"], page=data["page"],
                   pages=data["pages"], total=data["total"], qs=lambda **o: qs(p, **o), cutoff=info, tbilisi=R.TBILISI,
+                  since=config.PREQC_RESULTS_SINCE,
                   to_archive=None if info else R.cutoff_preview(db))
 
 

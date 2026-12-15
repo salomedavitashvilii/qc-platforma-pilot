@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 
 from sqlalchemy import or_, select
 
+from .. import config
 from .. import domain as D
 from .. import scope
 from ..models import PreqcSurveyorLink, PreqcSurveyorRef, PreqcValidation, Team, TeamMember, User
@@ -149,5 +150,7 @@ def compute(db, ctx, f: dict) -> dict:
             "unlinked_total": sum(unlinked.values()), "filters": {"surveyor": surveyor, "manager": manager},
             "options": opts,
             # 🔍 D2 სახელები, shadow mode — მხოლოდ Admin, მხოლოდ რიცხვები; ზემოთ მიკუთვნებაზე გავლენა არ აქვს
-            "names": preqc_identity.name_shadow(db, _date(f.get("date_from")), _date(f.get("date_to"), True))
+            "names": preqc_identity.name_shadow(
+                db, max(filter(None, (_date(f.get("date_from")), config.PREQC_RESULTS_SINCE)), default=None),
+                _date(f.get("date_to"), True))
             if ctx.role == D.ADMIN else None}
