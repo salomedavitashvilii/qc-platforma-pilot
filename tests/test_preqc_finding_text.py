@@ -51,6 +51,23 @@ def post(p, token):
     ("მობ: 599123456", f"მობ: {T.PHONE_MASK}"),
     ("მეილი synth.person@example.com წერილისთვის", f"მეილი {T.EMAIL_MASK} წერილისთვის"),
     ("გაურკვეველი 599123456 ჩანაწერი", f"გაურკვეველი {T.NUMBER_MASK} ჩანაწერი"),   # ტიპი უცნობია — უსაფრთხო ნიღაბი
+    # Duet QA (2026-12-15): გამყოფის გარეშე, წერტილით მიწერილი
+    ("ტელ.599123456", f"ტელ.{T.PHONE_MASK}"),
+    ("პ.ნ.01001012345", f"პ.ნ.{T.PID_MASK}"),
+    ("ტელ.+995599123456.", f"ტელ.{T.PHONE_MASK}."),
+    # Duet QA: სამუშაო წარწერა ახლოს — ნიღბვას არ აუქმებს, თუ ნომერი უშუალოდ მას არ მოსდევს
+    ("საქმე, მესაკუთრე 01001012345", f"საქმე, მესაკუთრე {T.PID_MASK}"),
+    ("საქმე მესაკუთრის 599123456", f"საქმე მესაკუთრის {T.NUMBER_MASK}"),
+    ("ოქმი 1234567, დამკვეთი 599123456", f"ოქმი 1234567, დამკვეთი {T.NUMBER_MASK}"),
+    ("განაცხადი მომზადდა, ტელ 599 12 34 56", f"განაცხადი მომზადდა, ტელ {T.PHONE_MASK}"),
+    ("ოქმი 1234567 01001012345", f"ოქმი 1234567 {T.PID_MASK}"),
+    ("განაცხადის ავტორის პ/ნ 01001012345", f"განაცხადის ავტორის პ/ნ {T.PID_MASK}"),
+    ("განცხადების ავტორი 01001012345", f"განცხადების ავტორი {T.PID_MASK}"),
+    # Duet QA: 00995, წერტილით დაჯგუფება, ქალაქის ტელეფონი
+    ("ტელ 00995 599 12 34 56", f"ტელ {T.PHONE_MASK}"),
+    ("დარეკეთ 599.12.34.56 ან 599.123.456", f"დარეკეთ {T.PHONE_MASK} ან {T.PHONE_MASK}"),
+    ("ოფისი (032) 2 12 34 56", f"ოფისი {T.PHONE_MASK}"),
+    ("ოფისი +995 32 2 12 34 56, 032-212-34-56", f"ოფისი {T.PHONE_MASK}, {T.PHONE_MASK}"),
 ])
 def test_personal_numbers_phones_and_emails_are_masked_in_place_rest_of_text_stays(raw, masked):
     assert T.scrub({"headline": "SYNTH", "message": raw}) == {"headline": "SYNTH", "message": masked}
@@ -88,6 +105,15 @@ def test_cadastral_codes_dates_areas_kept_cleaned_cut_to_limit_and_idempotent():
     assert (len(long["headline"]), len(long["location"]), len(long["recommendation"])) == (200, 200, 1000)
     masked = T.scrub({"message": "პ/ნ 01001012345, ტელ. 599123456, synth@example.com, 599123456"})
     assert T.scrub(masked) == masked
+    # Duet QA: 5-ით დაწყებული წერტილოვანი საკადასტრო კოდი ტელეფონად არ ითვლება
+    assert T.scrub({"message": "ნაკვეთი 512.34.56.78.001"}) == {"message": "ნაკვეთი 512.34.56.78.001"}
+
+
+def test_cut_to_limit_never_leaves_a_personal_number_open_and_stays_idempotent():
+    # 13-ნიშნა (არა პ/ნ) რიცხვი ლიმიტზე ჭრით 11-ნიშნა ხდება — ისიც უნდა დაინიღბოს (Duet QA)
+    t = T.scrub({"message": "ა" * 1488 + " 0100101234567"})
+    assert t["message"].endswith(T.PID_MASK) and "01001012345" not in t["message"]
+    assert len(t["message"]) <= 1500 and T.scrub(t) == t
     assert T.scrub({"message": "   "}) is None and T.scrub("text") is None and T.scrub(None) is None
 
 

@@ -6,8 +6,9 @@ layer, applied on receipt **before** the payload is stored or digested (so a res
 
   • e-mail address → [ელფოსტა];
   • personal number (11 digits, spaces / dashes allowed) → [პ/ნ];
-  • Georgian mobile (5 + 8 digits, optional +995) → [ტელ] when it reads as a phone (country code, phone grouping or
-    a „ტელ / მობ“ label); a bare 9-digit 5… number of unclear type → [ნომერი] (safe default, the rest of the text stays);
+  • Georgian mobile (5 + 8 digits; +995 / 00995; spaces, dashes or dots) and city phone (0 / 995 + 3X / 4X + 7 digits)
+    → [ტელ] when it reads as a phone (country code, grouping, brackets or a „ტელ / მობ“ label); a bare number of
+    unclear type → [ნომერი] (safe default, the rest of the text stays);
   • a number labelled as a work identifier right before it — ს/კ, საიდენტიფიკაციო, განცხადება / განაცხადი, ოქმი,
     საქმე, რეესტრი, საკადასტრო — stays as written (a „პ/ნ / პირადი“ or „ტელ / მობ“ label always masks);
   • cadastral codes, dates, areas and other numbers stay as written; person names stay (access rules decide who sees them);
@@ -22,13 +23,20 @@ LIMITS = {"headline": 200, "message": 1500, "recommendation": 1000, "location": 
 EMAIL_MASK, PID_MASK, PHONE_MASK, NUMBER_MASK = "[ელფოსტა]", "[პ/ნ]", "[ტელ]", "[ნომერი]"
 
 _EMAIL = re.compile(r"[^\s@<>()\[\]\"']+@[^\s@<>()\[\]\"']+\.[A-Za-z]{2,}")      # = Desktop receiver_payload.mask_f2
-# a number is never cut out of a dotted code / decimal (202.66.49.08.020.047, 1234.56): no digit or "." around it
-_PID = re.compile(r"(?<![\d.])\d(?:[ \-]?\d){10}(?!\d|\.\d)")
-_PHONE = re.compile(r"(?<![\d.])(\+?995[ \-]?)?5(?:[ \-]?\d){8}(?!\d|\.\d)")
+# a number is never cut out of a dotted code / decimal (202.66.49.08.020.047, 1234.56): no digit, and no "<digit>."
+# right before it, no digit or ".<digit>" right after it. A "." after a letter is fine: „ტელ.599…“, „პ.ნ.0100…“ (Duet QA)
+_PID = re.compile(r"(?<!\d)(?<!\d\.)\d(?:[ \-]?\d){10}(?!\d|\.\d)")
+_EDGE_L, _EDGE_R = r"(?<!\d)(?<!\d\.)", r"(?!\d|\.\d)"
+_CC = r"((?:\+|00)?995[ \-.]?)"                                                # +995 / 00995 / 995
+_PHONE = re.compile(_EDGE_L + _CC + r"?5(?:[ \-]?\d){8}" + _EDGE_R)            # mobile 5XX XXX XXX
+_PHONE_DOT = re.compile(_EDGE_L + _CC + r"?5\d{2}(?:(?:\.\d{2}){3}|(?:\.\d{3}){2})" + _EDGE_R)   # 599.12.34.56
+_LANDLINE = re.compile(_EDGE_L + r"(?:" + _CC + r"\(?|\(?0)[34]\d\)?(?:[ \-]?\d){7}" + _EDGE_R)  # (032) 2 12 34 56
 _WORD = r"[\w./]*"
 _GAP = r"[\s:#№N\-]*"
+# 🔒 a work label exempts ONLY the number written right after it: the label, at most one „ნომერი / კოდი“ word and
+#    punctuation / № / N — never a number further on („საქმე, მესაკუთრე 0100…“ is masked; Duet QA, 2026-12-15)
 _WORK_LABEL = re.compile(r"(?:ს/კ|ს\.\s?კ\.?|საიდენტიფიკაციო|განცხადებ|განაცხად|ოქმ|საქმ|რეესტრ|საკადასტრო)"
-                         + _WORD + r"(?:" + _GAP + r"[^\W\d]+){0,2}" + _GAP + r"$", re.IGNORECASE)
+                         + _WORD + r"(?:" + _GAP + r"(?:ნომ|კოდ)[^\W\d]*)?" + _GAP + r"$", re.IGNORECASE)
 _PERSON_LABEL = re.compile(r"(?:პ/ნ|პ\.ნ\.?|პირად)" + _WORD + r"(?:" + _GAP + r"[^\W\d]+){0,2}" + _GAP + r"$",
                            re.IGNORECASE)
 _PHONE_LABEL = re.compile(r"(?:ტელ|მობ|tel|phone|mob)" + _WORD + r"(?:" + _GAP + r"[^\W\d]+){0,2}" + _GAP + r"$",
@@ -60,7 +68,7 @@ def _phone(m):
     if _work_id(m):
         return m.group(0)
     raw = m.group(0)
-    if m.group(1) or " " in raw or "-" in raw or _PHONE_LABEL.search(_before(m)):
+    if m.group(1) or any(c in raw for c in " -.()") or _PHONE_LABEL.search(_before(m)):
         return PHONE_MASK
     return NUMBER_MASK
 
@@ -69,7 +77,20 @@ def mask(s):
     """One field: e-mail, personal number and phone masked in place; everything else stays."""
     s = _EMAIL.sub(EMAIL_MASK, s)
     s = _PID.sub(_pid, s)
-    return _PHONE.sub(_phone, s)
+    for rx in (_LANDLINE, _PHONE_DOT, _PHONE):
+        s = rx.sub(_phone, s)
+    return s
+
+
+def _field(v, limit):
+    """Mask, cut to the limit, repeat until stable: a cut can never leave a new personal-number shape open, and
+    scrub(scrub(x)) == scrub(x) (Duet QA, 2026-12-15)."""
+    for _ in range(5):
+        nv = mask(v)[:limit].strip()
+        if nv == v:
+            break
+        v = nv
+    return v
 
 
 def scrub(text, protocol=None):
@@ -82,7 +103,7 @@ def scrub(text, protocol=None):
         v = text.get(k)
         if not isinstance(v, str):
             continue
-        v = mask(_clean(v))[:LIMITS[k]].strip()
+        v = _field(_clean(v), LIMITS[k])
         if v:
             out[k] = v
     return out or None
