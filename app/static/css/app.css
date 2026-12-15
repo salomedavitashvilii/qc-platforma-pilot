@@ -1472,7 +1472,7 @@ form[aria-busy="true"] button { cursor: progress; }
 .pq-group-head { margin: 14px 0 6px; }
 .pq-results > .pq-group-head:first-of-type, .pq-results > h4 + .pq-group-head { margin-top: 6px; }
 details.pq-history { margin-top: 14px; }
-@media (max-width: 480px) { .pq-tally-item { padding: 6px; } #preqc-validation .pq-tally-item .tag { gap: 4px; padding-inline: 5px; font-size: 11px; white-space: nowrap; } }
+@media (max-width: 480px) { .pq-tally-item { padding: 6px; } #preqc-validation .pq-tally-item .tag { gap: 4px; padding-inline: 5px; font-size: 11px; } }
 .pq-head-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .pq-head-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .pq-head-tag-l { padding: 1px 6px; border-radius: 6px; background: var(--sunk); color: var(--text-2); font-size: 11px; font-weight: 650; letter-spacing: .04em; }

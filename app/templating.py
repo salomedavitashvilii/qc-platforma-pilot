@@ -12,6 +12,7 @@ from . import __version__
 from . import domain as D
 from .config import API_DOCS, APP_DIR
 from .services import time_display
+from .services.preqc_present import STATE_LABELS, display_state
 
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
 env = templates.env
@@ -259,6 +260,7 @@ env.globals.update(
                   "failed": "ვერ გაიგზავნა", "no_address": "ელფოსტა არ აქვს"},
     PREQC_STATUS={"fail": "საჭიროა გასწორება", "warn": "გაფრთხილება", "review": "ხელით გადასამოწმებელი",
                   "pass": "წესრიგშია", "unknown": "ვერ შემოწმდა"},
+    PREQC_STATE=STATE_LABELS, preqc_state=display_state,                # ოქმის საჩვენებელი სტატუსი = Pre-QC Desktop
 )
 
 

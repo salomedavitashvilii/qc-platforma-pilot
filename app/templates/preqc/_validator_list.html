@@ -1,4 +1,4 @@
-{% from "preqc/_status.html" import status_tag, count_tag, blocking_tag, blocking_note, unlinked_tag, link_reason, score_value %}
+{% from "preqc/_status.html" import state_tag, count_tag, blocking_tag, blocking_note, unlinked_tag, link_reason, score_value %}
 {% set filtered = p.get('v_protocol') or p.get('v_status') or p.get('v_code') or p.get('v_day') %}
 {% set kpi_accent = {'fail': 'accent-neg', 'warn': 'accent-rec', 'review': 'accent-warn', 'pass': 'accent-pos'} %}
 <section id="validator-results" aria-labelledby="validator-heading">
@@ -7,8 +7,8 @@
   <div class="kpi accent-info"><div class="k">შემოწმებული ოქმი</div><div class="v"><strong data-validator-count>{{ validator_n|num }}</strong></div></div>
   {% for key in ['fail', 'warn', 'review', 'pass'] %}
   <div class="kpi {{ kpi_accent[key] }}"{% if p.get('v_status') == key %} aria-current="true"{% endif %}>
-    <div class="k">{{ PREQC_STATUS[key] }} · {{ key|upper }}</div><div class="v">{{ validator_counts.get(key, 0)|num }}</div>
-    <a class="stretch" href="/preqc?v_status={{ key }}#validator-results" aria-label="{{ PREQC_STATUS[key] }} · {{ key|upper }}: {{ validator_counts.get(key, 0) }}. მხოლოდ ამ სტატუსის ჩვენება"></a>
+    <div class="k">{{ PREQC_STATE[key] }}</div><div class="v">{{ validator_counts.get(key, 0)|num }}</div>
+    <a class="stretch" href="/preqc?v_status={{ key }}#validator-results" aria-label="{{ PREQC_STATE[key] }}: {{ validator_counts.get(key, 0) }}. მხოლოდ ამ სტატუსის ჩვენება"></a>
   </div>
   {% endfor %}
   <div class="kpi accent-neg"><div class="k">Validator-ის ბლოკირება</div><div class="v">{{ validator_blocking|num }}</div></div>
@@ -18,12 +18,13 @@
 <details class="edit-box pq-help">
   <summary>როგორ წავიკითხოთ შედეგი</summary>
   <ul>
-    <li><b>{{ PREQC_STATUS.fail }} (FAIL):</b> Validator-მა ხარვეზი იპოვა.</li>
-    <li><b>{{ PREQC_STATUS.warn }} (WARN):</b> ყურადღება სჭირდება, მაგრამ მხოლოდ ეს ოქმს არ აჩერებს.</li>
-    <li><b>{{ PREQC_STATUS.review }} (REVIEW):</b> ადამიანმა უნდა გადაამოწმოს.</li>
+    <li><b>{{ PREQC_STATE.fail }}:</b> Validator-მა გასასწორებელი ხარვეზი იპოვა ან საერთო შედეგი დაბალია.</li>
+    <li><b>{{ PREQC_STATE.warn }}:</b> ყურადღება სჭირდება, მაგრამ მხოლოდ ეს ოქმს არ აჩერებს.</li>
+    <li><b>{{ PREQC_STATE.review }}:</b> ადამიანმა უნდა გადაამოწმოს.</li>
+    <li><b>{{ PREQC_STATE.pass }}:</b> გასასწორებელი და შენიშვნა არ არის.</li>
     <li><b>{{ PREQC_STATUS.unknown }} (UNKNOWN):</b> ხარვეზი არ არის — ავტომატურად შემოწმება ვერ შესრულდა.</li>
     <li><b>ბლოკირება (Hard Gate):</b> კრიტიკული ხარვეზის ნიშანია. ოფიციალურ QC პროცესს არ ცვლის და არ აჩერებს.</li>
-    <li><b>ქულა</b> მხოლოდ შიდა წესებს ასახავს, ამიტომ 100/100 და FAIL ერთად შესაძლებელია.</li>
+    <li><b>ქულა</b> მხოლოდ შიდა წესებს ასახავს, ამიტომ 100/100 და „{{ PREQC_STATE.fail }}“ ან „{{ PREQC_STATE.warn }}“ ერთად შესაძლებელია.</li>
   </ul>
 </details>
 <div class="card">
@@ -33,7 +34,7 @@
       {% for key in ['status','surveyor','code','day','page'] %}{% if p.get(key) %}<input type="hidden" name="{{ key }}" value="{{ p[key] }}">{% endif %}{% endfor %}
       <div class="filters">
       <div class="field"><label for="v-protocol">ოქმის ნომერი</label><input id="v-protocol" type="text" name="v_protocol" value="{{ p.get('v_protocol','') }}" inputmode="numeric"></div>
-      <div class="field"><label for="v-status">სტატუსი</label><select id="v-status" name="v_status"><option value="">ყველა</option>{% for key in ['fail','warn','review','pass'] %}<option value="{{ key }}" {% if p.get('v_status') == key %}selected{% endif %}>{{ PREQC_STATUS[key] }} ({{ key|upper }})</option>{% endfor %}</select></div>
+      <div class="field"><label for="v-status">სტატუსი</label><select id="v-status" name="v_status"><option value="">ყველა</option>{% for key in ['fail','warn','review','pass'] %}<option value="{{ key }}" {% if p.get('v_status') == key %}selected{% endif %}>{{ PREQC_STATE[key] }}</option>{% endfor %}</select></div>
       <div class="field"><label for="v-code">ხარვეზის კოდი</label><input id="v-code" type="text" name="v_code" value="{{ p.get('v_code','') }}" placeholder="მაგ. PRC-01" spellcheck="false" title="ზუსტი კოდი: ოფიციალური ან Validator-ის შიდა; ასოების ზომას მნიშვნელობა არ აქვს."></div>
       <div class="field"><label for="v-day">შემოწმების დღე (თბილისის დროით)</label><input id="v-day" type="date" name="v_day" value="{{ p.get('v_day','') }}"></div>
       <div class="filters-actions"><a class="btn btn-ghost" href="/preqc">გასუფთავება</a><button class="btn btn-primary" type="submit">ძებნა</button></div>
@@ -46,9 +47,9 @@
       <tbody>
         {% for row in validator_rows %}{% set payload = row.payload %}
         {% set result_url = "/preqc/received/" ~ row.validation_id if ctx.role == D.ADMIN or row.item_id is none else "/preqc/validator/" ~ row.item_id %}
-        <tr class="clickable pq-row-{{ payload.result.status }}" data-href="{{ result_url }}">
+        <tr class="clickable pq-row-{{ preqc_state(payload) }}" data-href="{{ result_url }}">
           <td data-label="ოქმი" class="mono"><div class="pq-proto"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a>{% if ctx.role == D.ADMIN and row.item_id is none %} {{ unlinked_tag() }}{{ link_reason(row.link) }}{% endif %}</div></td>
-          <td data-label="შედეგი"><div class="pq-result"><div class="pq-result-marks">{{ status_tag(payload.result.status) }}{% if payload.result.blocking %}{{ blocking_tag(short=true) }}{% endif %}</div>{% set counts = payload.result.counts %}{% if counts %}<div class="counters">{{ count_tag('fail', counts.fail) }}{{ count_tag('warn', counts.warn) }}{{ count_tag('unknown', counts.unknown) }}</div>{% endif %}{% if payload.result.blocking %}{% set why = payload.findings|selectattr('severity', 'equalto', 'fail')|selectattr('critical')|rejectattr('advisory')|list %}{% if why %}<div class="small pq-why">ბლოკირების მიზეზი: {% for f in why[:3] %}<code>{{ f.official_code or f.code }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if why|length > 3 %} და კიდევ {{ why|length - 3 }}{% endif %}</div>{% endif %}{% endif %}</div></td>
+          <td data-label="შედეგი"><div class="pq-result"><div class="pq-result-marks">{{ state_tag(payload) }}{% if payload.result.blocking %}{{ blocking_tag(short=true) }}{% endif %}</div>{% set counts = payload.result.counts %}{% if counts %}<div class="counters">{{ count_tag('fail', counts.fail) }}{{ count_tag('warn', counts.warn) }}{{ count_tag('unknown', counts.unknown) }}</div>{% endif %}{% if payload.result.blocking %}{% set why = payload.findings|selectattr('severity', 'equalto', 'fail')|selectattr('critical')|rejectattr('advisory')|list %}{% if why %}<div class="small pq-why">ბლოკირების მიზეზი: {% for f in why[:3] %}<code>{{ f.official_code or f.code }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if why|length > 3 %} და კიდევ {{ why|length - 3 }}{% endif %}</div>{% endif %}{% endif %}</div></td>
           <td data-label="ქულა">{{ score_value(payload.result) }}</td>
           <td data-label="შემოწმდა"><time class="mono" datetime="{{ payload.checked_at }}">{{ payload.checked_at|tbilisi_dt }}</time></td>
           <td class="nowrap"><a class="btn btn-secondary btn-sm" href="{{ result_url }}" aria-label="ოქმის {{ payload.protocol.protocol_number }} შედეგის გახსნა">გახსნა</a></td>

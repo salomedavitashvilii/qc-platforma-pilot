@@ -21,6 +21,29 @@ from functools import lru_cache
 from pathlib import Path
 
 SEV_ORDER = ("fail", "warn", "unknown", "pass")
+
+# ოქმის საჩვენებელი მდგომარეობა — Pre-QC Desktop-ის იგივე წესი და წარწერები (`store.presentation_state`, `pq-present.js` STATES).
+# გასაღებები შენახული სტატუსისაა (CSS, `v_status`): Desktop-ის manual = review, ready = pass.
+STATE_LABELS = {"fail": "გასასწორებელი", "warn": "შენიშვნა", "review": "ხელით შესამოწმებელი", "pass": "მზადაა"}
+
+
+def display_state(payload):
+    """fail / warn / review / pass — მხოლოდ საჩვენებლად; `result.status`, ქულა და blocking არ იცვლება და არ იწერება.
+
+    Validator-ის სტატუსი არაკრიტიკულ GIS / ანგარიშის ხარვეზს არ ასახავს (PASS/100 შენიშვნითაც), ამიტომ რაოდენობებიც ითვლება.
+    🔐 None რჩება None: საველე როლის „სტატუსი დაზუსტდება“ დამალულ ხარვეზს არ ამხელს (preqc_review.field_payload)."""
+    result = payload.get("result") or {}
+    status, counts = result.get("status"), result.get("counts") or {}
+    if status is None:
+        return None
+    if status == "fail" or counts.get("fail"):
+        return "fail"
+    if status == "warn" or counts.get("warn"):
+        return "warn"
+    if status == "review" or any(f.get("severity") == "unknown" and f.get("advisory") is False
+                                 for f in payload.get("findings") or ()):
+        return "review"
+    return "pass"
 _CODE_LIKE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _PICTO = re.compile("[←-⇿⌀-➿⬀-⯿️‍]|[\U0001F000-\U0010FFFF]")
 
