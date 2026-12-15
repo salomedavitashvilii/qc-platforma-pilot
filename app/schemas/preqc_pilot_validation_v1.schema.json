@@ -66,7 +66,7 @@
           "official_title": {"type": ["string", "null"], "maxLength": 200, "description": "Static catalogue title (no case data)."},
           "text": {
             "type": "object", "additionalProperties": false, "minProperties": 1,
-            "description": "Optional (2026-11-16). The Validator's own finding text, privacy-filtered on the Desktop (record_privacy.browser_finding: no owner, no person names) and again on receipt (preqc_text.scrub: no personal numbers, e-mails or surveyor names; cadastral codes masked). Absent -> the catalogue title is shown.",
+            "description": "Optional (2026-11-16). The Validator's own finding text, privacy-filtered on the Desktop (record_privacy.browser_finding: no owner, no person names) and again on receipt (preqc_text.scrub, since 2026-12-15: personal numbers, phones and e-mails masked in place; cadastral codes and the rest of the text kept). Absent -> the catalogue title is shown.",
             "properties": {
               "headline": {"type": "string", "minLength": 1, "maxLength": 200},
               "message": {"type": "string", "minLength": 1, "maxLength": 1500},
