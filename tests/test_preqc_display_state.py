@@ -14,17 +14,23 @@ from test_preqc_access import login
 from test_preqc_ui_marks import payload, receive_all, validator_rows
 
 
-def unknown(advisory):
-    return {"code": "GIS_FOUND", "severity": "unknown", "critical": False, "advisory": advisory,
+def found(severity, advisory=False, code="GIS_GAP"):
+    return {"code": code, "severity": severity, "critical": False, "advisory": advisory,
             "official_code": None, "official_title": None}
 
 
+def unknown(advisory):
+    return found("unknown", advisory, "GIS_FOUND")
+
+
+WARN, FAIL = found("warn"), found("fail", code="GIS_OVERLAP")
+
 # (protocol, stored status, score, counts, findings) → displayed state. The first case is the reported one: PASS/100 with one WARN.
 CASES = [
-    ("9100001", "pass", 100, (0, 1, 0), [], "warn"),
-    ("9100002", "pass", 100, (1, 0, 0), [], "fail"),
-    ("9100003", "warn", 80, (1, 2, 0), [], "fail"),
-    ("9100004", "review", 95, (0, 1, 1), [unknown(False)], "warn"),
+    ("9100001", "pass", 100, (0, 1, 0), [WARN], "warn"),
+    ("9100002", "pass", 100, (1, 0, 0), [FAIL], "fail"),
+    ("9100003", "warn", 80, (1, 1, 0), [WARN, FAIL], "fail"),
+    ("9100004", "review", 95, (0, 1, 1), [unknown(False), WARN], "warn"),
     ("9100005", "review", 95, (0, 0, 1), [unknown(False)], "review"),
     ("9100006", "pass", 100, (0, 0, 1), [unknown(False)], "review"),
     ("9100007", "pass", 100, (0, 0, 1), [unknown(True)], "pass"),
@@ -32,6 +38,12 @@ CASES = [
     ("9100009", "pass", 95, (0, 0, 0), [], "pass"),
     ("9100010", "fail", 60, (0, 0, 0), [], "fail"),
     ("9100011", "warn", 80, (0, 0, 0), [], "warn"),
+    # QA PR #61: the stored counters disagree with the findings → the findings decide, as on Desktop
+    ("9100012", "pass", 100, (0, 0, 0), [unknown(False)], "review"),                      # P2-01
+    ("9100013", "pass", 100, (0, 0, 0), [WARN], "warn"),                                  # P2-02
+    ("9100014", "pass", 100, (0, 0, 0), [WARN, FAIL], "fail"),                            # P2-02
+    ("9100015", "pass", 100, (0, 0, 0), [unknown(True)], "pass"),
+    ("9100016", "pass", 100, (1, 1, 0), [], "pass"),
 ]
 
 
@@ -53,8 +65,13 @@ def test_rule_and_payload_is_not_changed(case):
     assert display_state(p) == case[-1] and p == before
 
 
-def test_field_pending_status_stays_pending():
-    assert display_state({"result": {"status": None, "counts": {"fail": 0, "warn": 2, "unknown": 0}}, "findings": []}) is None
+@pytest.mark.parametrize("findings", [[], [WARN], [FAIL], [unknown(False)]])
+def test_field_pending_status_stays_pending(findings):
+    assert display_state({"result": {"status": None, "counts": {"fail": 0, "warn": 2, "unknown": 0}}, "findings": findings}) is None
+
+
+def test_counters_are_used_only_without_a_findings_list():
+    assert display_state({"result": {"status": "pass", "counts": {"fail": 0, "warn": 1, "unknown": 0}}}) == "warn"
 
 
 def test_detail_list_filter_counters_and_statistics_agree(db, people):

@@ -30,18 +30,23 @@ STATE_LABELS = {"fail": "გასასწორებელი", "warn": "შ�
 def display_state(payload):
     """fail / warn / review / pass — მხოლოდ საჩვენებლად; `result.status`, ქულა და blocking არ იცვლება და არ იწერება.
 
-    Validator-ის სტატუსი არაკრიტიკულ GIS / ანგარიშის ხარვეზს არ ასახავს (PASS/100 შენიშვნითაც), ამიტომ რაოდენობებიც ითვლება.
+    Validator-ის სტატუსი არაკრიტიკულ GIS / ანგარიშის ხარვეზს არ ასახავს (PASS/100 შენიშვნითაც), ამიტომ ხარვეზებიც ითვლება.
+    როგორც Desktop-ის `store.summary_counts`-ში, წყარო თვითონ `findings`-ია; `result.counts` — მხოლოდ თუ ჩამონათვალი არ არსებობს.
     🔐 None რჩება None: საველე როლის „სტატუსი დაზუსტდება“ დამალულ ხარვეზს არ ამხელს (preqc_review.field_payload)."""
     result = payload.get("result") or {}
-    status, counts = result.get("status"), result.get("counts") or {}
+    status, findings = result.get("status"), payload.get("findings")
     if status is None:
         return None
-    if status == "fail" or counts.get("fail"):
+    if isinstance(findings, list):
+        found = {f.get("severity") for f in findings}
+        manual = any(f.get("severity") == "unknown" and f.get("advisory") is False for f in findings)
+    else:
+        found, manual = {s for s, n in (result.get("counts") or {}).items() if n}, False
+    if status == "fail" or "fail" in found:
         return "fail"
-    if status == "warn" or counts.get("warn"):
+    if status == "warn" or "warn" in found:
         return "warn"
-    if status == "review" or any(f.get("severity") == "unknown" and f.get("advisory") is False
-                                 for f in payload.get("findings") or ()):
+    if status == "review" or manual:
         return "review"
     return "pass"
 _CODE_LIKE = re.compile(r"^[A-Z][A-Z0-9_]*$")

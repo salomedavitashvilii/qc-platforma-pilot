@@ -249,6 +249,7 @@ def test_validator_refresh_latest_and_legacy_preserved(db,people,item,setup):
         newer=copy.deepcopy(p); newer["validation_id"]="pqv1-"+"c"*40
         newer["checked_at"]="2026-11-04T00:00:00Z"
         newer["result"].update(status="pass",score=100,blocking=False,counts={"fail":0,"warn":0,"unknown":0})
+        newer["findings"]=[f for f in newer["findings"] if f["severity"]=="pass"]
         assert send(newer,t).status_code==201
         html=c.get("/preqc").text.split('<section id="validator-results"',1)[1].split("</section>",1)[0]
         assert "100/100" in html and "40/100" not in html

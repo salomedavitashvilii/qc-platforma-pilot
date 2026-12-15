@@ -77,7 +77,7 @@ def compute(db, ctx, f: dict) -> dict:
     ).with_only_columns(
         PreqcValidation.validation_id, PreqcValidation.checked_at,
         PreqcValidation.payload["protocol"]["protocol_number"].as_string(),
-        PreqcValidation.payload["result"],
+        PreqcValidation.payload["result"], PreqcValidation.payload["findings"],
         PreqcSurveyorLink.status, PreqcSurveyorLink.surveyor_id)
     if _date(f.get("date_from")):
         q = q.where(PreqcValidation.checked_at >= _date(f["date_from"]))
@@ -108,13 +108,9 @@ def compute(db, ctx, f: dict) -> dict:
         view = {v.validation_id: v.payload for v in preqc_review.for_ctx(db, ctx, db.scalars(
             select(PreqcValidation).where(PreqcValidation.validation_id.in_([r[0] for r in rows]))).all())}
     else:
-        # ხარვეზები მხოლოდ იქ იკითხება, სადაც შედეგს ისინი წყვეტს: არც FAIL, არც WARN, მაგრამ UNKNOWN არის
-        ask = [r[0] for r in rows if (r[3].get("counts") or {}).get("unknown") and display_state({"result": r[3]}) == "pass"]
-        found = dict(db.execute(select(PreqcValidation.validation_id, PreqcValidation.payload["findings"])
-                                .where(PreqcValidation.validation_id.in_(ask))).all()) if ask else {}
-        view = {r[0]: {"result": r[3], "findings": found.get(r[0])} for r in rows}
+        view = {r[0]: {"result": r[3], "findings": r[4]} for r in rows}
     rows = [(vid, at, proto, display_state(view[vid]), view[vid]["result"]["counts"]["unknown"], ls, sid)
-            for vid, at, proto, _r, ls, sid in rows]
+            for vid, at, proto, _r, _f, ls, sid in rows]
     for vid, _at, proto, status, unknown, link_status, sid in rows:
         owners = {matched[r] for r in refs_of[vid] if r in matched} | named.get(vid, set())
         if not owners and ctx.role == D.ADMIN and link_status == "matched" and sid is not None:

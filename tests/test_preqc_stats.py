@@ -22,6 +22,7 @@ def send(db, token, protocol, name=None, status="fail", unknown=1, seed="a"):
     p["protocol"]["protocol_number"] = protocol
     p["result"]["status"] = status
     p["result"]["counts"] = {"fail": int(status == "fail"), "warn": int(status == "warn"), "unknown": unknown}
+    p["findings"] = [f for f in p["findings"] if f["severity"] in ("pass", status)]
     if name is not None:
         p["protocol"]["surveyor_name"] = name
     I.receive(db, p, p["validation_id"], token)
