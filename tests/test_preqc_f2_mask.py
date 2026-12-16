@@ -1,6 +1,7 @@
-"""The three mask gaps found on 2026-12-16 and scripts/mask_f2_notes.py. Invented numbers only."""
+"""The mask gaps found on 2026-12-16, scripts/mask_f2_notes.py and the Desktop → Hosted F2 resend. Invented numbers only."""
 import copy
 import datetime as dt
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -63,6 +64,91 @@ def test_gaps_are_masked_and_the_rest_stays(raw, masked):
 ])
 def test_work_identifiers_cadastral_codes_and_neighbouring_numbers_stay(kept):
     assert T.mask(kept) == kept
+
+
+# QA PR #63: one number broken at any place. Labels × separators × positions 1 … 10
+PERSON = ["პ/ნ", "პ.ნ.", "პირადი ნომერი", "პირადი ნომერი:", "პირადი №"]
+IDENT = ["საიდენტიფიკაციო ნომერი", "საიდენტიფიკაციო ნომერი:", "საიდენტიფიკაციო №", "მოქალაქის საიდენტიფიკაციო ნომერი -"]
+NEAR = {"space": " ", "nbsp": "\u00a0", "thin": "\u202f", "hyphen": "-", "nb-hyphen": "\u2011"}
+WIDE = {"spaces": "   ", "tab": "\t", "spaced-hyphen": " - ", "en-dash": "\u2013", "spaced-dash": " \u2014 ", "soft-hyphen": "\u00ad",
+        "line": "\n", "crlf": " \r\n  ", "hyphen-line": "-\n", "spaced-hyphen-line": " - \n ", "soft-hyphen-line": "\u00ad\n"}
+NUMBERS = [PID, "23456789012", "51234567890"]                     # 0…, a company-like head, a phone-like head
+
+
+@pytest.mark.parametrize("sep", [*NEAR.values(), *WIDE.values()], ids=[*NEAR, *WIDE])
+@pytest.mark.parametrize("label", PERSON + IDENT)
+def test_a_labelled_number_is_masked_wherever_it_is_broken(label, sep):
+    for number in NUMBERS:
+        for i in range(1, 11):
+            raw = f"{label} {number[:i]}{sep}{number[i:]}, ოქმი 9100001"
+            assert T.mask(raw) == f"{label} {T.PID_MASK}, ოქმი 9100001", (number, i)
+
+
+@pytest.mark.parametrize("sep", NEAR.values(), ids=NEAR)
+@pytest.mark.parametrize("label", ["მესაკუთრე", "ოქმი 9100001, მესაკუთრე", ""])
+def test_an_unlabelled_number_on_one_line_is_masked_wherever_it_is_broken(label, sep):
+    for number in NUMBERS:
+        for i in range(1, 11):
+            assert T.mask(f"{label} {number[:i]}{sep}{number[i:]}.") == f"{label} {T.PID_MASK}.", (number, i)
+
+
+@pytest.mark.parametrize("sep", [*NEAR.values(), *WIDE.values()], ids=[*NEAR, *WIDE])
+@pytest.mark.parametrize("label", ["ს/კ", "ს.კ.", "საიდენტიფიკაციო კოდი:"])
+def test_after_a_company_label_only_a_possible_company_code_stays(label, sep):
+    """9 + 2: a code that starts with 0 does not exist → a broken personal number. Every other break is masked anyway."""
+    for i in range(1, 11):
+        assert T.mask(f"{label} {PID[:i]}{sep}{PID[i:]}") == f"{label} {T.PID_MASK}", i
+        assert (T.mask(f"{label} 23456789012"[:len(label) + 1 + i] + sep + "23456789012"[i:]) == f"{label} {T.PID_MASK}") == (i != 9), i
+
+
+@pytest.mark.parametrize("sep", ["", " ", "-", "   ", " - ", "\n", "-\n"])
+@pytest.mark.parametrize("label", ["ოქმი", "განცხადების ნომერი", "საქმე №", "რეესტრის ნომერი:", "განცხადების საიდენტიფიკაციო ნომერი"])
+def test_a_work_number_is_never_masked_wherever_it_is_broken(label, sep):
+    for i in range(1, 11):
+        raw = f"{label} {PID[:i]}{sep}{PID[i:]}"
+        assert T.mask(raw) == raw, i
+
+
+BESIDE = ["12 მაისი", "12 მაისს", "1 მარტი", "12-მაისის", "31 დეკემბერი", "12/05/2026", "12-05-2026", "12:30", "45 კვ.მ", "45 მ²",
+          "12 მეტრი", "12 ჰა", "45 %"]
+
+
+@pytest.mark.parametrize("sep", [" ", "\u00a0", "\n"], ids=["space", "nbsp", "line"])
+@pytest.mark.parametrize("beside", BESIDE)
+@pytest.mark.parametrize("code", ["ს/კ 205123456", "საიდენტიფიკაციო კოდი: 505123456", "საიდენტიფიკაციო ნომერი 205123456"])
+def test_a_date_time_or_size_next_to_a_code_stays(code, beside, sep):
+    raw = f"{code}{sep}{beside}, ნაკვეთი 99.88.77.066.055"
+    assert T.mask(raw) == raw
+
+
+@pytest.mark.parametrize("raw, masked", [
+    ("დარეკეთ 599000001 12 მაისი", f"დარეკეთ {T.NUMBER_MASK} 12 მაისი"),                 # the phone alone, the date stays
+    ("ტელ 599 000 001 12:30", f"ტელ {T.PHONE_MASK} 12:30"),
+    ("პირადი ტელ: 599000001 12 მაისი", f"პირადი ტელ: {T.PHONE_MASK} 12 მაისი"),
+    ("ნახაზი 9100001 2026 წელი", "ნახაზი 9100001 2026 წელი"),
+    ("საიდენტიფიკაციო ნომერი 9100001 2026 წლის", "საიდენტიფიკაციო ნომერი 9100001 2026 წლის"),
+    ("პირადი საქმე 9100001 2026 წელი", "პირადი საქმე 9100001 2026 წელი"),
+    ("ფართობი 123456 12345 კვ.მ", "ფართობი 123456 12345 კვ.მ"),
+    ("ოთახი 100 12-05-2026, 12-05-2026 100, 2026-05-12 100", "ოთახი 100 12-05-2026, 12-05-2026 100, 2026-05-12 100"),
+    # a surname is neither a month nor a unit; 45 is not a day; a personal label always wins
+    ("მესაკუთრე 000000000 19 მაისურაძე", f"მესაკუთრე {T.PID_MASK} მაისურაძე"),
+    ("საიდენტიფიკაციო ნომერი 000000000 19 მეტრეველი", f"საიდენტიფიკაციო ნომერი {T.PID_MASK} მეტრეველი"),
+    ("მესაკუთრე 000000 00019 ლარისა", f"მესაკუთრე {T.PID_MASK} ლარისა"),
+    ("საიდენტიფიკაციო ნომერი 000000000 45 მაისი", f"საიდენტიფიკაციო ნომერი {T.PID_MASK} მაისი"),
+    ("პ/ნ 000000000 19 მაისს", f"პ/ნ {T.PID_MASK} მაისს"),
+    ("პირადი ნომერი \u2013 000000000 \u2013 19", f"პირადი ნომერი \u2013 {T.PID_MASK}"),
+    ("საიდენტიფიკაციო ნომერი 000\n000\n00019", "საიდენტიფიკაციო ნომერი 000\n000\n00019"),      # two breaks: the script reports it
+])
+def test_only_the_personal_value_is_masked_next_to_other_numbers(raw, masked):
+    assert T.mask(raw) == masked and T.mask(masked) == masked
+
+
+def test_mask_is_linear_on_hostile_text():
+    import time
+    t = time.perf_counter()
+    for raw in ("1 " * 60000, "1" + " " * 120000 + "2", "პ/ნ " + "1 - \n" * 20000, "1   " * 30000):
+        T.mask(raw)
+    assert time.perf_counter() - t < 10
 
 
 def test_a_phone_is_not_joined_with_the_next_line():
@@ -193,3 +279,53 @@ def test_script_keeps_company_code_and_date_and_masks_a_hyphenated_number(db, no
     after = state(db)
     assert after[0][a] == before[0][a] and after[0][c] == before[0][c]
     assert json.loads(after[0][b][0]) == f"პ/ნ {T.PID_MASK}, ოქმი 9100001"
+
+
+def test_script_masks_9_plus_2_and_reports_what_stays_open(db, notes, capsys):
+    """QA PR #63: „საიდენტიფიკაციო ნომერი“ + 9 + 2 through the script; the neighbouring date is neither changed nor reported."""
+    texts = {"a": "საიდენტიფიკაციო ნომერი 000000000 19, ოქმი 9100001", "b": "საიდენტიფიკაციო ნომერი 000000000\n19",
+             "c": "საიდენტიფიკაციო ნომერი 205123456 12 მაისი", "d": "ს/კ 205123456 78", "e": "მესაკუთრე 000000 \u2013 00019"}
+    vid = {k: add(db, n, t) for n, (k, t) in enumerate(texts.items(), 11)}
+    before = state(db)
+    assert S.main([]) == 0
+    changed, left = capsys.readouterr().out.split("still open)")
+    assert "to change: 5" in changed and vid["a"] in changed and vid["b"] in changed
+    assert left.startswith(": 2") and vid["d"] in left and vid["e"] in left and vid["c"] not in changed + left
+    assert S.main(["--apply", "--expect", "5", "--expect-left", "2"]) == 0
+    after = state(db)
+    assert json.loads(after[0][vid["a"]][0]) == f"საიდენტიფიკაციო ნომერი {T.PID_MASK}, ოქმი 9100001"
+    assert json.loads(after[0][vid["b"]][0]) == f"საიდენტიფიკაციო ნომერი {T.PID_MASK}"
+    assert all(after[0][vid[k]] == before[0][vid[k]] for k in "cde")
+
+
+# ── Desktop → Hosted: the same mask on both sides ──────────────────────────────────────────────────
+def desktop_f2(vid, text, mask):
+    """= Desktop receiver_payload.f2(): mask first, then char_count and SHA-256 of the masked text."""
+    t = mask(text)
+    return {"schema_version": "preqc.pilot.f2.v1", "validation_id": vid, "state": "present", "text": t, "char_count": len(t),
+            "text_sha256": hashlib.sha256(t.encode("utf-8", "surrogatepass")).hexdigest()}
+
+
+@pytest.mark.parametrize("raw", ["პ/ნ 000000\n00019, ოქმი 9100001", "საიდენტიფიკაციო ნომერი 000000000 19", "პ/ნ 000\u00a00000\u00a00019"])
+def test_desktop_with_the_same_mask_new_note_and_resend_of_a_masked_old_note(db, notes, raw):
+    def put(vid, mask, text=raw):
+        return F2.receive(db, desktop_f2(vid, text, mask), vid, vid, db.get(PreqcValidation, vid).token_id)
+
+    def outdated(t):                                              # a Desktop whose mask does not know this form yet
+        return t
+    old = add(db, 11, raw)                                        # received before the update, open
+    assert S.main(["--apply", "--expect", "4", "--expect-left", "0"]) == 0
+    stored = state(db)[0][old]
+    assert json.loads(stored[0]) == T.mask(raw) != raw
+    assert put(old, T.mask) is True                               # updated Desktop: the same note, no 409
+    for mask, text in ((outdated, raw), (T.mask, raw + " შეცვლილი"), (T.mask, raw.replace("19", "27") + ".")):
+        with pytest.raises(HTTPException) as e:                   # 🔒 different content is never accepted silently
+            put(old, mask, text)
+        assert e.value.status_code == 409
+    assert state(db)[0][old] == stored
+
+    new = add(db, 12, "ღია")
+    db.delete(db.get(PreqcF2Note, new))
+    db.commit()
+    assert put(new, T.mask) is False and put(new, T.mask) is True        # a new note: stored masked, resend = duplicate
+    assert json.loads(state(db)[0][new][0]) == T.mask(raw)
