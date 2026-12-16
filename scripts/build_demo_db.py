@@ -87,7 +87,11 @@ def main_checkout(root: Path) -> Path:
 
 
 def default_out() -> Path:
-    return main_checkout(ROOT).parent / "qc-demo-data"
+    """T-043 §13 (2026-11-25): QCP_DATA_DIR თუ დაყენებულია — ის (migrate / dist_token / run_local იმავეს კითხულობენ,
+    worktree-შიც); სხვა შემთხვევაში — <მთავარის მშობელი>/qc-demo-data. დაცვები (check_target / prepare_target:
+    რეალური / git / ბმული; გადაწერა მხოლოდ --force-ით და მხოლოდ დემოდ მონიშნულზე) — უცვლელი."""
+    env = os.environ.get("QCP_DATA_DIR", "").strip()
+    return Path(env) if env else main_checkout(ROOT).parent / "qc-demo-data"
 
 
 def _known_real() -> list[Path]:

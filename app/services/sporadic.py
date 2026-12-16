@@ -23,6 +23,8 @@ from collections import Counter
 import openpyxl
 from sqlalchemy import select
 
+from . import cad_guard as G
+
 from .. import domain as D
 from ..models import QcEvent, QcItem, SporadicImport, User
 from .directory import NOT_FIELD, UNSORTED, FieldDirectory
@@ -129,8 +131,15 @@ def prepare(db, rows, params, today=None) -> dict:
     existing = {(i.protocol_number, i.cadcode): i for i in db.scalars(
         select(QcItem).where(QcItem.protocol_number.in_([r["protocol"] for r in sel] or ["-"])))}
     convert, ready = [], []
+    by_code, seen_codes = G.existing_by_code(db, [r["cadcode"] for r in sel]), set()   # T-043
     for r in sel:
         it = existing.get((r["protocol"], r["cadcode"]))
+        nc = G.norm_code(r["cadcode"])
+        if it is None and (nc in by_code or nc in seen_codes):
+            funnel["already"] += 1                     # T-043: კოდი უკვე განაწილებულია (სხვა ოქმით) / ფაილში მეორდება
+            funnel["other_protocol"] += 1
+            continue
+        seen_codes.add(nc)
         if it is None:
             ready.append(r)
         elif it.kind == D.SYSTEMATIC and it.state == D.PENDING and not it.is_legacy:
@@ -195,6 +204,7 @@ def prepare(db, rows, params, today=None) -> dict:
         "counts": {"rows": len(rows), "with_day": funnel["with_day"], "day_ok": funnel["day_ok"],
                    "call_status": funnel["call_status"], "open_status": funnel["open_status"],
                    "tr_name": funnel["tr_name"], "already": funnel["already"], "archived": funnel["archived"],
+                   "other_protocol": funnel["other_protocol"],
                    "convert": len(convert), "missing": len(missing), "not_field": 0,
                    "without_surveyor": len(not_field),     # ამზომველი ვერ მოიძებნა — ნაწილდება, ამზომველს QC ირჩევს
                    "unsorted": len(unsorted), "ready": len(ok), "assigned": len(out_rows),
@@ -336,6 +346,8 @@ P_NO_SURVEYOR = "ამზომველი არ არის მითით
 P_UNKNOWN = "ამზომველი ვერ მოიძებნა პლატფორმის მომხმარებლებში / Field Group-ში"
 P_NO_MANAGER = "ამზომველის საველე მენეჯერი ვერ დადგინდა"
 P_OVERFLOW = "ოპერატორების მითითებულ რაოდენობაში არ ჩაეტია"
+P_EXISTS_OTHER = "საკადასტრო კოდი უკვე განაწილებულია სხვა ოქმით — ახალი არ შეიქმნება"            # T-043
+P_DUP_CODE = "ფაილში ერთი საკადასტრო კოდი რამდენიმე ოქმითაა — არცერთი არ შეიქმნება"              # T-043
 
 
 def _protocol(v):
@@ -396,12 +408,22 @@ def prepare_list(db, rows, params) -> dict:
             continue
         seen.add(k)
         valid.append(r)
+    # T-043: ერთი (ნორმალიზებული) კოდი ფაილში რამდენიმე ოქმით → ორაზროვანია, არცერთი
+    by_nc = {}
+    for r in valid:
+        by_nc.setdefault(G.norm_code(r["cadcode"]), set()).add(r["protocol"])
+    multi = {nc for nc, ps in by_nc.items() if len(ps) > 1}
+    problems += [_problem(r, P_DUP_CODE) for r in valid if G.norm_code(r["cadcode"]) in multi]
+    valid = [r for r in valid if G.norm_code(r["cadcode"]) not in multi]
     existing = {(i.protocol_number, i.cadcode): i for i in db.scalars(
         select(QcItem).where(QcItem.protocol_number.in_([r["protocol"] for r in valid] or ["-"])))}
+    by_code = G.existing_by_code(db, [r["cadcode"] for r in valid])
     ready, convert = [], 0
     for r in valid:
         it = existing.get((r["protocol"], r["cadcode"]))
-        if it is None:
+        if it is None and G.norm_code(r["cadcode"]) in by_code:
+            problems.append(_problem(r, P_EXISTS_OTHER))
+        elif it is None:
             ready.append(r)
         elif it.kind == D.SYSTEMATIC and it.state == D.PENDING and not it.is_legacy:
             r["convert_item_id"] = it.id                  # სისტემურში გაუვლელი → სპორადულში (არსებული წესი)
@@ -453,8 +475,10 @@ def prepare_list(db, rows, params) -> dict:
     reasons = Counter(p["reason"] for p in problems)
     preview = {
         "mode": "list", "token": uuid.uuid4().hex, "seed": seed, "params": dict(params),
-        "counts": {"rows": len(rows), "valid": len(valid), "empty": reasons[P_EMPTY], "duplicates": reasons[P_DUP],
-                   "already": reasons[P_EXISTS] + reasons[P_EXISTS_LEGACY] + reasons[P_EXISTS_ARCHIVED],
+        "counts": {"rows": len(rows), "valid": len(valid), "empty": reasons[P_EMPTY],
+                   "duplicates": reasons[P_DUP] + reasons[P_DUP_CODE],
+                   "already": reasons[P_EXISTS] + reasons[P_EXISTS_LEGACY] + reasons[P_EXISTS_ARCHIVED]
+                   + reasons[P_EXISTS_OTHER], "other_protocol": reasons[P_EXISTS_OTHER],
                    "archived": reasons[P_EXISTS_ARCHIVED], "convert": convert,
                    "unknown_surveyor": 0, "without_surveyor": without_surveyor,   # აღარ არის პრობლემა — ნაწილდება
                    "no_manager": reasons[P_NO_MANAGER], "overflow": reasons[P_OVERFLOW],
@@ -492,6 +516,7 @@ def confirm(db, token, user, role, filename=None, audit_fn=None) -> SporadicImpo
         if preview.get("blocked"):                     # ჩუმი ნაწილობრივი დადასტურება — არა (სალომე, 2026-11-17)
             raise ValueError(preview["blocked"])
         try:
+            G.begin_locked(db, "sporadic")             # 🔐 T-043: საერთო საკეტი — საბოლოო შემოწმებამდე, commit-მდე
             imp = _confirm(db, preview, user, role, filename)
             if audit_fn is not None:
                 audit_fn(imp)
@@ -507,7 +532,8 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
     user_ids = {uid for (uid,) in db.execute(select(User.id))}
     now_exists = {(p, c) for p, c in db.execute(select(QcItem.protocol_number, QcItem.cadcode).where(
         QcItem.protocol_number.in_([r["protocol"] for r in preview["rows"]] or ["-"])))}
-    skipped = 0
+    skipped = skipped_cadcode = 0
+    taken = set(G.existing_by_code(db, [r["cadcode"] for r in preview["rows"]]))       # T-043: ერთი მოთხოვნა
     imp = SporadicImport(created_by_id=user.id, filename=filename, params=preview["params"],
                          summary={"counts": preview["counts"], "operators": preview["operators"],
                                   "days": preview["days"], "mode": preview.get("mode", "full")})
@@ -533,6 +559,7 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
             if item.surveyors:                         # არსებულ ოქმს ამზომველი უკვე ჰყავს — ნიშანი არ სჭირდება
                 meta = {k: v for k, v in meta.items() if k not in ("surveyor_unresolved", "file_surveyor")}
             item.sporadic_meta = meta
+            taken.add(G.norm_code(item.cadcode))       # არსებული ოქმი (ახალი არ იქმნება) — ამ batch-ში კოდი დაკავებულია
             db.add(QcEvent(item_id=item.id, at=now, actor_id=user.id, actor_role=role,
                            action="converted_to_sporadic", from_state=D.PENDING,
                            to_state=D.PENDING, data={"import": imp.id, "operator": r["operator"]}))
@@ -540,6 +567,11 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
             if (r["protocol"], r["cadcode"]) in now_exists:     # გადახედვის შემდეგ დაემატა — დუბლიკატი არა
                 skipped += 1
                 continue
+            nc = G.norm_code(r["cadcode"])
+            if nc in taken:                            # T-043: კოდი უკვე განაწილებულია (სხვა ოქმით / სხვა გზით / batch-ში)
+                skipped_cadcode += 1
+                continue
+            taken.add(nc)
             item = QcItem(protocol_number=r["protocol"], cadcode=r["cadcode"], kind=D.SPORADIC,
                           block_key=algo.block_key(r["cadcode"]), zone=r["zone"],
                           sector=algo.sector_of(r["cadcode"]), field_status=r["field_status"],
@@ -556,7 +588,7 @@ def _confirm(db, preview, user, role, filename) -> SporadicImport:
                            data={"sporadic_import": imp.id, "operator": r["operator"]}))
         n += 1
     imp.item_count = n
-    imp.summary = {**imp.summary, "skipped_at_confirm": skipped}
+    imp.summary = {**imp.summary, "skipped_at_confirm": skipped, "skipped_cadcode": skipped_cadcode}
     return imp
 
 
