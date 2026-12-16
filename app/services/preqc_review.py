@@ -34,6 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from .. import config
 from .. import domain as D
 from ..models import AuditLog, PreqcValidation, Setting, User
 from ..security import audit
@@ -227,6 +228,7 @@ CUTOFF_KEY = "preqc_review_cutoff"
 CUTOFF_ACTION = "preqc_review_cutoff"
 ARCHIVE_BELOW = 7
 CUTOFF_SET = "ძველი რიგი უკვე დაარქივებულია — ზღვარი მეორედ არ დგება."
+CUTOFF_HIDDEN = "ძველი შედეგები დამალულია — არქივირება არ შესრულდა, არაფერი შეცვლილა."
 
 
 def cutoff(db):
@@ -255,6 +257,10 @@ def legacy(cut, payload, checked_at) -> bool:
 def set_cutoff(db, user, request=None) -> int:
     """Admin: ერთჯერადი ზღვარი = max(ახლა, უახლესი შენახული checked_at) — ყველა უკვე მიღებული (მომავალი თარიღით
     მოსულიც) ზღვრამდე ხვდება. აბრუნებს დაარქივებული ხარვეზების რაოდენობას. ValueError(CUTOFF_SET) — უკვე დაყენებულია."""
+    # 🕒 QCP_PREQC_RESULTS_SINCE ჩართულია: დამალული ხარვეზები არ არქივდება (ადრე გახსნილი ჩანართიდანაც) — ეს კვალი
+    #    პარამეტრის მოხსნის შემდეგაც დარჩებოდა
+    if config.PREQC_RESULTS_SINCE is not None:
+        raise ValueError(CUTOFF_HIDDEN)
     if db.get(Setting, CUTOFF_KEY) is not None:
         raise ValueError(CUTOFF_SET)
     before = _proposed(db)
@@ -459,8 +465,9 @@ def suspicious(db, status="pending", page=1, size=30) -> dict:
     from .preqc_ingest import link_statuses
     from ..models import QcItem
     status = status if status in STATES else "pending"
-    vals = db.scalars(select(PreqcValidation).order_by(PreqcValidation.checked_at.desc(),
-                                                       PreqcValidation.validation_id.desc())).all()
+    from .preqc_ingest import period
+    vals = db.scalars(select(PreqcValidation).where(period()).order_by(PreqcValidation.checked_at.desc(),
+                                                                       PreqcValidation.validation_id.desc())).all()
     # 🕒 აქტიური რიგი („მოლოდინში“) — მხოლოდ ოქმის მიმდინარე ვალიდაცია (preqc_ingest.current_only). ჩანაცვლებულის
     #    გადაუწყვეტელი ხარვეზი აღარ ფასდება; დამტკიცებული / უარყოფილი / არქივი — ისტორია, უცვლელად. audit_log არ იცვლება.
     from .preqc_ingest import current_only
@@ -541,7 +548,8 @@ def decide(db, user, fid, op, version, text=None, reason=None, request=None) -> 
     vid, index = parse_id(fid)
     row = db.get(PreqcValidation, vid) if vid else None
     findings = (row.payload.get("findings") or []) if row else []
-    if row is None or not 0 <= index < len(findings):
+    from .preqc_ingest import in_period
+    if row is None or not in_period(row.checked_at) or not 0 <= index < len(findings):   # დამალული ძველი შედეგი → 404
         raise LookupError("ხარვეზი ვერ მოიძებნა.")
     f = findings[index]
     state, _, _, rev = _state(rule_of(rules(db), f.get("code")), f, row.checked_at, decisions(db, [vid]).get((vid, index)),
