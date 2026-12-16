@@ -34,6 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from .. import config
 from .. import domain as D
 from ..models import AuditLog, PreqcValidation, Setting, User
 from ..security import audit
@@ -227,6 +228,7 @@ CUTOFF_KEY = "preqc_review_cutoff"
 CUTOFF_ACTION = "preqc_review_cutoff"
 ARCHIVE_BELOW = 7
 CUTOFF_SET = "ძველი რიგი უკვე დაარქივებულია — ზღვარი მეორედ არ დგება."
+CUTOFF_HIDDEN = "ძველი შედეგები დამალულია — არქივირება არ შესრულდა, არაფერი შეცვლილა."
 
 
 def cutoff(db):
@@ -255,6 +257,10 @@ def legacy(cut, payload, checked_at) -> bool:
 def set_cutoff(db, user, request=None) -> int:
     """Admin: ერთჯერადი ზღვარი = max(ახლა, უახლესი შენახული checked_at) — ყველა უკვე მიღებული (მომავალი თარიღით
     მოსულიც) ზღვრამდე ხვდება. აბრუნებს დაარქივებული ხარვეზების რაოდენობას. ValueError(CUTOFF_SET) — უკვე დაყენებულია."""
+    # 🕒 QCP_PREQC_RESULTS_SINCE ჩართულია: დამალული ხარვეზები არ არქივდება (ადრე გახსნილი ჩანართიდანაც) — ეს კვალი
+    #    პარამეტრის მოხსნის შემდეგაც დარჩებოდა
+    if config.PREQC_RESULTS_SINCE is not None:
+        raise ValueError(CUTOFF_HIDDEN)
     if db.get(Setting, CUTOFF_KEY) is not None:
         raise ValueError(CUTOFF_SET)
     before = _proposed(db)

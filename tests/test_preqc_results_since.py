@@ -153,3 +153,22 @@ def test_direct_map_and_f2_links(db, people, item, old, monkeypatch):
         assert codes() == (200, 200)
         start(monkeypatch)
         assert codes() == (404, 404)
+
+
+def test_archive_form_from_an_open_tab_is_refused_while_hidden(db, people, item, old, monkeypatch):
+    base = "/admin/preqc-suspicious"
+
+    def writes():
+        db.expire_all()
+        return db.get(Setting, "preqc_review_cutoff"), db.scalar(select(func.count(AuditLog.id)))
+    with login(people["admin"], D.ADMIN) as c:
+        before, page = writes(), c.get(base).text
+        assert before[0] is None and f'action="{base}/cutoff"' in page                    # the tab opened before the filter
+        start(monkeypatch)
+        r = c.post(base + "/cutoff", headers=SAME, follow_redirects=False)
+        assert r.status_code == 303 and "err=" in r.headers["location"] and "ok=" not in r.headers["location"]
+        assert writes() == before
+        monkeypatch.setattr(config, "PREQC_RESULTS_SINCE", None)
+        assert c.get(base).text == page                                                   # still pending, nothing archived
+        assert c.post(base + "/cutoff", headers=SAME, follow_redirects=False).status_code == 303
+        assert writes()[0] is not None                                                    # without the filter it works as before
