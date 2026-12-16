@@ -12,7 +12,8 @@ layer, applied on receipt **before** the payload is stored or digested (so a res
     unclear type → [ნომერი] (safe default, the rest of the text stays);
   • a number labelled as a work identifier right before it — ს/კ, საიდენტიფიკაციო, განცხადება / განაცხადი, ოქმი,
     საქმე, რეესტრი, საკადასტრო — stays as written (a „პ/ნ / პირადი“ or „ტელ / მობ“ label always masks);
-    ს/კ and საიდენტიფიკაციო do not protect an 11-digit number: a company code has 9 digits, 11 is a person's
+    ს/კ and საიდენტიფიკაციო do not protect an 11-digit number: a company code has 9 digits, 11 is a person's; a 9-digit
+    code followed by a separate number or date („ს/კ 505123456 12 მაისი“) stays
     („განცხადების / ოქმის საიდენტიფიკაციო ნომერი“ stays);
   • cadastral codes, dates, areas and other numbers stay as written; person names stay (access rules decide who sees them);
   • control characters and pictographs removed, whitespace collapsed, each field cut to the schema limit.
@@ -30,7 +31,7 @@ _EMAIL = re.compile(r"[^\s@<>()\[\]\"']+@[^\s@<>()\[\]\"']+\.[A-Za-z]{2,}")     
 # right before it, no digit or ".<digit>" right after it. A "." after a letter is fine: „ტელ.599…“, „პ.ნ.0100…“ (Duet QA)
 _SPACE = " \u00a0\u2007\u2009\u202f"                                            # a no-break / thin space reads as a space
 _SEP = "[" + _SPACE + r"\-]?"
-_BREAK = "[" + _SPACE + r"\t]*\r?\n[" + _SPACE + r"\t]*"
+_BREAK = "[" + _SPACE + r"\t]*(?:[\-\u00ad\u2010\u2011][" + _SPACE + r"\t]*)?\r?\n[" + _SPACE + r"\t]*"   # also a hyphenated line end
 _EDGE_L, _EDGE_R = r"(?<!\d)(?<!\d\.)", r"(?!\d|\.\d)"
 _PID = re.compile(_EDGE_L + r"\d(?:" + _SEP + r"\d){10}" + _EDGE_R)
 _PID_BROKEN = re.compile(_EDGE_L + r"\d(?:(?:" + _BREAK + "|" + _SEP + r")\d){10}" + _EDGE_R)
@@ -47,6 +48,7 @@ _WORK_LABEL = re.compile(r"(?:ს/კ|ს\.\s?კ\.?|საიდენტიფ
 _WORK_WORD = r"(?:განცხადებ|განაცხად|ოქმ|საქმ|რეესტრ|საკადასტრო)"
 _WORK_ONLY = re.compile(_WORK_WORD + _WORD + r"(?:" + _GAP + r"საიდენტიფიკაციო)?(?:" + _GAP + r"(?:ნომ|კოდ)[^\W\d]*)?"
                         + _GAP + r"$", re.IGNORECASE)                          # a work label without ს/კ, საიდენტიფიკაციო
+_MONTH = re.compile(r"\s+(?:იანვ|თებერ|მარტ|აპრილ|მაის|ივნის|ივლის|აგვისტ|სექტემბ|ოქტომბ|ნოემბ|დეკემბ)")
 _PERSON_LABEL = re.compile(r"(?:პ/ნ|პ\.ნ\.?|პირად)" + _WORD + r"(?:" + _GAP + r"[^\W\d]+){0,2}" + _GAP + r"$",
                            re.IGNORECASE)
 _PHONE_LABEL = re.compile(r"(?:ტელ|მობ|tel|phone|mob)" + _WORD + r"(?:" + _GAP + r"[^\W\d]+){0,2}" + _GAP + r"$",
@@ -70,8 +72,18 @@ def _work_id(m):
     return bool(_WORK_LABEL.search(before)) and not _PERSON_LABEL.search(before) and not _PHONE_LABEL.search(before)
 
 
+def _code_and_date(m):
+    """„505123456 12 მაისი“, „505 123 456 12 მაისი“: nine digits, then a separate day and its month."""
+    return bool(re.search(r"(?:\d\D*){9}(?<!\d)\d\d$", m.group(0)) and _MONTH.match(m.string, m.end()))
+
+
+def _company(m):
+    """Under an identification label: a complete 9-digit company code and a separate two-digit number after it."""
+    return bool(re.match(r"\d{9}\D", m.group(0))) or _code_and_date(m)
+
+
 def _pid(m):
-    return m.group(0) if _work_id(m) and _WORK_ONLY.search(_before(m)) else PID_MASK
+    return m.group(0) if _work_id(m) and (_WORK_ONLY.search(_before(m)) or _company(m)) else PID_MASK
 
 
 def _pid_broken(m):

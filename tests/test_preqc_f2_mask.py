@@ -31,10 +31,17 @@ PID, N = "00000000019", "\u00a0"
     ("პ/ნ 000000\n00019, ნახაზი", f"პ/ნ {T.PID_MASK}, ნახაზი"),
     ("პირადი ნომერი: 000 000 \r\n 00019\nოქმი 9100001", f"პირადი ნომერი: {T.PID_MASK}\nოქმი 9100001"),
     ("საიდენტიფიკაციო ნომერი 000000\n00019", f"საიდენტიფიკაციო ნომერი {T.PID_MASK}"),
+    # QA PR #63: hyphenated at the end of the line
+    ("პ/ნ 000000-\n00019, ნახაზი", f"პ/ნ {T.PID_MASK}, ნახაზი"),
+    ("პირადი ნომერი 000000 - \r\n 00019", f"პირადი ნომერი {T.PID_MASK}"),
+    ("პირადი ნომერი 000000\u00ad\n00019", f"პირადი ნომერი {T.PID_MASK}"),
+    ("საიდენტიფიკაციო ნომერი 000000-\n00019", f"საიდენტიფიკაციო ნომერი {T.PID_MASK}"),
     # 3. an identification label does not protect an 11-digit number
     (f"მოქალაქე, საიდენტიფიკაციო ნომერი {PID}", f"მოქალაქე, საიდენტიფიკაციო ნომერი {T.PID_MASK}"),
     (f"პირადი საიდენტიფიკაციო ნომერი {PID}", f"პირადი საიდენტიფიკაციო ნომერი {T.PID_MASK}"),
     (f"ს/კ {PID}", f"ს/კ {T.PID_MASK}"),
+    (f"ს/კ {PID} 12 მაისი", f"ს/კ {T.PID_MASK} 12 მაისი"),
+    ("საიდენტიფიკაციო ნომერი 000 000 000 19", f"საიდენტიფიკაციო ნომერი {T.PID_MASK}"),
     (f"საქმე, საიდენტიფიკაციო ნომერი {PID}", f"საქმე, საიდენტიფიკაციო ნომერი {T.PID_MASK}"),
 ])
 def test_gaps_are_masked_and_the_rest_stays(raw, masked):
@@ -44,6 +51,10 @@ def test_gaps_are_masked_and_the_rest_stays(raw, masked):
 @pytest.mark.parametrize("kept", [
     "ს/კ 512345678", "საიდენტიფიკაციო კოდი: 505123456", f"ს/კ{N}512345678",
     "საიდენტიფიკაციო კოდი 505123456\n12 მაისი",                                   # 9 + 2 digits: a company code and a date
+    # QA PR #63: the same on one line, with any spacing, and hyphenated
+    "ს/კ 505123456 12 მაისი", "ს/კ 505 123 456 12 მაისი", f"ს/კ 205123456{N}12 მაისს", "საიდენტიფიკაციო კოდი: 205123456 12 მაისი",
+    "ს/კ 505123456-12", "ს/კ 505 123 456\n12 მაისი", "ს/კ 505123456 -\n12 მაისი", "ს/კ 505123456 12\nმაისი",
+    "ოქმი 9100001 -\n2026 წელი", "განცხადება 882512-\n34567", "9100001-\n2026",
     "განცხადების საიდენტიფიკაციო ნომერი 88251234567", "ოქმის ნომერი 51234567890", f"საქმე №{N}12345678901",
     "განცხადება 882512\n34567", "ოქმი 9100001\n2026 წელი", "პირადი საქმე 9100001\n2026 წელი",
     "9100001\n2026", "ფართობი 123456\n12345 კვ.მ",                               # two numbers without a personal label
@@ -167,3 +178,18 @@ def test_failure_rolls_everything_back(db, notes, monkeypatch, capsys):
     monkeypatch.setattr(S, "plan", second_check_fails)
     assert S.main(["--apply", "--expect", "3", "--expect-left", "0"]) == 2 and state(db) == before
     assert not any(s in capsys.readouterr().out for s in SECRETS)
+
+
+def test_script_keeps_company_code_and_date_and_masks_a_hyphenated_number(db, notes, capsys):
+    """QA PR #63, both cases through the script: the code with its date is neither changed nor reported."""
+    company, broken = "ს/კ 505123456 12 მაისი, ს/კ 505 123 456 12 მაისი", "პ/ნ 000000-\n00019, ოქმი 9100001"
+    a, b, c = add(db, 11, company), add(db, 12, broken), add(db, 13, "მესაკუთრე 000000-\n00019")
+    before = state(db)
+    assert S.main([]) == 0
+    out = capsys.readouterr().out
+    assert "to change: 4" in out and b in out.split("still open)")[0] and a not in out
+    assert "still open): 1" in out and c in out.split("still open)")[1]                    # unlabelled: a human decides
+    assert S.main(["--apply", "--expect", "4", "--expect-left", "1"]) == 0
+    after = state(db)
+    assert after[0][a] == before[0][a] and after[0][c] == before[0][c]
+    assert json.loads(after[0][b][0]) == f"პ/ნ {T.PID_MASK}, ოქმი 9100001"

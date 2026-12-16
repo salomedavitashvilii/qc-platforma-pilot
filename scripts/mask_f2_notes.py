@@ -28,7 +28,7 @@ for _s in (sys.stdout, sys.stderr):
 ACTION = "preqc_f2_mask"
 CAD = re.compile(r"(?<!\d)\d{2,3}(?:\.\d{2,3}){3,}(?!\d)")
 # mask()-ზე ფართო: 11 ციფრი ნებისმიერი ჰარით / ტაბით / ხაზებით — მხოლოდ დასათვლელად, ადამიანის გადასაწყვეტია
-WIDE = re.compile(r"(?<!\d)(?<!\d\.)\d(?:[\s\-]{0,3}\d){10}(?!\d|\.\d)")
+WIDE = re.compile(r"(?<!\d)(?<!\d\.)\d(?:[\s\-\u00ad\u2010\u2011]{0,5}\d){10}(?!\d|\.\d)")
 
 
 class Refused(Exception):
@@ -44,7 +44,8 @@ def masked(row):
     new = T.mask(old)
     kinds = {"pid": T.PID_MASK, "phone": T.PHONE_MASK, "number": T.NUMBER_MASK, "email": T.EMAIL_MASK}
     hits = Counter({k: new.count(m) - old.count(m) for k, m in kinds.items()})
-    left = any(not T._WORK_ONLY.search(T._before(m)) for m in WIDE.finditer(new))
+    left = any(not T._WORK_ONLY.search(T._before(m)) and not (T._work_id(m) and T._code_and_date(m))
+               for m in WIDE.finditer(new))
     if new == old:
         return None, hits, left
     parts = re.split("|".join(re.escape(m) for m in kinds.values()), new)
