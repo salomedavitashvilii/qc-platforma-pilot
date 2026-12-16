@@ -8,6 +8,8 @@ The text is PERSONAL DATA (names, personal numbers, phones may appear) and is ke
   • readable only by Admin, on an explicit request (POST), and views are audited without the text.
     ⚠️ The audit records THAT an Admin viewed a note, not EVERY view: one row per Admin and validation within
     AUDIT_WINDOW (10 min) — repeated views inside the window add no row. It is not a per-view access log.
+One-time exception to „kept exactly as sent“: scripts/mask_f2_notes.py masks the notes received before the Desktop
+masked them itself (same preqc_text.mask, so the stored hash equals the Desktop's masked resend).
 No backfill: only validations checked after QCP_PREQC_F2_SINCE accept a note."""
 import datetime as dt
 import hashlib
