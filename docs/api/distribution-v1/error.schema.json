@@ -63,7 +63,8 @@
               "unknown_manager",
               "range",
               "timezone_required",
-              "empty_after_clean"
+              "empty_after_clean",
+              "block_key_mismatch"
             ]
           }
         }

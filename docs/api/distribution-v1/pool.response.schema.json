@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "qc.distribution.pool-result.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "upload_key",
+    "pool_upload_id",
+    "created",
+    "blocks",
+    "singles",
+    "performers"
+  ],
+  "properties": {
+    "schema": {
+      "const": "qc.distribution.pool-result.v1"
+    },
+    "upload_key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "pool_upload_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "created": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "blocks": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "singles": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "performers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by_personal_id",
+        "by_name",
+        "unlinked"
+      ],
+      "properties": {
+        "by_personal_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_name": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unlinked": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

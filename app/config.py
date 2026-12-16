@@ -199,6 +199,14 @@ DIST_API = os.environ.get("QCP_DIST_API", "0") == "1"
 # 🔐 შემსრულებლის პირადი ნომრის შენახვა (item_person_pids). 0 — არ ინახება (მიბმა ნომრით მაინც მუშაობს);
 #    Production-ზე 1 — მხოლოდ სალომეს დადასტურებით (D1, 2026-11-25).
 DIST_STORE_PID = os.environ.get("QCP_DIST_STORE_PID", "0") == "1"
+# 🔐 T-045 — PID-ის საცავი (docs/api/pid-vault-v1.md): ორი დამოუკიდებელი, მხოლოდ სერვერის გასაღები (base64) + key_id;
+#    წინა გასაღებები როტაციისთვის — "id:base64,…". DIST_STORE_PID=1 და საცავი მზად არ არის → /runs 503 (fail-closed).
+PID_IDX_KEY = os.environ.get("QCP_PID_IDX_KEY", "")
+PID_IDX_KEY_ID = os.environ.get("QCP_PID_IDX_KEY_ID", "")
+PID_IDX_KEYS_PREVIOUS = os.environ.get("QCP_PID_IDX_KEYS_PREVIOUS", "")
+PID_ENC_KEY = os.environ.get("QCP_PID_ENC_KEY", "")
+PID_ENC_KEY_ID = os.environ.get("QCP_PID_ENC_KEY_ID", "")
+PID_ENC_KEYS_PREVIOUS = os.environ.get("QCP_PID_ENC_KEYS_PREVIOUS", "")
 # ოქმის წაშლის მოთხოვნა / არქივირება (services/archive) — მხოლოდ migration-ის (scripts/migrate_archive.py) შემდეგ
 ARCHIVE_ENABLED = os.environ.get("QCP_ARCHIVE", "0") == "1"
 # REDI — ოქმის გახსნა გარე სისტემაში (2026-11-17): მხოლოდ ბმული ახალ ჩანართში; ავტორიზაცია — REDI-ის საკუთარი ბრაუზერული

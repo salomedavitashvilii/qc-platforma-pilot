@@ -29,6 +29,7 @@ from ..models import (Attachment, AuditLog, CadProtocolCount, DistApiRun, DistAp
                       PreqcValidation, Presence, QcEvent, QcItem, QcItemCode, QcReview, User, UserRole,
                       VerdictRequest)
 from .distribution import algo
+from . import pid_vault
 from .people import clean_name, name_key
 from .qc_notes import TBILISI
 
@@ -196,6 +197,12 @@ def gate():
         raise ApiError(404, {"error": "not_found"})
     if not present():
         raise ApiError(503, {"error": "unavailable"})
+
+
+def gate_pid():
+    """🔐 T-045: QCP_DIST_STORE_PID=1 და საცავი მზად არ არის → PID-ის მიღება / ჩაწერა არა (fail-closed)."""
+    if config.DIST_STORE_PID and not pid_vault.ready():
+        raise ApiError(503, {"error": "unavailable", "reason": "pid_vault"})
 
 
 def authenticate(request, db):
@@ -369,14 +376,16 @@ class _People:
                           .where(User.active.is_(True), UserRole.role.in_([D.SURVEYOR, D.FIELD_MANAGER]))
                           .group_by(User.id, User.full_name, User.personal_id))
         for uid, full, pid in rows:
-            if pid and str(pid).strip():
-                self.by_pid.setdefault(str(pid).strip(), set()).add(uid)
+            npid = pid_vault.normalize(pid)
+            if npid:
+                self.by_pid.setdefault(npid, set()).add(uid)
             self.by_key.setdefault(name_key(full), set()).add(uid)
 
     def resolve(self, name, pid):
         """§8.4: (1) PID — ზუსტად ერთი → (2) სახელი — ზუსტად ერთი → (3) დაუკავშირებელი."""
-        if pid and len(self.by_pid.get(pid, ())) == 1:
-            return next(iter(self.by_pid[pid])), "by_personal_id"
+        npid = pid_vault.normalize(pid)
+        if npid and len(self.by_pid.get(npid, ())) == 1:
+            return next(iter(self.by_pid[npid])), "by_personal_id"
         cands = self.by_key.get(name_key(name), ())
         if len(cands) == 1:
             return next(iter(cands)), "by_name"
@@ -499,9 +508,15 @@ def _write(db, token, user, run_key, body, key):
     pids = db.execute(insert(ItemPerson).returning(ItemPerson.id, sort_by_parameter_order=True),
                       people_rows).scalars().all()
     db.execute(insert(QcEvent), event_rows)
-    if pid_of_row:
-        db.execute(insert(ItemPersonPid), [{"item_person_id": pids[i], "personal_id": pid}
-                                           for i, pid in pid_of_row.items()])
+    if pid_of_row:                                     # 🔐 T-045: HMAC ანაბეჭდი + AES-GCM, ღია ტექსტი არა
+        keys = pid_vault.load_keys()
+        rows = []
+        for i, pid in pid_of_row.items():
+            sealed = pid_vault.seal(pid, keys)
+            if sealed:
+                rows.append({"item_person_id": pids[i], **sealed})
+        if rows:
+            db.execute(insert(ItemPersonPid), rows)
     items = [{"cadcode": r["cadcode"], "protocol_number": r["protocol_number"], "item_id": iid,
               "operator_id": r["operator_id"]} for iid, r in zip(ids, item_rows)]
     counts = {it["cadcode"]: it["protocol_count"] for it in body["items"]}

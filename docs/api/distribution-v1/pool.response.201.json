@@ -1,0 +1,13 @@
+{
+  "schema": "qc.distribution.pool-result.v1",
+  "upload_key": "6f1c2b9e-0d4a-4c3b-9a51-7e2f00000101",
+  "pool_upload_id": 12,
+  "created": 3,
+  "blocks": 1,
+  "singles": 1,
+  "performers": {
+    "by_personal_id": 2,
+    "by_name": 1,
+    "unlinked": 1
+  }
+}

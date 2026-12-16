@@ -981,11 +981,17 @@ class DistApiRun(Base):
 
 
 class ItemPersonPid(Base):
-    """🔐 შემსრულებლის პირადი ნომერი (მხოლოდ QCP_DIST_STORE_PID=1). არსად ჩანს: HTML, JSON, ექსპორტი, ლოგი, audit."""
+    """🔐 შემსრულებლის პირადი ნომერი (მხოლოდ QCP_DIST_STORE_PID=1) — T-045: ღია ტექსტი არა. `pid_idx` — HMAC ანაბეჭდი
+    (ძებნა / მიბმა), `pid_enc` — AES-256-GCM (აღდგენა მხოლოდ სერვერის შიგნით); `*_key_id` — როტაცია (services/pid_vault).
+    არსად ჩანს: HTML, JSON, ექსპორტი, ლოგი, audit."""
     __tablename__ = "item_person_pids"
 
     item_person_id: Mapped[int] = mapped_column(ForeignKey("item_people.id", ondelete="CASCADE"), primary_key=True)
-    personal_id: Mapped[str] = mapped_column(String(32))
+    pid_idx: Mapped[str] = mapped_column(String(68), index=True)
+    idx_key_id: Mapped[str] = mapped_column(String(16))
+    pid_enc: Mapped[str] = mapped_column(Text)
+    enc_key_id: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
-    def __repr__(self):  # 🔐 personal_id არ იბეჭდება
+    def __repr__(self):  # 🔐 PID / ანაბეჭდი არ იბეჭდება
         return f"<ItemPersonPid {self.item_person_id}>"
