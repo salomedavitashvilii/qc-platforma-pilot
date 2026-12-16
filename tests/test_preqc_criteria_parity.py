@@ -107,7 +107,7 @@ def _send(token, doc):
 
 
 @pytest.fixture
-def two(db, item):
+def two(db, item, preqc_kept_history):
     _, token = issue_token(db, "synthetic-criteria")
     x = copy.deepcopy(EXAMPLE)
     x["protocol"]["protocol_number"] = item.protocol_number
@@ -122,12 +122,14 @@ def two(db, item):
     return x, y
 
 
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_receiver_keeps_every_finding_in_order(db, two):
     x, _ = two
     db.expire_all()
     assert db.get(PreqcValidation, X).payload["findings"] == x["findings"]
 
 
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_pages_get_each_validations_own_criteria(db, people, item, two, captured):
     x, y = two
     with login(people["admin"], D.ADMIN) as c:

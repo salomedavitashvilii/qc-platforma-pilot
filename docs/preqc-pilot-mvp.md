@@ -54,8 +54,14 @@ to subsequent requests. No real token was used for QA.
 - UNIQUE validation ID handles concurrent identical/conflicting submissions.
 - Only one exact protocol-number match is linked. Zero/multiple matches stay
   unlinked; tag/municipality are never used to guess. No automatic later relinking.
-- All snapshots remain stored. Latest uses `checked_at` normalized to UTC;
-  equal-time snapshots use validation ID for deterministic display order.
+- Since 2026-12-16 one result is kept per protocol: a newer check (`checked_at` in UTC; equal times — the larger
+  validation ID) replaces the older one with its map, F2 note and surveyor links, in one transaction. An older check
+  that arrives late is refused with 409 and is not stored. `checked_at` more than one day ahead is refused with 422.
+- Protocols received before that change may still hold several results; they go away when a new result arrives.
+- Admin → "Pre-QC შედეგების წაშლა" (`/admin/preqc-results`) deletes one protocol, a selected group, everything a filter
+  finds, or everything. Only the protocol number and a time barrier stay (`preqc_deletions`): results checked up to
+  that moment are refused with 409, a new check is accepted. The audit log keeps who, when, counts and up to 50
+  protocol numbers. QC cases, defects, statuses, history and distribution are never changed.
 - Existing `scope.can_view` protects the whole case page before history is loaded.
   This includes existing unsent-case restrictions on field users.
 - Machine POSTs bypass Origin checks only on this exact endpoint after successful

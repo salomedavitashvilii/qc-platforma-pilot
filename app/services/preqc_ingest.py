@@ -1,4 +1,4 @@
-"""Pre-QC receiver: strict schema, write-only tokens and append-only snapshots."""
+"""Pre-QC receiver: strict schema, write-only tokens, one stored result per protocol (a newer check replaces the older)."""
 import datetime as dt
 import hashlib
 import json
@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from sqlalchemy import false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from .. import scope
+from . import preqc_delete
 from . import preqc_identity
 from . import preqc_text
 from .. import domain as D
@@ -66,22 +67,33 @@ def receive(db, payload, key, token_id):
     preqc_text.scrub_payload(payload)          # ხარვეზის ტექსტი — მეორე ფილტრი შენახვამდე და digest-მდე
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     digest = hashlib.sha256(canonical.encode()).hexdigest()
+    number = payload["protocol"]["protocol_number"]
+    refs = preqc_identity.payload_refs(payload["protocol"])
+    preqc_delete.write_lock(db)                # მიღება და წაშლა — რიგრიგობით, ტრანზაქციის ბოლომდე
     previous = db.get(PreqcValidation, key)
     if previous:
         if previous.payload_digest != digest:
             raise HTTPException(409, "validation_id already contains different data")
         return True
-    matches = db.scalars(select(QcItem.id).where(QcItem.protocol_number == payload["protocol"]["protocol_number"]).limit(2)).all()
+    matches = db.scalars(select(QcItem.id).where(QcItem.protocol_number == number).limit(2)).all()
     try:
         checked = dt.datetime.fromisoformat(payload["checked_at"].upper().replace("Z", "+00:00")).astimezone(dt.timezone.utc).replace(tzinfo=None)
     except (ValueError, OverflowError):
         raise HTTPException(422, "checked_at is outside the supported timestamp range")
+    if checked > preqc_delete.now_utc() + preqc_delete.FUTURE_MAX:
+        # ახალი შედეგი ძველს შლის: მცდარი საათით მომავლის თარიღი ყველა შემდეგ შემოწმებას დაბლოკავდა
+        raise HTTPException(422, "checked_at is in the future — check the computer clock")
+    # 🔁 ერთ ოქმზე ერთი შედეგი: ძველი (ან Admin-ის წაშლილი) აღარ ინახება — 409, Desktop მას აღარ იმეორებს;
+    #    ახალი ძველს სრულად ანაცვლებს ამავე ტრანზაქციაში (რუკა, F2 და კავშირებიც). QC-ის ცხრილები არ იცვლება.
+    replaced, refused = preqc_delete.older_results(db, number, key, checked)
+    if refused:
+        raise HTTPException(409, refused)
     item_id = matches[0] if len(matches) == 1 else None
-    refs = preqc_identity.payload_refs(payload["protocol"])
     db.add(PreqcValidation(validation_id=key, item_id=item_id,
                            token_id=token_id, checked_at=checked, payload=payload, payload_digest=digest))
     try:
         db.flush()                             # ერთდროული დუბლიკატი აქ ვარდება და ქვემოთ მუშავდება
+        preqc_delete.remove(db, replaced)
         name = payload["protocol"].get("surveyor_name")
         if name:                               # D2 → ამზომველი (მხოლოდ Admin-ის ინფორმაცია; წვდომას არ იძლევა)
             status, uid = preqc_identity.resolve_name(db, name, item_id)
@@ -106,8 +118,8 @@ def payload_protocol():
 
 # 🕒 მიმდინარე შედეგი — თითო ოქმზე ერთი: უახლესი **შემოწმების დრო** (`checked_at`, Validator-ის დრო; არა მიღების დრო),
 #    ტოლობისას — უდიდესი validation_id (სტაბილური, დეტერმინისტული). ითვლება **ყველა** მიღებულ ვალიდაციაზე და არა როლის
-#    ხილულ ნაწილზე: უფრო ახალი, მაგრამ ამ როლისთვის დახურული შედეგი ძველს „მიმდინარედ“ არ აქცევს. დაგვიანებით მოსული
-#    ძველი payload ინახება (ისტორია, append-only), მაგრამ მიმდინარე არ ხდება. წვდომას არ ცვლის — visible_validations-თან ერთად.
+#    ხილულ ნაწილზე: უფრო ახალი, მაგრამ ამ როლისთვის დახურული შედეგი ძველს „მიმდინარედ“ არ აქცევს. 2026-12-16-დან ახალი
+#    შედეგი ძველს შლის (receive), ამიტომ რამდენიმე სტრიქონი მხოლოდ მანამდე მიღებულ ოქმებს აქვს. წვდომას არ ცვლის — visible_validations-თან ერთად.
 CURRENT_ORDER = (PreqcValidation.checked_at.desc(), PreqcValidation.validation_id.desc())
 
 

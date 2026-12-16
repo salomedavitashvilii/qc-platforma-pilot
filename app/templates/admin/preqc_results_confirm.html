@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Pre-QC შედეგების წაშლა — დადასტურება{% endblock %}
+{% set BASE = '/admin/preqc-results' %}
+{% set total = plan.numbers|length %}
+{% block content %}
+<div class="page-head"><div><div class="small"><a href="{{ BASE }}">← Pre-QC შედეგები</a></div><h1>{% if everything %}წაიშალოს ყველა Pre-QC შედეგი?{% elif total == 1 %}წაიშალოს ოქმის {{ plan.numbers[0] }} Pre-QC შედეგი?{% else %}წაიშალოს {{ total|num }} ოქმის Pre-QC შედეგი?{% endif %}</h1></div></div>
+{% include "admin/_nav.html" %}
+<div class="card"><div class="card-body">
+  <dl class="kv">
+    <dt>ოქმი</dt><dd><b>{{ total|num }}</b></dd>
+    <dt>შენახული შემოწმება</dt><dd>{{ plan.ids|length|num }}</dd>
+    <dt>რუკა</dt><dd>{{ plan.maps|num }}</dd>
+    <dt>F2 ტექსტი</dt><dd>{{ plan.f2|num }}</dd>
+    <dt>ოქმის ნომრები</dt><dd class="mono">{{ plan.numbers[:20]|join(', ') }}{% if total > 20 %} და კიდევ {{ (total - 20)|num }}{% endif %}</dd>
+  </dl>
+  <div class="notice warn">წაშლა საბოლოოა და პლატფორმიდან ვერ აღდგება. რეალური QC ხარვეზები, სტატუსები, ისტორია და განაწილება არ იცვლება. მომხმარებლების შენიშვნები რჩება, მხოლოდ ბმული ქრება.</div>
+  <form method="post" action="{{ BASE }}/delete" data-once>
+    <input type="hidden" name="mode" value="{{ mode }}">
+    <input type="hidden" name="token" value="{{ plan.token }}">
+    {% if mode == 'filter' %}{% for k, v in params.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    {% else %}{% for number in plan.numbers %}<input type="hidden" name="n" value="{{ number }}">{% endfor %}{% endif %}
+    {% if total > 1 %}
+    <label class="label" for="pd-typed">დასადასტურებლად ჩაწერეთ: <b>{{ phrase }}</b></label>
+    <input id="pd-typed" type="text" name="typed" autocomplete="off" required pattern="\s*{{ phrase }}\s*" title="{{ phrase }}">
+    {% endif %}
+    <div class="form-actions"><a class="btn btn-ghost" href="{{ BASE }}">გაუქმება</a><button class="btn btn-danger" type="submit">საბოლოოდ წაშლა</button></div>
+  </form>
+</div></div>
+{% endblock %}

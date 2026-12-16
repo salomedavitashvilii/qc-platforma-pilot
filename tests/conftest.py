@@ -170,6 +170,17 @@ def trust_all_preqc_rules(monkeypatch):
                         lambda table, code: {"tier": preqc_review.TRUSTED, "since": preqc_review.EPOCH, "source": "test"})
 
 
+@pytest.fixture()
+def preqc_kept_history(monkeypatch):
+    """2026-12-16-მდე მიღებული მონაცემი: ერთ ოქმზე რამდენიმე შენახული შედეგი (მაშინ ახალი ძველს არ შლიდა). Production-ში
+    ასეთი ოქმები რჩება, სანამ ახალი შედეგი არ მოვა — ამიტომ გვერდები „წინა შემოწმებებს“ ისევ სწორად უნდა აჩვენებდეს.
+    ჩანაცვლების წესს ამოწმებს tests/test_preqc_replace_delete.py და tests/test_preqc_latest.py (ამ fixture-ის გარეშე)."""
+    import datetime as _dt
+    from app.services import preqc_delete
+    monkeypatch.setattr(preqc_delete, "older_results", lambda *a: ([], None))
+    monkeypatch.setattr(preqc_delete, "FUTURE_MAX", _dt.timedelta(days=36500))
+
+
 def inflight_return(db, item, qcm_user, reason):
     """T-064: `qcm_return_to_operator` მოქმედება მოხსნილია. ძველი (in-flight) დაბრუნების მონაცემი — ისე, როგორც მას
     ძველი მოქმედება წერდა: QC-ის შიდა მოვლენა + audit + version+1 (ოპერატორის ნაკადის ტესტებისთვის)."""

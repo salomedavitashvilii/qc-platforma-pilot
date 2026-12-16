@@ -233,6 +233,7 @@ def test_record_route_serves_the_owner_without_admin_details(db,people,private_r
     assert response.status_code==200 and "data-link-kind" not in response.text
 
 
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_admin_unlinked_statistics_and_protocol_history(db,people,item,private_result):
     payload,token=private_result
     db.get(PreqcValidation,payload["validation_id"]).item_id=None; db.commit()

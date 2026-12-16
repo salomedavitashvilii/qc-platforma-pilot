@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Pre-QC: თითო ოქმზე ერთი მიმდინარე შედეგი (2026-11-16) — უახლესი შემოწმების დრო (checked_at), ტოლობისას უდიდესი
-validation_id. ძველი ინახება (ისტორია), მაგრამ სიაში, სტატისტიკასა და ამზომველის მიმდინარე ხედში აღარ ერევა.
+"""Pre-QC: თითო ოქმზე ერთი შედეგი — უახლესი შემოწმების დრო (checked_at), ტოლობისას უდიდესი validation_id.
+2026-12-16-დან ახალი ძველს შლის, დაგვიანებული ძველი აღარ ინახება (409). `preqc_kept_history` — მანამდე მიღებული ისტორია.
 მხოლოდ გამოგონილი მონაცემი."""
 import copy
 
@@ -48,7 +48,7 @@ def current(db, protocol):
 
 
 @pytest.fixture
-def three(db, people, item):
+def three(db, people, item, preqc_kept_history):
     """6182550-ის მსგავსი: სამი შემოწმება — 4, 2, 0 ხარვეზი."""
     sent_case(db, item)
     ps = [check(item.protocol_number, 31, T1, 4, 41, "A"), check(item.protocol_number, 32, T2, 2, 72, "B"),
@@ -77,21 +77,33 @@ def test_identical_resend_is_idempotent(db, people, item, three):
     assert current(db, item.protocol_number) == [three[2]["validation_id"]]
 
 
+def test_each_new_check_replaces_the_previous_one(db, people, item):
+    sent_case(db, item)
+    ps = [check(item.protocol_number, 31, T1, 4, 41, "A"), check(item.protocol_number, 32, T2, 2, 72, "B"),
+          check(item.protocol_number, 33, T3, 0, 100, "C")]
+    assert send(db, *ps) == [201, 201, 201]
+    assert db.scalars(select(PreqcValidation.validation_id)).all() == [ps[2]["validation_id"]]
+    page = login(people["sv"], D.SURVEYOR).get(f"/preqc/validator/{item.id}").text
+    assert "100/100" in page and "72/100" not in page and "41/100" not in page
+
+
 def test_late_older_payload_never_replaces_the_newer_result(db, people, item):
     sent_case(db, item)
     newer, older = check(item.protocol_number, 41, T3, 0, 100, "N"), check(item.protocol_number, 42, T1, 4, 41, "O")
     assert send(db, newer) == [201]
-    assert send(db, older) == [201]                                                        # ბოლოს მოვიდა, მაგრამ ადრე შემოწმდა
+    assert send(db, older) == [409]                                                        # ბოლოს მოვიდა, მაგრამ ადრე შემოწმდა
+    assert db.get(PreqcValidation, older["validation_id"]) is None
     assert current(db, item.protocol_number) == [newer["validation_id"]]
     lst = login(people["sv"], D.SURVEYOR).get("/preqc").text
     assert "100/100" in lst and "SYNTHLATESTO" not in lst.split('<section id="validator-results"', 1)[1].split("</section>", 1)[0]
 
 
-def test_same_check_time_tie_break_is_deterministic(db, people, item):
+@pytest.mark.parametrize("order,codes", [((0, 1), [201, 201]), ((1, 0), [201, 409])])
+def test_same_check_time_tie_break_is_deterministic(db, people, item, order, codes):
     sent_case(db, item)
-    a, b = check(item.protocol_number, 51, T2, 1, 90, "X"), check(item.protocol_number, 52, T2, 3, 60, "Y")
-    assert send(db, b, a) == [201, 201]
-    assert current(db, item.protocol_number) == [max(a["validation_id"], b["validation_id"])]
+    ps = [check(item.protocol_number, 51, T2, 1, 90, "X"), check(item.protocol_number, 52, T2, 3, 60, "Y")]
+    assert send(db, *(ps[k] for k in order)) == codes
+    assert db.scalars(select(PreqcValidation.validation_id)).all() == [max(p["validation_id"] for p in ps)]
 
 
 def test_old_review_decision_does_not_carry_to_the_new_check(db, people, item):
@@ -107,7 +119,7 @@ def test_old_review_decision_does_not_carry_to_the_new_check(db, people, item):
     assert [r["validation_id"] for r in queue["rows"]] == [new["validation_id"]]          # ახალს — ახალი შეფასება
     assert "SYNTHNEWDOC" not in login(people["sv"], D.SURVEYOR).get(f"/preqc/validator/{item.id}").text
     assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == R.ACTION)) == decided   # ძველი — უცვლელი
-    assert R.suspicious(db, "approved")["rows"][0]["validation_id"] == old["validation_id"]
+    assert R.suspicious(db, "approved")["rows"] == []                                     # ჩანაცვლებული შედეგი სიაშიც აღარ არის
 
 
 def test_newer_result_closed_to_the_role_never_lets_an_older_one_look_current(db, people, item, monkeypatch):

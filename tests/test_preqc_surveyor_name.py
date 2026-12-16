@@ -82,6 +82,7 @@ def test_name_not_on_case_is_conflict_admin_only(db, people, token, team):
     assert who_sees(db, people, vid) == {"admin"}
 
 
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_unknown_and_ambiguous_names_admin_only(db, people, token, team):
     case(db, people)
     make_user(db, people["sv2"].full_name, D.SURVEYOR)                 # ორი ერთნაირი სახელი

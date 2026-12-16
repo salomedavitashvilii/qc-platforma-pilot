@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .. import config
 from ..models import PreqcMap, PreqcValidation
-from . import preqc_adjacency
+from . import preqc_adjacency, preqc_delete
 
 _SCHEMAS = Path(__file__).parents[1] / "schemas"
 SCHEMA = json.loads((_SCHEMAS / "preqc_pilot_map_v1.schema.json").read_text(encoding="utf-8"))
@@ -214,6 +214,7 @@ def receive(db, doc, path_id, key, token_id):
     if not isinstance(doc, dict) or key != path_id or doc.get("validation_id") != path_id:
         raise HTTPException(422, "Path, Idempotency-Key and validation_id must be equal")
     size = check(doc)
+    preqc_delete.write_lock(db)                # წაშლილ / ჩანაცვლებულ შედეგზე რუკა აღარ ინახება (404)
     validation = db.get(PreqcValidation, path_id)
     if validation is None:
         raise HTTPException(404, "Validation not found")

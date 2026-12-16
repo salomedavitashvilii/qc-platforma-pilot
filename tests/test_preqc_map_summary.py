@@ -49,7 +49,7 @@ def captured(monkeypatch):
 
 
 @pytest.fixture
-def token(db, item):
+def token(db, item, preqc_kept_history):
     """Two validations of the case's protocol: the example (newest) and an older one, both sent by one machine."""
     _, t = issue_token(db, "synthetic-map-summary")
     p = json.loads(Path(__file__).with_name("preqc-example.json").read_text(encoding="utf-8"))
