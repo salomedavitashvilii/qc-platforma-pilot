@@ -1990,6 +1990,60 @@ form[aria-busy="true"] button[type=submit] { cursor: progress; }
   .pq-sus-forms { grid-template-columns: 1fr; }
   .pq-sus-reject { border-top: 1px dashed var(--hairline); padding-top: 12px; }
 }
+/* ── Admin · აუდიტის ჟურნალი (admin/audit.html, audit.js): ფილტრი, აქტიური ფილტრები, დეტალის გაშლა ── */
+.aud-form { margin: 0; padding: 16px 22px 14px; }
+.aud-top { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.aud-search { position: relative; flex: 1 1 280px; min-width: 0; }
+.aud-search .ico-svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.aud-search input[type=search] { padding-left: 35px; }
+.aud-fields.filters { grid-template-columns: minmax(0, .8fr) minmax(0, .8fr) repeat(3, minmax(0, 1.2fr)) auto; gap: 12px; align-items: end; }
+.aud-fields .filters-actions { grid-column: auto; }
+.aud-note { margin: 0 22px 12px; }
+.aud-combo { position: relative; }
+.aud-combo > input[type=text] { padding-right: 28px; text-overflow: ellipsis; }
+.aud-combo::after { content: "▾"; position: absolute; right: 11px; top: 19px; transform: translateY(-50%); color: var(--muted); font-size: 12px; pointer-events: none; }
+.aud-list { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: max-content; min-width: 100%; max-width: min(360px, 88vw); max-height: 300px;
+  overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-2); }
+.aud-list li { display: grid; padding: 6px 10px; border-radius: var(--radius-sm); font-size: 13.5px; line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; }
+.aud-list li small { color: var(--muted); font-size: 12px; }
+.aud-list li:hover, .aud-list li.at { background: var(--sunk); }
+.aud-list li.at { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.aud-list li[aria-selected="true"] > span { color: var(--accent); font-weight: 650; }
+.aud-list li.none { color: var(--muted); cursor: default; background: none; }
+.aud-bar { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 9px 22px; border-block: 1px solid var(--hairline); background: var(--card-2); }
+.aud-count { font-size: 13px; font-variant-numeric: tabular-nums; }
+.aud-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.aud-chips li { min-width: 0; }
+.aud-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 26px; padding: 2px 8px 2px 10px; border-radius: 999px; font-size: 12.5px;
+  color: var(--text); background: var(--card); box-shadow: inset 0 0 0 1px var(--border-strong); transition: box-shadow var(--t-fast); }
+.aud-chip:hover { text-decoration: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.aud-chip .ico-svg { flex: none; color: var(--muted); } .aud-chip:hover .ico-svg { color: var(--accent); }
+.aud-chip-v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.aud-clear { display: inline-flex; align-items: center; min-height: 26px; padding: 0 6px; font-size: 12.5px; }
+.aud-act { --c: var(--muted); display: inline-flex; align-items: baseline; gap: 8px; font-weight: 550; line-height: 1.4; }
+.aud-act::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.aud-info { --c: var(--accent); } .aud-good { --c: var(--pos); } .aud-edit { --c: var(--cla); } .aud-warn { --c: var(--major); } .aud-bad { --c: var(--crit); }
+.aud-none::before { background: transparent; box-shadow: inset 0 0 0 2px var(--c); }
+.aud-ref { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.aud-toggle { display: flex; align-items: center; gap: 6px; width: 100%; max-width: 340px; min-height: 24px; padding: 0 4px 0 0; border: 0; border-radius: var(--radius-sm);
+  background: none; font: inherit; color: var(--text-2); text-align: left; cursor: pointer; }
+.aud-toggle:hover { color: var(--accent); }
+.aud-toggle .ico-svg { flex: none; transition: transform var(--t-fast); } .aud-toggle[aria-expanded="true"] .ico-svg { transform: rotate(90deg); }
+.aud-prev { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.data .aud-more > td { padding: 12px 22px 16px; background: var(--card-2); }
+.aud-kv { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; font-size: 13px; }
+.aud-kv dt { color: var(--muted); font-size: 12px; } .aud-kv dd { margin: 0; overflow-wrap: anywhere; }
+.aud-json { margin: 12px 0 0; padding: 12px 14px; border-radius: var(--radius); background: var(--card); box-shadow: inset 0 0 0 1px var(--hairline);
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+@media (max-width: 1280px) { .aud-fields.filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .aud-fields .filters-actions { justify-content: stretch; } }
+@media (max-width: 760px) {
+  .aud-form { padding: 14px; } .aud-bar { padding: 9px 14px; } .aud-note { margin-inline: 14px; }
+  .aud-search { flex-basis: 100%; } .aud-quick { width: 100%; } .aud-quick a { flex: 1 1 auto; justify-content: center; padding: 0 8px; }
+  .aud-fields.filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .aud-fields .field:nth-child(n+3), .aud-fields .filters-actions { grid-column: 1 / -1; }
+  .aud-list { width: auto; right: 0; max-width: none; }
+}
+@media (max-width: 760px), (pointer: coarse) { .aud-chip, .aud-clear, .aud-toggle, .aud-list li { min-height: 44px; } .aud-list li { align-content: center; } .aud-combo::after { top: 22px; } }
+
 /* ══ სტატისტიკა 2026-11-11 (დახვეწა): სამი KPI ჯგუფი, info-popover, კოდების კომპაქტური სექცია ══════════════
    ID-ით (#kpis) — ადრინდელი bento-წესების (1280 / 760 / 900 / 1700 media) გადაფარვა ერთ ადგილას. */
 #kpis .kpi-groups { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, .9fr); gap: 16px; margin-bottom: 28px; align-items: stretch; }

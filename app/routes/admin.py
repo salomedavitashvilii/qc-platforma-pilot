@@ -20,7 +20,7 @@ from ..models import (AuditLog, DefectCode, EmailMessage, ImportRun, PreqcApiTok
 from ..security import (VIEW_AS_COOKIE, VIEW_AS_VIEWERS, audit, real_current, require, same_origin,
                         view_as_token)
 from ..config import COOKIE_SECURE, SESSION_HOURS
-from ..services import preqc_identity
+from ..services import audit_view, preqc_identity
 from ..services.people import name_key
 from ..services.preqc_ingest import issue_token
 from ..workflow import DuplicateError, WorkflowError, _use_token, verdict_choices
@@ -284,10 +284,13 @@ def import_page(request: Request, ctx=Depends(ADMIN), db=Depends(get_db, scope="
 
 @router.get("/admin/audit")
 def audit_page(request: Request, page: int = 1, ctx=Depends(ADMIN), db=Depends(get_db, scope="function")):
-    stmt = select(AuditLog).options(selectinload(AuditLog.actor)).order_by(AuditLog.id.desc())
-    rows, total, page, pages = paginate(db, stmt, page, 50)
-    return render(request, ctx, "admin/audit.html", active="admin", rows=rows, total=total,
-                  page=page, pages=pages, qs=lambda **o: qs({}, **o))
+    f = audit_view.parse(request.query_params)                # ფილტრი — SQL-ში, მთელ ისტორიაზე
+    rows, total, page, pages = paginate(db, audit_view.statement(f).options(selectinload(AuditLog.actor)), page, 50)
+    opts = audit_view.options(db, f)
+    return render(request, ctx, "admin/audit.html", active="admin", rows=rows, total=total, page=page, pages=pages,
+                  f=f, opts=opts, chips=audit_view.chips(f, opts), A=audit_view,
+                  all_total=db.scalar(select(func.count(AuditLog.id))) if f.active else total,
+                  qs=lambda **o: qs(f.params, **o))
 
 
 @router.get("/admin/emails")
