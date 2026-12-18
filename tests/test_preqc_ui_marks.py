@@ -99,6 +99,7 @@ def test_admin_detail_marks_unlinked_only(results, people):
     assert UNLINKED_MARK not in linked_html and "დაუკავშირებელი ოქმი." not in linked_html
 
 
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_older_unlinked_snapshot_is_marked_in_history(db, people):
     newer = payload(1, UNLINKED_PROTOCOL, "warn", 82, False, (0, 1, 0), "2026-11-04T10:00:00Z")
     older = payload(2, UNLINKED_PROTOCOL, "fail", 40, True, (1, 0, 0), "2026-11-03T10:00:00Z")

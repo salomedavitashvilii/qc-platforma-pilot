@@ -105,6 +105,7 @@ def test_detail_list_filter_counters_and_statistics_agree(db, people):
     assert all(kept[p["validation_id"]] == p["result"] for p in sent)
 
 
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_history_uses_the_same_status(db, people):
     old = build(1, CASES[0])
     new = build(2, (CASES[0][0], "pass", 100, (0, 0, 0), [], "pass"))

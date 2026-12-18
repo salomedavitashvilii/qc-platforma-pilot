@@ -81,6 +81,7 @@ def test_unlinked(db,people,setup,ambiguous):
     assert db.get(PreqcValidation,p["validation_id"]).item_id is None
 
 @pytest.mark.parametrize("role,key,allowed",[("qc_operator","op",False),("qc_operator","op2",False),("surveyor","sv",True),("surveyor","other",False),("field_manager","mgr",True),("field_manager","mgr2",False),("qc_manager","qcm",False),("admin","admin",True)])
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_ui_access_history(db,people,item,setup,role,key,allowed):
     import datetime as dt
     item.first_sent_at=dt.datetime.now(); db.commit()
@@ -140,6 +141,7 @@ def test_no_qc_mutations(db,setup,item,people):
     assert db.scalar(select(func.count()).select_from(QcEvent))==1
 
 
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_timezone_order_not_arrival(db,setup,item,people):
     from app.security import Ctx
     from app import domain as D
@@ -256,7 +258,7 @@ def test_validator_refresh_latest_and_legacy_preserved(db,people,item,setup):
         assert '<strong data-validator-count>1</strong>' in html
         assert "გასასწორებელი: 0" in html and "მზადაა: 1" in html
         assert "100/100" in c.get(f"/preqc/validator/{item.id}").text
-        assert "40/100" in c.get(f"/preqc/validator/{item.id}").text
+        assert "40/100" not in c.get(f"/preqc/validator/{item.id}").text      # the older result was replaced (2026-12-16)
     db.refresh(legacy)
     assert legacy.score==77 and legacy.status=="warn"
     assert db.scalar(select(func.count()).select_from(PreqcCheck))==1

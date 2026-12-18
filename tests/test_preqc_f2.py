@@ -55,6 +55,7 @@ def validation(db):
     _send_validation(token, p)
     q = copy.deepcopy(p)
     q["validation_id"], q["f2"] = EMPTY_VID, {"present": False}
+    q["protocol"]["protocol_number"] = "9990009"                 # its own protocol: one protocol keeps one result
     _send_validation(token, q)
     return token
 

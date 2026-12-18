@@ -27,6 +27,7 @@ from .routes import (admin, api, auth, distribution, distributor_import, field, 
                      preqc, qc, stats)
 from .routes import feedback
 from .routes import preqc_review
+from .routes import preqc_delete
 from .routes import preqc_ingest
 from .routes import legacy_review
 from .routes import archive as archive_routes
@@ -115,6 +116,7 @@ for r in (auth, google_auth, pages, qc, field, items, distribution, distributor_
 app.include_router(preqc_ingest.router)
 app.include_router(feedback.router)
 app.include_router(preqc_review.router)
+app.include_router(preqc_delete.router)
 app.include_router(legacy_review.router)
 app.include_router(archive_routes.router)
 from .routes import item_revert as item_revert_routes  # noqa: E402  (T-072)

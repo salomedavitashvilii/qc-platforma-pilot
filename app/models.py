@@ -937,7 +937,8 @@ class PreqcTokenOwner(Base):
 
 
 class PreqcValidation(Base):
-    """Append-only received snapshots, with a conservative optional case link."""
+    """Received snapshots, with a conservative optional case link. A row is never edited; a newer check of the same
+    protocol replaces it and an Admin can delete it for good (services/preqc_delete.py)."""
     __tablename__ = "preqc_validations"
     validation_id: Mapped[str] = mapped_column(String(45), primary_key=True)
     item_id: Mapped[int | None] = mapped_column(ForeignKey("qc_items.id"), index=True)
@@ -945,6 +946,21 @@ class PreqcValidation(Base):
     checked_at: Mapped[dt.datetime] = mapped_column(DateTime, index=True)
     payload: Mapped[dict] = mapped_column(JSON)
     payload_digest: Mapped[str] = mapped_column(String(64))
+
+
+class PreqcDeletion(Base):
+    """Admin-ის წაშლილი Pre-QC ოქმი: მხოლოდ ნომერი და ზღვარი (UTC). ამ დრომდე შემოწმებული შედეგი აღარ მიიღება, ახალი
+    შემოწმება — კი. შედეგის შინაარსი აქ არ ინახება. ახალი ცხრილია — `create_all` არსებულ ბაზაშიც ქმნის."""
+    __tablename__ = "preqc_deletions"
+    protocol_number: Mapped[str] = mapped_column(String(10), primary_key=True)
+    checked_until: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
+class PreqcDeletedResult(Base):
+    """Admin-ის წაშლილი შედეგის ID — იგივე ID აღარასოდეს მიიღება, რა თარიღიც არ უნდა ეწეროს (მომავლის თარიღი ზღვარს
+    სცდება). მხოლოდ ID, შინაარსის გარეშე. ახალი ცხრილია — `create_all` ქმნის."""
+    __tablename__ = "preqc_deleted_results"
+    validation_id: Mapped[str] = mapped_column(String(45), primary_key=True)
 
 
 PREQC_MAP_STATUSES = ("complete", "core", "unavailable")

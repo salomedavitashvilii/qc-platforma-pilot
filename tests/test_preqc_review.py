@@ -227,6 +227,7 @@ def test_cross_origin_post_is_refused(db, people, item, case):
 
 
 # ── 3. ხელახალი ვალიდაცია / ძველი შედეგები / წესის დონე ────────────────────────────────────────────────────
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_revalidation_needs_a_new_review(db, people, item, case):
     with login(people["admin"], D.ADMIN) as c:
         assert approve(c, case, 0, text="დადასტურებული").status_code == 303
@@ -377,7 +378,7 @@ def test_baseline_follows_desktop_v7_where_both_agree(db):
 
 def test_promotion_does_not_publish_an_already_received_future_dated_validation(db, people, item):
     sent_case(db, item)
-    future = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)).isoformat()
+    future = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=20)).isoformat()
     vid, = receive(db, payload(item.protocol_number, n=9, checked_at=future))
     R.set_rule(db, people["admin"], "DOC_001", R.TRUSTED, R.REVIEW)
     sv = R.one_for_ctx(db, Ctx(people["sv"], D.SURVEYOR), db.get(PreqcValidation, vid))

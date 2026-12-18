@@ -380,19 +380,18 @@ def exercise(report):
             stream.write(json.dumps(later) + '\n')
         cli('--once')
         later_payload = contract.build(later, 'synthetic-http')
-        expected_ids = [later_payload['validation_id'], payload['validation_id']]
+        expected_ids = [later_payload['validation_id']]          # a newer check replaces the older one
         with SessionLocal() as db:
             rows = db.scalars(select(PreqcValidation).order_by(PreqcValidation.checked_at.desc(),
                                                              PreqcValidation.validation_id.desc())).all()
-            check('history exact IDs and order', [r.validation_id for r in rows] == expected_ids)
-            check('history exact payloads/score pairing and retained original',
-                  [r.payload for r in rows] == [later_payload, payload] and
-                  [r.payload['result']['score'] for r in rows] == [95, 40])
+            check('only the newest result is stored', [r.validation_id for r in rows] == expected_ids)
+            check('stored payload is the newest one, unchanged', [r.payload for r in rows] == [later_payload])
+        check('replaced result cannot come back HTTP 409', client.send(endpoint, token, payload).status == 409)
         with SessionLocal() as db:
             snapshots = history(db, item_id, Ctx(db.get(User, users[D.ADMIN]), D.ADMIN))
-            check('admin scoped history IDs and scores in order',
+            check('admin sees the newest result only',
                   [row.validation_id for row in snapshots] == expected_ids and
-                  [row.payload['result']['score'] for row in snapshots] == [95, 40])
+                  [row.payload['result']['score'] for row in snapshots] == [95])
         # HMAC: the same receiver, a payload carrying the protocol's surveyor fingerprint (Sender patch not installed
         # yet — built here exactly as the patch does). No QC case for this number: ownership comes only from the ref.
         hmac_payload = contract.build(dict(record, protocol_number='9990002', score=70, status='warn'), 'synthetic-http')
@@ -407,14 +406,14 @@ def exercise(report):
                 login = web.post(base + '/login/demo', data={'user_id': users[key], 'role': role}, headers={'Origin': base})
                 check(key + ' synthetic login 303', login.status_code == 303)
                 listing = web.get(base + '/preqc')
-                received = web.get(base + '/preqc/received/' + payload['validation_id'])
+                received = web.get(base + '/preqc/received/' + later_payload['validation_id'])
                 own = web.get(base + '/preqc/received/' + hmac_payload['validation_id'])
                 if role == D.ADMIN:
                     check('admin sees sender result (no refs)', received.status_code == 200 and '9990001' in received.text)
                 else:
                     check(key + ' sender result without refs stays Admin-only (no leak)',
                           received.status_code != 200 and '9990001' not in received.text and
-                          payload['validation_id'] not in received.text)
+                          later_payload['validation_id'] not in received.text)
                 if key in sees_hmac:
                     check(key + ' sees the HMAC-linked result', own.status_code == 200 and '9990002' in own.text)
                 else:

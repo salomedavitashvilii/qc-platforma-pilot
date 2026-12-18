@@ -161,6 +161,7 @@ def test_stale_stored_link_is_not_trusted(db, people, payload):
     assert sees(people, "mgr", new)[1] == 404
 
 
+@pytest.mark.usefixtures("preqc_kept_history")
 def test_history_lists_all_snapshots_for_matched_case(db, people, payload):
     p, t = payload
     assert send(p, t).status_code == 201

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% from "preqc/_status.html" import state_tag %}
+{% block title %}Pre-QC შედეგების წაშლა{% endblock %}
+{% set BASE = '/admin/preqc-results' %}
+{% block content %}
+<div class="page-head"><div><h1>Pre-QC შედეგების წაშლა</h1><div class="sub">იშლება მხოლოდ Pre-QC შედეგი. რეალური QC ხარვეზები, სტატუსები, ისტორია და განაწილება არ იცვლება.</div></div></div>
+{% include "admin/_nav.html" %}
+<div class="notice warn">წაშლა საბოლოოა. წაშლილი შედეგი ხელახლა აღარ აიტვირთება; ოქმის ახალი შემოწმება ჩვეულებრივ მიიღება.</div>
+
+<div class="card">
+  <div class="card-head"><h2>ოქმები</h2><span class="muted small">{{ total|num }} ოქმი</span></div>
+  <div class="card-body">
+    <form method="get" action="{{ BASE }}" class="filter-form" aria-label="ფილტრები">
+      <div class="filters">
+        <div class="field"><label for="pd-q">ოქმის ნომერი (დასაწყისი)</label><input id="pd-q" type="text" name="q" value="{{ p.get('q', '') }}" inputmode="numeric" maxlength="10"></div>
+        <div class="field"><label for="pd-from">შემოწმდა — დან</label><input id="pd-from" type="date" name="day_from" value="{{ p.get('day_from', '') }}"></div>
+        <div class="field"><label for="pd-to">შემოწმდა — მდე (ჩათვლით)</label><input id="pd-to" type="date" name="day_to" value="{{ p.get('day_to', '') }}"></div>
+        <div class="filters-actions"><a class="btn btn-ghost" href="{{ BASE }}">გასუფთავება</a><button class="btn btn-primary" type="submit">ძებნა</button></div>
+      </div>
+    </form>
+  </div>
+  {% if rows %}
+  <form method="post" action="{{ BASE }}/confirm" id="pd-selected"><input type="hidden" name="mode" value="selected"></form>
+  <form method="post" action="{{ BASE }}/confirm" id="pd-filter"><input type="hidden" name="mode" value="filter">{% for k, v in p.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}</form>
+  {% endif %}
+  <div class="card-body flush table-wrap">
+    <table class="data cards">
+      <thead><tr><th scope="col">მონიშვნა</th><th scope="col">ოქმი</th><th scope="col">შედეგი</th><th scope="col">შემოწმდა (თბილისის დროით)</th><th scope="col" class="num">შენახული შემოწმება</th></tr></thead>
+      <tbody>
+      {% for r in rows %}{% set number = r.payload.protocol.protocol_number %}
+        <tr>
+          <td data-label="მონიშვნა"><input type="checkbox" name="n" value="{{ number }}" form="pd-selected" aria-label="ოქმი {{ number }}"></td>
+          <td data-label="ოქმი" class="mono"><a href="/preqc/received/{{ r.validation_id }}">{{ number }}</a></td>
+          <td data-label="შედეგი">{{ state_tag(r.payload) }}</td>
+          <td data-label="შემოწმდა"><time class="mono" datetime="{{ r.payload.checked_at }}">{{ r.payload.checked_at|tbilisi_dt }}</time></td>
+          <td data-label="შენახული შემოწმება" class="num">{{ counts.get(number, 0)|num }}</td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="empty">Pre-QC შედეგი ვერ მოიძებნა.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if rows %}
+  <div class="card-body"><div class="form-actions">
+    <button class="btn btn-danger" type="submit" form="pd-selected">მონიშნულის წაშლა…</button>
+    <button class="btn btn-danger" type="submit" form="pd-filter">{% if p %}ფილტრით ნაპოვნი ყველას წაშლა ({{ total|num }})…{% else %}ყველა Pre-QC შედეგის წაშლა ({{ total|num }} ოქმი)…{% endif %}</button>
+  </div><p class="small muted">შემდეგ გვერდზე ნახავთ, რა წაიშლება, და ცალკე დაადასტურებთ. მონიშვნა მოქმედებს მხოლოდ ამ გვერდზე.</p></div>
+  {% endif %}
+  {{ pager(page, pages, total, qs) }}
+</div>
+{% endblock %}

@@ -20,6 +20,12 @@
   <div class="card-head"><h2>შემოწმების შედეგი და ისტორია</h2></div>
   <div class="card-body">{% include "preqc/_validation.html" %}</div>
 </div>
+{% if ctx.role == D.ADMIN %}
+<form method="post" action="/admin/preqc-results/confirm" class="form-actions" data-preqc-delete>
+  <input type="hidden" name="n" value="{{ protocol_number }}">
+  <button class="btn btn-danger btn-sm" type="submit">Pre-QC შედეგის საბოლოო წაშლა…</button>
+</form>
+{% endif %}
 {% if note_ok %}
 <div class="note-drawer" data-note-drawer hidden>
   <div class="note-drawer-backdrop" data-note-close></div>

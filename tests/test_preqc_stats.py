@@ -29,7 +29,7 @@ def send(db, token, protocol, name=None, status="fail", unknown=1, seed="a"):
 
 
 @pytest.fixture
-def data(db, people, token, team):
+def data(db, people, token, team, preqc_kept_history):
     case(db, people)                                                    # 6100001 — ამზომველები sv, sv2
     send(db, token, "6100001", people["sv"].full_name, "fail", 1)
     send(db, token, "6100001", people["sv"].full_name, "fail", 1)       # ხელახალი სინქრონი — იგივე შედეგი

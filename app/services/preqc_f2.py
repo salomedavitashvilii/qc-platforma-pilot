@@ -23,6 +23,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .. import config
 from ..models import AuditLog, PreqcF2Note, PreqcValidation
 from ..security import audit
+from . import preqc_delete
 
 SCHEMA = json.loads((Path(__file__).parents[1] / "schemas/preqc_pilot_f2_v1.schema.json").read_text(encoding="utf-8"))
 VALIDATOR = Draft202012Validator(SCHEMA)
@@ -76,6 +77,7 @@ def receive(db, doc, path_id, key, token_id):
     if not isinstance(doc, dict) or key != path_id or doc.get("validation_id") != path_id:
         raise HTTPException(422, "Path, Idempotency-Key and validation_id must be equal")
     check(doc)
+    preqc_delete.write_lock(db)                # no note is stored for a replaced / deleted result (404)
     validation = db.get(PreqcValidation, path_id)
     if validation is None:
         raise HTTPException(404, "Validation not found")

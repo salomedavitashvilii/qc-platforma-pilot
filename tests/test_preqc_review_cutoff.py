@@ -13,7 +13,7 @@ from app.services import preqc_review as R
 from test_preqc_access import login
 from test_preqc_review import SAME, approve, payload, receive, reject
 
-pytestmark = pytest.mark.usefixtures("preqc_case_refs")
+pytestmark = pytest.mark.usefixtures("preqc_case_refs", "preqc_kept_history")
 OLD = "2026-11-03T10:15:00+04:00"            # v6, REVIEW-მდე
 PENDING_IN_SAMPLE = 3                        # DOC_001, GIS_OVERLAP, SYNTH_NEW_RULE (EVD_QUALITY — disabled, GIS_GAP — trusted)
 
