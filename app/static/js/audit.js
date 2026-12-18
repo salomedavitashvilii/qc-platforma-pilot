@@ -8,7 +8,7 @@
   // დღეს სერვერი ითვლის თბილისის დროით, ამიტომ შუაღამის შემდეგ ღიად დარჩენილი გვერდიც სწორ დღეს აჩვენებს.
   // ძველ ბრაუზერში (formdata / requestSubmit არ აქვს) მუშაობს ჩვეულებრივი ბმული — ისიც range-ით.
   if (form && form.requestSubmit && 'FormDataEvent' in window) (function () {
-    var from = form.elements.from, to = form.elements.to, picked = '';
+    var from = document.getElementById('af-from'), to = document.getElementById('af-to'), picked = '';
     form.addEventListener('click', function (e) {
       var a = e.target.closest('.aud-quick a');
       if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -22,7 +22,7 @@
       // „ძებნა“ სწრაფი პერიოდის გვერდზე: თუ თარიღები არ შეცვლილა, პერიოდი ისევ სწრაფია
       var same = from.value === from.defaultValue && to.value === to.defaultValue;
       var range = picked || (same ? form.dataset.range : '');
-      if (!range) return;
+      if (!range) { e.formData.delete('range'); return; }               // ხელით არჩეული თარიღი სჯობს პერიოდს
       e.formData.delete('from'); e.formData.delete('to');
       e.formData.set('range', range);
     });

@@ -5,6 +5,7 @@
 import datetime as dt
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from sqlalchemy import and_, false, or_, select
@@ -13,10 +14,10 @@ from .. import domain as D
 from ..models import AuditLog, User
 
 INT_MAX = 2_147_483_647                       # PostgreSQL integer — უფრო დიდი ID ბაზაში ვერ იქნება
-Q_MAX = 100
+Q_MAX = 100                                   # ფორმაც ამდენს იღებს
+CODE_MAX = 64                                 # AuditLog.action / entity სვეტის სიგრძე
 SYSTEM = "system"                             # user=system → ჩანაწერი მომხმარებლის გარეშე
-INVALID = "invalid"                           # user=<არა ID> → 0 ჩანაწერი და შეტყობინება; სხვა ID-დ არასოდეს იქცევა
-INVALID_LABEL = "არასწორი ID"
+INVALID_LABEL = "არასწორი მნიშვნელობა"
 PRESETS = (("today", "დღეს", 1), ("7", "ბოლო 7 დღე", 7), ("30", "ბოლო 30 დღე", 30))
 
 # ── დასახელებები: ჯგუფი → {მოქმედება: (წარწერა, ტონი)} ──────────────────────────────────────────
@@ -203,65 +204,16 @@ def preset_days(key):
     return None
 
 
-def _day(raw):
-    """(თარიღი | None, შეცდომა)."""
-    raw = (raw or "").strip()
-    if not raw:
-        return None, False
-    try:
-        day = dt.date.fromisoformat(raw)
-    except ValueError:
-        return None, True
-    return (day, False) if 2000 <= day.year <= 2100 else (None, True)
+# ── საერთო ვალიდაცია ──
+# 🔒 მნიშვნელობა არასოდეს იჭრება და არცერთი სიმბოლო არ იცვლება ან ამოიღება: ასე არასწორი მოთხოვნა სხვა, ნამდვილ
+#    მონაცემს დაემთხვეოდა. შემოწმება აბრუნებს მნიშვნელობას (კიდეებში ჰარების და ID-ის წინა ნულების გარეშე) ან None-ს —
+#    არავალიდურია. ერთი არავალიდური ფილტრიც კმარა, რომ ბაზაში ძებნა არ შესრულდეს (statement).
+BROKEN = {"Cc", "Cf", "Cs", "Cn", "Zl", "Zp"}      # საკონტროლო, უჩინარი, წყვილის გარეშე, არარსებული, ხაზის გამყოფი
 
 
-def _clean(raw) -> str:
-    """ზედმეტი ჰარების გარეშე. 🔒 არასოდეს იჭრება: მოჭრილი ID ან კოდი სხვა, ნამდვილ მნიშვნელობად იქცეოდა. მართვის
-    სიმბოლო (NUL — PostgreSQL-ის შეცდომა) U+FFFD-ით იცვლება და არა ამოღებით — „\\x0012“ 12 არ არის."""
-    return " ".join(re.sub(r"[\x00-\x08\x0e-\x1f\x7f]", "\ufffd", raw or "").split())
-
-
-@dataclass
-class Filter:
-    q: str = ""
-    day_from: dt.date | None = None
-    day_to: dt.date | None = None
-    user: str = ""
-    action: str = ""
-    entity: str = ""
-    range: str = ""                           # სწრაფი პერიოდი; დღეები ყოველ მოთხოვნაზე თავიდან ითვლება
-    bad_date: bool = False
-
-    @property
-    def params(self) -> dict:
-        """ბმულებისთვის. სწრაფი პერიოდი სახელით რჩება და არა თარიღებით — შუაღამის შემდეგ ღია გვერდიც სწორია."""
-        day = lambda d: d.isoformat() if d and not self.range else ""
-        return {"q": self.q, "range": self.range, "from": day(self.day_from), "to": day(self.day_to), "user": self.user,
-                "action": self.action, "entity": self.entity}
-
-    @property
-    def active(self) -> bool:
-        return any(self.params.values())
-
-    @property
-    def preset(self):
-        return next((k for k, _, _ in PRESETS if (self.day_from, self.day_to) == preset_days(k)), None)
-
-
-def parse(params) -> Filter:
-    """`range=today|7|30` — სწრაფი არჩევანი (from / to-ს ანაცვლებს; დღე გახსნისას ითვლება, ბმული არ ძველდება)."""
-    f = Filter(q=_clean(params.get("q")), user=_user(params.get("user")), action=_clean(params.get("action")),
-               entity=_clean(params.get("entity")))
-    days = preset_days(params.get("range"))
-    if days:
-        f.range, (f.day_from, f.day_to) = params.get("range"), days
-    else:
-        f.day_from, bad1 = _day(params.get("from"))
-        f.day_to, bad2 = _day(params.get("to"))
-        f.bad_date = bad1 or bad2
-        if f.day_from and f.day_to and f.day_from > f.day_to:
-            f.day_from, f.day_to = f.day_to, f.day_from
-    return f
+def broken(text) -> bool:
+    """საკონტროლო ან დაზიანებული სიმბოლო; U+FFFD — უკვე დაკარგული ბაიტი (URL-ის არასწორი UTF-8)."""
+    return any(c == "\ufffd" or unicodedata.category(c) in BROKEN for c in text)
 
 
 def _int(raw):
@@ -272,22 +224,113 @@ def _int(raw):
     return int(digits) if len(digits) <= len(str(INT_MAX)) and int(digits) <= INT_MAX else None
 
 
-def _user(raw) -> str:
-    """"" | SYSTEM | ID ერთი სახით („007“ → „7“) | INVALID: ფილტრს, ფორმას, ნიშანსა და ბმულებს ერთი მნიშვნელობა აქვს."""
-    raw = _clean(raw)
-    if raw in ("", SYSTEM):
-        return raw
+def _object_id(q):
+    """(მხოლოდ რიცხვია?, ID | None): „15“, „#15“."""
+    number = re.fullmatch(r"#? *([0-9]+)", q)
+    return number is not None, _int(number.group(1)) if number else None
+
+
+def _check_q(raw):
+    q = " ".join(raw.split())
+    is_number, n = _object_id(q)
+    return q if (n is not None if is_number else len(q) <= Q_MAX) else None
+
+
+def _check_user(raw):
     n = _int(raw)
-    return INVALID if n is None else str(n)
+    return raw if raw == SYSTEM else None if n is None else str(n)
+
+
+def _check_code(raw):
+    return raw if len(raw) <= CODE_MAX else None
+
+
+def _check_day(raw):
+    try:
+        day = dt.date.fromisoformat(raw) if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw) else None
+    except ValueError:
+        return None
+    return raw if day and 2000 <= day.year <= 2100 else None
+
+
+def _check_range(raw):
+    return raw if preset_days(raw) else None
+
+
+CHECKS = {"q": _check_q, "range": _check_range, "from": _check_day, "to": _check_day, "user": _check_user,
+          "action": _check_code, "entity": _check_code}
+PERIOD = ("range", "from", "to")
+MESSAGES = {"q": "ძებნის ტექსტი არასწორია", "range": "თარიღი არასწორია", "from": "თარიღი არასწორია", "to": "თარიღი არასწორია",
+            "user": "მომხმარებლის ID არასწორია", "action": "მოქმედება არასწორია", "entity": "ობიექტის ტიპი არასწორია"}
+
+
+def validate(name, raw):
+    """(მნიშვნელობა, ვალიდურია?). არავალიდური უცვლელად რჩება — ფორმასა და ბმულებში, მოთხოვნაში კი არასოდეს მიდის."""
+    value = raw.strip(" ")
+    if not value:
+        return "", True
+    checked = None if broken(value) else CHECKS[name](value)
+    return (raw, False) if checked is None else (checked, True)
+
+
+@dataclass
+class Filter:
+    values: dict                              # {პარამეტრი: მნიშვნელობა} — CHECKS-ის რიგით
+    invalid: tuple = ()
+    day_from: dt.date | None = None
+    day_to: dt.date | None = None
+
+    def __getattr__(self, name):              # f.q, f.user, f.action, f.entity, f.range
+        try:
+            return self.__dict__["values"][name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    @property
+    def params(self) -> dict:
+        """ბმულებისთვის. სწრაფი პერიოდი სახელით რჩება და არა თარიღებით — შუაღამის შემდეგ ღია გვერდიც სწორია."""
+        return dict(self.values)
+
+    @property
+    def active(self) -> bool:
+        return any(self.values.values())
+
+    @property
+    def preset(self):
+        return next((k for k, _, _ in PRESETS if (self.day_from, self.day_to) == preset_days(k)), None)
+
+    @property
+    def message(self) -> str:
+        return " · ".join(dict.fromkeys(MESSAGES[k] for k in self.invalid))
+
+
+def _raw(params, name) -> str:
+    """ბოლო არაცარიელი მნიშვნელობა: ფორმაში არავალიდურს დამალული ველი ინახავს, ხილული ცარიელია, სანამ ახალი არ შეივსება."""
+    return next((v for v in reversed(params.getlist(name)) if v), "")
+
+
+def parse(params) -> Filter:
+    """`range=today|7|30` — სწრაფი არჩევანი (from / to-ს ანაცვლებს; დღე გახსნისას ითვლება, ბმული არ ძველდება)."""
+    checked = {name: validate(name, _raw(params, name)) for name in CHECKS}
+    v = {name: value for name, (value, _) in checked.items()}
+    f = Filter(v, tuple(name for name, (_, ok) in checked.items() if not ok))
+    if set(PERIOD) & set(f.invalid):
+        return f
+    if v["range"]:
+        f.day_from, f.day_to = preset_days(v["range"])
+        v["from"] = v["to"] = ""
+    else:
+        if v["from"] and v["to"] and v["from"] > v["to"]:
+            v["from"], v["to"] = v["to"], v["from"]
+        f.day_from, f.day_to = (dt.date.fromisoformat(v[k]) if v[k] else None for k in ("from", "to"))
+    return f
 
 
 def _search(q):
     """მომხმარებელი (სახელი ნებისმიერი რიგით, ელფოსტა), ობიექტის ID, IP. მხოლოდ რიცხვი — ზუსტი ID და არა IP-ის ნაწილი."""
-    if re.fullmatch(r"#?\s*[0-9]+", q):
-        n = _int(q.lstrip("# "))
-        return AuditLog.entity_id == n if n is not None else false()
-    if len(q) > Q_MAX:                                             # ფორმა ამაზე გრძელს არ იღებს; მოჭრა სხვა ძებნა იქნებოდა
-        return false()
+    is_number, n = _object_id(q)
+    if is_number:
+        return AuditLog.entity_id == n
     people = select(User.id).where(or_(and_(*(User.full_name.icontains(w, autoescape=True) for w in q.split())),
                                        User.email.icontains(q, autoescape=True)))
     conds = [AuditLog.actor_id.in_(people),
@@ -301,7 +344,9 @@ def _search(q):
 
 
 def statement(f: Filter):
-    stmt = select(AuditLog)
+    stmt = select(AuditLog).order_by(AuditLog.id.desc())
+    if f.invalid:                                                  # არავალიდური მნიშვნელობა SQL-ში არ ხვდება
+        return stmt.where(false())
     if f.day_from:
         stmt = stmt.where(AuditLog.at >= _midnight(f.day_from))
     if f.day_to:
@@ -309,50 +354,51 @@ def statement(f: Filter):
     if f.user == SYSTEM:
         stmt = stmt.where(AuditLog.actor_id.is_(None))
     elif f.user:
-        n = _int(f.user)
-        stmt = stmt.where(AuditLog.actor_id == n if n is not None else false())
+        stmt = stmt.where(AuditLog.actor_id == int(f.user))
     if f.action:
         stmt = stmt.where(AuditLog.action == f.action)
     if f.entity:
         stmt = stmt.where(or_(AuditLog.entity == f.entity, AuditLog.entity.startswith(f.entity + ":", autoescape=True)))
     if f.q:
         stmt = stmt.where(_search(f.q))
-    return stmt.order_by(AuditLog.id.desc())
+    return stmt
 
 
 # ── არჩევანი და აქტიური ფილტრები ─────────────────────────────────────────────────────────────
 def options(db, f: Filter) -> dict:
     """მხოლოდ ის, რაც ჟურნალში ნამდვილად არის (და ახლა არჩეული)."""
+    chosen = {k: "" if k in f.invalid else f.values[k] for k in ("user", "action", "entity")}
     users = db.execute(select(User.id, User.full_name, User.email)
                        .where(or_(User.id.in_(select(AuditLog.actor_id).where(AuditLog.actor_id.is_not(None)).distinct()),
-                                  User.id == (_int(f.user) or 0)))
+                                  User.id == (_int(chosen["user"]) or 0)))
                        .order_by(User.full_name, User.id)).all()
-    codes = set(db.scalars(select(AuditLog.action).distinct())) | ({f.action} if f.action else set())
+    codes = set(db.scalars(select(AuditLog.action).distinct())) | ({chosen["action"]} - {""})
     order = [*GROUPS, OTHER_GROUP]
     groups = {g: [] for g in order}
     for code in codes:
         groups[ACTIONS[code][2] if code in ACTIONS else OTHER_GROUP].append((code, action_label(code)))
     kinds = {split_entity(e)[0] for e in db.scalars(select(AuditLog.entity).where(AuditLog.entity.is_not(None)).distinct())}
-    kinds |= {f.entity}
-    unknown = f.user if f.user and f.user != SYSTEM and all(str(u.id) != f.user for u in users) else ""
-    return {"users": users, "unknown_user": unknown, "unknown_label": INVALID_LABEL if unknown == INVALID else f"#{unknown}", "actions": [(g, sorted(groups[g], key=lambda x: x[1])) for g in order if groups[g]],
+    kinds |= {chosen["entity"]}
+    known = {"", SYSTEM, *(str(u.id) for u in users)}
+    return {"users": users, "unknown_user": "" if chosen["user"] in known else chosen["user"],
+            "actions": [(g, sorted(groups[g], key=lambda x: x[1])) for g in order if groups[g]],
             "entities": sorted(((k, entity_label(k)) for k in kinds if k), key=lambda x: x[1])}
 
 
 def chips(f: Filter, opts: dict) -> list:
-    """[(წარწერა, მნიშვნელობა, მოსახსნელი პარამეტრები)]."""
-    out = []
-    if f.q:
-        out.append(("ძებნა", f.q, ("q",)))
-    if f.day_from or f.day_to:
+    """[(წარწერა, მნიშვნელობა, მოსახსნელი პარამეტრები)]. არავალიდურიც ჩანს — ფილტრი აქტიური რჩება, სანამ არ მოხსნიან."""
+    def period():
         a, b = (d.strftime("%d.%m.%Y") if d else None for d in (f.day_from, f.day_to))
         name = next((label for k, label, _ in PRESETS if k == f.preset), None)
-        out.append(("პერიოდი", name or (a if a == b else f"{a} – {b}" if a and b else f"{a}-დან" if a else f"{b}-მდე"), ("range", "from", "to")))
-    if f.user:
-        name = next((u.full_name for u in opts["users"] if str(u.id) == f.user), None)
-        out.append(("მომხმარებელი", "სისტემა" if f.user == SYSTEM else name or opts["unknown_label"], ("user",)))
-    if f.action:
-        out.append(("მოქმედება", action_label(f.action), ("action",)))
-    if f.entity:
-        out.append(("ობიექტი", entity_label(f.entity), ("entity",)))
+        return name or (a if a == b else f"{a} – {b}" if a and b else f"{a}-დან" if a else f"{b}-მდე")
+
+    def user():
+        return "სისტემა" if f.user == SYSTEM else next((u.full_name for u in opts["users"] if str(u.id) == f.user), f"#{f.user}")
+
+    out = []
+    for name, keys, value in (("ძებნა", ("q",), lambda: f.q), ("პერიოდი", PERIOD, period), ("მომხმარებელი", ("user",), user),
+                              ("მოქმედება", ("action",), lambda: action_label(f.action)),
+                              ("ობიექტი", ("entity",), lambda: entity_label(f.entity))):
+        if any(f.values[k] for k in keys):
+            out.append((name, INVALID_LABEL if set(keys) & set(f.invalid) else value(), keys))
     return out
