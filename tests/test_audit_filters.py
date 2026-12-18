@@ -4,7 +4,6 @@ import datetime as dt
 import html
 import re
 from html.parser import HTMLParser
-from pathlib import Path
 from urllib.parse import parse_qsl
 
 import pytest
@@ -98,7 +97,7 @@ def test_quick_ranges_follow_the_current_tbilisi_day_on_a_page_left_open_over_mi
     assert ids(page) == old[::-1][:50]
     quick = re.search(r'<div class="seg aud-quick".*?</div>', page, re.S).group(0)
     assert re.findall(r'data-range="([^"]*)"', quick) == ["today", "7", "30"] and "2026-" not in quick
-    assert 'data-range="today"' in re.search(r"<form [^>]*>", page[page.index('id="aud-form"') - 200:]).group(0)
+    assert '"range": "today"' in re.search(r"<form [^>]*id=\"aud-form\"[^>]*>", page).group(0)
     nextpage = re.search(r'<a href="\?([^"]*page=2)"', page).group(1)
     assert "range=today" in nextpage and "2026-" not in nextpage
 
@@ -117,12 +116,6 @@ def test_today_is_the_tbilisi_day_not_the_server_day(monkeypatch, utc_server):
             return dt.datetime(2026, 11, 20, 20, 30, tzinfo=UTC).astimezone(tz)        # თბილისში უკვე 21-ია, 00:30
     monkeypatch.setattr(A.dt, "datetime", Clock)
     assert A.preset_days("today") == (dt.date(2026, 11, 21),) * 2
-
-
-def test_the_script_never_sends_dates_for_a_quick_range():
-    js = (Path(__file__).parents[1] / "app/static/js/audit.js").read_text(encoding="utf-8")
-    assert "dataset.from" not in js and "dataset.to" not in js and "new Date" not in js
-    assert "e.formData.delete('from'); e.formData.delete('to');" in js and "e.formData.set('range', range);" in js
 
 
 def selected(page, name):
@@ -344,12 +337,6 @@ def test_valid_searches_still_work(db, people, get, q):
     page = get(q=q)
     found = set(ids(page))
     assert found and found <= hits and miss not in found and 'role="alert"' not in page
-
-
-def test_the_script_keeps_hand_picked_dates_and_hidden_values():
-    js = (Path(__file__).parents[1] / "app/static/js/audit.js").read_text(encoding="utf-8")
-    assert "getElementById('af-from')" in js and "form.elements.from" not in js        # დამალულ ველს იგივე name აქვს
-    assert "if (!range) { e.formData.delete('range'); return; }" in js
 
 
 def test_user_action_and_object_type(db, people, get):

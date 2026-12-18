@@ -9,6 +9,7 @@
   // ძველ ბრაუზერში (formdata / requestSubmit არ აქვს) მუშაობს ჩვეულებრივი ბმული — ისიც range-ით.
   if (form && form.requestSubmit && 'FormDataEvent' in window) (function () {
     var from = document.getElementById('af-from'), to = document.getElementById('af-to'), picked = '';
+    var period = JSON.parse(form.dataset.period);           // როგორც მოვიდა: range / from / to, არავალიდურიც უცვლელად
     form.addEventListener('click', function (e) {
       var a = e.target.closest('.aud-quick a');
       if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -19,12 +20,15 @@
       picked = '';
     });
     form.addEventListener('formdata', function (e) {
-      // „ძებნა“ სწრაფი პერიოდის გვერდზე: თუ თარიღები არ შეცვლილა, პერიოდი ისევ სწრაფია
-      var same = from.value === from.defaultValue && to.value === to.defaultValue;
-      var range = picked || (same ? form.dataset.range : '');
-      if (!range) { e.formData.delete('range'); return; }               // ხელით არჩეული თარიღი სჯობს პერიოდს
-      e.formData.delete('from'); e.formData.delete('to');
-      e.formData.set('range', range);
+      // პერიოდს მხოლოდ მომხმარებელი ცვლის: სწრაფი არჩევანი — მთლიანად; ხელით შეცვლილი თარიღი — სწრაფს თიშავს, მეორე
+      // თარიღი რჩება, როგორც ჩანს (არავალიდურს დამალული ველი ინახავს); შეუცვლელი — იგივე იგზავნება, რაც მოვიდა.
+      var touched = from.value !== from.defaultValue || to.value !== to.defaultValue;
+      if (touched && !picked) { e.formData.delete('range'); return; }
+      var next = picked ? { range: picked } : period;
+      ['range', 'from', 'to'].forEach(function (k) {
+        e.formData.delete(k);
+        if (next[k]) e.formData.append(k, next[k]);
+      });
     });
   })();
 

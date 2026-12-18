@@ -6,7 +6,7 @@
 <div class="page-head"><div><h1>აუდიტის ჟურნალი</h1><div class="sub">შესვლა, როლის შეცვლა, მომხმარებლები, პარამეტრები, განაწილება. შემთხვევების ისტორია თითო ბარათზეა.</div></div></div>
 {% include "admin/_nav.html" %}
 <div class="card aud">
-  <form method="get" action="/admin/audit" class="filter-form aud-form" id="aud-form" data-range="{{ f.range }}" aria-label="ჟურნალის ფილტრი">
+  <form method="get" action="/admin/audit" class="filter-form aud-form" id="aud-form" data-period='{{ {"range": f.values["range"], "from": f.values["from"], "to": f.values["to"]}|tojson }}' aria-label="ჟურნალის ფილტრი">
     <div class="aud-top">
       <div class="aud-search">{{ icon('search', 17) }}{% if "q" in f.invalid %}<input type="hidden" name="q" value="{{ f.values["q"] }}">{% endif %}<input type="search" id="af-q" name="q" value="{{ '' if 'q' in f.invalid else f.q }}" maxlength="100" autocomplete="off" spellcheck="false" placeholder="მომხმარებელი, ობიექტის ID ან IP" aria-label="ძებნა: მომხმარებელი, ობიექტის ID ან IP მისამართი"></div>
       <div class="seg aud-quick" role="group" aria-label="სწრაფი პერიოდი">
@@ -14,8 +14,8 @@
       </div>
     </div>
     <div class="filters aud-fields">
-      <div class="field"><label for="af-from">თარიღი — დან</label>{% if "range" in f.invalid %}<input type="hidden" name="range" value="{{ f.values["range"] }}">{% endif %}{% if "from" in f.invalid %}<input type="hidden" name="from" value="{{ f.values["from"] }}">{% endif %}<input id="af-from" type="date" name="from" value="{{ f.day_from or '' }}"></div>
-      <div class="field"><label for="af-to">თარიღი — მდე</label>{% if "to" in f.invalid %}<input type="hidden" name="to" value="{{ f.values["to"] }}">{% endif %}<input id="af-to" type="date" name="to" value="{{ f.day_to or '' }}"></div>
+      <div class="field"><label for="af-from">თარიღი — დან</label>{% if "range" in f.invalid %}<input type="hidden" name="range" value="{{ f.values["range"] }}">{% endif %}{% if "from" in f.invalid %}<input type="hidden" name="from" value="{{ f.values["from"] }}">{% endif %}<input id="af-from" type="date" name="from" value="{{ '' if 'from' in f.invalid else f.values['from'] or f.day_from or '' }}"></div>
+      <div class="field"><label for="af-to">თარიღი — მდე</label>{% if "to" in f.invalid %}<input type="hidden" name="to" value="{{ f.values["to"] }}">{% endif %}<input id="af-to" type="date" name="to" value="{{ '' if 'to' in f.invalid else f.values['to'] or f.day_to or '' }}"></div>
       <div class="field"><label for="af-user">მომხმარებელი</label>
         <select id="af-user" name="user" data-aud-combo="სახელი ან ელფოსტა">
           <option value="">ყველა</option>

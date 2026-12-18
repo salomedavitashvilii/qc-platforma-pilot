@@ -320,9 +320,9 @@ def parse(params) -> Filter:
         f.day_from, f.day_to = preset_days(v["range"])
         v["from"] = v["to"] = ""
     else:
-        if v["from"] and v["to"] and v["from"] > v["to"]:
-            v["from"], v["to"] = v["to"], v["from"]
         f.day_from, f.day_to = (dt.date.fromisoformat(v[k]) if v[k] else None for k in ("from", "to"))
+        if f.day_from and f.day_to and f.day_from > f.day_to:      # შებრუნებული — მხოლოდ ძებნისთვის; ველები რჩება, როგორც შეავსეს
+            f.day_from, f.day_to = f.day_to, f.day_from
     return f
 
 
