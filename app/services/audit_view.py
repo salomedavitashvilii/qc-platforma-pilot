@@ -225,13 +225,15 @@ class Filter:
     user: str = ""
     action: str = ""
     entity: str = ""
+    range: str = ""                           # სწრაფი პერიოდი; დღეები ყოველ მოთხოვნაზე თავიდან ითვლება
     bad_date: bool = False
 
     @property
     def params(self) -> dict:
-        return {"q": self.q, "from": self.day_from.isoformat() if self.day_from else "",
-                "to": self.day_to.isoformat() if self.day_to else "", "user": self.user, "action": self.action,
-                "entity": self.entity}
+        """ბმულებისთვის. სწრაფი პერიოდი სახელით რჩება და არა თარიღებით — შუაღამის შემდეგ ღია გვერდიც სწორია."""
+        day = lambda d: d.isoformat() if d and not self.range else ""
+        return {"q": self.q, "range": self.range, "from": day(self.day_from), "to": day(self.day_to), "user": self.user,
+                "action": self.action, "entity": self.entity}
 
     @property
     def active(self) -> bool:
@@ -244,11 +246,11 @@ class Filter:
 
 def parse(params) -> Filter:
     """`range=today|7|30` — სწრაფი არჩევანი (from / to-ს ანაცვლებს; დღე გახსნისას ითვლება, ბმული არ ძველდება)."""
-    f = Filter(q=_clean(params.get("q"), Q_MAX), user=_clean(params.get("user")), action=_clean(params.get("action")),
+    f = Filter(q=_clean(params.get("q"), Q_MAX), user=_user(params.get("user")), action=_clean(params.get("action")),
                entity=_clean(params.get("entity")))
     days = preset_days(params.get("range"))
     if days:
-        f.day_from, f.day_to = days
+        f.range, (f.day_from, f.day_to) = params.get("range"), days
     else:
         f.day_from, bad1 = _day(params.get("from"))
         f.day_to, bad2 = _day(params.get("to"))
@@ -259,8 +261,15 @@ def parse(params) -> Filter:
 
 
 def _int(raw):
-    """დადებითი ID | None (ძალიან დიდი რიცხვი ბაზამდე არ მიდის)."""
-    return int(raw) if re.fullmatch(r"[0-9]{1,10}", raw) and int(raw) <= INT_MAX else None
+    """ID | None (ძალიან დიდი რიცხვი ბაზამდე არ მიდის). წინა ნულები მნიშვნელობას არ ცვლის."""
+    return int(raw) if re.fullmatch(r"[0-9]+", raw) and int(raw) <= INT_MAX else None
+
+
+def _user(raw) -> str:
+    """მომხმარებლის ID ერთი სახით („007“ → „7“): ფილტრს, ფორმას, ნიშანსა და ბმულებს ერთი მნიშვნელობა აქვს."""
+    raw = _clean(raw)
+    n = _int(raw)
+    return raw if n is None else str(n)
 
 
 def _search(q):
@@ -314,7 +323,8 @@ def options(db, f: Filter) -> dict:
         groups[ACTIONS[code][2] if code in ACTIONS else OTHER_GROUP].append((code, action_label(code)))
     kinds = {split_entity(e)[0] for e in db.scalars(select(AuditLog.entity).where(AuditLog.entity.is_not(None)).distinct())}
     kinds |= {f.entity}
-    return {"users": users, "actions": [(g, sorted(groups[g], key=lambda x: x[1])) for g in order if groups[g]],
+    unknown = f.user if f.user and f.user != SYSTEM and all(str(u.id) != f.user for u in users) else ""
+    return {"users": users, "unknown_user": unknown, "actions": [(g, sorted(groups[g], key=lambda x: x[1])) for g in order if groups[g]],
             "entities": sorted(((k, entity_label(k)) for k in kinds if k), key=lambda x: x[1])}
 
 
@@ -326,7 +336,7 @@ def chips(f: Filter, opts: dict) -> list:
     if f.day_from or f.day_to:
         a, b = (d.strftime("%d.%m.%Y") if d else None for d in (f.day_from, f.day_to))
         name = next((label for k, label, _ in PRESETS if k == f.preset), None)
-        out.append(("პერიოდი", name or (a if a == b else f"{a} – {b}" if a and b else f"{a}-დან" if a else f"{b}-მდე"), ("from", "to")))
+        out.append(("პერიოდი", name or (a if a == b else f"{a} – {b}" if a and b else f"{a}-დან" if a else f"{b}-მდე"), ("range", "from", "to")))
     if f.user:
         name = next((u.full_name for u in opts["users"] if str(u.id) == f.user), None)
         out.append(("მომხმარებელი", "სისტემა" if f.user == SYSTEM else name or f"#{f.user}", ("user",)))

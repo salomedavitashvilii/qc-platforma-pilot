@@ -4,15 +4,29 @@
   'use strict';
   var form = document.getElementById('aud-form');
 
-  // სწრაფი პერიოდი: ფორმის დანარჩენი ველები (გაუგზავნელიც) რჩება
-  if (form) form.addEventListener('click', function (e) {
-    var a = e.target.closest('.aud-quick a');
-    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || !form.requestSubmit) return;
-    e.preventDefault();
-    form.elements.from.value = a.dataset.from;
-    form.elements.to.value = a.dataset.to;
-    form.requestSubmit();
-  });
+  // სწრაფი პერიოდი: ფორმის დანარჩენი ველები (გაუგზავნელიც) რჩება. იგზავნება მხოლოდ სახელი (range=today) და არა თარიღი —
+  // დღეს სერვერი ითვლის თბილისის დროით, ამიტომ შუაღამის შემდეგ ღიად დარჩენილი გვერდიც სწორ დღეს აჩვენებს.
+  // ძველ ბრაუზერში (formdata / requestSubmit არ აქვს) მუშაობს ჩვეულებრივი ბმული — ისიც range-ით.
+  if (form && form.requestSubmit && 'FormDataEvent' in window) (function () {
+    var from = form.elements.from, to = form.elements.to, picked = '';
+    form.addEventListener('click', function (e) {
+      var a = e.target.closest('.aud-quick a');
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      from.value = from.defaultValue; to.value = to.defaultValue;      // ნახევრად აკრეფილი თარიღი გაგზავნას არ აჩერებს
+      picked = a.dataset.range;
+      form.requestSubmit();
+      picked = '';
+    });
+    form.addEventListener('formdata', function (e) {
+      // „ძებნა“ სწრაფი პერიოდის გვერდზე: თუ თარიღები არ შეცვლილა, პერიოდი ისევ სწრაფია
+      var same = from.value === from.defaultValue && to.value === to.defaultValue;
+      var range = picked || (same ? form.dataset.range : '');
+      if (!range) return;
+      e.formData.delete('from'); e.formData.delete('to');
+      e.formData.set('range', range);
+    });
+  })();
 
   // ტექნიკური დეტალი — მთელ სიგანეზე, სტრიქონის ქვეშ
   document.addEventListener('click', function (e) {

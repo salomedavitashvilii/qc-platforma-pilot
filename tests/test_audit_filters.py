@@ -3,6 +3,7 @@
 import datetime as dt
 import html
 import re
+from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
@@ -84,6 +85,69 @@ def test_quick_ranges(db, people, get):
     assert len(ids(get(range="nonsense"))) == 7
 
 
+def test_quick_ranges_follow_the_current_tbilisi_day_on_a_page_left_open_over_midnight(db, people, get, monkeypatch):
+    """QA NO-GO #1: გვერდი დღეს გაიხსნა, დაჭერა — შუაღამის შემდეგ. ბმულში, ფორმასა და გვერდებში თარიღი არ იყინება."""
+    day = dt.date(2026, 11, 20)
+    monkeypatch.setattr(A, "today", lambda: day)
+    old = [add(db, at=at_tbilisi(day, 1, n % 60)) for n in range(60)]
+    new = add(db, at=at_tbilisi(day + dt.timedelta(days=1), 0, 5))
+    page = html.unescape(get(range="today"))
+    assert ids(page) == old[::-1][:50]
+    quick = re.search(r'<div class="seg aud-quick".*?</div>', page, re.S).group(0)
+    assert re.findall(r'data-range="([^"]*)"', quick) == ["today", "7", "30"] and "2026-" not in quick
+    assert 'data-range="today"' in re.search(r"<form [^>]*>", page[page.index('id="aud-form"') - 200:]).group(0)
+    nextpage = re.search(r'<a href="\?([^"]*page=2)"', page).group(1)
+    assert "range=today" in nextpage and "2026-" not in nextpage
+
+    monkeypatch.setattr(A, "today", lambda: day + dt.timedelta(days=1))                # შუაღამემ გაიარა
+    links = [x for x in re.findall(r'href="\?([^"]*)"', quick)]
+    assert ids(get(**dict(p.split("=", 1) for p in links[0].split("&")))) == [new]
+    # „ძებნა“ იმავე ღია გვერდიდან: audit.js თარიღების ნაცვლად range-ს აგზავნის; range ძველ თარიღსაც სჯობს
+    assert ids(get(**{"range": "today", "from": "2026-11-20", "to": "2026-11-20"})) == [new]
+    assert ids(get(**{"range": "", "from": "2026-11-20", "to": "2026-11-20"})) == old[::-1][:50]      # ხელით არჩეული — რჩება
+
+
+def test_today_is_the_tbilisi_day_not_the_server_day(monkeypatch, utc_server):
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return dt.datetime(2026, 11, 20, 20, 30, tzinfo=UTC).astimezone(tz)        # თბილისში უკვე 21-ია, 00:30
+    monkeypatch.setattr(A.dt, "datetime", Clock)
+    assert A.preset_days("today") == (dt.date(2026, 11, 21),) * 2
+
+
+def test_the_script_never_sends_dates_for_a_quick_range():
+    js = (Path(__file__).parents[1] / "app/static/js/audit.js").read_text(encoding="utf-8")
+    assert "dataset.from" not in js and "dataset.to" not in js and "new Date" not in js
+    assert "e.formData.delete('from'); e.formData.delete('to');" in js and "e.formData.set('range', range);" in js
+
+
+def selected(page, name):
+    box = re.search(rf'<select id="af-{name}".*?</select>', page, re.S).group(0)
+    return re.findall(r'<option value="([^"]*)"[^>]* selected>', box)
+
+
+@pytest.mark.parametrize("zeros", ["0", "000", "0" * 20])
+def test_user_id_with_leading_zeros_is_one_value_everywhere(db, people, get, zeros):
+    """QA NO-GO #2: „007“ ფილტრავდა, ფორმაში კი არჩევანი იკარგებოდა."""
+    uid = str(people["op"].id)
+    rows = [add(db, "login", people["op"], "user", 1) for _ in range(51)]
+    add(db, "login", people["qcm"], "user", 2)
+    page = html.unescape(get(user=zeros + uid))
+    assert ids(page) == rows[::-1][:50] and selected(page, "user") == [uid]
+    assert people["op"].full_name in re.search(r'class="aud-chip-v">([^<]*)<', page).group(1)
+    assert f"user={uid}&page=2" in page and f"user={zeros}{uid}" not in page
+    assert page == html.unescape(get(user=uid))
+
+
+def test_an_unknown_user_stays_visible_in_the_form(db, people, get):
+    add(db)
+    for raw, kept in (("0099999", "99999"), ("x", "x"), ("99999999999999999999", "99999999999999999999")):
+        page = get(user=raw)
+        assert ids(page) == [] and selected(page, "user") == [kept], raw
+    assert selected(get(user="system"), "user") == ["system"] and selected(get(), "user") == []
+
+
 def test_a_broken_date_is_reported(db, people, get):
     add(db)
     page = get(**{"from": "2026-13-45"})
@@ -129,7 +193,7 @@ def test_active_filters_are_shown_and_removed_one_by_one(db, people, get):
     links = {v: k for k, v in links.items()}
     assert set(links) == {"ძებნა", "პერიოდი", "მომხმარებელი", "მოქმედება", "ობიექტი"}
     assert "action=" not in links["მოქმედება"] and "user=" in links["მოქმედება"]
-    assert "from=" not in links["პერიოდი"] and "to=" not in links["პერიოდი"] and "entity=user" in links["პერიოდი"]
+    assert "range=7" in links["მოქმედება"] and "range=" not in links["პერიოდი"] and "from=" not in links["პერიოდი"] and "to=" not in links["პერიოდი"] and "entity=user" in links["პერიოდი"]
     assert "ბოლო 7 დღე" in page and 'class="aud-clear" href="/admin/audit"' in page
     assert "aud-chip" not in get()
 

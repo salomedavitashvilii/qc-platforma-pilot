@@ -6,11 +6,11 @@
 <div class="page-head"><div><h1>აუდიტის ჟურნალი</h1><div class="sub">შესვლა, როლის შეცვლა, მომხმარებლები, პარამეტრები, განაწილება. შემთხვევების ისტორია თითო ბარათზეა.</div></div></div>
 {% include "admin/_nav.html" %}
 <div class="card aud">
-  <form method="get" action="/admin/audit" class="filter-form aud-form" id="aud-form" aria-label="ჟურნალის ფილტრი">
+  <form method="get" action="/admin/audit" class="filter-form aud-form" id="aud-form" data-range="{{ f.range }}" aria-label="ჟურნალის ფილტრი">
     <div class="aud-top">
       <div class="aud-search">{{ icon('search', 17) }}<input type="search" id="af-q" name="q" value="{{ f.q }}" maxlength="100" autocomplete="off" spellcheck="false" placeholder="მომხმარებელი, ობიექტის ID ან IP" aria-label="ძებნა: მომხმარებელი, ობიექტის ID ან IP მისამართი"></div>
       <div class="seg aud-quick" role="group" aria-label="სწრაფი პერიოდი">
-        {% for key, label, _ in A.PRESETS %}{% set d = A.preset_days(key) %}<a href="?{{ qs(**{'from': '', 'to': '', 'range': key}) }}" data-from="{{ d[0] }}" data-to="{{ d[1] }}"{% if f.preset == key %} class="on" aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+        {% for key, label, _ in A.PRESETS %}<a href="?{{ qs(**{'from': '', 'to': '', 'range': key}) }}" data-range="{{ key }}"{% if f.preset == key %} class="on" aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
       </div>
     </div>
     <div class="filters aud-fields">
@@ -20,6 +20,7 @@
         <select id="af-user" name="user" data-aud-combo="სახელი ან ელფოსტა">
           <option value="">ყველა</option>
           <option value="{{ A.SYSTEM }}" data-sub="ჩანაწერი მომხმარებლის გარეშე"{% if f.user == A.SYSTEM %} selected{% endif %}>სისტემა</option>
+          {% if opts.unknown_user %}<option value="{{ opts.unknown_user }}" selected>#{{ opts.unknown_user }}</option>{% endif %}
           {% for u in opts.users %}<option value="{{ u.id }}" data-sub="{{ u.email or '' }}"{% if f.user == u.id|string %} selected{% endif %}>{{ u.full_name }}</option>{% endfor %}
         </select></div>
       <div class="field"><label for="af-action">მოქმედება</label>
