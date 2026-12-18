@@ -49,7 +49,7 @@ def _scope(stmt, ctx):
 @router.get("/preqc")
 def preqc(request: Request, page: int = 1, ctx=Depends(current), db=Depends(get_db, scope="function")):
     _guard(ctx)
-    p = dict(request.query_params)
+    p = {k: v for k, v in request.query_params.items() if k not in ("ok", "err")}   # შეტყობინება გვერდებს არ გაჰყვება
     missions = db.scalars(select(Mission).order_by(Mission.n)).all()
     lag_s = db.get(Setting, "preqc_lag_days")
     lag = int(lag_s.value) if lag_s else 2
@@ -129,6 +129,50 @@ class _Matched:
         return getattr(self._row, name)
 
 
+def _filter_rows(rows, p):
+    """სექციის ფილტრი. ერთი წესი სიისთვისაც და წაშლისთვისაც (section_numbers) — რაც ჩანს, ზუსტად ის წაიშლება."""
+    state, filtered = preqc_present.display_state, rows
+    if p.get("v_status") in STATUS_LABELS:
+        filtered = [r for r in filtered if state(r.payload) == p["v_status"]]
+    if p.get("v_protocol"):
+        filtered = [r for r in filtered if p["v_protocol"] in r.payload["protocol"]["protocol_number"]]
+    if p.get("v_code", "").strip():
+        code = p["v_code"].strip().upper()                 # შიდა ან ოფიციალური კოდი, რეგისტრის მიუხედავად
+        filtered = [r for r in filtered if any(code in ((f.get("code") or "").upper(), (f.get("official_code") or "").upper())
+                                               for f in r.payload["findings"])]
+    if p.get("v_day"):
+        try:
+            day = dt.date.fromisoformat(p["v_day"])
+            # checked_at ინახება UTC-ში; დღე — თბილისის დროით (UTC+4, ზამთრის/ზაფხულის გადართვის გარეშე)
+            filtered = [r for r in filtered if (r.checked_at + TBILISI_OFFSET).date() == day]
+        except ValueError:
+            pass
+    return filtered
+
+
+SECTION_FILTERS = ("v_protocol", "v_status", "v_code", "v_day")
+
+
+def section_filter(p):
+    """(მოქმედი ფილტრი, არასწორია?). სია არასწორ სტატუსს და დღეს უგულებელყოფს; წაშლა — არა: ფილტრი „ყველად“ არ იქცევა."""
+    f = {k: p[k] for k in SECTION_FILTERS if p.get(k) and (k != "v_code" or p[k].strip())}
+    bad = "v_status" in f and f["v_status"] not in STATUS_LABELS
+    try:
+        dt.date.fromisoformat(f.get("v_day", "2026-01-01"))
+    except ValueError:
+        bad = True
+    return f, bad
+
+
+def section_numbers(db, p) -> list:
+    """ოქმები, რომლებსაც Admin ამ სექციაში ამ ფილტრით ხედავს. ცარიელი ან არასწორი ფილტრი → არაფერი."""
+    f, bad = section_filter(p)
+    if bad or not f:
+        return []
+    return [r.payload["protocol"]["protocol_number"]
+            for r in _filter_rows(db.scalars(select(PreqcValidation).where(current_only())).all(), f)]
+
+
 def _validator_context(db, ctx, p):
     # Latest per protocol; field roles only see protocols that match exactly one authorized case at read time.
     order = CURRENT_ORDER
@@ -153,22 +197,7 @@ def _validator_context(db, ctx, p):
     scores = [row.payload["result"]["score"] for row in rows if row.payload["result"]["score"] is not None]
     average = round(sum(scores)/len(scores)) if scores else None
     blocking = sum(row.payload["result"]["blocking"] for row in rows)
-    filtered = rows
-    if p.get("v_status") in STATUS_LABELS:
-        filtered = [r for r in filtered if state(r.payload) == p["v_status"]]
-    if p.get("v_protocol"):
-        filtered = [r for r in filtered if p["v_protocol"] in r.payload["protocol"]["protocol_number"]]
-    if p.get("v_code", "").strip():
-        code = p["v_code"].strip().upper()                 # შიდა ან ოფიციალური კოდი, რეგისტრის მიუხედავად
-        filtered = [r for r in filtered if any(code in ((f.get("code") or "").upper(), (f.get("official_code") or "").upper())
-                                               for f in r.payload["findings"])]
-    if p.get("v_day"):
-        try:
-            day = dt.date.fromisoformat(p["v_day"])
-            # checked_at ინახება UTC-ში; დღე — თბილისის დროით (UTC+4, ზამთრის/ზაფხულის გადართვის გარეშე)
-            filtered = [r for r in filtered if (r.checked_at + TBILISI_OFFSET).date() == day]
-        except ValueError:
-            pass
+    filtered = _filter_rows(rows, p)
     total = len(filtered)
     pages = max(1, (total+29)//30)
     try:
@@ -178,6 +207,7 @@ def _validator_context(db, ctx, p):
     return dict(validator_rows=filtered[(page-1)*30:page*30], validator_total=total,
                 validator_page=page, validator_pages=pages, validator_n=len(rows),
                 validator_counts=counts, validator_avg=average, validator_blocking=blocking,
+                validator_filter=section_filter(p) if ctx.role == D.ADMIN else None,
                 validator_received_n=db.scalar(select(func.count()).select_from(visible_validations(ctx).subquery())) if ctx.role == D.ADMIN else None,
                 validator_qs=lambda **o: qs(p, **{"v_page" if k=="page" else k:v for k,v in o.items()}))
 

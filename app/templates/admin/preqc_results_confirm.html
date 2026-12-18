@@ -3,10 +3,11 @@
 {% set BASE = '/admin/preqc-results' %}
 {% set total = plan.numbers|length %}
 {% block content %}
-<div class="page-head"><div><div class="small"><a href="{{ BASE }}">← Pre-QC შედეგები</a></div><h1>{% if everything %}წაიშალოს ყველა Pre-QC შედეგი?{% elif total == 1 %}წაიშალოს ოქმის {{ plan.numbers[0] }} Pre-QC შედეგი?{% else %}წაიშალოს {{ total|num }} ოქმის Pre-QC შედეგი?{% endif %}</h1></div></div>
+<div class="page-head"><div><div class="small"><a href="{{ back.url }}">← Pre-QC შედეგები</a></div><h1>{% if everything %}წაიშალოს ყველა Pre-QC შედეგი?{% elif total == 1 %}წაიშალოს ოქმის {{ plan.numbers[0] }} Pre-QC შედეგი?{% else %}წაიშალოს {{ total|num }} ოქმის Pre-QC შედეგი?{% endif %}</h1></div></div>
 {% include "admin/_nav.html" %}
 <div class="card"><div class="card-body">
   <dl class="kv">
+    <dt>რა იშლება</dt><dd>{% if everything %}<b>სრული სია</b> — ყველა Pre-QC შედეგი, ფილტრების მიუხედავად{% elif mode == 'selected' %}{% if total == 1 %}ერთი ოქმი{% else %}<b>მონიშნული</b> ოქმები{% endif %}{% else %}<b>გაფილტრული</b> — მიმდინარე ფილტრით ნაპოვნი ყველა{% if section_filter %}: {% for k, v in section_filter.items() %}{{ {'v_protocol': 'ოქმის ნომერი', 'v_status': 'სტატუსი', 'v_code': 'ხარვეზის კოდი', 'v_day': 'შემოწმების დღე'}[k] }} „{{ PREQC_STATE.get(v, v) if k == 'v_status' else v }}“{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% endif %}</dd>
     <dt>ოქმი</dt><dd><b>{{ total|num }}</b></dd>
     <dt>შენახული შემოწმება</dt><dd>{{ plan.ids|length|num }}</dd>
     <dt>რუკა</dt><dd>{{ plan.maps|num }}</dd>
@@ -18,12 +19,13 @@
     <input type="hidden" name="mode" value="{{ mode }}">
     <input type="hidden" name="token" value="{{ plan.token }}">
     {% if mode == 'filter' %}{% for k, v in params.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
-    {% else %}{% for number in plan.numbers %}<input type="hidden" name="n" value="{{ number }}">{% endfor %}{% endif %}
+    {% else %}{% if mode != 'section' %}{% for number in plan.numbers %}<input type="hidden" name="n" value="{{ number }}">{% endfor %}{% endif %}{% endif %}
+    {% for k, v in back.hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
     {% if total > 1 %}
     <label class="label" for="pd-typed">დასადასტურებლად ჩაწერეთ: <b>{{ phrase }}</b></label>
     <input id="pd-typed" type="text" name="typed" autocomplete="off" required pattern="\s*{{ phrase }}\s*" title="{{ phrase }}">
     {% endif %}
-    <div class="form-actions"><a class="btn btn-ghost" href="{{ BASE }}">გაუქმება</a><button class="btn btn-danger" type="submit">საბოლოოდ წაშლა</button></div>
+    <div class="form-actions"><a class="btn btn-ghost" href="{{ back.url }}">გაუქმება</a><button class="btn btn-danger" type="submit">საბოლოოდ წაშლა</button></div>
   </form>
 </div></div>
 {% endblock %}

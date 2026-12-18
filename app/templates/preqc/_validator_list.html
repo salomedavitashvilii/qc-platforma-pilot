@@ -1,6 +1,8 @@
 {% from "preqc/_status.html" import state_tag, count_tag, blocking_tag, blocking_note, unlinked_tag, link_reason, score_value %}
 {% set filtered = p.get('v_protocol') or p.get('v_status') or p.get('v_code') or p.get('v_day') %}
 {% set kpi_accent = {'fail': 'accent-neg', 'warn': 'accent-rec', 'review': 'accent-warn', 'pass': 'accent-pos'} %}
+{# 🗑 მხოლოდ Admin: წაშლა არსებულ ადმინისტრაციულ ნაკადს იყენებს (routes/preqc_delete.py) — დადასტურების გვერდით #}
+{% set can_delete = ctx.role == D.ADMIN %}
 <section id="validator-results" aria-labelledby="validator-heading">
 {# შეჯამება ოქმებს ითვლის: თითო ნომერზე უახლესი შემოწმება. სტატუსის ბარათი იმავე დროს ფილტრია. #}
 <div class="kpis kpis-compact" aria-label="შეჯამება">
@@ -41,23 +43,38 @@
       </div>
     </form>
   </div>
+  {% if can_delete and validator_n %}{% set vf, vf_bad = validator_filter %}
+  {% macro del_form(id, mode, keep) %}<form method="post" action="/admin/preqc-results/confirm" id="{{ id }}"><input type="hidden" name="mode" value="{{ mode }}"><input type="hidden" name="back" value="preqc">{% if keep %}{% for k, v in vf.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% if validator_page > 1 %}<input type="hidden" name="v_page" value="{{ validator_page }}">{% endif %}{% endif %}</form>{% endmacro %}
+  {{ del_form('vd-one', 'selected', true) }}{{ del_form('vd-selected', 'selected', true) }}{{ del_form('vd-all', 'filter', false) }}{% if vf and not vf_bad and validator_total %}{{ del_form('vd-filter', 'section', true) }}{% endif %}
+  {% endif %}
   <div class="card-body flush table-wrap">
     <table class="data cards">
-      <thead><tr><th>ოქმი</th><th>შედეგი</th><th>ქულა</th><th>შემოწმდა (თბილისის დროით)</th><th><span class="sr">მოქმედება</span></th></tr></thead>
+      <thead><tr>{% if can_delete %}<th>მონიშვნა</th>{% endif %}<th>ოქმი</th><th>შედეგი</th><th>ქულა</th><th>შემოწმდა (თბილისის დროით)</th><th><span class="sr">მოქმედება</span></th></tr></thead>
       <tbody>
         {% for row in validator_rows %}{% set payload = row.payload %}
         {% set result_url = "/preqc/received/" ~ row.validation_id if ctx.role == D.ADMIN or row.item_id is none else "/preqc/validator/" ~ row.item_id %}
         <tr class="clickable pq-row-{{ preqc_state(payload) }}" data-href="{{ result_url }}">
+          {% if can_delete %}<td data-label="მონიშვნა"><label class="pq-pick"><input type="checkbox" name="n" value="{{ payload.protocol.protocol_number }}" form="vd-selected" aria-label="ოქმის {{ payload.protocol.protocol_number }} მონიშვნა"></label></td>{% endif %}
           <td data-label="ოქმი" class="mono"><div class="pq-proto"><a href="{{ result_url }}">{{ payload.protocol.protocol_number }}</a>{% if ctx.role == D.ADMIN and row.item_id is none %} {{ unlinked_tag() }}{{ link_reason(row.link) }}{% endif %}</div></td>
           <td data-label="შედეგი"><div class="pq-result"><div class="pq-result-marks">{{ state_tag(payload) }}{% if payload.result.blocking %}{{ blocking_tag(short=true) }}{% endif %}</div>{% set counts = payload.result.counts %}{% if counts %}<div class="counters">{{ count_tag('fail', counts.fail) }}{{ count_tag('warn', counts.warn) }}{{ count_tag('unknown', counts.unknown) }}</div>{% endif %}{% if payload.result.blocking %}{% set why = payload.findings|selectattr('severity', 'equalto', 'fail')|selectattr('critical')|rejectattr('advisory')|list %}{% if why %}<div class="small pq-why">ბლოკირების მიზეზი: {% for f in why[:3] %}<code>{{ f.official_code or f.code }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if why|length > 3 %} და კიდევ {{ why|length - 3 }}{% endif %}</div>{% endif %}{% endif %}</div></td>
           <td data-label="ქულა">{{ score_value(payload.result) }}</td>
           <td data-label="შემოწმდა"><time class="mono" datetime="{{ payload.checked_at }}">{{ payload.checked_at|tbilisi_dt }}</time></td>
-          <td class="nowrap"><a class="btn btn-secondary btn-sm" href="{{ result_url }}" aria-label="ოქმის {{ payload.protocol.protocol_number }} შედეგის გახსნა">გახსნა</a></td>
+          <td class="nowrap"><a class="btn btn-secondary btn-sm" href="{{ result_url }}" aria-label="ოქმის {{ payload.protocol.protocol_number }} შედეგის გახსნა">გახსნა</a>{% if can_delete %} <button class="btn btn-danger btn-sm" type="submit" form="vd-one" name="n" value="{{ payload.protocol.protocol_number }}" aria-label="ოქმის {{ payload.protocol.protocol_number }} Pre-QC შედეგის წაშლა">წაშლა…</button>{% endif %}</td>
         </tr>
-        {% else %}<tr><td colspan="5" class="empty">{% if filtered %}ამ ფილტრით ჩანაწერები ვერ მოიძებნა. <a href="/preqc">ფილტრის მოხსნა</a>{% elif ctx.role == D.ADMIN %}Validator-ის მიღებული შედეგი ჯერ არ არის.{% else %}თქვენთვის ხელმისაწვდომი შედეგი ჯერ არ არის.{% endif %}</td></tr>{% endfor %}
+        {% else %}<tr><td colspan="{{ 6 if can_delete else 5 }}" class="empty">{% if filtered %}ამ ფილტრით ჩანაწერები ვერ მოიძებნა. <a href="/preqc">ფილტრის მოხსნა</a>{% elif ctx.role == D.ADMIN %}Validator-ის მიღებული შედეგი ჯერ არ არის.{% else %}თქვენთვის ხელმისაწვდომი შედეგი ჯერ არ არის.{% endif %}</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
+  {% if can_delete and validator_n %}
+  <div class="card-body" role="group" aria-label="Pre-QC შედეგების წაშლა">
+    <div class="form-actions">
+      {% if validator_rows %}<button class="btn btn-danger" type="submit" form="vd-selected">მონიშნულის წაშლა…</button>{% endif %}
+      {% if vf and not vf_bad and validator_total %}<button class="btn btn-danger" type="submit" form="vd-filter">გაფილტრულის წაშლა ({{ validator_total|num }} ოქმი)…</button>{% endif %}
+      <button class="btn btn-danger" type="submit" form="vd-all">სრული სიის წაშლა ({{ validator_n|num }} ოქმი)…</button>
+    </div>
+    <p class="small muted">„მონიშნული“ — ამ გვერდზე მონიშნული ოქმები. {% if vf_bad %}ფილტრის მნიშვნელობა არასწორია, ამიტომ გაფილტრულის წაშლა მიუწვდომელია. {% elif vf %}„გაფილტრული“ — ამ ფილტრით ნაპოვნი ყველა, სხვა გვერდებზეც. {% endif %}„სრული სია“ — ყველა Pre-QC შედეგი, ფილტრების მიუხედავად. შემდეგ გვერდზე ნახავთ ზუსტ რაოდენობას და ცალკე დაადასტურებთ. რეალური QC მონაცემები არ იცვლება.</p>
+  </div>
+  {% endif %}
   {{ pager(validator_page, validator_pages, validator_total, validator_qs) }}
 </div>
 </section>
