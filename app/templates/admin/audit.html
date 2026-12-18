@@ -1,15 +1,72 @@
 {% extends "base.html" %}
 {% from "_macros.html" import pager with context %}
+{% from "_icons.html" import icon %}
 {% block title %}აუდიტი{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>აუდიტის ჟურნალი</h1><div class="sub">შესვლა, როლის შეცვლა, მომხმარებლები, პარამეტრები, განაწილება. შემთხვევების ისტორია თითო ბარათზეა.</div></div></div>
 {% include "admin/_nav.html" %}
-<div class="card">
+<div class="card aud">
+  <form method="get" action="/admin/audit" class="filter-form aud-form" id="aud-form" data-period='{{ {"range": f.values["range"], "from": f.values["from"], "to": f.values["to"]}|tojson }}' aria-label="ჟურნალის ფილტრი">
+    <div class="aud-top">
+      <div class="aud-search">{{ icon('search', 17) }}{% if "q" in f.invalid %}<input type="hidden" name="q" value="{{ f.values["q"] }}">{% endif %}<input type="search" id="af-q" name="q" value="{{ '' if 'q' in f.invalid else f.q }}" maxlength="100" autocomplete="off" spellcheck="false" placeholder="მომხმარებელი, ობიექტის ID ან IP" aria-label="ძებნა: მომხმარებელი, ობიექტის ID ან IP მისამართი"></div>
+      <div class="seg aud-quick" role="group" aria-label="სწრაფი პერიოდი">
+        {% for key, label, _ in A.PRESETS %}<a href="?{{ qs(**{'from': '', 'to': '', 'range': key}) }}" data-range="{{ key }}"{% if f.preset == key %} class="on" aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+      </div>
+    </div>
+    <div class="filters aud-fields">
+      <div class="field"><label for="af-from">თარიღი — დან</label>{% if "range" in f.invalid %}<input type="hidden" name="range" value="{{ f.values["range"] }}">{% endif %}{% if "from" in f.invalid %}<input type="hidden" name="from" value="{{ f.values["from"] }}">{% endif %}<input id="af-from" type="date" name="from" value="{{ '' if 'from' in f.invalid else f.values['from'] or f.day_from or '' }}"></div>
+      <div class="field"><label for="af-to">თარიღი — მდე</label>{% if "to" in f.invalid %}<input type="hidden" name="to" value="{{ f.values["to"] }}">{% endif %}<input id="af-to" type="date" name="to" value="{{ '' if 'to' in f.invalid else f.values['to'] or f.day_to or '' }}"></div>
+      <div class="field"><label for="af-user">მომხმარებელი</label>
+        <select id="af-user" name="user" data-aud-combo="სახელი ან ელფოსტა">
+          <option value="">ყველა</option>
+          <option value="{{ A.SYSTEM }}" data-sub="ჩანაწერი მომხმარებლის გარეშე"{% if f.user == A.SYSTEM %} selected{% endif %}>სისტემა</option>
+          {% if "user" in f.invalid %}<option value="{{ f.user }}" selected>{{ A.INVALID_LABEL }}</option>{% endif %}{% if opts.unknown_user %}<option value="{{ opts.unknown_user }}" selected>#{{ opts.unknown_user }}</option>{% endif %}
+          {% for u in opts.users %}<option value="{{ u.id }}" data-sub="{{ u.email or '' }}"{% if f.user == u.id|string %} selected{% endif %}>{{ u.full_name }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label for="af-action">მოქმედება</label>
+        <select id="af-action" name="action"><option value="">ყველა</option>{% if "action" in f.invalid %}<option value="{{ f.action }}" selected>{{ A.INVALID_LABEL }}</option>{% endif %}
+          {% for group, items in opts.actions %}<optgroup label="{{ group }}">{% for code, label in items %}<option value="{{ code }}"{% if f.action == code %} selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>{% endfor %}
+        </select></div>
+      <div class="field"><label for="af-entity">ობიექტის ტიპი</label>
+        <select id="af-entity" name="entity"><option value="">ყველა</option>{% if "entity" in f.invalid %}<option value="{{ f.entity }}" selected>{{ A.INVALID_LABEL }}</option>{% endif %}
+          {% for kind, label in opts.entities %}<option value="{{ kind }}"{% if f.entity == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></div>
+      <div class="filters-actions"><button class="btn btn-primary" type="submit">ძებნა</button></div>
+    </div>
+  </form>
+  {% if f.invalid %}<div class="notice warn aud-note" role="alert">{{ f.message }} — ჩანაწერები არ იძებნება. შეასწორეთ ან მოხსენით ფილტრი.</div>{% endif %}
+  <div class="aud-bar">
+    <span class="aud-count" role="status">{% if f.active %}ნაპოვნია <b>{{ total|num }}</b> ჩანაწერი <span class="muted">სულ {{ all_total|num }}-დან</span>{% else %}სულ <b>{{ total|num }}</b> ჩანაწერი{% endif %}</span>
+    {% if chips %}<ul class="aud-chips" aria-label="აქტიური ფილტრები">
+      {% for name, value, keys in chips %}<li><a class="aud-chip" href="?{{ qs(**dict.fromkeys(keys, '')) }}" aria-label="ფილტრის მოხსნა — {{ name }}: {{ value }}"><span class="muted">{{ name }}:</span> <span class="aud-chip-v">{{ value }}</span>{{ icon('x', 13) }}</a></li>{% endfor %}
+      <li><a class="aud-clear" href="/admin/audit">გასუფთავება</a></li>
+    </ul>{% endif %}
+  </div>
   <div class="card-body flush table-wrap">
-    <table class="data compact"><thead><tr><th>დრო</th><th>ვინ</th><th>მოქმედება</th><th>ობიექტი</th><th>დეტალი</th><th>IP</th></tr></thead><tbody>
-    {% for a in rows %}<tr><td class="nowrap">{{ a.at|local_dt }}</td><td>{{ a.actor.full_name if a.actor else '—' }}</td><td>{{ a.action }}</td><td>{{ a.entity or '' }}{% if a.entity_id %} #{{ a.entity_id }}{% endif %}</td><td class="small"><div class="clip" title="{{ a.detail|tojson if a.detail else '' }}">{{ a.detail|tojson if a.detail else '' }}</div></td><td class="small muted">{{ a.ip or '' }}</td></tr>{% else %}<tr><td colspan="6" class="empty">ჩანაწერი არ არის.</td></tr>{% endfor %}
+    <table class="data compact aud-table"><thead><tr><th>დრო</th><th>ვინ</th><th>მოქმედება</th><th>ობიექტი</th><th>დეტალი</th><th>IP</th></tr></thead><tbody>
+    {% for a in rows %}{% set kind, ref = A.split_entity(a.entity) %}
+    <tr>
+      <td class="nowrap mono">{{ a.at|local_dt }}</td>
+      <td>{{ a.actor.full_name if a.actor else '—' }}</td>
+      <td><span class="aud-act aud-{{ A.action_tone(a.action) }}">{{ A.action_label(a.action) }}</span></td>
+      <td>{% if kind %}{{ A.entity_label(kind) }}{% endif %}{% if a.entity_id is not none %} <span class="mono muted nowrap">#{{ a.entity_id }}</span>{% endif %}{% if ref %} <span class="mono muted aud-ref" title="{{ ref }}">{{ ref }}</span>{% endif %}</td>
+      <td class="small"><button type="button" class="aud-toggle" aria-expanded="false" aria-controls="aud-d{{ a.id }}" aria-label="ტექნიკური დეტალები, ჩანაწერი {{ a.id }}">{{ icon('chevron', 14) }}<span class="aud-prev">{{ A.preview(a.detail) or '—' }}</span></button></td>
+      <td class="small muted mono nowrap">{{ a.ip or '—' }}</td>
+    </tr>
+    <tr class="aud-more" id="aud-d{{ a.id }}" hidden><td colspan="6">
+      <dl class="aud-kv">
+        <div><dt>ზუსტი დრო (თბილისი)</dt><dd class="mono">{{ A.exact(a.at) }}</dd></div>
+        <div><dt>ჩანაწერის ID</dt><dd class="mono">{{ a.id }}</dd></div>
+        <div><dt>მოქმედების კოდი</dt><dd class="mono">{{ a.action }}</dd></div>
+        <div><dt>ობიექტის კოდი</dt><dd class="mono">{{ a.entity or '—' }}</dd></div>
+        {% if a.actor %}<div><dt>მომხმარებლის ID</dt><dd class="mono">{{ a.actor_id }}</dd></div>{% endif %}
+      </dl>
+      {% if a.detail %}<pre class="aud-json" tabindex="0" aria-label="დეტალები JSON-ით">{{ A.pretty(a.detail) }}</pre>{% else %}<p class="small muted">დამატებითი დეტალი არ ჩაწერილა.</p>{% endif %}
+    </td></tr>
+    {% else %}<tr><td colspan="6" class="empty">{% if f.active %}ამ ფილტრით ჩანაწერი ვერ მოიძებნა. <a href="/admin/audit">ფილტრის გასუფთავება</a>{% else %}ჩანაწერი არ არის.{% endif %}</td></tr>{% endfor %}
     </tbody></table>
   </div>
   {{ pager(page, pages, total, qs) }}
 </div>
 {% endblock %}
+{% block scripts %}<script src="/static/js/audit.js?v={{ ASSET_V }}"></script>{% endblock %}
