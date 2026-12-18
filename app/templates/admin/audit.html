@@ -20,7 +20,7 @@
         <select id="af-user" name="user" data-aud-combo="სახელი ან ელფოსტა">
           <option value="">ყველა</option>
           <option value="{{ A.SYSTEM }}" data-sub="ჩანაწერი მომხმარებლის გარეშე"{% if f.user == A.SYSTEM %} selected{% endif %}>სისტემა</option>
-          {% if opts.unknown_user %}<option value="{{ opts.unknown_user }}" selected>#{{ opts.unknown_user }}</option>{% endif %}
+          {% if opts.unknown_user %}<option value="{{ opts.unknown_user }}" selected>{{ opts.unknown_label }}</option>{% endif %}
           {% for u in opts.users %}<option value="{{ u.id }}" data-sub="{{ u.email or '' }}"{% if f.user == u.id|string %} selected{% endif %}>{{ u.full_name }}</option>{% endfor %}
         </select></div>
       <div class="field"><label for="af-action">მოქმედება</label>
@@ -35,6 +35,7 @@
     </div>
   </form>
   {% if f.bad_date %}<div class="notice warn aud-note" role="alert">თარიღი არასწორია — ამ ველით ფილტრი არ გამოყენებულა.</div>{% endif %}
+  {% if f.user == A.INVALID %}<div class="notice warn aud-note" role="alert">მომხმარებლის ID არასწორია — აირჩიეთ მომხმარებელი სიიდან.</div>{% endif %}
   <div class="aud-bar">
     <span class="aud-count" role="status">{% if f.active %}ნაპოვნია <b>{{ total|num }}</b> ჩანაწერი <span class="muted">სულ {{ all_total|num }}-დან</span>{% else %}სულ <b>{{ total|num }}</b> ჩანაწერი{% endif %}</span>
     {% if chips %}<ul class="aud-chips" aria-label="აქტიური ფილტრები">

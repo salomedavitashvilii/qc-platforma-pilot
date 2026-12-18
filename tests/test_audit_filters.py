@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app import domain as D, templating
-from app.models import AuditLog
+from app.models import AuditLog, User
 from app.services import audit_view as A
 from test_preqc_access import login
 
@@ -142,10 +142,75 @@ def test_user_id_with_leading_zeros_is_one_value_everywhere(db, people, get, zer
 
 def test_an_unknown_user_stays_visible_in_the_form(db, people, get):
     add(db)
-    for raw, kept in (("0099999", "99999"), ("x", "x"), ("99999999999999999999", "99999999999999999999")):
+    for raw, kept in (("0099999", "99999"), ("0", "0"), (str(A.INT_MAX), str(A.INT_MAX))):      # სწორი ID, ასეთი მომხმარებელი არ არის
         page = get(user=raw)
-        assert ids(page) == [] and selected(page, "user") == [kept], raw
+        assert ids(page) == [] and selected(page, "user") == [kept] and "ID არასწორია" not in page, raw
     assert selected(get(user="system"), "user") == ["system"] and selected(get(), "user") == []
+
+
+# ── ID არასოდეს იჭრება და სხვა ID-დ არ იქცევა (QA NO-GO #3) ─────────────────────
+@pytest.fixture
+def two_users(db, people, get):
+    """123 და 1234: მოჭრილი „…1234“ ზუსტად სხვა მომხმარებელს ემთხვეოდა. ობიექტის ID-ებიც იგივეა."""
+    out = {}
+    for n in (123, 1234):
+        u = User(id=n, full_name=f"გამოგონილი {n}", name_key=f"gamogonili {n}", email=f"u{n}@example.com", active=True)
+        db.add(u)
+        db.flush()
+        out[n] = add(db, "login", u, "qc_item", n)
+    return out
+
+
+ZEROS = (0, 1, 9, 59, 60, 61, 62, 63, 64, 96, 97, 100, 5000)          # ძველი საზღვრები: 64 და 100; 4300 — Python-ის int()
+
+
+@pytest.mark.parametrize("zeros", ZEROS)
+@pytest.mark.parametrize("uid", [123, 1234])
+def test_a_zero_padded_user_id_of_any_length_is_the_same_user(get, two_users, uid, zeros):
+    page = html.unescape(get(user="0" * zeros + str(uid)))
+    assert ids(page) == [two_users[uid]] and selected(page, "user") == [str(uid)]
+    assert f'aud-chip-v">გამოგონილი {uid}<' in page and "ID არასწორია" not in page
+    assert "000" not in re.search(r'<div class="seg aud-quick".*?</div>', page, re.S).group(0)
+
+
+@pytest.mark.parametrize("zeros", ZEROS)
+@pytest.mark.parametrize("uid", [123, 1234])
+def test_a_zero_padded_object_id_of_any_length_is_the_same_object(get, two_users, uid, zeros):
+    assert ids(get(q="0" * zeros + str(uid))) == ids(get(q="#" + "0" * zeros + str(uid))) == [two_users[uid]]
+
+
+BAD_IDS = ["x", "123x", "x123", "-123", "+123", "123.0", "1e2", "0x7b", "12 3", "#123", "123,1234", "%", "١٢٣", "\x00123", "123\x00",
+           "12\x003", "system1", "SYSTEM", "None", str(A.INT_MAX + 1), "1230000000000", "123" + "0" * 61, "123" + " " * 61 + "4",
+           "123" + "x" * 5000, "9" * 5000, "0" * 5000 + "9" * 20]
+
+
+@pytest.mark.parametrize("raw", BAD_IDS, ids=range(len(BAD_IDS)))
+def test_an_invalid_user_id_finds_nobody_and_says_so(get, two_users, raw):
+    page = html.unescape(get(user=raw, action="login"))
+    assert ids(page) == [] and "მომხმარებლის ID არასწორია" in page
+    assert selected(page, "user") == [A.INVALID] and 'aud-chip-v">არასწორი ID<' in page
+    again = html.unescape(get(user=A.INVALID, action="login"))                         # ბმულიდან / ფორმიდან ისევ არასწორია
+    assert ids(again) == [] and page == again
+    assert len(ids(get(action="login"))) == 2                                          # მოხსნის შემდეგ — ყველა
+
+
+@pytest.mark.parametrize("raw", ["", " ", "\t\n"])
+def test_an_empty_user_means_everyone(get, two_users, raw):
+    page = get(user=raw)
+    assert len(ids(page)) == 2 and "ID არასწორია" not in page and selected(page, "user") == []
+
+
+def test_long_codes_and_searches_are_not_cut_into_real_ones(db, people, get):
+    """იგივე კლასის შეცდომა სხვა ველებზე: 64 სიმბოლოიანი მოქმედება / ობიექტი და 100-ზე გრძელი ძებნა."""
+    code, kind = "a" * 64, "b" * 64
+    row = add(db, code, people["op"], kind, 5)
+    people["op"].full_name = "გ" * 100
+    db.commit()
+    assert ids(get(action=code)) == ids(get(entity=kind)) == ids(get(q="გ" * 100)) == [row]
+    for p in ({"action": code + "x"}, {"entity": kind + "x"}, {"q": "გ" * 101}, {"q": "გ " * 3000}, {"q": "5" + "0" * 99},
+              {"action": "\x00" + code}, {"entity": kind + "\x00"}, {"q": "\x005"}):
+        page = get(**p)
+        assert ids(page) == [] and "aud-chip-v" in page, p
 
 
 def test_a_broken_date_is_reported(db, people, get):

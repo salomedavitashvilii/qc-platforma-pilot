@@ -15,6 +15,8 @@ from ..models import AuditLog, User
 INT_MAX = 2_147_483_647                       # PostgreSQL integer — უფრო დიდი ID ბაზაში ვერ იქნება
 Q_MAX = 100
 SYSTEM = "system"                             # user=system → ჩანაწერი მომხმარებლის გარეშე
+INVALID = "invalid"                           # user=<არა ID> → 0 ჩანაწერი და შეტყობინება; სხვა ID-დ არასოდეს იქცევა
+INVALID_LABEL = "არასწორი ID"
 PRESETS = (("today", "დღეს", 1), ("7", "ბოლო 7 დღე", 7), ("30", "ბოლო 30 დღე", 30))
 
 # ── დასახელებები: ჯგუფი → {მოქმედება: (წარწერა, ტონი)} ──────────────────────────────────────────
@@ -213,8 +215,10 @@ def _day(raw):
     return (day, False) if 2000 <= day.year <= 2100 else (None, True)
 
 
-def _clean(raw, limit=64) -> str:
-    return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", raw or "").split())[:limit]
+def _clean(raw) -> str:
+    """ზედმეტი ჰარების გარეშე. 🔒 არასოდეს იჭრება: მოჭრილი ID ან კოდი სხვა, ნამდვილ მნიშვნელობად იქცეოდა. მართვის
+    სიმბოლო (NUL — PostgreSQL-ის შეცდომა) U+FFFD-ით იცვლება და არა ამოღებით — „\\x0012“ 12 არ არის."""
+    return " ".join(re.sub(r"[\x00-\x08\x0e-\x1f\x7f]", "\ufffd", raw or "").split())
 
 
 @dataclass
@@ -246,7 +250,7 @@ class Filter:
 
 def parse(params) -> Filter:
     """`range=today|7|30` — სწრაფი არჩევანი (from / to-ს ანაცვლებს; დღე გახსნისას ითვლება, ბმული არ ძველდება)."""
-    f = Filter(q=_clean(params.get("q"), Q_MAX), user=_user(params.get("user")), action=_clean(params.get("action")),
+    f = Filter(q=_clean(params.get("q")), user=_user(params.get("user")), action=_clean(params.get("action")),
                entity=_clean(params.get("entity")))
     days = preset_days(params.get("range"))
     if days:
@@ -261,15 +265,20 @@ def parse(params) -> Filter:
 
 
 def _int(raw):
-    """ID | None (ძალიან დიდი რიცხვი ბაზამდე არ მიდის). წინა ნულები მნიშვნელობას არ ცვლის."""
-    return int(raw) if re.fullmatch(r"[0-9]+", raw) and int(raw) <= INT_MAX else None
+    """ID | None (არა რიცხვი ან ძალიან დიდი — ბაზამდე არ მიდის). წინა ნულები, რამდენიც არ უნდა იყოს, მნიშვნელობას არ ცვლის."""
+    if not re.fullmatch(r"[0-9]+", raw):
+        return None
+    digits = raw.lstrip("0") or "0"
+    return int(digits) if len(digits) <= len(str(INT_MAX)) and int(digits) <= INT_MAX else None
 
 
 def _user(raw) -> str:
-    """მომხმარებლის ID ერთი სახით („007“ → „7“): ფილტრს, ფორმას, ნიშანსა და ბმულებს ერთი მნიშვნელობა აქვს."""
+    """"" | SYSTEM | ID ერთი სახით („007“ → „7“) | INVALID: ფილტრს, ფორმას, ნიშანსა და ბმულებს ერთი მნიშვნელობა აქვს."""
     raw = _clean(raw)
+    if raw in ("", SYSTEM):
+        return raw
     n = _int(raw)
-    return raw if n is None else str(n)
+    return INVALID if n is None else str(n)
 
 
 def _search(q):
@@ -277,6 +286,8 @@ def _search(q):
     if re.fullmatch(r"#?\s*[0-9]+", q):
         n = _int(q.lstrip("# "))
         return AuditLog.entity_id == n if n is not None else false()
+    if len(q) > Q_MAX:                                             # ფორმა ამაზე გრძელს არ იღებს; მოჭრა სხვა ძებნა იქნებოდა
+        return false()
     people = select(User.id).where(or_(and_(*(User.full_name.icontains(w, autoescape=True) for w in q.split())),
                                        User.email.icontains(q, autoescape=True)))
     conds = [AuditLog.actor_id.in_(people),
@@ -324,7 +335,7 @@ def options(db, f: Filter) -> dict:
     kinds = {split_entity(e)[0] for e in db.scalars(select(AuditLog.entity).where(AuditLog.entity.is_not(None)).distinct())}
     kinds |= {f.entity}
     unknown = f.user if f.user and f.user != SYSTEM and all(str(u.id) != f.user for u in users) else ""
-    return {"users": users, "unknown_user": unknown, "actions": [(g, sorted(groups[g], key=lambda x: x[1])) for g in order if groups[g]],
+    return {"users": users, "unknown_user": unknown, "unknown_label": INVALID_LABEL if unknown == INVALID else f"#{unknown}", "actions": [(g, sorted(groups[g], key=lambda x: x[1])) for g in order if groups[g]],
             "entities": sorted(((k, entity_label(k)) for k in kinds if k), key=lambda x: x[1])}
 
 
@@ -339,7 +350,7 @@ def chips(f: Filter, opts: dict) -> list:
         out.append(("პერიოდი", name or (a if a == b else f"{a} – {b}" if a and b else f"{a}-დან" if a else f"{b}-მდე"), ("range", "from", "to")))
     if f.user:
         name = next((u.full_name for u in opts["users"] if str(u.id) == f.user), None)
-        out.append(("მომხმარებელი", "სისტემა" if f.user == SYSTEM else name or f"#{f.user}", ("user",)))
+        out.append(("მომხმარებელი", "სისტემა" if f.user == SYSTEM else name or opts["unknown_label"], ("user",)))
     if f.action:
         out.append(("მოქმედება", action_label(f.action), ("action",)))
     if f.entity:
