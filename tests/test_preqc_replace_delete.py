@@ -14,7 +14,7 @@ from sqlalchemy import func, insert, select
 from app import config, domain as D
 from app.db import Base
 from app.main import app
-from app.models import (AuditLog, FeedbackNote, FeedbackNoteContext, PreqcDeletion, PreqcF2Note, PreqcMap, PreqcNameMapping,
+from app.models import (AuditLog, FeedbackNote, FeedbackNoteContext, PreqcDeletedResult, PreqcDeletion, PreqcF2Note, PreqcMap, PreqcNameMapping,
                         PreqcSurveyorLink, PreqcSurveyorName, PreqcSurveyorRef, PreqcValidation, QcEvent)
 from app.services import preqc_delete as X, preqc_review as R
 from app.services.preqc_ingest import ENDPOINT, issue_token
@@ -297,6 +297,111 @@ def test_second_deletion_moves_the_barrier(db, people, token):
     assert [x.name for x in PreqcDeletion.__table__.columns] == ["protocol_number", "checked_until"]   # შინაარსი არ ინახება
 
 
+def later(monkeypatch, days):
+    """სერვერის საათი `days` დღით წინ."""
+    real = X.now_utc
+    monkeypatch.setattr(X, "now_utc", lambda: real() + dt.timedelta(days=days))
+
+
+@pytest.mark.parametrize("group", [False, True])
+def test_deleted_result_with_a_future_date_never_returns_when_that_date_comes(db, people, token, monkeypatch, group):
+    """QA NO-GO #1: ამ ცვლილებამდე შენახული შედეგი შორეული თარიღით — ზღვარი მას ვერ ფარავს, ID კი ფარავს."""
+    day = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30)).replace(microsecond=0)
+    future = check(P1, 1, day.isoformat())
+    with monkeypatch.context() as m:
+        later(m, 30)                                                  # მიღება მაშინ, როცა თარიღის შემოწმება არ არსებობდა
+        assert post(token, future).status_code == 201
+    send(token, P2, 9)
+    c = login(people["admin"], D.ADMIN)
+    assert (wipe(c, typed="წაშლა 2", n=[P1, P2]) if group else wipe(c, n=P1)).status_code == 303
+    for days in (0, 29, 30, 31, 400):
+        with monkeypatch.context() as m:
+            later(m, days)
+            r = post(token, future)
+            assert r.status_code == 409 and r.json()["error"] == X.DELETED, days
+    assert vid(1) not in stored(db)
+    with monkeypatch.context() as m:
+        later(m, 2)                                                   # ოქმი დაბლოკილი არ რჩება: ნამდვილი ახალი შემოწმება შედის
+        send(token, P1, 2, (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)).isoformat())
+
+
+def test_deleted_id_is_refused_with_any_new_date_content_or_protocol(db, people, token):
+    send(token, P1, 1, T1)
+    assert wipe(login(people["admin"], D.ADMIN), n=P1).status_code == 303
+    fresh = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2)).isoformat()
+    for p in (check(P1, 1, fresh), check(P2, 1, fresh)):
+        r = post(token, p)
+        assert r.status_code == 409 and r.json()["error"] == X.DELETED
+    assert stored(db) == [] and stored(db, PreqcDeletedResult) == [vid(1)]
+    assert [x.name for x in PreqcDeletedResult.__table__.columns] == ["validation_id"]        # შინაარსი არ ინახება
+
+
+# ── დადასტურება ძალაშია მხოლოდ უცვლელ მდგომარეობაზე (QA NO-GO #2) ──────────────
+def add_map(db, people, token, v):
+    doc = MAP.fixture.build()
+    doc["validation_id"] = v
+    assert MAP.put(doc, token, url=f"{ENDPOINT}/{v}/map", key=v).status_code == 201
+
+
+def add_f2(db, people, token, v):
+    note = F2.fixture.build()
+    note["validation_id"] = v
+    assert F2.put(note, token, vid=v).status_code == 201
+
+
+def change_content(db, people, token, v):
+    db.get(PreqcValidation, v).payload_digest = "e" * 64
+
+
+def add_ref(db, people, token, v):
+    db.add(PreqcSurveyorRef(validation_id=v, surveyor_ref="hs1-" + "0" * 64))
+
+
+def change_link(db, people, token, v):
+    link = db.get(PreqcSurveyorLink, v)
+    link.status, link.surveyor_id = "matched", people["sv"].id
+
+
+def add_name(db, people, token, v):
+    db.add(PreqcSurveyorName(validation_id=v, name_key="სხვა", name="სხვა"))
+
+
+def add_note_link(db, people, token, v):
+    note = FeedbackNote(author_id=people["sv"].id, author_role=D.SURVEYOR, section="preqc", kind="idea", text="სინთეტიკური")
+    db.add(note)
+    db.flush()
+    db.add(FeedbackNoteContext(note_id=note.id, validation_id=v))
+
+
+@pytest.mark.parametrize("mode", ["selected", "filter"])
+@pytest.mark.parametrize("change", [add_map, add_f2, change_content, add_ref, change_link, add_name, add_note_link])
+def test_group_confirmation_is_void_after_any_change(db, people, token, extras, change, mode):
+    a, b = send(token, P1, 1, T1, "გამოგონილი სახელი"), send(token, P2, 2, T1)
+    form = {"n": [P1, P2]} if mode == "selected" else {"mode": "filter", "q": "61"}
+    c = login(people["admin"], D.ADMIN)
+    _, tok = ask(c, **form)
+    assert ask(c, **form)[1] == tok                                   # უცვლელ მდგომარეობაზე სტაბილურია
+    change(db, people, token, a)
+    db.commit()
+    r = wipe(c, typed="წაშლა 2", tok=tok, **form)
+    assert r.status_code == 409 and X.CHANGED in html.unescape(r.text)
+    assert stored(db) == [a, b] and stored(db, PreqcDeletedResult) == []
+    assert db.scalar(select(func.count()).select_from(PreqcDeletion)) == 0
+    assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == X.AUDIT_ACTION)) == 0
+    new = re.search(r'name="token" value="([0-9a-f]{64})"', r.text).group(1)
+    assert new != tok and wipe(c, typed="წაშლა 2", tok=new, **form).status_code == 303 and stored(db) == []
+
+
+def test_group_confirmation_survives_a_change_in_another_protocol(db, people, token, extras):
+    send(token, P1, 1)
+    send(token, P2, 2)
+    other = send(token, P3, 3)
+    c = login(people["admin"], D.ADMIN)
+    _, tok = ask(c, n=[P1, P2])
+    add_map(db, people, token, other)
+    assert wipe(c, typed="წაშლა 2", tok=tok, n=[P1, P2]).status_code == 303 and stored(db) == [other]
+
+
 # ── რეალური QC და მომხმარებლის ჩანაწერები ─────────────────────────────────────
 def test_real_qc_is_untouched_by_replacement_and_deletion(db, people, item, token, extras):
     other = make_item(db, people, protocol=P3, cad="synthetic-other")
@@ -355,7 +460,7 @@ def test_anonymous_foreign_origin_and_machine_token_cannot_delete(db, people, to
 
 
 def test_delete_and_upload_at_the_same_time_leave_no_orphans(db, people, token, extras):
-    """პარალელურად: წაშლა, რუკა და F2. შედეგი ან სრულად წაშლილია, ან სრულად რჩება — შეცდომა 500 არ არის."""
+    """პარალელურად: წაშლა, რუკა და F2. შედეგი ან სრულად წაშლილია, ან (დანართმა დაასწრო) სრულად რჩება და წაშლა 409-ია."""
     c = login(people["admin"], D.ADMIN)
     for n in range(1, 6):
         number = str(6200000 + n)
@@ -363,5 +468,7 @@ def test_delete_and_upload_at_the_same_time_leave_no_orphans(db, people, token, 
         tok = ask(c, n=number)[1]
         with ThreadPoolExecutor(2) as ex:
             up, gone = ex.submit(parts, token, v), ex.submit(wipe, c, "", tok, n=number)
-            assert set(up.result()) <= {201, 404} and gone.result().status_code == 303
-        assert v not in stored(db) and v not in stored(db, PreqcMap) and v not in stored(db, PreqcF2Note)
+            codes, code = up.result(), gone.result().status_code
+        assert set(codes) <= {201, 404} and code in (303, 409)
+        left = [v in stored(db, m) for m in (PreqcValidation, PreqcMap, PreqcF2Note)]
+        assert left == ([False] * 3 if code == 303 else [True] * 3), (codes, code)

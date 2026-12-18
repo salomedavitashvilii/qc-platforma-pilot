@@ -59,8 +59,10 @@ to subsequent requests. No real token was used for QA.
   that arrives late is refused with 409 and is not stored. `checked_at` more than one day ahead is refused with 422.
 - Protocols received before that change may still hold several results; they go away when a new result arrives.
 - Admin → "Pre-QC შედეგების წაშლა" (`/admin/preqc-results`) deletes one protocol, a selected group, everything a filter
-  finds, or everything. Only the protocol number and a time barrier stay (`preqc_deletions`): results checked up to
-  that moment are refused with 409, a new check is accepted. The audit log keeps who, when, counts and up to 50
+  finds, or everything. Only the protocol number with a time barrier (`preqc_deletions`) and the deleted validation
+  IDs (`preqc_deleted_results`) stay: a deleted ID is refused with 409 for good, whatever its date; other results
+  checked up to that moment are refused too; a new check is accepted. The confirmation covers the results and
+  everything attached to them (map, F2, links): any change after the preview cancels it and nothing is deleted. The audit log keeps who, when, counts and up to 50
   protocol numbers. QC cases, defects, statuses, history and distribution are never changed.
 - Existing `scope.can_view` protects the whole case page before history is loaded.
   This includes existing unsent-case restrictions on field users.

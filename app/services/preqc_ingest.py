@@ -75,6 +75,8 @@ def receive(db, payload, key, token_id):
         if previous.payload_digest != digest:
             raise HTTPException(409, "validation_id already contains different data")
         return True
+    if preqc_delete.is_deleted(db, key):       # თარიღამდე: წაშლილი ID არც მაშინ ბრუნდება, როცა მისი „მომავალი“ დადგება
+        raise HTTPException(409, preqc_delete.DELETED)
     matches = db.scalars(select(QcItem.id).where(QcItem.protocol_number == number).limit(2)).all()
     try:
         checked = dt.datetime.fromisoformat(payload["checked_at"].upper().replace("Z", "+00:00")).astimezone(dt.timezone.utc).replace(tzinfo=None)
