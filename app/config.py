@@ -146,12 +146,12 @@ PREQC_SURVEYOR_KEY = os.environ.get("QCP_PREQC_SURVEYOR_KEY", "")
 PREQC_SURVEYOR_KEYS_PREVIOUS = tuple(k.strip() for k in os.environ.get("QCP_PREQC_SURVEYOR_KEY_PREVIOUS", "").split(",") if k.strip())
 
 
-PREQC_PILOT_MANAGERS_MAX = 3
+PREQC_PILOT_MANAGERS_MAX = 13          # ყველა საველე მენეჯერი (სალომე, 2026-12-21); თითო ხედავს მხოლოდ თავის აქტიურ გუნდს
 
 
 def _pilot_manager_ids(raw):
-    """1–3 განსხვავებული დადებითი users.id მძიმით; სხვა ნებისმიერი მნიშვნელობა (ცარიელი, დუბლი, არარიცხვითი, 0,
-    ცარიელი ელემენტი, 3-ზე მეტი) → () და საველე წვდომა დახურულია."""
+    """1–13 განსხვავებული დადებითი users.id მძიმით; სხვა ნებისმიერი მნიშვნელობა (ცარიელი, დუბლი, არარიცხვითი, 0,
+    ცარიელი ელემენტი, 13-ზე მეტი) → () და საველე წვდომა დახურულია."""
     parts = [p.strip() for p in raw.split(",")]
     if not raw.strip() or not all(p.isascii() and p.isdigit() for p in parts):
         return ()
@@ -161,10 +161,10 @@ def _pilot_manager_ids(raw):
     return tuple(ids)
 
 
-# 🔐 Pre-QC: D2-ის სახელით წვდომა — მხოლოდ Admin-ის დადასტურებული mapping-ით (`preqc_name_mappings`), მხოლოდ პილოტის (1–3)
+# 🔐 Pre-QC: D2-ის სახელით წვდომა — მხოლოდ Admin-ის დადასტურებული mapping-ით (`preqc_name_mappings`), მხოლოდ პილოტის (1–13)
 #    გუნდისთვის და მხოლოდ QCP_PREQC_FIELD_VISIBLE=1 + QCP_PREQC_REQUIRE_SURVEYOR=1-თან ერთად. ნაგულისხმევად გამორთულია.
 PREQC_NAME_ACCESS = os.environ.get("QCP_PREQC_NAME_ACCESS", "0") == "1"
-# 🔐 Pre-QC-ის პილოტი: 1–3 საველე მენეჯერის users.id. მნიშვნელობა კონფიგურაციაშია და კოდში არ იწერება.
+# 🔐 Pre-QC-ის პილოტი: 1–13 საველე მენეჯერის users.id. მნიშვნელობა კონფიგურაციაშია და კოდში არ იწერება.
 PREQC_PILOT_MANAGER_IDS = _pilot_manager_ids(os.environ.get("QCP_PREQC_PILOT_MANAGER_IDS", ""))
 # 🔐 Pre-QC (სალომე, 2026-11-16): 1 → **ამზომველი** ხედავს მხოლოდ საკუთარ შედეგს (HMAC ref ან Admin-ის დადასტურებული
 #    სახელი) პილოტის გუნდის წევრობის გარეშე. სხვა ყველა შემოწმება რჩება (სახელის უნიკალურობა, სეხნია, QC შემთხვევის

@@ -16,7 +16,7 @@ from app.main import app
 from app.models import PreqcSurveyorLink, PreqcSurveyorRef, Team, TeamMember
 from app.security import Ctx
 from app.services import preqc_identity as ID, preqc_ingest as I, preqc_stats
-from conftest import make_item
+from conftest import make_user, make_item
 
 BASE = json.loads((Path(__file__).parent / "preqc-example.json").read_text(encoding="utf-8"))
 KEY, OLD_KEY = "synthetic-current-key-" + "k" * 20, "synthetic-previous-key-" + "o" * 20
@@ -259,7 +259,7 @@ def test_missing_or_weak_key_stays_closed(db, pilot, monkeypatch, key):
     assert sees(db, pilot["admin"], D.ADMIN, vid)
 
 
-@pytest.mark.parametrize("ids", [(), (1, 1), (1, 2, 3, 4)])
+@pytest.mark.parametrize("ids", [(), (1, 1), tuple(range(1, 15))])
 def test_incomplete_pilot_list_stays_closed(db, pilot, monkeypatch, ids):
     vid = send(db, "6100001", [ref("sv")])
     monkeypatch.setattr(config, "PREQC_PILOT_MANAGER_IDS", ids)
@@ -268,7 +268,7 @@ def test_incomplete_pilot_list_stays_closed(db, pilot, monkeypatch, ids):
 
 @pytest.mark.parametrize("raw,expected", [
     ("", ()), (" ", ()), ("5,5", ()), ("5,6,5", ()), ("5,x", ()), ("-5,6", ()), ("5,,6", ()), ("5,6,", ()), ("0,6", ()),
-    ("5,6,7,8", ()), ("٥,6", ()), ("5.0", ()), ("5", (5,)), ("5, 6", (5, 6)), ("25,31,42", (25, 31, 42))])
+    ("5,6,7,8", (5, 6, 7, 8)), (",".join(map(str, range(1, 14))), tuple(range(1, 14))), (",".join(map(str, range(1, 15))), ()), ("٥,6", ()), ("5.0", ()), ("5", (5,)), ("5, 6", (5, 6)), ("25,31,42", (25, 31, 42))])
 def test_pilot_list_parsing(raw, expected):
     assert config._pilot_manager_ids(raw) == expected
 
@@ -400,3 +400,54 @@ def test_preqc_checks_table_is_no_bypass_for_field_roles(db, pilot):
         assert "6177777" not in c.get("/preqc").text
         assert c.get(f"/preqc/{real.id}").status_code == 404
         assert c.get("/").status_code == 200 and c.get("/about").status_code == 200
+
+
+# ── ყველა (13) მენეჯერი: თითო — მხოლოდ საკუთარი აქტიური გუნდი (2026-12-21) ──────────────────────────────
+@pytest.fixture()
+def thirteen(db, people, pilot, monkeypatch):
+    """13 მენეჯერი, თითოს თავისი ამზომველი და ერთი შედეგი: ლუწი — ანაბეჭდით (HMAC), კენტი — დადასტურებული სახელით."""
+    from app.models import PreqcNameMapping as Map
+    monkeypatch.setattr(config, "PREQC_NAME_ACCESS", True)
+    rows = []
+    for n, x in enumerate("აბგდევზთიკლმნ"):                       # სახელში ციფრი დაუშვებელია (safe_name)
+        m, s = make_user(db, "მენეჯერი ც" + x, D.FIELD_MANAGER), make_user(db, "ამზომველი ც" + x, D.SURVEYOR)
+        s.personal_id = f"{70000000000 + n}"
+        db.commit()
+        team(db, m, s)
+        if n % 2:
+            db.add(Map(name_key=s.name_key, user_id=s.id))
+            db.commit()
+            vid = send(db, str(6200000 + n), name=s.full_name)
+        else:
+            vid = send(db, str(6200000 + n), [ID.surveyor_ref(s.personal_id, KEY)])
+        rows.append((m, s, vid))
+    monkeypatch.setattr(config, "PREQC_PILOT_MANAGER_IDS", tuple(m.id for m, _, _ in rows))
+    return rows
+
+
+def visible(db, user, role):
+    return set(db.scalars(I.visible_validations(Ctx(user, role)).with_only_columns(I.PreqcValidation.validation_id)))
+
+
+def test_thirteen_managers_each_see_only_their_own_active_team(db, thirteen):
+    assert len({v for _, _, v in thirteen}) == 13
+    for m, s, vid in thirteen:
+        assert visible(db, m, D.FIELD_MANAGER) == visible(db, s, D.SURVEYOR) == {vid}
+    (m0, s0, v0), (m1, s1, v1) = thirteen[:2]                       # ამზომველი გადავიდა: ძველი გუნდი დაიხურა, ახალი გაიხსნა
+    db.query(TeamMember).filter_by(user_id=s0.id).update({"valid_to": dt.date(2026, 1, 2)})
+    team(db, m1, s0)
+    assert visible(db, m0, D.FIELD_MANAGER) == set() and visible(db, m1, D.FIELD_MANAGER) == {v0, v1}
+    db.query(Team).filter_by(manager_id=m1.id).update({"active": False})      # გაუქმებული გუნდი აღარაფერს ხსნის
+    db.commit()
+    assert visible(db, m1, D.FIELD_MANAGER) == set()
+
+
+def test_field_visible_off_closes_all_thirteen_managers_and_surveyors(db, thirteen, monkeypatch):
+    m, _, vid = thirteen[0]
+    with TestClient(app) as c:                                      # ჩართულზე გვერდი მუშაობს — შემდეგი უარი დროშისაა
+        login(c, m, D.FIELD_MANAGER)
+        assert c.get(f"/preqc/received/{vid}").status_code == 200 and c.get(f"/preqc/received/{thirteen[1][2]}").status_code == 404
+        monkeypatch.setattr(I, "PREQC_FIELD_VISIBLE", False)
+        assert c.get(f"/preqc/received/{vid}").status_code == 404 and "6200000" not in c.get("/preqc").text
+    for m, s, _ in thirteen:
+        assert visible(db, m, D.FIELD_MANAGER) == visible(db, s, D.SURVEYOR) == set()
