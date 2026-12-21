@@ -331,7 +331,7 @@ def test_one_to_three_pilot_managers_each_sees_own_team_only(db, named, monkeypa
     assert {k for k, r in viewers.items() if sees(db, named, k, r, solo)} == {"sv", "mgr"}
 
 
-@pytest.mark.parametrize("ids", [(), (5, 5), (1, 2, 3, 4)])
+@pytest.mark.parametrize("ids", [(), (5, 5), tuple(range(1, 15))])
 def test_bad_pilot_list_closes_name_access(db, named, monkeypatch, ids):
     vid = send(named, payload("7100902", names=[named["sv"].full_name]))
     approve(named, "sv")
