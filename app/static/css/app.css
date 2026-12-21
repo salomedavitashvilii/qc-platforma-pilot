@@ -1493,6 +1493,7 @@ details.pq-history { margin-top: 14px; }
 .pq-score-scope { background: var(--warn-soft); color: var(--warn-ink); white-space: normal; }
 .pq-score-note { margin: 4px 0 0; }
 .pq-proto { min-width: 0; }
+.pq-pick { display: inline-flex; padding: 8px; margin: -8px; cursor: pointer; }   /* მწკრივი ბმულია — მონიშვნას საკუთარი არე აქვს */
 .pq-link-reason { display: block; margin-top: 2px; font-family: var(--font); white-space: normal; }
 .field-hint { margin: 4px 0 0; }
 @media (max-width: 760px) {
