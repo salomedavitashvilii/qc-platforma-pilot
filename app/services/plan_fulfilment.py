@@ -114,4 +114,5 @@ def grouped(counts, obl, key, keep=None, adj_days=True) -> dict:
         a[1] += norm(d) * share
         a[2] += share
     return {k: {"plan": round(p, 1), "plan_pct": round(100.0 * c / p, 1) if p else None,
-                "equiv_days": round(e, 2), "adj_day_avg": round(c / e, 1) if e else None} for k, (c, p, e) in acc.items()}
+                "equiv_days": round(e, 2), "adj_day_avg": round(c / e, 1) if e else None,
+                "adj_day_avg_exact": c / e if e else None} for k, (c, p, e) in acc.items()}
