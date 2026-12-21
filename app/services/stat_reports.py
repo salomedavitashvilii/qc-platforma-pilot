@@ -159,6 +159,9 @@ def build(db, ctx, f, kind) -> dict:
         per = PF.grouped(cnt, ob, key=lambda d: col_of(d) if col_of(d) in pos else None,
                          keep=lambda d: lo <= d <= hi and not (wk and d.weekday() >= 5), adj_days=adj)
         r["col_plan_pct"] = [per.get(c["key"], {}).get("plan_pct") for c in cols]
+        # კვირის კორექტირებული საშუალო („პერიოდული შედეგები“): შემოწმებული ÷ ეკვივალენტი; ეკვივალენტი 0 — როგორც main_avg
+        r["week_adj_avg_exact"] = [main_avg({**per.get(c["key"], {}), "active_day_avg_exact": r["week_avg_exact"][k]},
+                                            exact=True) for k, c in enumerate(cols)]
     col_tot = [sum(r["values"][k] for r in rows) for k in range(len(cols))]
     if kind == "daily":                                       # დაბრუნებული პასუხების დამუშავება (2026-11-18)
         out["recheck_extra"] = _add_rechecks(db, ctx, f, rows, cols, pos, col_of, lo, hi, since,
@@ -554,7 +557,8 @@ def full_workbook(rep):
     w2.append(["სპეციალისტი"] + [c["label"] for c in w["columns"]])
     for k, r in enumerate(w["rows"]):
         st = w["statuses"].get(r["operator_id"], {})
-        w2.append([r["label"]] + [st[c["key"]] if (not r["values"][j] and c["key"] in st) else r["week_avg_exact"][j]
+        w2.append([r["label"]] + [st[c["key"]] if (not r["values"][j] and c["key"] in st)
+                                  else r["week_adj_avg_exact"][j]
                                   for j, c in enumerate(w["columns"])])
         for j in range(len(w["columns"])):              # ზუსტი მნიშვნელობა; ჩვენება — Excel-ის დამრგვალებით
             w2.cell(w2.max_row, j + 2).number_format = "0"
@@ -562,7 +566,9 @@ def full_workbook(rep):
             w2.cell(w2.max_row, 1).fill = GREY
     style(w2, len(w["columns"]) + 1, width=14)
     w2.append([])
-    w2.append(["მნიშვნელობა = კვირის შემოწმებული ÷ ამ კვირის აქტიური დღეები (დღე, როცა ≥1 ოქმი შემოწმდა). "
+    w2.append(["მნიშვნელობა = კვირის შემოწმებული ÷ ამ კვირის სამუშაო დღის ეკვივალენტი (როგორც „გეგმის შესრულების“ "
+               "ფურცელზე): ნამუშევარი დღე კორექტირების გარეშე — 1, კორექტირებული დღე — მითითებული %, შვებულება / "
+               "ბიულეტინი / დეიოფი — 0. „—“ — ეკვივალენტი 0. "
                "სტატუსი (შვებულება / ბიულეტინი / …) — ხელით შესწორებებიდან (report_adjustments), თუ კვირაში "
                "შემოწმება არ არის."])
 

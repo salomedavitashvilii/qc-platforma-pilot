@@ -33,7 +33,8 @@ JUN29, JUL1 = dt.date(2026, 6, 29), dt.date(2026, 7, 1)          # ორშა�
 N = [0]
 
 # გეგმის / კორექტირების ველები — ერთადერთი, რაც კორექტირებამ შეიძლება შეცვალოს
-PLAN_KEYS = {"plan", "plan_exact", "plan_pct", "equiv_days", "adj_day_avg", "adj_day_avg_exact", "adj_daily_avg", "col_plan_pct"}
+PLAN_KEYS = {"plan", "plan_exact", "plan_pct", "equiv_days", "adj_day_avg", "adj_day_avg_exact", "adj_daily_avg", "col_plan_pct",
+             "week_adj_avg_exact"}
 VOLATILE = {"computed_at", "last_successful_refresh_at", "refreshing", "stale", "age_s"}   # snapshot-ის დრო — არა მონაცემი
 # სტატუსის წარწერა კვირაზე (შვებულება / …) — თავად კორექტირების ჩვენება; Excel-ში ჩნდება მხოლოდ კვირაში, სადაც
 # შემოწმება არ არის (ნული სიტყვით იცვლება) — ფაქტი არ იცვლება
@@ -263,7 +264,7 @@ def _cells(content, skip_heads=PLAN_HEADS):
     wb = load_workbook(io.BytesIO(content))
     out = {}
     for ws in wb.worksheets:
-        if ws.title == SR.PLAN_SHEET:
+        if ws.title in (SR.PLAN_SHEET, SR.FULL_SHEETS[1]):       # „პერიოდული შედეგები“ — კორექტირებული საშუალო (2026-12-21)
             continue
         head = [c.value for c in ws[1]]
         # ძირითადი დღიური საშუალო — Codex QA-ს შემდეგ კორექტირებულია (დღიური: „დღიური საშუალო (…)“, ერთიანი: „1 ივლისიდან“)
@@ -330,3 +331,54 @@ def test_codex_full_report_main_average_is_adjusted_selected_period_too(db, peop
     x, _, _ = _xl_row(qcm.get(f"/stats/reports/daily.xlsx?date_from={MON}&date_to={MON}&source=all").content,
                       people["op"].full_name)
     assert _col(x, "დღიური საშუალო") == 35.0 and x[MON.isoformat()] == 21 and x["აქტიური დღეები"] == 1
+
+
+# ── 6. „პერიოდული შედეგები“ (ერთიანი რეპორტი) — კვირის საშუალო კორექტირებული ეკვივალენტით (სალომე, 2026-12-21) ─────
+
+def _periodic(client, name, q=f"date_to={WED}"):
+    content = client.get(f"/stats/full-report.xlsx?{q}").content
+    return list(_xl_row(content, name, SR.FULL_SHEETS[1])[0].values())[1:], content
+
+
+def test_periodic_sheet_week_average_uses_adjusted_equivalent(db, people):
+    """21 @60% + 14 @100% + შვებულება: 35 ÷ 1.6 = 21.875 (ადრე 35 ÷ 2 = 17.5); სხვა კვირა და სხვა ოპერატორი უცვლელია."""
+    prev = MON - dt.timedelta(days=7)
+    _checked(db, people, MON, 21)
+    _checked(db, people, TUE, 14)
+    _checked(db, people, prev, 11)
+    _checked(db, people, prev + dt.timedelta(days=1), 10)
+    _checked(db, people, MON, 9, "op2")
+    qcm, name = login(people["qcm"], D.QC_MANAGER), people["op"].full_name
+    before, raw = _periodic(qcm, name)
+    assert before == [0, 0, 10.5, 17.5]                                         # კორექტირების გარეშე — როგორც აქამდე
+    other = _periodic(qcm, people["op2"].full_name)[0]
+    assert other == [0, 0, 0, 9]
+
+    _adjust(qcm, people, MON, MON, "field", 60)
+    _adjust(qcm, people, WED, WED, "vacation", 0)                               # ეკვივალენტს არ ზრდის
+    after, content = _periodic(qcm, name)
+    assert after == [0, 0, 10.5, pytest.approx(35 / 1.6)]
+    assert _periodic(qcm, people["op2"].full_name)[0] == other
+    p = list(_xl_row(content, name, SR.PLAN_SHEET)[0].values())
+    assert p[-1] == 3.6                                                         # 1.6 + წინა კვირის 2 დღე — იგივე ეკვივალენტი
+    ws = load_workbook(io.BytesIO(content))[SR.FULL_SHEETS[1]]
+    assert {c.number_format for r in ws.iter_rows(min_row=2, max_row=3, min_col=2, max_col=5) for c in r} == {"0"}
+    # ფაქტობრივი რაოდენობა — უცვლელი
+    a, b = _xl_row(raw, name)[0], _xl_row(content, name)[0]
+    assert a["სულ შემოწმებული ოქმი"] == b["სულ შემოწმებული ოქმი"] == 56
+    assert [v for v in list(a.values())[1:4]] == [v for v in list(b.values())[1:4]]
+
+
+def test_periodic_sheet_unworked_adjusted_day_statuses_and_zero_equivalent(db, people):
+    _checked(db, people, MON, 21)
+    _checked(db, people, TUE, 10, "op2")
+    qcm = login(people["qcm"], D.QC_MANAGER)
+    _adjust(qcm, people, TUE, TUE, "field", 50)                                 # შემოწმების გარეშე დღე, ვალდებულება 50%
+    _adjust(qcm, people, MON - dt.timedelta(days=7), MON - dt.timedelta(days=3), "vacation", 0)
+    _adjust(qcm, people, TUE, TUE, "vacation", 0, op="op2")                     # შვებულებაში იმუშავა → ეკვივალენტი 0
+    vals, content = _periodic(qcm, people["op"].full_name)
+    assert vals == [0, 0, D.REPORT_ADJ_KINDS[D.ADJ_VACATION], pytest.approx(21 / 1.5)]
+    assert _periodic(qcm, people["op2"].full_name)[0] == [0, 0, 0, "—"]          # როგორც „გეგმის შესრულებაში“
+    assert _xl_row(content, people["op2"].full_name, SR.PLAN_SHEET)[0]["კორექტირებული დღიური საშუალო"] == "—"
+    # ოქმის ფილტრი: დღე მხოლოდ კორექტირებით არ ითვლება (P2-02)
+    assert _periodic(qcm, people["op"].full_name, f"date_to={WED}&zone=11")[0][-1] == 21
