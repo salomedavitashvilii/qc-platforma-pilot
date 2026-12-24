@@ -24,12 +24,14 @@ OPEN_ROLES = frozenset(D.ROLES) - frozenset(D.QC_ROLES)
 
 def is_qc_actor(user, actor_role) -> bool:
     """ველისთვის დასამალი მოქმედებაა? QC როლი → კი; ცნობილი არა-QC როლი → არა; როლი ცარიელი / უცნობი /
-    არავალიდური → კი (ავტორი არსებობს): მომხმარებლის დღევანდელი როლები **არ** გამოიყენება."""
+    არავალიდური → კი (ავტორი არსებობს): მომხმარებლის დღევანდელი როლები **არ** გამოიყენება.
+    🔐 ავტორის გარეშე (ძველი მოვლენა) + უცნობი / არავალიდური როლი (მაგ. „unknown“) → კი, ანონიმური (Codex QA,
+    2026-12-24); ავტორი და როლი ორივე ცარიელი — სისტემის მოვლენა, დასამალი არაფერია."""
     if actor_role in D.QC_ROLES:
         return True
     if actor_role in OPEN_ROLES:
         return False
-    return user is not None
+    return user is not None or bool(actor_role)
 
 
 def named(viewer_role, actor_role) -> bool:

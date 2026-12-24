@@ -62,7 +62,8 @@ def is_legacy_event(e) -> bool:
 
 # ── ტექსტში ოპერატორის სახელის დაფარვა (სალომე, 2026-11-17: K-ს პასუხი რჩება, ოპერატორის ვინაობა — არა) ──────────
 MASK = D.QC_ANON_LABEL                       # „ხარისხის კონტროლი“ — ველი QC-ის პირს ისედაც ასე ხედავს (T-031)
-TEXT_FIELDS = frozenset({"qc_comment", "field_comment", "returned_comment", "qcm_explanation"})
+# 🔐 Codex QA (2026-12-24): manager_visa_comment — იგივე წესით, რაც დანარჩენ კომენტარებზე (ოქმის გვერდი = API / ისტორია)
+TEXT_FIELDS = frozenset({"qc_comment", "field_comment", "returned_comment", "qcm_explanation", "manager_visa_comment"})
 _SUFFIX = "(?:ს|მ|მა|ის|ით|ად|ზე|ში|თან|სთან|სთვის|ისთვის|სგან|ისგან|იდან|საც|მაც|ც|ო)?"
 
 

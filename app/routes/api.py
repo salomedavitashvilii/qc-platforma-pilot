@@ -103,7 +103,8 @@ def _event_json(e, viewer_role, mask=lambda v: v):
          "comment": mask(e.comment), "approx": e.approx}
     # ავტორი — ოქმის გვერდის წესით (anon.actor_name): ველს QC ოპერატორი / ადმინი / უცნობი როლი — „ხარისხის კონტროლი“,
     # QC მენეჯერის როლით შესრულებული მოქმედება — სახელით (Codex QA P2, 2026-12-24)
-    if e.actor is not None:
+    # 🔐 ავტორის გარეშე მოვლენა უცნობი როლით — ველს იგივე „ხარისხის კონტროლი“, ნედლი როლის გარეშე (Codex QA, 2026-12-24)
+    if e.actor is not None or anon.hidden(viewer_role, None, e.actor_role):
         h["author"] = anon.actor_name(viewer_role, e.actor, e.actor_role)
     # ველს QC-ის როლი არ უჩანს (T-031) — როგორც presence-ში (_others); QC მენეჯერის მოქმედება — გამონაკლისი
     if not anon.hidden(viewer_role, e.actor, e.actor_role):

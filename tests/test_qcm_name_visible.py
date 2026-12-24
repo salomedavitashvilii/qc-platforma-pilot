@@ -291,3 +291,70 @@ def test_inbox_and_email_text_masked(db, people, pw, who, role, monkeypatch):
     monkeypatch.setattr(mail, "ENABLED", True)
     page = " ".join(client(people[who], role).get("/mail").text.split())
     assert not _no_qc_staff_names(page)
+
+
+# ── Codex QA (2026-12-24): manager_visa_comment და ავტორის გარეშე ძველი მოვლენა უცნობი როლით ──────────────────────────
+VISA = "ვიზა დადასტურდა"
+
+
+def _who_of(html, comment):
+    """ისტორიის ის „who“ ხაზი, რომელსაც უშუალოდ ეს კომენტარი მოსდევს (ტეგების გარეშე)."""
+    m = re.search(r'<div class="who">((?:(?!<div class="who">).)*?)</div>\s*<div class="text quote u-fs13">'
+                  + re.escape(comment) + "</div>", html, re.S)
+    assert m, comment
+    return " ".join(re.sub(r"<[^>]+>", " ", m.group(1)).split())
+
+
+@pytest.mark.parametrize("who,role", FIELD)
+def test_manager_visa_comment_masked_like_api(db, people, pw, who, role):
+    it = pw["it"]
+    it.manager_visa_comment = f"{VISA} — {OP} და {ADMIN} ინფორმირებულია"
+    db.commit()
+    from app.services import legacy_privacy
+    view = legacy_privacy.item_for(role, db, it)
+    assert view.manager_visa_comment.startswith(VISA) and view.manager_visa_comment.count(D.QC_ANON_LABEL) == 2
+    assert not _no_qc_staff_names(view.manager_visa_comment)
+    flat = " ".join(client(people[who], role).get(f"/items/{it.id}").text.split())
+    assert view.manager_visa_comment in flat                                  # გვერდზე — იგივე ნიღბიანი ტექსტი
+    assert not _no_qc_staff_names(flat), _no_qc_staff_names(flat)
+    qc = " ".join(client(people["qcm"], D.QC_MANAGER).get(f"/items/{it.id}").text.split())
+    assert f"{VISA} — {OP} და {ADMIN}" in qc                                  # QC-ს — უცვლელად
+    assert legacy_privacy.item_for(D.QC_MANAGER, db, it).manager_visa_comment == it.manager_visa_comment
+
+
+@pytest.fixture()
+def nw(db, pw):
+    """ავტორის გარეშე ძველი მოვლენები: უცნობი / არავალიდური როლი (N1, N2) და სისტემის მოვლენა — როლიც ცარიელი (N0)."""
+    it = pw["it"]
+    at = dt.datetime.now()
+    db.add_all([QcEvent(item_id=it.id, at=at, actor_id=None, actor_role=r, action="comment",
+                        from_state=it.state, to_state=it.state, comment=k)
+                for k, r in (("N1", "unknown"), ("N2", "bogus"), ("N0", None))])
+    db.commit()
+    return pw
+
+
+@pytest.mark.parametrize("who,role", FIELD)
+def test_actorless_unknown_role_is_anonymous(db, people, nw, who, role):
+    for r in ("unknown", "bogus", D.QC_OPERATOR, D.ADMIN):
+        assert anon.hidden(role, None, r) and anon.actor_name(role, None, r) == D.QC_ANON_LABEL
+    assert not anon.hidden(role, None, None) and not anon.hidden(role, None, "")    # სისტემის მოვლენა
+    c = client(people[who], role)
+    hist = c.get(f"/api/items/{nw['it'].id}").json()["history"]
+    for k in ("N1", "N2"):
+        h = next(x for x in hist if x["comment"] == k)
+        assert h["author"] == D.QC_ANON_LABEL and "role" not in h, (k, h)
+    n0 = next(x for x in hist if x["comment"] == "N0")
+    assert "author" not in n0 and n0.get("role") is None
+    assert not any(h.get("role") in ("unknown", "bogus") for h in hist)
+    html = c.get(f"/items/{nw['it'].id}").text
+    for k in ("N1", "N2"):
+        assert _who_of(html, k) == D.QC_ANON_LABEL, (k, _who_of(html, k))
+    assert _who_of(html, "N0") == "სისტემა"
+    assert not any("unknown" in ln or "bogus" in ln for ln in _who_lines(html))
+
+
+def test_actorless_unknown_role_qc_side_no_raw_role(db, people, nw):
+    html = client(people["qcm"], D.QC_MANAGER).get(f"/items/{nw['it'].id}").text
+    for k in ("N1", "N2", "N0"):
+        assert _who_of(html, k) == "სისტემა", (k, _who_of(html, k))         # ნედლი „unknown“ არც QC-ს გვერდზე

@@ -984,8 +984,9 @@
           {% set rn_diff = e.action == 'return_note_edited' and e.data and e.data.before is mapping and e.data.after is mapping %}
           {% if rn_diff %}<ul class="small tl-diff"><li>ძველი: „{{ e.data.before.comment or '—' }}“</li><li>ახალი: „{{ e.data.after.comment or '—' }}“</li></ul>{% endif %}
           {% if edit_diffs.get(e.id) %}<ul class="small tl-diff">{% for line in edit_diffs[e.id] %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
-          {% set who = actor_name(e.actor, e.actor_role) if e.actor else ('ავტორი უცნობია (ძველი სისტემა)' if e_restored else 'სისტემა') %}
-          <div class="who">{{ who }}{% if e.actor_role and who != D.QC_ANON_LABEL %} · {{ ROLE_SHORT.get(e.actor_role, e.actor_role) }}{% endif %}
+          {# 🔐 ავტორის გარეშე მოვლენა უცნობი როლით — ველს „ხარისხის კონტროლი“ (anon); ნედლი როლი („unknown“) არავის #}
+          {% set who = (actor_name(e.actor, e.actor_role) if e.actor else actor_name(none, e.actor_role)) or ('ავტორი უცნობია (ძველი სისტემა)' if e_restored else 'სისტემა') %}
+          <div class="who">{{ who }}{% if e.actor_role in ROLE_SHORT and who != D.QC_ANON_LABEL %} · {{ ROLE_SHORT[e.actor_role] }}{% endif %}
             {% if e.from_state and e.to_state and e.from_state != e.to_state %} · <span class="muted">{{ STATE_LABELS[e.from_state] }} → {{ STATE_LABELS[e.to_state] }}</span>{% endif %}</div>
           {% if e.comment and not rn_diff %}<div class="text quote u-fs13">{{ e.comment|qc_text }}</div>{% endif %}
           {% if e.action == 'legacy_import' and e.data and e.data.snapshot %}
