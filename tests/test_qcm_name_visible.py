@@ -17,7 +17,7 @@ from sqlalchemy import select
 from app import domain as D
 from app.main import app
 from app.models import Presence, QcEvent, QcItem
-from app.services import mail, notify, response_history
+from app.services import anon, mail, notify, response_history
 from tests.conftest import ctx as mk_ctx, make_item, make_user
 from tests.test_decision_change import _do
 
@@ -54,6 +54,9 @@ def no_smtp(monkeypatch):
 @pytest.fixture()
 def qw(db, people):
     people["qcm"].full_name = QCM
+    # conftest-ის სახელები („ოპერატორი ერთი“, „ადმინი“) როლის სიტყვებს ემთხვევა — ნიღაბი ტექსტში მათაც ფარავს
+    people["op"].full_name, people["op2"].full_name, people["admin"].full_name = \
+        "Oto Qcop-Conf", "Ia Qcop-Conf", "Ada Admin-Conf"
     op = make_user(db, OP, D.QC_OPERATOR)
     admin = make_user(db, ADMIN, D.ADMIN)
     qcm2 = make_user(db, QCM2, D.QC_MANAGER)
@@ -165,3 +168,88 @@ def test_qc_side_unchanged(db, people, qw):
     html = client(people["qcm"], D.QC_MANAGER).get(f"/items/{qw['it'].id}").text
     flat = " ".join(html.split())
     assert sign(QCM) in flat and OP in flat and ADMIN in flat
+
+
+# ── Codex QA NO-GO (2026-12-24): P1 — API-ის თავისუფალი ტექსტი და უცნობი როლი; P2 — ავტორი API-ის ისტორიაში ──────────
+EXQC = "Gela Exqc-Former"                     # ყოფილი QC თანამშრომელი — დღეს მხოლოდ ამზომველია
+UNKNOWN = {"U1": None, "U2": "", "U3": "bogus", "U4": "system"}
+
+
+@pytest.fixture()
+def pw(db, people, qw):
+    op, admin = qw["op"], qw["admin"]
+    exqc = make_user(db, EXQC, D.SURVEYOR)
+    db.commit()
+    it = make_item(db, people, protocol="6300002", cad="202.51.12.40.630.002")
+    it.operator_id = op.id
+    db.commit()
+    _do(db, it, op, D.QC_OPERATOR, "send", verdict=D.NEGATIVE, qc_comment=f"საზღვარი არასწორია — {OP} და {ADMIN} შეამოწმეს")
+    _do(db, it, people["sv"], D.SURVEYOR, "field_respond", response=D.R_DISAGREE, comment=f"{OP}-ს ვუთხარით")
+    _do(db, it, admin, D.ADMIN, "comment", comment=f"ადმინი: {OP}-მა იცის", once="pa")
+    _do(db, it, people["qcm"], D.QC_MANAGER, "comment", comment=f"QC მენეჯერი: {ADMIN} ეთანხმება", once="pq")
+    db.refresh(it)
+    at = dt.datetime.now()
+    who = {"U1": exqc, "U2": op, "U3": people["qcm"], "U4": exqc}
+    db.add_all([QcEvent(item_id=it.id, at=at, actor_id=who[k].id, actor_role=r, action="comment",
+                        from_state=it.state, to_state=it.state, comment=k) for k, r in UNKNOWN.items()])
+    db.commit()
+    return {"it": it, "exqc": exqc}
+
+
+def _no_qc_staff_names(text):
+    return [t for t in ("Tamar", "Qcop-Hidden", "Irakli", "Admin-Hidden") if t in text]
+
+
+@pytest.mark.parametrize("who,role", FIELD)
+def test_api_masks_qc_staff_names_in_free_text(db, people, pw, who, role):
+    r = client(people[who], role).get(f"/api/items/{pw['it'].id}")
+    assert r.status_code == 200
+    d = r.json()
+    assert not _no_qc_staff_names(r.text), _no_qc_staff_names(r.text)
+    assert d["qc_comment"].startswith("საზღვარი არასწორია") and d["qc_comment"].count(D.QC_ANON_LABEL) == 2
+    assert d["field_comment"].endswith("ვუთხარით") and D.QC_ANON_LABEL in d["field_comment"]
+    adm = next(h["comment"] for h in d["history"] if (h["comment"] or "").startswith("ადმინი:"))
+    qcm = next(h["comment"] for h in d["history"] if (h["comment"] or "").startswith("QC მენეჯერი:"))
+    assert D.QC_ANON_LABEL in adm and D.QC_ANON_LABEL in qcm
+
+
+def test_api_qc_side_text_unchanged(db, people, pw):
+    d = client(people["qcm"], D.QC_MANAGER).get(f"/api/items/{pw['it'].id}").json()
+    assert OP in d["qc_comment"] and ADMIN in d["qc_comment"] and OP in d["field_comment"]
+    assert {h.get("author") for h in d["history"]} >= {OP, ADMIN, QCM}
+
+
+@pytest.mark.parametrize("who,role", FIELD)
+def test_api_history_author_follows_page_rule(db, people, pw, who, role):
+    hist = client(people[who], role).get(f"/api/items/{pw['it'].id}").json()["history"]
+    by = {h["action"] + ":" + str(h.get("comment")): h for h in hist}
+    qcm_ev = next(h for h in hist if (h["comment"] or "").startswith("QC მენეჯერი:"))
+    assert qcm_ev["author"] == QCM and qcm_ev["role"] == D.QC_MANAGER
+    adm_ev = next(h for h in hist if (h["comment"] or "").startswith("ადმინი:"))
+    assert adm_ev["author"] == D.QC_ANON_LABEL and "role" not in adm_ev
+    sent = next(h for h in hist if h["action"] == "sent")
+    assert sent["author"] == D.QC_ANON_LABEL and "role" not in sent
+    resp = next(h for h in hist if h["action"] == "field_responded")
+    assert resp["author"] == people["sv"].full_name and resp["role"] == D.SURVEYOR
+    assert by                                                               # ისტორია ცარიელი არ არის
+
+
+@pytest.mark.parametrize("who,role", FIELD)
+def test_unknown_or_invalid_role_stays_anonymous(db, people, pw, who, role):
+    """ცარიელი / უცნობი / არავალიდური როლი — ანონიმური, დღევანდელი როლის მიუხედავად (ყოფილი QC = დღეს ამზომველი)."""
+    for r in UNKNOWN.values():
+        assert anon.actor_name(role, pw["exqc"], r) == D.QC_ANON_LABEL
+        assert anon.actor_label(role, pw["exqc"], r) == D.QC_ANON_LABEL
+    c = client(people[who], role)
+    hist = c.get(f"/api/items/{pw['it'].id}").json()["history"]
+    for k in UNKNOWN:
+        h = next(x for x in hist if x["comment"] == k)
+        assert h["author"] == D.QC_ANON_LABEL and "role" not in h, (k, h)
+    html = c.get(f"/items/{pw['it'].id}").text
+    flat = " ".join(html.split())
+    assert EXQC not in flat
+    lines = _who_lines(html)
+    assert sum(ln.startswith(D.QC_ANON_LABEL) for ln in lines) >= 6         # 4 უცნობი + გაგზავნა + ადმინი
+    assert not any(ln.startswith(sign(QCM)) and "U3" in ln for ln in lines)
+    # ცნობილი არა-QC როლი — სახელით, როგორც დღემდე
+    assert anon.actor_name(role, pw["exqc"], D.SURVEYOR) == EXQC

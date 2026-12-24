@@ -51,7 +51,7 @@ def me(ctx=Depends(current)):
             "roles": sorted(ctx.user.role_set)}
 
 
-def _item_json(i: QcItem, viewer_role, detail=False):
+def _item_json(i: QcItem, viewer_role, detail=False, mask=lambda v: v):
     d = {"id": i.id, "protocol": i.protocol_number, "cadcode": i.cadcode, "kind": i.kind,
          "zone": i.zone, "state": i.state,
          "state_label": D.labels(viewer_role)["STATE_LABELS"].get(i.state),     # ველს — ნეიტრალური (T-031)
@@ -63,8 +63,9 @@ def _item_json(i: QcItem, viewer_role, detail=False):
     if viewer_role not in D.FIELD_ROLES:           # კონტროლი ველისთვის ანონიმურია (T-015)
         d["operator"] = i.operator.full_name if i.operator else None
     if detail:
-        d.update({"qc_comment": i.qc_comment, "field_response": i.field_response,
-                  "field_comment": i.field_comment, "close_reason": i.close_reason,
+        # 🔐 Codex QA P1 (2026-12-24): ველს თავისუფალ ტექსტში QC თანამშრომლის სახელი — ნიღბით (legacy_privacy.field_mask)
+        d.update({"qc_comment": mask(i.qc_comment), "field_response": i.field_response,
+                  "field_comment": mask(i.field_comment), "close_reason": i.close_reason,
                   "version": i.version})
     return d
 
@@ -89,15 +90,22 @@ def item(item_id: int, ctx=Depends(current), db=Depends(get_db, scope="function"
     events = db.scalars(select(QcEvent).join(QcItem).where(QcEvent.item_id == i.id,
                                                             scope.event_filter(ctx))
                         .options(selectinload(QcEvent.actor)).order_by(QcEvent.id)).all()
-    d = _item_json(legacy_privacy.item_for(ctx.role, db, i), ctx.role, detail=True)
-    d["history"] = [_event_json(e, ctx.role) for e in legacy_privacy.events_for(ctx.role, events, db, i)]
+    # 🔐 Codex QA P1 (2026-12-24): ველის როლს API-ის ყველა თავისუფალ ტექსტში (კომენტარი, შენიშვნა) QC ოპერატორის /
+    # მენეჯრის / ადმინის სახელი — არსებული ერთიანი ნიღბით (QC / ადმინს და სხვა როლს — უცვლელად)
+    mask = legacy_privacy.field_mask(ctx.role, db, i)
+    d = _item_json(legacy_privacy.item_for(ctx.role, db, i), ctx.role, detail=True, mask=mask)
+    d["history"] = [_event_json(e, ctx.role, mask) for e in legacy_privacy.events_for(ctx.role, events, db, i)]
     return d
 
 
-def _event_json(e, viewer_role):
+def _event_json(e, viewer_role, mask=lambda v: v):
     h = {"at": e.at.isoformat(), "action": e.action, "from": e.from_state, "to": e.to_state,
-         "comment": e.comment, "approx": e.approx}
-    # ველს QC-ის როლი არ უჩანს (T-031) — როგორც presence-ში (_others)
+         "comment": mask(e.comment), "approx": e.approx}
+    # ავტორი — ოქმის გვერდის წესით (anon.actor_name): ველს QC ოპერატორი / ადმინი / უცნობი როლი — „ხარისხის კონტროლი“,
+    # QC მენეჯერის როლით შესრულებული მოქმედება — სახელით (Codex QA P2, 2026-12-24)
+    if e.actor is not None:
+        h["author"] = anon.actor_name(viewer_role, e.actor, e.actor_role)
+    # ველს QC-ის როლი არ უჩანს (T-031) — როგორც presence-ში (_others); QC მენეჯერის მოქმედება — გამონაკლისი
     if not anon.hidden(viewer_role, e.actor, e.actor_role):
         h["role"] = e.actor_role
     return h

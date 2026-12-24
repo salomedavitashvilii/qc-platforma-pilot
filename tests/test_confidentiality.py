@@ -6,6 +6,7 @@ T-015 — კონტროლი ველისთვის ანონი�
 """
 import datetime as dt
 import io
+import json
 import re
 
 import pytest
@@ -158,7 +159,10 @@ def test_actor_name_field_author_and_multi_role(db, w, viewer):
     assert anon.actor_name(viewer, p["multi"], D.QC_OPERATOR) == D.QC_ANON_LABEL
     # როლი უცნობია (ძველი ჩანაწერი) — QC როლის მქონე სახელი არ ჩანს
     assert anon.actor_name(viewer, p["multi"], None) == D.QC_ANON_LABEL
-    assert anon.actor_name(viewer, p["sv2"], None) == "Dato Field-Second"
+    # 🔐 Codex QA P1 (2026-12-24): უცნობი როლი — ანონიმური დღევანდელი როლის მიუხედავად (ველის ანგარიშიც: შეიძლება ყოფილი QC
+    # იყოს); ცნობილი ველის როლით — სახელი
+    assert anon.actor_name(viewer, p["sv2"], None) == D.QC_ANON_LABEL
+    assert anon.actor_name(viewer, p["sv2"], D.SURVEYOR) == "Dato Field-Second"
     assert anon.actor_name(viewer, None, None) == ""
     assert anon.actor_name(viewer, None, D.QC_OPERATOR) == D.QC_ANON_LABEL
     assert p["multi"].full_name == "Mari Multi-Theta"             # ORM უცვლელია
@@ -194,7 +198,14 @@ def test_api_items_field_no_operator(db, w, who, role):
     assert r.status_code == 200
     d = r.json()
     assert "operator" not in d and d["history"]
-    assert_no_qc_names(w, r.text, "/api/items/{id}")
+    # ✅ 2026-12-24 (Codex QA P2): QC მენეჯერის როლით შესრულებული მოქმედების ავტორი — სახელით; სხვაგან QC-ის სახელი — არა
+    qcm_ev = [h for h in d["history"] if h.get("role") == D.QC_MANAGER]
+    assert qcm_ev and all(h["author"] == "Levan Qcm-Gamma" for h in qcm_ev)
+    rest = {**d, "history": [{k: v for k, v in h.items() if not (k == "author" and h.get("role") == D.QC_MANAGER)}
+                             for h in d["history"]]}
+    assert_no_qc_names(w, json.dumps(rest, ensure_ascii=False), "/api/items/{id}")
+    assert all(h.get("author") == D.QC_ANON_LABEL for h in d["history"]
+               if h.get("author") and h.get("role") not in (D.SURVEYOR, D.FIELD_MANAGER, D.QC_MANAGER))
     for hidden in (w["u"], w["x"]):
         assert c.get(f"/api/items/{hidden.id}").status_code == 404
 
