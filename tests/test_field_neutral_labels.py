@@ -48,7 +48,11 @@ def clean(text):
 
 # ✅ Salome, 2026-12-24: an action done in the QC manager role shows its author to the field as
 # "<full name> · QC მენეჯერი" — only that exact form is allowed; any other QC role label is still a leak.
-QCM_SIGN = f"Synthetic qcm · {D.ROLE_SHORT[D.QC_MANAGER]}"
+# QC staff get their own synthetic names: field text is masked by name parts (legacy_privacy.field_mask), so a shared
+# "Synthetic" token would also mask the test's own "Synthetic …" comments.
+# (The field manager too: the dual-role mail case gives it a QC manager role.)
+STAFF_NAMES = {"op": "Tornike Opkhelidze", "qcm": "Levan Qcmadze", "admin": "Ana Adminadze", "mgr": "Eka Fieldmgradze"}
+QCM_SIGN = f"{STAFF_NAMES['qcm']} · {D.ROLE_SHORT[D.QC_MANAGER]}"
 
 
 def assert_neutral(text, where, qcm_signed=False):
@@ -77,7 +81,7 @@ def neutral_world(db, monkeypatch):
         pytest.fail("SMTP must never be called")
 
     monkeypatch.setattr(notify, "_send", no_send)
-    p = {key: make_user(db, f"Synthetic {key}", role, email=f"{key}@example.com")
+    p = {key: make_user(db, STAFF_NAMES.get(key, f"Synthetic {key}"), role, email=f"{key}@example.com")
          for key, role in [("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER),
                            ("admin", D.ADMIN), *FIELD]}
     # A second field-only surveyor is required by make_item's default team.
