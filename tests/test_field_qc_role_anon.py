@@ -13,6 +13,9 @@ from tests.test_decision_change import _do
 from tests.test_field_operator_identity import FIELD, bodies, login, urls, world  # noqa: F401  (fixture)
 
 ROLE_WORDS = ("QC ოპერატორ", "QC მენეჯერ", "QC-ის ოპერატორ", "QC-ის მენეჯერ")
+QCM_SYNTH = "Levan Qcm-Synthetic"                        # world-ის QC მენეჯრის გამოგონილი სახელი (როლის სიტყვის გარეშე)
+# ✅ სალომე, 2026-12-24: QC მენეჯერის როლით შესრულებული მოქმედება ველს — „სახელი · QC მენეჯერი“, მხოლოდ ამ ფორმით
+QCM_SIGN = f"{QCM_SYNTH} · {D.ROLE_SHORT[D.QC_MANAGER]}"
 QCM_NAME = "ზურაბ ქვრივიშვილი"                          # world-ის ოპერატორი; QC მენეჯერი — conftest
 INTERNAL = "შიდა: გადაამოწმე GEO კოდი"
 FIELD_NOTE = "ამზომველს: ატვირთეთ ახალი ფოტო"
@@ -21,6 +24,7 @@ FIELD_NOTE = "ამზომველს: ატვირთეთ ახალ
 @pytest.fixture()
 def world2(db, people, world):
     op = world["op"]
+    people["qcm"].full_name = QCM_SYNTH                  # conftest-ის სახელი („QC მენეჯერი“) როლის სიტყვას ემთხვევა
     it = make_item(db, people, protocol="6107004", cad="202.51.12.40.704.001")
     it.operator_id = op.id
     db.commit()
@@ -36,6 +40,7 @@ def world2(db, people, world):
 
 
 def _role_hits(text):
+    text = " ".join(text.split()).replace(QCM_SIGN, "")   # QC მენეჯერის საკუთარი მოქმედება — დასაშვები ფორმა
     return [w for w in ROLE_WORDS if w in text]
 
 
@@ -49,17 +54,20 @@ def test_field_sees_only_quality_control(db, people, world2, who, role):
         for hx in (False, True):
             r = c.get(u, headers={"hx-request": "true"} if hx else {}, follow_redirects=True)
             t = bodies(r)
-            f = _role_hits(t) + [x for x in (INTERNAL, people["qcm"].full_name) if x in t]
+            f = _role_hits(t) + [x for x in (INTERNAL, people["qcm"].full_name)
+                                 if x in " ".join(t.split()).replace(QCM_SIGN, "")]
             if f:
                 bad[f"{u}{' [hx]' if hx else ''} ({r.status_code})"] = f
     for m in db.scalars(select(EmailMessage).where(EmailMessage.to_user_id == people[who].id)):
         f = _role_hits(f"{m.subject} {m.html} {m.text}") + [x for x in (INTERNAL,) if x in (m.html or "") + (m.text or "")]
+        f += [QCM_SYNTH] if QCM_SYNTH in f"{m.subject} {m.html} {m.text}".replace(QCM_SIGN, "") else []
         if f:
             bad[f"email #{m.id} {m.kind}"] = f
     page = c.get(f"/items/{items[-1].id}").text
     assert FIELD_NOTE in page and D.QC_ANON_LABEL in page                 # ოფიციალური შენიშვნა — ჩანს, ავტორი ანონიმური
     assert D.FIELD_EVENT_LABELS["operator_returned_to_field"] in page    # „ხარისხის კონტროლი: დაბრუნდა შენიშვნით“
     assert people["sv"].full_name in page                                 # ამზომველის მონაწილეობა — რჩება
+    assert QCM_SIGN in " ".join(c.get(f"/items/{items[1].id}").text.split())   # qcm_stand — QC მენეჯერი სახელით
     assert not bad, bad
 
 

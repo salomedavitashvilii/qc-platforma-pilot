@@ -23,7 +23,8 @@ FIX2 P2-4 (ლუკა): `dist_pool_uploads` (Desktop-ის სისტემ
 **კონფიდენციალურობა**
 - ოქმის წერილი — მხოლოდ `scope.item_filter(ctx)`-ის ოქმებზე (ველს — `field_visible`), არქივის გარეშე.
 - ველს — მხოლოდ ის მოვლენები, რომლებსაც ოქმის გვერდი აჩვენებს (`scope.event_filter`).
-- QC-ის სახელი ველს არასოდეს: ავტორი `anon.actor_name`-ით; ადმინის შეტყობინებაზე — „ადმინისტრაცია“.
+- QC ოპერატორის / ადმინის სახელი ველს არასოდეს: ავტორი `anon.actor_label`-ით (QC მენეჯერის როლით შესრულებული
+  მოქმედება — „სახელი · QC მენეჯერი“, სალომე 2026-12-24); ადმინის შეტყობინებაზე — „ადმინისტრაცია“.
 - T-072-ის დამალული მოვლენა არასოდეს ჩანს (ცენტრალური ფილტრი, flag-ისგან დამოუკიდებლად).
 
 **წაკითხული / ★ — `users.prefs["mail"]`** (ახალი ცხრილის გარეშე):
@@ -159,7 +160,7 @@ def _item_events(db, ctx, since, star, where, later=None):
 
 
 def _author(ctx, ev):
-    return anon.actor_name(ctx.role, ev.actor, ev.actor_role) if ev.actor is not None else ""
+    return anon.actor_label(ctx.role, ev.actor, ev.actor_role) if ev.actor is not None else ""
 
 
 def _ev_letter(ctx, kind, important, row, comment=True):

@@ -62,7 +62,7 @@ def sender_name(event, sender, recipients):
     actor_role = event.actor_role if event is not None else None
     field = any(not u.role_set or set(u.role_set) & set(D.FIELD_ROLES)
                 for u in recipients if u is not None)
-    return anon.actor_name(D.FIELD_ROLES[0] if field else None, sender, actor_role)
+    return anon.actor_label(D.FIELD_ROLES[0] if field else None, sender, actor_role)
 
 
 def queue(db, item, event, sender, kind, base_url=""):

@@ -67,7 +67,10 @@ def test_direct_return_reason_in_history_for_field_roles(db, people, legacy):
         assert any(h["comment"] == REASON for h in api) and not any(h["comment"] == LABEL for h in api), key
         rh = response_history.history(db, mk_ctx(people[key], role), it)  # ③ რეაგირების ისტორია
         assert any(x["kind"] == "qc_return" and x["comment"] == REASON for x in rh), key
-        assert people["qcm"].full_name not in page.text, key           # 🔐 ავტორი — „ხარისხის კონტროლი“
+        # ✅ სალომე, 2026-12-24: QC მენეჯერის როლით შესრულებული დაბრუნება — ავტორი სახელით და როლით
+        sign = f"{people['qcm'].full_name} · {D.ROLE_SHORT[D.QC_MANAGER]}"
+        assert sign in " ".join(hist.split()), key
+        assert any(x["kind"] == "qc_return" and x["author"] == sign for x in rh), key
 
 
 def test_qc_staff_names_inside_reason_masked_for_field_only(db, people):

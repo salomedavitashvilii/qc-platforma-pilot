@@ -116,9 +116,11 @@ def _others(db, ids, me_id, viewer_role):
     for pr in db.scalars(select(Presence).where(Presence.item_id.in_(ids), Presence.last_seen >= since,
                                                 Presence.user_id != me_id)
                          .options(selectinload(Presence.user))):
-        # ველის მნახველს QC-ის მონაწილე — მხოლოდ „ხარისხის კონტროლი", როლის გარეშე
-        p = {"name": anon.actor_name(viewer_role, pr.user, pr.role)}
-        if not anon.hidden(viewer_role, pr.user, pr.role):
+        # ველის მნახველს QC-ის მონაწილე — მხოლოდ „ხარისხის კონტროლი", როლის გარეშე. 🔐 QC მენეჯერიც: ოქმის გახსნა
+        # მოქმედება / მიმოწერა არ არის — სახელით ჩვენების გამონაკლისი (anon.NAMED_QC_ROLES) აქ არ ვრცელდება
+        hide = viewer_role in D.FIELD_ROLES and anon.is_qc_actor(pr.user, pr.role)
+        p = {"name": D.QC_ANON_LABEL if hide else pr.user.full_name}
+        if not hide:
             p["role"] = D.ROLE_SHORT.get(pr.role, "")
         out.setdefault(pr.item_id, []).append(p)
     return out
