@@ -6,6 +6,7 @@ T-015 — კონტროლი ველისთვის ანონი�
 """
 import datetime as dt
 import io
+import json
 import re
 
 import pytest
@@ -95,17 +96,52 @@ def w(db):
             "events": {"send": ev_send, "stand": ev_stand, "admin": ev_admin}}
 
 
-def assert_no_qc_names(w, text, where=""):
+# ✅ სალომე, 2026-12-24: QC მენეჯერის როლით შესრულებული მოქმედება ველს სახელით და როლით ჩანს — მხოლოდ ამ ფორმით
+QCM_SIGN = f"Levan Qcm-Gamma · {D.ROLE_SHORT[D.QC_MANAGER]}"
+
+
+def assert_no_qc_names(w, text, where="", qcm_signed=False):
+    """QC-ის სახელი ველს — არა. `qcm_signed`: QC მენეჯერის საკუთარი მოქმედება — „სახელი · QC მენეჯერი“ დასაშვებია
+    (მხოლოდ ეს ფორმა: სხვაგან, მაგ. presence-ში, QC მენეჯერის სახელი ისევ გაჟონვაა)."""
+    if qcm_signed:
+        text = text.replace(QCM_SIGN, "")
     leaked = [u.full_name for u in w["qc"] if u.full_name in text]
     assert not leaked, (where, leaked)
 
 
 # ── 1. ერთი წესი ─────────────────────────────────────────────────────────
 @pytest.mark.parametrize("viewer", [D.SURVEYOR, D.FIELD_MANAGER])
-@pytest.mark.parametrize("actor_role", [D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN])
+@pytest.mark.parametrize("actor_role", [D.QC_OPERATOR, D.ADMIN])
 def test_actor_name_hides_qc_from_field(db, w, viewer, actor_role):
-    who = {D.QC_OPERATOR: "op", D.QC_MANAGER: "qcm", D.ADMIN: "admin"}[actor_role]
+    who = {D.QC_OPERATOR: "op", D.ADMIN: "admin"}[actor_role]
     assert anon.actor_name(viewer, w["p"][who], actor_role) == D.QC_ANON_LABEL
+    assert anon.actor_label(viewer, w["p"][who], actor_role) == D.QC_ANON_LABEL
+    assert anon.hidden(viewer, w["p"][who], actor_role)
+
+
+@pytest.mark.parametrize("viewer", [D.SURVEYOR, D.FIELD_MANAGER])
+def test_actor_name_field_sees_qc_manager_action(db, w, viewer):
+    """✅ 2026-12-24: QC მენეჯერის როლით შესრულებული მოქმედება — სრული სახელი + როლი; უცნობი როლი — ანონიმური."""
+    qcm = w["p"]["qcm"]
+    assert not anon.hidden(viewer, qcm, D.QC_MANAGER)
+    assert anon.actor_name(viewer, qcm, D.QC_MANAGER) == "Levan Qcm-Gamma"
+    assert anon.actor_label(viewer, qcm, D.QC_MANAGER) == QCM_SIGN
+    assert anon.actor_name(viewer, qcm, None) == D.QC_ANON_LABEL           # ძველი ჩანაწერი: დღევანდელი როლით — არა
+    assert anon.actor_label(viewer, qcm, None) == D.QC_ANON_LABEL
+    assert anon.actor_name(viewer, None, D.QC_MANAGER) == ""
+    # როლი წყვეტს, არა ადამიანი: QC მენეჯერის როლის მქონე, ოპერატორის როლით შესრულებული მოქმედება — ანონიმური
+    both = make_user(db, "Nika Qcboth-Iota", D.QC_OPERATOR, D.QC_MANAGER)
+    db.commit()
+    assert anon.actor_name(viewer, both, D.QC_OPERATOR) == D.QC_ANON_LABEL
+    assert anon.actor_name(viewer, both, None) == D.QC_ANON_LABEL
+    assert anon.actor_label(viewer, both, D.QC_MANAGER) == f"Nika Qcboth-Iota · {D.ROLE_SHORT[D.QC_MANAGER]}"
+
+
+@pytest.mark.parametrize("viewer", [D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN, D.COORDINATOR])
+def test_actor_label_unchanged_for_non_field(db, w, viewer):
+    """როლის მინაწერი მხოლოდ ველის მნახველს — QC / ადმინი / კოორდინატორი ხედავს უცვლელად (სახელს, როლი ცალკეა)."""
+    assert anon.actor_label(viewer, w["p"]["qcm"], D.QC_MANAGER) == "Levan Qcm-Gamma"
+    assert anon.actor_label(viewer, w["p"]["op"], D.QC_OPERATOR) == "Tamar Qcop-Alpha"
 
 
 @pytest.mark.parametrize("viewer", [D.QC_OPERATOR, D.QC_MANAGER, D.ADMIN, D.COORDINATOR])
@@ -123,7 +159,10 @@ def test_actor_name_field_author_and_multi_role(db, w, viewer):
     assert anon.actor_name(viewer, p["multi"], D.QC_OPERATOR) == D.QC_ANON_LABEL
     # როლი უცნობია (ძველი ჩანაწერი) — QC როლის მქონე სახელი არ ჩანს
     assert anon.actor_name(viewer, p["multi"], None) == D.QC_ANON_LABEL
-    assert anon.actor_name(viewer, p["sv2"], None) == "Dato Field-Second"
+    # 🔐 Codex QA P1 (2026-12-24): უცნობი როლი — ანონიმური დღევანდელი როლის მიუხედავად (ველის ანგარიშიც: შეიძლება ყოფილი QC
+    # იყოს); ცნობილი ველის როლით — სახელი
+    assert anon.actor_name(viewer, p["sv2"], None) == D.QC_ANON_LABEL
+    assert anon.actor_name(viewer, p["sv2"], D.SURVEYOR) == "Dato Field-Second"
     assert anon.actor_name(viewer, None, None) == ""
     assert anon.actor_name(viewer, None, D.QC_OPERATOR) == D.QC_ANON_LABEL
     assert p["multi"].full_name == "Mari Multi-Theta"             # ORM უცვლელია
@@ -159,7 +198,14 @@ def test_api_items_field_no_operator(db, w, who, role):
     assert r.status_code == 200
     d = r.json()
     assert "operator" not in d and d["history"]
-    assert_no_qc_names(w, r.text, "/api/items/{id}")
+    # ✅ 2026-12-24 (Codex QA P2): QC მენეჯერის როლით შესრულებული მოქმედების ავტორი — სახელით; სხვაგან QC-ის სახელი — არა
+    qcm_ev = [h for h in d["history"] if h.get("role") == D.QC_MANAGER]
+    assert qcm_ev and all(h["author"] == "Levan Qcm-Gamma" for h in qcm_ev)
+    rest = {**d, "history": [{k: v for k, v in h.items() if not (k == "author" and h.get("role") == D.QC_MANAGER)}
+                             for h in d["history"]]}
+    assert_no_qc_names(w, json.dumps(rest, ensure_ascii=False), "/api/items/{id}")
+    assert all(h.get("author") == D.QC_ANON_LABEL for h in d["history"]
+               if h.get("author") and h.get("role") not in (D.SURVEYOR, D.FIELD_MANAGER, D.QC_MANAGER))
     for hidden in (w["u"], w["x"]):
         assert c.get(f"/api/items/{hidden.id}").status_code == 404
 
@@ -206,8 +252,11 @@ def test_email_sender_anonymous_for_field(db, w, key, sender, kind):
     assert msg.status == "preview"
     assert msg.to_user_id == w["p"]["mgr"].id and msg.cc == ["mgr2@example.com"]   # ორივე ველის
     for body in (msg.text, msg.html):
-        assert D.QC_ANON_LABEL in body
-        assert_no_qc_names(w, body, kind)
+        if sender == "qcm":                    # ✅ 2026-12-24: QC მენეჯერის მოქმედება — სახელი და როლი
+            assert f"გამომგზავნი: {QCM_SIGN}" in body
+        else:
+            assert f"გამომგზავნი: {D.QC_ANON_LABEL}" in body
+        assert_no_qc_names(w, body, kind, qcm_signed=sender == "qcm")
     assert "Giorgi Field-Primary" in msg.text and "Giorgi Field-Primary" in msg.html
     assert msg.created_by_id == w["p"][sender].id                  # აუდიტი — რეალური ავტორი
 
@@ -221,8 +270,18 @@ def test_email_via_http_action(db, w):
     msg = db.query(EmailMessage).order_by(EmailMessage.id.desc()).first()
     assert msg is not None and msg.created_by_id == w["p"]["qcm"].id
     for body in (msg.text, msg.html):
-        assert D.QC_ANON_LABEL in body
-        assert_no_qc_names(w, body, "http")
+        assert f"გამომგზავნი: {QCM_SIGN}" in body          # ✅ 2026-12-24: QC მენეჯერის როლით — სახელი და როლი
+        assert_no_qc_names(w, body, "http", qcm_signed=True)
+    c = client(w["p"]["op"], D.QC_OPERATOR)                  # ოპერატორის იგივე მოქმედება — ისევ ანონიმური
+    r = c.post(f"/items/{w['a'].id}/action", headers=ORIGIN, follow_redirects=False,
+               data={"action": "comment", "comment": "ოპერატორის კომენტარი", "notify": "on",
+                     "once": "test-once-http-op"})
+    assert r.status_code == 303 and "err=" not in r.headers["location"]
+    msg = db.query(EmailMessage).order_by(EmailMessage.id.desc()).first()
+    assert msg.created_by_id == w["p"]["op"].id
+    for body in (msg.text, msg.html):
+        assert f"გამომგზავნი: {D.QC_ANON_LABEL}" in body
+        assert_no_qc_names(w, body, "http-op")
 
 
 def test_email_sender_named_for_qc_only_recipients(db, w):
@@ -243,9 +302,14 @@ def test_detail_context_field(db, w, who, role):
     req = r.context["pending_req"]
     if req is not None:                    # მოთხოვნას როლი არ აქვს — ავტორის როლებით (სესია დახურულია)
         assert fn(db.get(User, req.requested_by_id), None) == D.QC_ANON_LABEL
+    seen_qcm = False
     for e in r.context["events"]:
-        if e.actor_role in D.QC_ROLES:
+        if e.actor_role == D.QC_MANAGER:                   # ✅ 2026-12-24: QC მენეჯერის მოქმედება — სახელით
+            seen_qcm = True
+            assert fn(e.actor, e.actor_role) == "Levan Qcm-Gamma"
+        elif e.actor_role in D.QC_ROLES:
             assert fn(e.actor, e.actor_role) == D.QC_ANON_LABEL
+    assert seen_qcm
     field_ev = [e for e in r.context["events"] if e.actor_role == D.SURVEYOR]
     assert field_ev and fn(field_ev[0].actor, D.SURVEYOR) == "Sopo Field-Surveyor"
 
@@ -263,7 +327,8 @@ def test_detail_context_qc_manager(db, w):
 def test_detail_html_field_no_qc_names(db, w, who, role):
     r = client(w["p"][who], role).get(f"/items/{w['a'].id}")
     assert r.status_code == 200
-    assert_no_qc_names(w, r.text, "/items/{id}")
+    assert QCM_SIGN in " ".join(r.text.split())           # ✅ 2026-12-24: QC მენეჯერის მოქმედება — სახელი და როლი
+    assert_no_qc_names(w, " ".join(r.text.split()), "/items/{id}", qcm_signed=True)
 
 
 @pytest.mark.parametrize("who,role", FIELD)
@@ -273,7 +338,8 @@ def test_home_html_field_no_qc_names(db, w, who, role):
     assert_no_qc_names(w, r.text, "/")
 
 
-# T-029 ნაწ. 4: ველს QC-ის როლის აღნიშვნაც არ უჩანს (QC მენეჯერი 1–2 ადამიანია — როლი ვინაობას ამხელს)
+# T-029 ნაწ. 4: ველს QC-ის როლის აღნიშვნაც არ უჩანს (QC მენეჯერი 1–2 ადამიანია — როლი ვინაობას ამხელს).
+# ✅ გამონაკლისი (სალომე, 2026-12-24): QC მენეჯერის როლით შესრულებული მოქმედება — „სახელი · QC მენეჯერი“.
 QC_SHORT = [D.ROLE_SHORT[r] for r in D.QC_ROLES]
 # ავტორის ხაზი: ბარათის ისტორია (.who). მთავარის „ბოლო მოქმედებები“ (.f-meta) მოხსნილია 2026-11-27
 ACTOR_LINE = re.compile(r'<div class="(?:who|f-meta)">(.*?)</div>', re.S)
@@ -292,7 +358,8 @@ def test_html_field_no_qc_role_labels(db, w, who, role, path):
     assert r.status_code == 200
     lines = actor_lines(r.text)
     assert any(D.QC_ANON_LABEL in ln for ln in lines)
-    leaked = [ln for ln in lines if any(s in ln for s in QC_SHORT)]
+    assert any(ln.startswith(QCM_SIGN) for ln in lines)   # QC მენეჯერის მოქმედება — სახელი და როლი
+    leaked = [ln for ln in lines if any(s in ln.replace(QCM_SIGN, "") for s in QC_SHORT)]
     assert not leaked, f"{path}: ველის მნახველს QC-ის როლი უჩანს: {leaked}"
 
 

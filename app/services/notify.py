@@ -62,7 +62,7 @@ def sender_name(event, sender, recipients):
     actor_role = event.actor_role if event is not None else None
     field = any(not u.role_set or set(u.role_set) & set(D.FIELD_ROLES)
                 for u in recipients if u is not None)
-    return anon.actor_name(D.FIELD_ROLES[0] if field else None, sender, actor_role)
+    return anon.actor_label(D.FIELD_ROLES[0] if field else None, sender, actor_role)
 
 
 def queue(db, item, event, sender, kind, base_url=""):
@@ -79,7 +79,10 @@ def queue(db, item, event, sender, kind, base_url=""):
     link = f"{(BASE_URL or base_url).rstrip('/')}/items/{item.id}"
     subject = f"NAPR QC · ოქმი {item.protocol_number} — {SUBJECTS.get(kind, 'შეტყობინება')}"
     from . import legacy_privacy                # 🔐 ადრესატი ველია — ისტორიული ოპერატორის სახელი ტექსტში დაფარული
-    ctx = {"item": legacy_privacy.item_for(D.FIELD_MANAGER, db, item), "event": event, "sender": sender,
+    # 🔐 Codex QA P1 (2026-12-24): მოვლენის ტექსტიც — QC თანამშრომლის სახელი ნიღბით (როგორც ოქმის გვერდზე)
+    ev_view = (legacy_privacy.FieldEvent(event, legacy_privacy.field_mask(D.FIELD_MANAGER, db, item))
+               if event is not None else None)
+    ctx = {"item": legacy_privacy.item_for(D.FIELD_MANAGER, db, item), "event": ev_view, "sender": sender,
            "sender_name": sender_name(event, sender, [to, *cc]), "kind": kind, "link": link,
            "title": SUBJECTS.get(kind, "შეტყობინება ოქმზე"), "to": to, "D": D,
            # ადრესატი საველე მენეჯერია (T-030) — წერილი ყოველთვის ნეიტრალურია, ორმაგი როლითაც (T-031)

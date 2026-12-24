@@ -9,7 +9,7 @@
   • RETURNED_TO_MANAGER-ის მიგრაცია — state_migrated.data.prev (პასუხი / კომენტარი / ავტორი / დრო მიგრაციამდე);
   • ისტორიული Excel-ის ოქმი — QC-ის დაბრუნების ტექსტი (returned_comment), თუ ამ ოქმს qc_returned მოვლენა არ აქვს
     (თარიღი Excel-ში არ არის — „თარიღი უცნობია“).
-🔐 QC-ის ავტორი ველს — D.QC_ANON_LABEL (services/anon); QC-ის შიდა ტექსტი (მოთხოვნები, შიდა მოვლენები) — არ შედის.
+🔐 QC-ის ავტორი ველს — D.QC_ANON_LABEL (services/anon; QC მენეჯერის როლით — „სახელი · QC მენეჯერი“); QC-ის შიდა ტექსტი (მოთხოვნები, შიდა მოვლენები) — არ შედის.
 """
 import datetime as dt
 
@@ -43,7 +43,7 @@ def history(db, ctx, item) -> list[dict]:
         if uid not in users:
             users[uid] = db.get(User, uid)
         u = users[uid]
-        return anon.actor_name(ctx.role, u, role) if u else None
+        return anon.actor_label(ctx.role, u, role) if u else None
 
     out = []
     last_resp_ev = None
@@ -78,9 +78,8 @@ def history(db, ctx, item) -> list[dict]:
     # მექანიზმი: legacy_privacy.field_mask — HOTFIX PR #41). QC-ის ხედი — უცვლელი.
     if legacy_privacy.hides(ctx.role):
         mask = legacy_privacy.field_mask(ctx.role, db, getattr(item, "_item", item))
-        for x in out:
-            if item.is_legacy or x["kind"] == "qc_return":    # ახალ ოქმზე — მხოლოდ დაბრუნების ტექსტი
-                x["comment"] = mask(x["comment"])
+        for x in out:                                        # 🔐 Codex QA P1 (2026-12-24): ყველა ტექსტი, ყველა ოქმზე
+            x["comment"] = mask(x["comment"])
     # მიმდინარე პასუხი — არსებულ ბარათშია; აქ მხოლოდ წინა
     if item.field_response and last_resp_ev is not None and out[last_resp_ev]["response"] == item.field_response \
             and not any(x["kind"] == "qc_return" for x in out[last_resp_ev + 1:]):

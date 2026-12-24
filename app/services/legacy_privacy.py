@@ -62,7 +62,8 @@ def is_legacy_event(e) -> bool:
 
 # ── ტექსტში ოპერატორის სახელის დაფარვა (სალომე, 2026-11-17: K-ს პასუხი რჩება, ოპერატორის ვინაობა — არა) ──────────
 MASK = D.QC_ANON_LABEL                       # „ხარისხის კონტროლი“ — ველი QC-ის პირს ისედაც ასე ხედავს (T-031)
-TEXT_FIELDS = frozenset({"qc_comment", "field_comment", "returned_comment", "qcm_explanation"})
+# 🔐 Codex QA (2026-12-24): manager_visa_comment — იგივე წესით, რაც დანარჩენ კომენტარებზე (ოქმის გვერდი = API / ისტორია)
+TEXT_FIELDS = frozenset({"qc_comment", "field_comment", "returned_comment", "qcm_explanation", "manager_visa_comment"})
 _SUFFIX = "(?:ს|მ|მა|ის|ით|ად|ზე|ში|თან|სთან|სთვის|ისთვის|სგან|ისგან|იდან|საც|მაც|ც|ო)?"
 
 
@@ -131,21 +132,50 @@ class FieldItem:
 
 
 def item_for(role, db, item):
-    """ველის როლი + ისტორიული ოქმი → FieldItem; სხვა შემთხვევაში — იგივე ობიექტი."""
-    if not hides(role) or not item.is_legacy:
+    """ველის როლი → FieldItem (ყველა ოქმი, ისტორიულიც და ახალიც — Codex QA P1, 2026-12-24: UI = API): თავისუფალ
+    ტექსტში QC ოპერატორის / მენეჯრის / ადმინის სახელი დაფარულია (field_mask); სხვა როლს — იგივე ობიექტი."""
+    if not hides(role):
         return item
-    return FieldItem(item, masker(operator_names(db, item)))
+    return FieldItem(item, field_mask(role, db, item))
+
+
+def _lazy_mask(item, names, quick):
+    """სიისთვის: ჯერ საერთო ნიღაბი (ერთი regex ყველა ოქმზე); ტექსტში სახელი თუ მოიძებნა — მაშინ ზუსტი, ამ ოქმის საკუთარი
+    ორმაგი როლის ამზომველის გამონაკლისით (own_surveyors). ასე სიის ოქმებზე ზედმეტი მოთხოვნა არ ხდება."""
+    exact = []
+
+    def m(v):
+        if not isinstance(v, str) or not v or quick(v) == v:
+            return v
+        if not exact:
+            exact.append(masker(names - own_surveyors(item, names)))
+        return exact[0](v)
+    return m
+
+
+def item_masks(role, db):
+    """ბევრი ოქმისთვის (სია, შიდა ფოსტა): ოქმი → ამ ოქმის ნიღაბი (იგივე წესი, რაც field_mask); სხვა როლს — None.
+    QC თანამშრომლების სახელები ერთხელ იკითხება."""
+    if not hides(role) or db is None:
+        return None
+    base = qc_staff_names(db)
+    quick = masker(base)
+    cache = {}
+
+    def mask_for(i):
+        if i.id not in cache:
+            extra = operator_names_extra(i) if i.is_legacy else set()
+            n = base | extra
+            cache[i.id] = _lazy_mask(i, n, masker(n) if extra - base else quick)
+        return cache[i.id]
+    return mask_for
 
 
 def items_for(role, db, items):
-    if not hides(role) or not any(i.is_legacy for i in items):
+    mask_for = item_masks(role, db) if items else None
+    if mask_for is None:
         return items
-    base = operator_names(db)
-
-    def names(i):
-        n = base | operator_names_extra(i)
-        return n - own_surveyors(i, n)
-    return [FieldItem(i, masker(names(i))) if i.is_legacy else i for i in items]
+    return [FieldItem(i, mask_for(i)) for i in items]
 
 
 def operator_names_extra(item) -> set[str]:
@@ -193,9 +223,10 @@ def events_for(role, events, db=None, item=None):
     if db is None:
         return [field_safe(e, lambda v: v) if is_legacy_event(e) else e for e in events]
     mask = field_mask(role, db, item)       # 🔐 HOTFIX PR #41: QC ოპერატორი / მენეჯერი / ადმინი — ყველა ოქმზე
+    # 🔐 Codex QA P1 (2026-12-24): ნიღაბი — ყველა მოვლენის ტექსტზე (არა მხოლოდ დაბრუნების შენიშვნაზე): UI = API
     return [field_safe(e, mask) if is_legacy_event(e)
-            else FieldEvent(e, mask, direct_return_reason(db, e)) if e.action in RETURN_TEXT_EVENTS
-            else e for e in events]
+            else FieldEvent(e, mask, direct_return_reason(db, e) if e.action in RETURN_TEXT_EVENTS else None)
+            for e in events]
 
 
 def source_label(role, item) -> str | None:

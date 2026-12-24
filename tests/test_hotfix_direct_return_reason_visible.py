@@ -36,13 +36,22 @@ def _direct_return(db, people, proto, who="qcm", role=D.QC_MANAGER, **extra):
 
 @pytest.mark.parametrize("who,role", [("qcm", D.QC_MANAGER), ("admin", D.ADMIN)])
 def test_direct_return_reason_visible_to_surveyor_and_field_manager(db, people, who, role):
+    people["qcm"].full_name = "Levan Qcm-Direct"        # conftest-ის სახელი („QC მენეჯერი“) როლის წარწერას ემთხვევა
+    db.commit()
     it = _direct_return(db, people, "7311001" if who == "qcm" else "7311002", who, role)
     assert it.state == D.AWAITING_FIELD and it.returned_comment is None           # ბაზა — უცვლელი წესით
     snap = (it.state, it.verdict, it.return_count, it.returned_comment, it.version)
     for key, r in (("sv", D.SURVEYOR), ("mgr", D.FIELD_MANAGER)):
         html = login(people[key], r).get(f"/items/{it.id}").text
         assert HEAD in html and REASON in html, key
-        assert people[who].full_name not in html and people["op"].full_name not in html, key   # 🔐 QC ანონიმურია
+        assert people["op"].full_name not in html, key                                  # 🔐 ოპერატორი — ანონიმური
+        if who == "qcm":   # ✅ სალომე, 2026-12-24: QC მენეჯერის როლით შესრულებული მოქმედება — „სახელი · QC მენეჯერი“
+            sign = f"{people['qcm'].full_name} · {D.ROLE_SHORT[D.QC_MANAGER]}"
+            flat = " ".join(html.split())
+            assert sign in flat, key
+            assert people["qcm"].full_name not in flat.replace(sign, ""), key          # მხოლოდ ამ ფორმით
+        else:                                                                           # 🔐 ადმინი — ანონიმური
+            assert people[who].full_name not in html, key
     db.expire_all()
     it = db.get(QcItem, it.id)
     assert (it.state, it.verdict, it.return_count, it.returned_comment, it.version) == snap   # ჩვენება ბაზას არ ცვლის

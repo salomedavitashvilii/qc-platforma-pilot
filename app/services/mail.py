@@ -23,7 +23,8 @@ FIX2 P2-4 (ლუკა): `dist_pool_uploads` (Desktop-ის სისტემ
 **კონფიდენციალურობა**
 - ოქმის წერილი — მხოლოდ `scope.item_filter(ctx)`-ის ოქმებზე (ველს — `field_visible`), არქივის გარეშე.
 - ველს — მხოლოდ ის მოვლენები, რომლებსაც ოქმის გვერდი აჩვენებს (`scope.event_filter`).
-- QC-ის სახელი ველს არასოდეს: ავტორი `anon.actor_name`-ით; ადმინის შეტყობინებაზე — „ადმინისტრაცია“.
+- QC ოპერატორის / ადმინის სახელი ველს არასოდეს: ავტორი `anon.actor_label`-ით (QC მენეჯერის როლით შესრულებული
+  მოქმედება — „სახელი · QC მენეჯერი“, სალომე 2026-12-24); ადმინის შეტყობინებაზე — „ადმინისტრაცია“.
 - T-072-ის დამალული მოვლენა არასოდეს ჩანს (ცენტრალური ფილტრი, flag-ისგან დამოუკიდებლად).
 
 **წაკითხული / ★ — `users.prefs["mail"]`** (ახალი ცხრილის გარეშე):
@@ -56,7 +57,7 @@ from .. import domain as D
 from .. import scope
 from ..models import (AuditLog, FeedbackNote, MailLetter, QcEvent, QcItem, Team, TeamMember, User,
                       UserRole)
-from . import anon
+from . import anon, legacy_privacy
 
 log = logging.getLogger("qcp.mail")
 
@@ -159,20 +160,24 @@ def _item_events(db, ctx, since, star, where, later=None):
 
 
 def _author(ctx, ev):
-    return anon.actor_name(ctx.role, ev.actor, ev.actor_role) if ev.actor is not None else ""
+    return anon.actor_label(ctx.role, ev.actor, ev.actor_role) if ev.actor is not None else ""
 
 
-def _ev_letter(ctx, kind, important, row, comment=True):
+def _ev_letter(ctx, kind, important, row, comment=True, mask_for=None):
     ev, cad = row[0], row[1]
+    text = (ev.comment or None) if comment else None
+    if text and mask_for is not None:          # 🔐 Codex QA P1 (2026-12-24): ველს QC თანამშრომლის სახელი ტექსტში — ნიღბით
+        text = mask_for(ev.item)(text)
     return _letter(f"e{ev.id}", kind, important, TITLES[kind], ev.at, processed=bool(row[2]) if len(row) > 2 else False,
-                   item_url=f"/items/{ev.item_id}", cadcode=cad, comment=(ev.comment or None) if comment else None,
+                   item_url=f"/items/{ev.item_id}", cadcode=cad, comment=text,
                    author=_author(ctx, ev))
 
 
 def surveyor_letters(db, ctx, since, star):
     out = []
+    mask_for = legacy_privacy.item_masks(ctx.role, db)
     for row in _item_events(db, ctx, since, star, [QcEvent.action == "manager_rejected"], later=FIELD_ANSWERS):
-        out.append(_ev_letter(ctx, "sv_rejected", False, row))
+        out.append(_ev_letter(ctx, "sv_rejected", False, row, mask_for=mask_for))
     # გ) მისი სპორადული ველზე გაიგზავნა: QC-ის (ველისთვის ხილული) მოვლენა → awaiting_field. QC-ის ტექსტი — ოქმის გვერდზე
     sent = [QcItem.kind == D.SPORADIC, QcEvent.to_state == D.AWAITING_FIELD, QcEvent.actor_role.in_(D.QC_ROLES)]
     for row in _item_events(db, ctx, since, star, sent, later=FIELD_ANSWERS):
@@ -186,7 +191,8 @@ def field_manager_letters(db, ctx, since, star):
     where = [QcEvent.action.in_(("field_responded", "comment")), QcEvent.actor_role == D.SURVEYOR,
              QcItem.field_manager_id == mid,
              exists().where(rej.item_id == QcEvent.item_id, rej.id < QcEvent.id, rej.action == "manager_rejected")]
-    return [_ev_letter(ctx, "fm_update", False, row)
+    mask_for = legacy_privacy.item_masks(ctx.role, db)
+    return [_ev_letter(ctx, "fm_update", False, row, mask_for=mask_for)
             for row in _item_events(db, ctx, since, star, where, later=MANAGER_DECISIONS)]
 
 

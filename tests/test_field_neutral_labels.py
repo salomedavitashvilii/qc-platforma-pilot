@@ -46,10 +46,21 @@ def clean(text):
     return " ".join(unescape(re.sub(r"<[^>]+>", " ", text)).split())
 
 
-def assert_neutral(text, where):
+# ✅ Salome, 2026-12-24: an action done in the QC manager role shows its author to the field as
+# "<full name> · QC მენეჯერი" — only that exact form is allowed; any other QC role label is still a leak.
+# QC staff get their own synthetic names: field text is masked by name parts (legacy_privacy.field_mask), so a shared
+# "Synthetic" token would also mask the test's own "Synthetic …" comments.
+# (The field manager too: the dual-role mail case gives it a QC manager role.)
+STAFF_NAMES = {"op": "Tornike Opkhelidze", "qcm": "Levan Qcmadze", "admin": "Ana Adminadze", "mgr": "Eka Fieldmgradze"}
+QCM_SIGN = f"{STAFF_NAMES['qcm']} · {D.ROLE_SHORT[D.QC_MANAGER]}"
+
+
+def assert_neutral(text, where, qcm_signed=False):
     # Raw HTML also covers attributes / hidden text, normalized text catches
     # labels split across tags or escaped as HTML entities.
-    text = unescape(text) + " " + clean(text)
+    text = " ".join(unescape(text).split()) + " " + clean(text)
+    if qcm_signed:
+        text = text.replace(QCM_SIGN, "")
     leaked = [s for s in FORBIDDEN if s in text]
     assert not leaked, f"{where}: forbidden role labels: {leaked}"
 
@@ -70,7 +81,7 @@ def neutral_world(db, monkeypatch):
         pytest.fail("SMTP must never be called")
 
     monkeypatch.setattr(notify, "_send", no_send)
-    p = {key: make_user(db, f"Synthetic {key}", role, email=f"{key}@example.com")
+    p = {key: make_user(db, STAFF_NAMES.get(key, f"Synthetic {key}"), role, email=f"{key}@example.com")
          for key, role in [("op", D.QC_OPERATOR), ("qcm", D.QC_MANAGER),
                            ("admin", D.ADMIN), *FIELD]}
     # A second field-only surveyor is required by make_item's default team.
@@ -127,10 +138,11 @@ def test_field_pages_have_neutral_labels(db, neutral_world, who, role, path):
         r = c.get(url)
     assert r.status_code == 200, url
     # Whole response, not only author divs (the T-029 false-positive gap).
-    assert_neutral(r.text, url)
+    assert_neutral(r.text, url, qcm_signed=True)
     if path.startswith("/items/"):
         key = path.removeprefix("/items/{").removesuffix("}")
         i = items[key]
+        assert QCM_SIGN in clean(r.text)                    # the QC manager's own actions: name and role
         assert i.protocol_number in r.text and "Synthetic change" in r.text
         assert D.labels(role)["EVENT_LABELS"]["verdict_changed"] in r.text
         if i.qcm_decision:
@@ -165,8 +177,9 @@ def test_field_api_history_hides_qc_roles(db, neutral_world, who, role, key):
     assert data["state_label"] == D.labels(role)["STATE_LABELS"][data["state"]]
     assert_neutral(data["state_label"], "detail state_label")
     for event in data["history"]:
-        assert event.get("role") not in QC_ROLES, event
+        assert event.get("role") not in (D.QC_OPERATOR, D.ADMIN), event   # operator / admin: still anonymous
     assert any(e.get("role") == D.SURVEYOR for e in data["history"])
+    assert any(e.get("role") == D.QC_MANAGER for e in data["history"])  # ✅ 2026-12-24: the QC manager's action
 
 
 @pytest.mark.parametrize("kind", ["qcm_stand", "qcm_field_right", "qcm_both_right", "comment"])
@@ -183,10 +196,12 @@ def test_queued_mail_uses_field_labels(db, neutral_world, kind, dual_role):
     msg = notify.queue(db, items[key], ev, sender, kind, base_url="http://example.com")
     assert msg is not None and msg.status == "preview"
     assert msg.to_user_id == p["mgr"].id
+    by_qcm = sender is p["qcm"]
     for body in (msg.html, msg.text):
-        assert_neutral(body, f"mail {kind}")
+        assert_neutral(body, f"mail {kind}", qcm_signed=by_qcm)
         assert items[key].protocol_number in body and ev.comment in body
-        assert D.QC_ANON_LABEL in body
+        assert D.QC_ANON_LABEL in body                      # event label stays neutral ("ხარისხის კონტროლი: …")
+        assert f"გამომგზავნი: {QCM_SIGN if by_qcm else D.QC_ANON_LABEL}" in body   # ✅ 2026-12-24
         assert D.labels(D.FIELD_MANAGER)["EVENT_LABELS"][ev.action] in body
     assert_neutral(msg.subject, "mail subject")
 
