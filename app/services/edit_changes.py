@@ -64,8 +64,8 @@ def for_events(db, role, item, events) -> dict:
     if not edited:
         return {}
     field_side = role in (D.FIELD_MANAGER, D.SURVEYOR)
-    mask = (legacy_privacy.masker(legacy_privacy.operator_names(db, item))
-            if legacy_privacy.hides(role) and item.is_legacy else (lambda v: v))
+    # 🔐 Codex QA P1 (2026-12-24): ველს QC თანამშრომლის სახელი რედაქტირების ძველ / ახალ ტექსტშიც — ყველა ოქმზე
+    mask = legacy_privacy.field_mask(role, db, getattr(item, "_item", item))
     out = {}
     for e in edited:
         lines = lines_for(db, e, field_side, mask)

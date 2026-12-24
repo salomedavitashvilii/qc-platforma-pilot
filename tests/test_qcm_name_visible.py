@@ -253,3 +253,41 @@ def test_unknown_or_invalid_role_stays_anonymous(db, people, pw, who, role):
     assert not any(ln.startswith(sign(QCM)) and "U3" in ln for ln in lines)
     # ცნობილი არა-QC როლი — სახელით, როგორც დღემდე
     assert anon.actor_name(role, pw["exqc"], D.SURVEYOR) == EXQC
+
+
+# ── UI = API (სალომე, 2026-12-24): ნიღაბი ახალ ოქმზეც — ბარათი, ისტორია, შიდა ფოსტა, ელფოსტა ──────────────────────────
+@pytest.mark.parametrize("who,role", FIELD)
+def test_ui_masks_qc_staff_names_like_api(db, people, pw, who, role):
+    c = client(people[who], role)
+    d = c.get(f"/api/items/{pw['it'].id}").json()
+    html = c.get(f"/items/{pw['it'].id}").text
+    flat = " ".join(html.split())
+    assert not _no_qc_staff_names(flat), _no_qc_staff_names(flat)
+    assert d["qc_comment"] in flat and d["field_comment"] in flat            # იგივე ნიღბიანი ტექსტი, რაც API-ში
+    for h in d["history"]:
+        if h["comment"] and h["comment"] not in UNKNOWN:
+            assert " ".join(h["comment"].split()) in flat, h["comment"]
+    assert sign(QCM) in flat                                                  # QC მენეჯერის მოქმედება — სახელით
+    qc = " ".join(client(people["qcm"], D.QC_MANAGER).get(f"/items/{pw['it'].id}").text.split())
+    assert OP in qc and ADMIN in qc                                           # QC-ს — უცვლელად
+
+
+@pytest.mark.parametrize("who,role", FIELD)
+def test_inbox_and_email_text_masked(db, people, pw, who, role, monkeypatch):
+    it = db.get(QcItem, pw["it"].id)
+    ev = QcEvent(item_id=it.id, at=dt.datetime.now(), actor_id=people["mgr"].id, actor_role=D.FIELD_MANAGER,
+                 action="manager_rejected", from_state=it.state, to_state=it.state, comment=f"{OP}-მა თქვა, გაასწორეთ")
+    db.add(ev)
+    db.commit()
+    rows = [x for x in mail.letters(db, mk_ctx(people["sv"], D.SURVEYOR)) if x["id"] == f"e{ev.id}"]
+    assert rows and D.QC_ANON_LABEL in rows[0]["comment"] and not _no_qc_staff_names(rows[0]["comment"])
+    adm = db.scalar(select(QcEvent).where(QcEvent.item_id == it.id, QcEvent.actor_role == D.ADMIN))
+    msg = notify.queue(db, it, adm, adm.actor, "comment", base_url="http://x/")
+    db.commit()
+    assert msg is not None
+    for body in (msg.text, msg.html, msg.subject):
+        assert not _no_qc_staff_names(body), _no_qc_staff_names(body)
+    assert D.QC_ANON_LABEL in msg.text
+    monkeypatch.setattr(mail, "ENABLED", True)
+    page = " ".join(client(people[who], role).get("/mail").text.split())
+    assert not _no_qc_staff_names(page)

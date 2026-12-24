@@ -78,9 +78,8 @@ def history(db, ctx, item) -> list[dict]:
     # მექანიზმი: legacy_privacy.field_mask — HOTFIX PR #41). QC-ის ხედი — უცვლელი.
     if legacy_privacy.hides(ctx.role):
         mask = legacy_privacy.field_mask(ctx.role, db, getattr(item, "_item", item))
-        for x in out:
-            if item.is_legacy or x["kind"] == "qc_return":    # ახალ ოქმზე — მხოლოდ დაბრუნების ტექსტი
-                x["comment"] = mask(x["comment"])
+        for x in out:                                        # 🔐 Codex QA P1 (2026-12-24): ყველა ტექსტი, ყველა ოქმზე
+            x["comment"] = mask(x["comment"])
     # მიმდინარე პასუხი — არსებულ ბარათშია; აქ მხოლოდ წინა
     if item.field_response and last_resp_ev is not None and out[last_resp_ev]["response"] == item.field_response \
             and not any(x["kind"] == "qc_return" for x in out[last_resp_ev + 1:]):

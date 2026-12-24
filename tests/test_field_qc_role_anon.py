@@ -2,6 +2,8 @@
 """🔐 P1 (2026-11-21, სალომე): ამზომველი და საველე მენეჯერი QC-ის მონაწილეობას ხედავენ მხოლოდ როგორც „ხარისხის
 კონტროლი“ — არა „QC ოპერატორი“ / „QC მენეჯერი“, არა სახელი / ID, არა QC მენეჯერ ⇄ ოპერატორის შიდა გადამისამართება.
 ყველა GET (HTML, HTMX, JSON, Excel) + ელფოსტა, ორივე ველის როლით. QC-ის ხედი — უცვლელი. მხოლოდ გამოგონილი მონაცემი."""
+import json
+
 import pytest
 from sqlalchemy import select
 
@@ -39,6 +41,21 @@ def world2(db, people, world):
     return world
 
 
+def _api_without_qcm_author(url, text):
+    """API (Codex QA P2, 2026-12-24): QC მენეჯერის როლით შესრულებული მოქმედების `author` — სახელით (role: qc_manager);
+    მხოლოდ ეს ველი ამოიღება შემოწმებამდე — სხვაგან QC მენეჯრის სახელი ისევ გაჟონვაა."""
+    if not url.startswith("/api/items/"):
+        return text
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return text
+    if isinstance(d, dict) and isinstance(d.get("history"), list):
+        d["history"] = [{k: v for k, v in h.items() if not (k == "author" and h.get("role") == D.QC_MANAGER)}
+                        for h in d["history"]]
+    return json.dumps(d, ensure_ascii=False)
+
+
 def _role_hits(text):
     text = " ".join(text.split()).replace(QCM_SIGN, "")   # QC მენეჯერის საკუთარი მოქმედება — დასაშვები ფორმა
     return [w for w in ROLE_WORDS if w in text]
@@ -53,7 +70,7 @@ def test_field_sees_only_quality_control(db, people, world2, who, role):
     for u in targets:
         for hx in (False, True):
             r = c.get(u, headers={"hx-request": "true"} if hx else {}, follow_redirects=True)
-            t = bodies(r)
+            t = _api_without_qcm_author(u, bodies(r))
             f = _role_hits(t) + [x for x in (INTERNAL, people["qcm"].full_name)
                                  if x in " ".join(t.split()).replace(QCM_SIGN, "")]
             if f:
